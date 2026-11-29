@@ -22,12 +22,12 @@ import {
   parseQoalaRows,
 } from "../utils/pricelistParser";
 
-interface MasterPricelistViewProps {
-  customDevices?: any[];
-  customLegacyDevices?: any[];
-  customAccessories?: any[];
-  customQoala?: any[];
-  onAddToCart?: (item: {
+interface <MasterPricelistView
+  customDevices={sheetData["PRICE LIST APPLE DEVICE"] || sheetData["1. Master Devices"]}
+  customLegacyDevices={sheetData["8. Legacy Apple Devices"]}
+  customAccessories={sheetData["PRICE LIST ACCESSORIES"] || sheetData["3. Master Accessories"]}
+  customQoala={sheetData["PRICE LIST QOALA"] || sheetData["5. Proteksi Qoala"]}
+  onAddToCart={handleAddToCart}
     sku: string;
     name: string;
     category: string;
