@@ -1,13 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildCatalog, type SheetData, type PriceItem } from "../utils/pricelistParser";
+import {
+  buildMasterCatalog,
+  type SheetData,
+  type NormalizedPricelistItem,
+} from "../utils/pricelistParser";
 
-// ✅ PERBAIKAN ERROR BUILD:
-// Sebelumnya: `interface <MasterPricelistView customDevices={...} ... />`  → syntax error (JSX nyasar ke dalam interface).
-// Props harus didefinisikan sebagai interface biasa. Pemanggilan JSX pindah ke page.tsx.
+// ✅ PERBAIKAN ERROR BUILD: props didefinisikan sebagai interface biasa.
+// Pemanggilan JSX (<MasterPricelistView ... />) ada di page.tsx, bukan di sini.
 export interface MasterPricelistViewProps {
-  sheetData: SheetData; // seluruh sheet hasil baca Excel/master DB: { "NamaSheet": rows[] }
+  sheetData: SheetData; // { "NamaSheet": rows[] } dari file Excel / master database
 }
 
 const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
@@ -15,24 +18,38 @@ const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
 type Tab = "devices" | "legacy" | "accessories" | "qoala" | "audit";
 
 export default function MasterPricelistView({ sheetData }: MasterPricelistViewProps) {
-  const catalog = useMemo(() => buildCatalog(sheetData ?? {}), [sheetData]);
+  const catalog = useMemo(() => buildMasterCatalog(sheetData ?? {}), [sheetData]);
   const [tab, setTab] = useState<Tab>("devices");
   const [q, setQ] = useState("");
+  const [cat, setCat] = useState("Semua");
 
   const errors = catalog.issues.filter((i) => i.level === "error").length;
   const warns = catalog.issues.filter((i) => i.level === "warn").length;
 
-  const tabs: { id: Tab; label: string; count: number }[] = [
-    { id: "devices", label: "Devices", count: catalog.devices.length },
-    { id: "legacy", label: "Legacy Devices", count: catalog.legacy.length },
-    { id: "accessories", label: "Accessories", count: catalog.accessories.length },
-    { id: "qoala", label: "Proteksi Qoala", count: catalog.qoala.length },
-    { id: "audit", label: `Audit (${errors} err / ${warns} warn)`, count: -1 },
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "devices", label: `Devices (${catalog.devices.length})` },
+    { id: "legacy", label: `Legacy (${catalog.legacy.length})` },
+    { id: "accessories", label: `Accessories (${catalog.accessories.length})` },
+    { id: "qoala", label: `Qoala (${catalog.qoala.length})${catalog.qoalaSource === "fallback" ? " ⚠️" : ""}` },
+    { id: "audit", label: `Audit (${errors} err / ${warns} warn)` },
   ];
 
-  const filterItems = (list: PriceItem[]) => {
+  const list: NormalizedPricelistItem[] = tab === "audit" ? [] : catalog[tab];
+  const categories = useMemo(() => ["Semua", ...Array.from(new Set(list.map((i) => i.category))).sort()], [list]);
+
+  const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? list.filter((x) => x.name.toLowerCase().includes(s) || x.sku.toLowerCase().includes(s)) : list;
+    return list.filter(
+      (i) =>
+        (cat === "Semua" || i.category === cat) &&
+        (!s || `${i.sku} ${i.fullName} ${i.upcEan ?? ""} ${i.brand}`.toLowerCase().includes(s))
+    );
+  }, [list, q, cat]);
+
+  const switchTab = (t: Tab) => {
+    setTab(t);
+    setCat("Semua");
+    setQ("");
   };
 
   return (
@@ -41,65 +58,66 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
         {tabs.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => switchTab(t.id)}
             className={`rounded-lg border px-3 py-1.5 text-sm ${tab === t.id ? "bg-black text-white" : "bg-white"}`}
           >
             {t.label}
-            {t.count >= 0 && <span className="ml-1 opacity-60">({t.count})</span>}
           </button>
         ))}
       </div>
 
       {tab !== "audit" && (
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Cari SKU / nama produk…"
-          className="w-full rounded-lg border px-3 py-2 text-sm"
-        />
-      )}
-
-      {(tab === "devices" || tab === "legacy" || tab === "accessories") && (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left">
-              <tr><th className="p-2">SKU</th><th className="p-2">Produk</th><th className="p-2">Kategori</th><th className="p-2 text-right">Harga</th></tr>
-            </thead>
-            <tbody>
-              {filterItems(catalog[tab]).map((it) => (
-                <tr key={`${it.sheet}-${it.row}`} className="border-t">
-                  <td className="p-2 font-mono text-xs">{it.sku || "—"}</td>
-                  <td className="p-2">{it.name}</td>
-                  <td className="p-2">{it.category}</td>
-                  <td className="p-2 text-right">{rupiah(it.price)}</td>
-                </tr>
+        <>
+          {tab === "qoala" && catalog.qoalaSource === "fallback" && (
+            <div className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+              Data Qoala dari sheet tidak terbaca — yang tampil adalah data cadangan (DEFAULT_QOALA_MASTER). Cek tab Audit.
+            </div>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Cari SKU / barcode / nama produk / brand…"
+              className="w-full rounded-lg border px-3 py-2 text-sm"
+            />
+            <select value={cat} onChange={(e) => setCat(e.target.value)} className="rounded-lg border px-3 py-2 text-sm">
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </select>
+          </div>
+          <p className="text-xs opacity-60">{rows.length} item ditampilkan</p>
 
-      {tab === "qoala" && (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left">
-              <tr><th className="p-2">SKU</th><th className="p-2">Plan</th><th className="p-2">Durasi</th><th className="p-2">Rentang Harga Device</th><th className="p-2 text-right">Premi</th></tr>
-            </thead>
-            <tbody>
-              {catalog.qoala
-                .filter((p) => !q || `${p.sku} ${p.plan}`.toLowerCase().includes(q.toLowerCase()))
-                .map((p) => (
-                  <tr key={`${p.sheet}-${p.row}`} className="border-t">
-                    <td className="p-2 font-mono text-xs">{p.sku || "—"}</td>
-                    <td className="p-2">{p.plan}</td>
-                    <td className="p-2">{p.months ? `${p.months} bln` : "?"}</td>
-                    <td className="p-2">{rupiah(p.minDevicePrice)} – {Number.isFinite(p.maxDevicePrice) ? rupiah(p.maxDevicePrice) : "∞"}</td>
-                    <td className="p-2 text-right">{rupiah(p.premium)}</td>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-left">
+                <tr>
+                  <th className="p-2">SKU</th>
+                  <th className="p-2">Produk</th>
+                  <th className="p-2">Kategori</th>
+                  <th className="p-2">Brand</th>
+                  <th className="p-2 text-right">SRP</th>
+                  <th className="p-2 text-right">Promo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((it) => (
+                  <tr key={it.id} className="border-t">
+                    <td className="p-2 font-mono text-xs">{it.sku}</td>
+                    <td className="p-2">
+                      {it.fullName}
+                      {it.badge && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px]">{it.badge}</span>}
+                    </td>
+                    <td className="p-2">{it.category}</td>
+                    <td className="p-2">{it.brand}</td>
+                    <td className="p-2 text-right">{rupiah(it.srp)}</td>
+                    <td className="p-2 text-right">{it.promoPrice ? rupiah(it.promoPrice) : "—"}</td>
                   </tr>
                 ))}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {tab === "audit" && (
@@ -109,7 +127,9 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
             <ul className="space-y-1 text-sm">
               {catalog.sheetReport.map((s) => (
                 <li key={s.sheet}>
-                  <span className="font-mono">{s.sheet}</span> → {s.mappedTo ? <b>{s.mappedTo}</b> : <span className="text-red-600">TIDAK DIKENALI (diabaikan)</span>} · {s.rows} baris
+                  <span className="font-mono">{s.sheet}</span> →{" "}
+                  {s.mappedTo ? <b>{s.mappedTo}</b> : <span className="text-red-600">TIDAK DIKENALI (diabaikan)</span>} ·{" "}
+                  {s.parsed}/{s.rows} baris terbaca
                 </li>
               ))}
             </ul>
@@ -120,7 +140,8 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
             <ul className="max-h-96 space-y-1 overflow-auto text-sm">
               {catalog.issues.map((i, n) => (
                 <li key={n} className={i.level === "error" ? "text-red-700" : "text-amber-700"}>
-                  [{i.level.toUpperCase()}] {i.sheet}{i.row ? ` baris ${i.row}` : ""}: {i.message}
+                  [{i.level.toUpperCase()}] {i.sheet}
+                  {i.row ? ` baris ${i.row}` : ""}: {i.message}
                 </li>
               ))}
             </ul>
