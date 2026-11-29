@@ -1,28 +1,27 @@
-import { SEED_QOALA_PLANS } from "../data/seedData";
+import { SEED_QOALA_TIERS } from "@/data/seedData";
+import { QoalaTier } from "@/types/ascg";
 
-export interface LiveQoalaPlan {
-  id: string;
-  SKU: string;
-  Kategori: string; // "12 Bulan" | "18 Bulan" | "24 Bulan"
-  Nama_Item: string;
-  SRP: number;      // Gimmick harga normal (+25% dari spreadsheet)
-  Promo: number;    // Harga Promo / Net asli dari Google Sheets
-  Min_Device: number;
-  Max_Device: number;
+export interface LiveQoalaTier extends QoalaTier {
+  Range_Harga?: string;
+  Min_Harga?: number;
+  Max_Harga?: number;
+  SRP_12_Bln?: number;
+  SKU_18_Bln?: string;
+  Premi_18_Bln?: number;
+  SRP_18_Bln?: number;
+  SRP_24_Bln?: number;
 }
 
-// Endpoint langsung ke tab "5. Proteksi Qoala" berdasarkan nama sheet
 const PUBLISHED_SHEET_BASE =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMZKZA-DhA8Ku0mKea1m5snrB19oxVxQpt0UfR0u0yMe4gZCYYJN_NELRwM0qHfzz7PJTpVTNJquZN/gviz/tq";
 const QOALA_TAB_NAME = "3 Proteksi Qoala";
-const LOCAL_CACHE_KEY = "ascg_live_qoala_cache_v1";
+const LOCAL_CACHE_KEY = "ascg_live_qoala_tiers_v1";
 
 const parseRupiah = (raw: string): number => {
   if (!raw) return 0;
   return Number(raw.replace(/[^0-9]/g, "")) || 0;
 };
 
-// Parser CSV yang aman terhadap tanda koma di dalam angka (mis. "Rp 1,315,000")
 function parseCsvRows(csvText: string): string[][] {
   const rows: string[][] = [];
   let currentRow: string[] = [];
@@ -62,15 +61,15 @@ function parseCsvRows(csvText: string): string[][] {
   return rows;
 }
 
-export function transformQoalaCsvToPlans(csvText: string): LiveQoalaPlan[] {
+export function parseQoalaCsvToTiers(csvText: string): LiveQoalaTier[] {
   const rows = parseCsvRows(csvText);
-  const plans: LiveQoalaPlan[] = [];
+  const tiers: LiveQoalaTier[] = [];
 
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const rangeStr = (row[0] || "").trim();
     const descStr = (row[1] || "").trim();
 
-    // Lewati baris judul & baris header kolom
     if (
       !descStr ||
       /PRICE LIST|QOALA Description|Harga Unit/i.test(descStr) ||
@@ -79,46 +78,41 @@ export function transformQoalaCsvToPlans(csvText: string): LiveQoalaPlan[] {
       continue;
     }
 
-    const tierCode = descStr.toUpperCase().replace(/\s+/g, "");
+    const kodeTier = descStr.toUpperCase().replace(/\s+/g, "");
     const nums = (rangeStr.match(/\d[\d.,]*/g) || []).map((n) =>
       Number(n.replace(/[.,]/g, ""))
     );
-    const minDevice = nums[0] ?? 0;
-    const maxDevice = nums[1] ?? 999999999;
+    const minHarga = nums[0] ?? 0;
+    const maxHarga = nums[1] ?? 999999999;
 
-    const tenors = [
-      { label: "12 Bulan", suffix: "12M", net: parseRupiah(row[2] || "") },
-      { label: "18 Bulan", suffix: "18M", net: parseRupiah(row[3] || "") },
-      { label: "24 Bulan", suffix: "24M", net: parseRupiah(row[4] || "") },
-    ];
+    const net12 = parseRupiah(row[2] || "");
+    const net18 = parseRupiah(row[3] || "");
+    const net24 = parseRupiah(row[4] || "");
 
-    for (const t of tenors) {
-      if (t.net <= 0) continue;
-      plans.push({
-        id: `qoala-${tierCode.toLowerCase()}-${t.suffix}`,
-        SKU: `${tierCode}-${t.suffix}`,
-        Kategori: t.label,
-        Nama_Item: `Proteksi Qoala ${tierCode} (${t.label})`,
-        SRP: Math.round(t.net * 1.25), // Gimmick harga normal +25%
-        Promo: t.net,                  // Harga asli dari tab 3 Proteksi Qoala
-        Min_Device: minDevice,
-        Max_Device: maxDevice,
-      });
-    }
+    if (net12 <= 0 && net18 <= 0 && net24 <= 0) continue;
+
+    tiers.push({
+      Tier_ID: `QOALA-${kodeTier}`,
+      Kode_Tier: kodeTier,
+      Range_Harga: rangeStr,
+      Min_Harga: minHarga,
+      Max_Harga: maxHarga,
+      SKU_12_Bln: `${kodeTier}-12M`,
+      Premi_12_Bln: net12,
+      SRP_12_Bln: Math.round(net12 * 1.25),
+      SKU_18_Bln: `${kodeTier}-18M`,
+      Premi_18_Bln: net18,
+      SRP_18_Bln: Math.round(net18 * 1.25),
+      SKU_24_Bln: `${kodeTier}-24M`,
+      Premi_24_Bln: net24,
+      SRP_24_Bln: Math.round(net24 * 1.25),
+    } as LiveQoalaTier);
   }
 
-  return plans;
+  return tiers;
 }
 
-/**
- * Mengambil data terbaru langsung dari tab "3 Proteksi Qoala" di Google Sheets.
- * Jika offline, otomatis fallback ke cache terakhir atau SEED_QOALA_PLANS.
- */
-export async function fetchLiveQoalaPlans(): Promise<{
-  plans: LiveQoalaPlan[];
-  source: "LIVE_SHEET" | "CACHE" | "SEED";
-  updatedAt: string;
-}> {
+export async function fetchLiveQoalaTiers(): Promise<LiveQoalaTier[]> {
   try {
     const url = `${PUBLISHED_SHEET_BASE}?tqx=out:csv&sheet=${encodeURIComponent(
       QOALA_TAB_NAME
@@ -128,46 +122,31 @@ export async function fetchLiveQoalaPlans(): Promise<{
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const csvText = await res.text();
-    const parsed = transformQoalaCsvToPlans(csvText);
+    const parsed = parseQoalaCsvToTiers(csvText);
 
     if (parsed.length > 0) {
-      const updatedAt = new Date().toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
       if (typeof window !== "undefined") {
-        localStorage.setItem(
-          LOCAL_CACHE_KEY,
-          JSON.stringify({ plans: parsed, updatedAt })
-        );
+        window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(parsed));
       }
-      return { plans: parsed, source: "LIVE_SHEET", updatedAt };
+      return parsed;
     }
   } catch (err) {
-    console.warn("Gagal fetch live Google Sheet Qoala, menggunakan fallback:", err);
+    console.warn("Gagal memuat live Google Sheet Qoala, memakai cache/seed:", err);
   }
 
-  // Fallback 1: Cache terakhir di browser
   if (typeof window !== "undefined") {
-    const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-    if (cached) {
-      try {
+    try {
+      const cached = window.localStorage.getItem(LOCAL_CACHE_KEY);
+      if (cached) {
         const parsedCache = JSON.parse(cached);
-        if (Array.isArray(parsedCache.plans) && parsedCache.plans.length > 0) {
-          return {
-            plans: parsedCache.plans,
-            source: "CACHE",
-            updatedAt: parsedCache.updatedAt || "Offline Cache",
-          };
+        if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+          return parsedCache;
         }
-      } catch {}
+      }
+    } catch {
+      // Ignore cache error
     }
   }
 
-  // Fallback 2: Seed Data lokal
-  return {
-    plans: SEED_QOALA_PLANS as LiveQoalaPlan[],
-    source: "SEED",
-    updatedAt: "Default Seed",
-  };
+  return SEED_QOALA_TIERS as LiveQoalaTier[];
 }
