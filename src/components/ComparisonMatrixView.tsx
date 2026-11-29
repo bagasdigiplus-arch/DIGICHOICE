@@ -13,6 +13,7 @@ import { LOB_APPLE_DEVICES, LobDeviceSpec } from "../data/lobDevices";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
+  qoalaTiers?: any[];
   onAddToCart?: (item: {
     sku: string;
     name: string;
@@ -184,6 +185,7 @@ const FALLBACK_ACTIVE_AIRPODS: LobDeviceSpec[] = [
 
 export default function ComparisonMatrixView({
   customDevices = [],
+  qoalaTiers = [],
   onAddToCart,
 }: ComparisonMatrixViewProps) {
   const [selectedLob, setSelectedLob] = useState<LobCategory>("iPhone");
@@ -228,7 +230,8 @@ export default function ComparisonMatrixView({
               camera: d.Camera || d.camera || "Advanced Apple Camera",
               battery: d.Battery || d.battery || "All-Day Battery Life",
               port: d.Port || d.port || "USB-C",
-              appleIntelligence: detectedLob !== "AirPods" && detectedLob !== "Apple Watch",
+              appleIntelligence:
+                detectedLob !== "AirPods" && detectedLob !== "Apple Watch",
               keyHighlights: [
                 `Performa ${d.Chip || "Apple Silicon"} responsif untuk produktivitas harian`,
                 `Dukungan penuh ekosistem Apple & garansi resmi Indonesia`,
@@ -239,7 +242,6 @@ export default function ComparisonMatrixView({
 
     const basePool = [...mappedCustom, ...LOB_APPLE_DEVICES];
 
-    // Pastikan seluruh daftar lengkap legacy & fallback AirPods ikut tersedia
     EXTRA_LEGACY_DEVICES.forEach((leg) => {
       if (
         !basePool.some(
@@ -386,20 +388,65 @@ export default function ComparisonMatrixView({
         }));
   }, [leftDevice, rightDevice]);
 
+  // Ambil tier Qoala 24 Bulan langsung dari data Google Sheets ("3 Proteksi Qoala")
+  const resolveLiveQoala24 = (devicePrice: number) => {
+    if (Array.isArray(qoalaTiers) && qoalaTiers.length > 0) {
+      const matched =
+        qoalaTiers.find(
+          (q: any) =>
+            devicePrice >= Number(q.Min_Harga ?? 0) &&
+            devicePrice <= Number(q.Max_Harga ?? 999999999)
+        ) || qoalaTiers[qoalaTiers.length - 1];
+
+      if (matched && Number(matched.Premi_24_Bln) > 0) {
+        return {
+          sku: matched.SKU_24_Bln || `${matched.Kode_Tier}-24M`,
+          name: `Proteksi Qoala ${matched.Kode_Tier} (24 Bulan)`,
+          price: Number(matched.Premi_24_Bln),
+        };
+      }
+    }
+
+    // Fallback resmi sesuai tab 3 Proteksi Qoala
+    if (devicePrice <= 3000000) {
+      return { sku: "KLABRONZE-24M", name: "Proteksi Qoala KLABRONZE (24 Bulan)", price: 280000 };
+    }
+    if (devicePrice <= 5000000) {
+      return { sku: "KLASILVER-24M", name: "Proteksi Qoala KLASILVER (24 Bulan)", price: 490000 };
+    }
+    if (devicePrice <= 10000000) {
+      return { sku: "KLAGOLD-24M", name: "Proteksi Qoala KLAGOLD (24 Bulan)", price: 700000 };
+    }
+    if (devicePrice <= 20000000) {
+      return { sku: "KLAEMERALD-24M", name: "Proteksi Qoala KLAEMERALD (24 Bulan)", price: 1315000 };
+    }
+    if (devicePrice <= 25000000) {
+      return { sku: "KLADIAMOND-24M", name: "Proteksi Qoala KLADIAMOND (24 Bulan)", price: 1975000 };
+    }
+    if (devicePrice <= 35000000) {
+      return { sku: "KLAPLATINUM-24M", name: "Proteksi Qoala KLAPLATINUM (24 Bulan)", price: 2645000 };
+    }
+    if (devicePrice <= 50000000) {
+      return { sku: "KLATITANIUM-24M", name: "Proteksi Qoala KLATITANIUM (24 Bulan)", price: 3735000 };
+    }
+    return { sku: "KLAVVIP-24M", name: "Proteksi Qoala KLAVVIP (24 Bulan)", price: 5065000 };
+  };
+
   // Smart Attach-Rate Engine: SELALU tawarkan Proteksi Qoala 24 Bulan terlebih dahulu
   const essentialBundle = useMemo(() => {
     if (!rightDevice) return [];
     const isPro = rightDevice.segment === "Pro/Flagship";
     const devPrice = rightDevice.promoPrice || rightDevice.price;
+    const qoala24 = resolveLiveQoala24(devPrice);
 
     if (selectedLob === "iPhone") {
       return isPro
         ? [
             {
-              sku: "QOALA-24M-PRO",
-              name: "Proteksi Qoala 24 Bulan (Layar Pecah & Cairan)",
+              sku: qoala24.sku,
+              name: qoala24.name,
               tag: "Qoala 24 Bln • Prioritas",
-              price: devPrice > 20000000 ? 1899000 : 1499000,
+              price: qoala24.price,
             },
             {
               sku: "ACC-CASE-T5-MAG",
@@ -422,10 +469,10 @@ export default function ComparisonMatrixView({
           ]
         : [
             {
-              sku: "QOALA-24M-BASE",
-              name: "Proteksi Qoala 24 Bulan (Total Protection 2 Tahun)",
+              sku: qoala24.sku,
+              name: qoala24.name,
               tag: "Qoala 24 Bln • Prioritas",
-              price: 1299000,
+              price: qoala24.price,
             },
             {
               sku: "ACC-CASE-T2-CLR",
@@ -451,10 +498,10 @@ export default function ComparisonMatrixView({
     if (selectedLob === "MacBook") {
       return [
         {
-          sku: "QOALA-MAC-24M",
-          name: "Proteksi Qoala 24 Bulan MacBook",
+          sku: qoala24.sku,
+          name: qoala24.name,
           tag: "Qoala 24 Bln • Prioritas",
-          price: 1999000,
+          price: qoala24.price,
         },
         {
           sku: isPro ? "ACC-SLV-PRO14" : "ACC-SLV-AIR13",
@@ -470,10 +517,10 @@ export default function ComparisonMatrixView({
     if (selectedLob === "AirPods") {
       return [
         {
-          sku: "QOALA-AUDIO-24M",
-          name: "Proteksi Qoala 24 Bulan AirPods (Total Protection)",
+          sku: qoala24.sku,
+          name: qoala24.name,
           tag: "Qoala 24 Bln • Prioritas",
-          price: 599000,
+          price: qoala24.price,
         },
         {
           sku: "ACC-CASE-AIRPODS",
@@ -486,10 +533,10 @@ export default function ComparisonMatrixView({
 
     return [
       {
-        sku: "QOALA-GADGET-24M",
-        name: "Proteksi Qoala 24 Bulan (Total Protection 2 Tahun)",
+        sku: qoala24.sku,
+        name: qoala24.name,
         tag: "Qoala 24 Bln • Prioritas",
-        price: 1199000,
+        price: qoala24.price,
       },
       {
         sku: "ACC-ESSENTIAL-PACK",
@@ -500,7 +547,7 @@ export default function ComparisonMatrixView({
         price: isPro ? 999000 : 599000,
       },
     ];
-  }, [rightDevice, selectedLob]);
+  }, [rightDevice, selectedLob, qoalaTiers]);
 
   const bundleTotal = essentialBundle.reduce((acc, b) => acc + b.price, 0);
 
