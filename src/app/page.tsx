@@ -37,8 +37,10 @@ import {
   CartItem,
 } from "@/types/ascg";
 import {
+  normalizeAccessoryRows,
   normalizeBankPromoRows,
   normalizeBnplRows,
+  normalizeDeviceRows,
   normalizeMasterBundle,
   normalizeTradeInRows,
 } from "@/lib/dataNormalizer";
@@ -498,12 +500,15 @@ export default function DigiChoiceHomePage() {
         tradeInDevices={tradeInDevices}
         qoalaTiers={qoalaTiers}
         onApplyDevices={(updated) => {
-          setDevices(updated);
-          persistMaster({ devices: updated });
+          const normalized = normalizeDeviceRows(updated) as MasterDevice[];
+          setDevices(normalized);
+          persistMaster({ devices: normalized });
         }}
         onApplyAccessories={(updated) => {
-          setAccessories(updated);
-          persistMaster({ accessories: updated });
+          const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
+          setAccessories(normalized);
+          persistMaster({ accessories: normalized });
+        }}
         }}
         onApplyBankPromos={(updated) => {
           const normalized = normalizeBankPromoRows(updated) as BankPromo[];
