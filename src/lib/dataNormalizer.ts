@@ -11,6 +11,67 @@ export function parseCleanNumber(val: unknown, fallback = 0): number {
   return Number.isFinite(num) ? num : fallback;
 }
 
+export function normalizeDeviceRows(rows: any[]) {
+  return (rows || [])
+    .filter((r) => r && (r.Model_Varian || r.Model || r.Nama_Produk || r.SAP_Article))
+    .map((r, idx) => {
+      const upc = String(
+        r.Barcode_EAN ?? r.UPC_EAN ?? r.UPC ?? r.EAN ?? r.Barcode ?? ""
+      ).trim();
+      const sap = String(r.SAP_Article ?? r.SKU_ETP ?? r.SKU ?? `DEV-SKU-${idx + 1}`).trim();
+      const model = String(r.Model_Varian ?? r.Model ?? r.Nama_Produk ?? "").trim();
+      const storage = String(r.Storage ?? r.Kapasitas ?? "-").trim();
+      const promo = parseCleanNumber(r.Harga_SRP_Promo ?? r.Harga_Promo ?? r.SRP, 0);
+      const normal = parseCleanNumber(r.Harga_SRP_Normal ?? r.Harga_Normal ?? promo, promo);
+
+      // Pastikan setiap kombinasi SAP + UPC/EAN memiliki ID unik agar tidak tertimpa
+      const uniqueId = String(
+        r.Device_ID || `${sap}-${upc || storage || idx}`
+      ).trim();
+
+      return {
+        ...r,
+        Device_ID: uniqueId,
+        SAP_Article: sap,
+        Barcode_EAN: upc,
+        LOB: String(r.LOB ?? r.Kategori ?? "").trim(),
+        Model_Varian: model,
+        Storage: storage,
+        Segmen_Target: String(r.Segmen_Target ?? r.Segmen ?? "Base/Entry").trim(),
+        Harga_SRP_Normal: normal,
+        Harga_SRP_Promo: promo > 0 ? promo : normal,
+      };
+    });
+}
+
+export function normalizeAccessoryRows(rows: any[]) {
+  return (rows || [])
+    .filter((r) => r && (r.Nama_Produk || r.Model_Varian || r.SAP_Article))
+    .map((r, idx) => {
+      const upc = String(
+        r.Barcode_EAN ?? r.UPC_EAN ?? r.UPC ?? r.EAN ?? r.Barcode ?? ""
+      ).trim();
+      const sap = String(r.SAP_Article ?? r.SKU_ETP ?? r.SKU ?? `ACC-SKU-${idx + 1}`).trim();
+      const promo = parseCleanNumber(r.Harga_Promo ?? r.SRP ?? r.Harga_Normal, 0);
+      const normal = parseCleanNumber(r.Harga_Normal ?? promo, promo);
+      const uniqueId = String(r.Acc_ID || `${sap}-${upc || idx}`).trim();
+
+      return {
+        ...r,
+        Acc_ID: uniqueId,
+        SAP_Article: sap,
+        Barcode_EAN: upc,
+        Kategori_Acc: String(r.Kategori_Acc ?? r.Kategori ?? "Aksesoris").trim(),
+        Merek: String(r.Merek ?? r.Brand ?? "Apple").trim(),
+        Nama_Produk: String(r.Nama_Produk ?? r.Model_Varian ?? "").trim(),
+        Kompatibilitas: String(r.Kompatibilitas ?? r.Tipe_Device ?? "Universal").trim(),
+        Harga_Normal: normal,
+        Harga_Promo: promo > 0 ? promo : normal,
+        Label_Best_Seller: String(r.Label_Best_Seller ?? r.Badge ?? "").trim(),
+      };
+    });
+}
+
 export function normalizeTradeInRows(rows: any[]) {
   return (rows || [])
     .filter((r) => r && (r.Tipe_Device_Lama || r.Model_Lama || r.Model))
@@ -60,6 +121,8 @@ export function normalizeBnplRows(rows: any[]) {
 export function normalizeMasterBundle(raw: any) {
   return {
     ...raw,
+    devices: normalizeDeviceRows(raw?.devices || []),
+    accessories: normalizeAccessoryRows(raw?.accessories || []),
     tradeInDevices: normalizeTradeInRows(raw?.tradeInDevices || []),
     bankPromos: normalizeBankPromoRows(raw?.bankPromos || []),
     bnplProviders: normalizeBnplRows(raw?.bnplProviders || []),
