@@ -5,11 +5,12 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  Filter,
   Plus,
   ScanBarcode,
   Search,
-  Smartphone,
   Shield,
+  Smartphone,
   X,
 } from "lucide-react";
 import { AccessoryItem, MasterDevice } from "@/types/ascg";
@@ -30,12 +31,27 @@ const formatIDR = (val: number) =>
     maximumFractionDigits: 0,
   }).format(val || 0);
 
-const QUICK_SIMULATIONS = [
-  { label: "iPhone 17 Pro 256GB (195950223301)", code: "195950223301" },
-  { label: "iPhone 16 Base 128GB (195949612305)", code: "195949612305" },
-  { label: "Zagg Crystal Palace (840056190201)", code: "840056190201" },
-  { label: "Mutural MagSafe Matte (6971234500102)", code: "6971234500102" },
-];
+function detectDeviceCategory(d: any): string {
+  const raw = `${d.LOB || ""} ${d.Model_Varian || ""}`.toLowerCase();
+  if (raw.includes("airpods")) return "AirPods";
+  if (raw.includes("ipad")) return "iPad";
+  if (raw.includes("mac")) return "MacBook";
+  if (raw.includes("watch")) return "Apple Watch";
+  return "iPhone";
+}
+
+function detectAccCategory(a: any): string {
+  if (a.Kategori_Acc && String(a.Kategori_Acc).trim() !== "") {
+    return String(a.Kategori_Acc).trim();
+  }
+  const name = `${a.Nama_Produk || ""}`.toLowerCase();
+  if (name.includes("case") || name.includes("casing")) return "Casing";
+  if (name.includes("glass") || name.includes("screen") || name.includes("lens"))
+    return "Screen / Lens Protector";
+  if (name.includes("adapter") || name.includes("charger") || name.includes("cable") || name.includes("magsafe"))
+    return "Charging & Power";
+  return "Aksesoris Lainnya";
+}
 
 export default function BarcodeModal({
   isOpen,
@@ -49,6 +65,12 @@ export default function BarcodeModal({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
+
+  // Fitur Pilihan Bertingkat (Revisi 1 Poin 3)
+  const [productGroup, setProductGroup] = useState<"DEVICE" | "ACC">("DEVICE");
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [selectedBrand, setSelectedBrand] = useState<string>("ALL");
+  const [selectedItemId, setSelectedItemId] = useState<string>("");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -77,13 +99,28 @@ export default function BarcodeModal({
     return () => stopCamera();
   }, [isOpen]);
 
+  // Reset filter bertingkat saat ganti Device / Acc
+  useEffect(() => {
+    setSelectedCategory("ALL");
+    setSelectedBrand("ALL");
+    setSelectedItemId("");
+  }, [productGroup]);
+
+  useEffect(() => {
+    setSelectedBrand("ALL");
+    setSelectedItemId("");
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    setSelectedItemId("");
+  }, [selectedBrand]);
+
   const startCameraScanner = async () => {
     setCameraError(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Browser tidak mendukung akses kamera. Gunakan scanner Bluetooth atau ketik manual.");
+      setCameraError("Browser tidak mendukung kamera. Gunakan scanner Bluetooth atau fitur pilihan di bawah.");
       return;
     }
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
@@ -91,7 +128,6 @@ export default function BarcodeModal({
       });
       streamRef.current = stream;
       setCameraActive(true);
-
       setTimeout(() => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -99,71 +135,108 @@ export default function BarcodeModal({
         }
       }, 100);
 
-      // Gunakan Native BarcodeDetector jika tersedia di browser (Chrome/Edge Android & Desktop)
       const DetectorClass = (window as any).BarcodeDetector;
       if (DetectorClass) {
         const detector = new DetectorClass({
           formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
         });
-
         scanTimerRef.current = window.setInterval(async () => {
           if (!videoRef.current || videoRef.current.readyState < 2) return;
           try {
             const barcodes = await detector.detect(videoRef.current);
             if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-              const detectedCode = String(barcodes[0].rawValue).trim();
-              setQuery(detectedCode);
+              setQuery(String(barcodes[0].rawValue).trim());
               stopCamera();
             }
           } catch {
-            // Abaikan frame yang belum fokus
+            // Abaikan frame blur
           }
         }, 350);
       } else {
         setCameraError(
-          "Kamera aktif, namun auto-scan barcode tidak didukung browser ini (misal Safari iOS). Silakan arahkan barcode untuk referensi atau gunakan Chrome/Scanner Bluetooth."
+          "Kamera aktif sebagai viewfinder. Auto-scan barcode mendukung Chrome/Edge; pada Safari silakan gunakan scanner Bluetooth atau pilihan produk di bawah."
         );
       }
     } catch {
-      setCameraError("Izin kamera ditolak atau kamera tidak ditemukan pada perangkat.");
+      setCameraError("Izin kamera ditolak atau kamera tidak tersedia.");
       stopCamera();
     }
   };
 
+  // Opsi Kategori Device / Kategori Acc
+  const categoryOptions = useMemo(() => {
+    if (productGroup === "DEVICE") {
+      return Array.from(new Set(devices.map((d) => detectDeviceCategory(d))));
+    }
+    return Array.from(new Set(accessories.map((a) => detectAccCategory(a))));
+  }, [productGroup, devices, accessories]);
+
+  // Opsi Merek berdasarkan Kategori terpilih
+  const brandOptions = useMemo(() => {
+    if (productGroup === "DEVICE") {
+      return ["Apple"];
+    }
+    const filtered = accessories.filter(
+      (a) => selectedCategory === "ALL" || detectAccCategory(a) === selectedCategory
+    );
+    return Array.from(
+      new Set(filtered.map((a) => String(a.Merek || "Apple").trim()).filter(Boolean))
+    );
+  }, [productGroup, accessories, selectedCategory]);
+
+  // Opsi Tipe Device / Tipe Acc sesuai pilihan bertingkat
+  const filteredDropdownItems = useMemo(() => {
+    if (productGroup === "DEVICE") {
+      return devices.filter(
+        (d) => selectedCategory === "ALL" || detectDeviceCategory(d) === selectedCategory
+      );
+    }
+    return accessories.filter((a) => {
+      const catOk =
+        selectedCategory === "ALL" || detectAccCategory(a) === selectedCategory;
+      const brandOk =
+        selectedBrand === "ALL" ||
+        String(a.Merek || "Apple").trim() === selectedBrand;
+      return catOk && brandOk;
+    });
+  }, [productGroup, devices, accessories, selectedCategory, selectedBrand]);
+
+  const selectedDropdownObject = useMemo(() => {
+    if (!selectedItemId) return filteredDropdownItems[0] || null;
+    if (productGroup === "DEVICE") {
+      return (
+        filteredDropdownItems.find((d: any) => d.Device_ID === selectedItemId) ||
+        filteredDropdownItems[0] ||
+        null
+      );
+    }
+    return (
+      filteredDropdownItems.find((a: any) => a.Acc_ID === selectedItemId) ||
+      filteredDropdownItems[0] ||
+      null
+    );
+  }, [selectedItemId, filteredDropdownItems, productGroup]);
+
+  // Hasil Pencarian Teks / Barcode EAN / UPC
   const matchedResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return { matchedDevices: [], matchedAcc: [] };
 
-    const matchedDevices = devices.filter((d: any) => {
-      const fields = [
-        d.Barcode_EAN,
-        d.EAN,
-        d.SAP_Article,
-        d.Device_ID,
-        d.Model_Varian,
-      ]
+    const matchedDevices = devices.filter((d: any) =>
+      [d.Barcode_EAN, d.UPC_EAN, d.EAN, d.SAP_Article, d.Device_ID, d.Model_Varian]
         .filter(Boolean)
-        .map((v) => String(v).toLowerCase());
-      return fields.some((f) => f.includes(q));
-    });
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
 
-    const matchedAcc = accessories.filter((a: any) => {
-      const fields = [
-        a.Barcode_EAN,
-        a.EAN,
-        a.SAP_Article,
-        a.Acc_ID,
-        a.Nama_Produk,
-        a.Merek,
-      ]
+    const matchedAcc = accessories.filter((a: any) =>
+      [a.Barcode_EAN, a.UPC_EAN, a.EAN, a.SAP_Article, a.Acc_ID, a.Nama_Produk, a.Merek]
         .filter(Boolean)
-        .map((v) => String(v).toLowerCase());
-      return fields.some((f) => f.includes(q));
-    });
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
 
     return {
-      matchedDevices: matchedDevices.slice(0, 5),
-      matchedAcc: matchedAcc.slice(0, 5),
+      matchedDevices: matchedDevices.slice(0, 8),
+      matchedAcc: matchedAcc.slice(0, 8),
     };
   }, [query, devices, accessories]);
 
@@ -179,7 +252,7 @@ export default function BarcodeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-      <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="bg-slate-950 text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -191,7 +264,7 @@ export default function BarcodeModal({
                 Scan Barcode EAN / UPC / Kode SKU
               </h3>
               <p className="text-[11px] text-slate-400">
-                Pindai dengan kamera HP/iPad, scanner Bluetooth, atau ketik kode
+                Pindai kamera, scanner Bluetooth, atau pilih produk bertingkat
               </p>
             </div>
           </div>
@@ -208,23 +281,14 @@ export default function BarcodeModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-          {/* Camera Viewfinder */}
+        <div className="p-5 space-y-4 max-h-[84vh] overflow-y-auto">
           {cameraActive && (
             <div className="relative rounded-xl overflow-hidden bg-black aspect-video border-2 border-blue-500">
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
+              <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="w-64 h-28 border-2 border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center">
                   <div className="w-full h-0.5 bg-red-500 animate-pulse" />
                 </div>
-              </div>
-              <div className="absolute bottom-2.5 inset-x-0 text-center text-[11px] font-semibold text-white drop-shadow">
-                Arahkan barcode kotak Apple / aksesoris ke dalam kotak hijau
               </div>
             </div>
           )}
@@ -235,7 +299,7 @@ export default function BarcodeModal({
             </div>
           )}
 
-          {/* Input + Camera Toggle Button */}
+          {/* Input Scan + Tombol Kamera */}
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -244,7 +308,7 @@ export default function BarcodeModal({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Scan atau ketik Barcode EAN / Device ID / Acc ID..."
+                placeholder="Scan atau ketik Barcode EAN / UPC / SAP Article..."
                 className="w-full pl-10 pr-3 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
               />
             </div>
@@ -279,31 +343,28 @@ export default function BarcodeModal({
             </div>
           )}
 
-          {/* Search / Scan Results */}
+          {/* Hasil Pencarian Barcode/Teks */}
           {query.trim() !== "" && (
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Hasil Pencarian ({totalFound})
+                Hasil Scan / Pencarian ({totalFound})
               </div>
-
               {totalFound === 0 ? (
-                <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                  Kode <strong>{query}</strong> tidak ditemukan di Master Data saat ini.
+                <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
+                  Kode <strong>{query}</strong> tidak ditemukan.
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {matchedResults.matchedDevices.map((d) => (
+                  {matchedResults.matchedDevices.map((d: any) => (
                     <div
                       key={d.Device_ID}
                       className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
                           <Smartphone className="w-3 h-3" />
-                          <span>{d.SAP_Article}</span>
-                          {(d as any).Barcode_EAN && (
-                            <span>• EAN: {(d as any).Barcode_EAN}</span>
-                          )}
+                          <span>SKU: {d.SAP_Article}</span>
+                          {d.Barcode_EAN && <span>• UPC/EAN: {d.Barcode_EAN}</span>}
                         </div>
                         <div className="text-xs font-bold truncate mt-0.5">
                           {d.Model_Varian} ({d.Storage})
@@ -325,18 +386,16 @@ export default function BarcodeModal({
                     </div>
                   ))}
 
-                  {matchedResults.matchedAcc.map((a) => (
+                  {matchedResults.matchedAcc.map((a: any) => (
                     <div
                       key={a.Acc_ID}
                       className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
                           <Shield className="w-3 h-3" />
-                          <span>{a.SAP_Article}</span>
-                          {(a as any).Barcode_EAN && (
-                            <span>• EAN: {(a as any).Barcode_EAN}</span>
-                          )}
+                          <span>SKU: {a.SAP_Article}</span>
+                          {a.Barcode_EAN && <span>• UPC/EAN: {a.Barcode_EAN}</span>}
                         </div>
                         <div className="text-xs font-bold truncate mt-0.5">
                           {a.Merek} - {a.Nama_Produk}
@@ -362,23 +421,149 @@ export default function BarcodeModal({
             </div>
           )}
 
-          {/* Quick Simulations */}
-          <div className="space-y-2 pt-1">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Simulasi Cepat Scan Kotak Produk:
+          {/* FITUR PILIHAN BERTINGKAT (PENGGANTI SIMULASI CEPAT SCAN KOTAK PRODUK) */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              <Filter className="w-3.5 h-3.5" />
+              <span>Pilihan Produk Bertingkat (Device &amp; Acc)</span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_SIMULATIONS.map((sim) => (
-                <button
-                  key={sim.code}
-                  type="button"
-                  onClick={() => setQuery(sim.code)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-blue-500/15 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700 transition"
+
+            {/* 1. Kategori Produk: Device / Acc */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setProductGroup("DEVICE")}
+                className={`py-2 rounded-xl text-xs font-bold border transition ${
+                  productGroup === "DEVICE"
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                Device ({devices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setProductGroup("ACC")}
+                className={`py-2 rounded-xl text-xs font-bold border transition ${
+                  productGroup === "ACC"
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                Acc ({accessories.length})
+              </button>
+            </div>
+
+            {/* 2. Kategori Device / Kategori Acc & 3. Merek */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  {productGroup === "DEVICE" ? "2. Kategori Device" : "2. Kategori Acc"}
+                </label>
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
                 >
-                  {sim.label}
-                </button>
-              ))}
+                  <option value="ALL">Semua Kategori</option>
+                  {categoryOptions.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  3. Merek
+                </label>
+                <select
+                  value={selectedBrand}
+                  onChange={(e) => setSelectedBrand(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Merek</option>
+                  {brandOptions.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+
+            {/* 4. Tipe Device / Tipe Acc */}
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {productGroup === "DEVICE"
+                  ? `4. Tipe Device (${filteredDropdownItems.length} Varian)`
+                  : `4. Tipe Acc (${filteredDropdownItems.length} Varian)`}
+              </label>
+              <select
+                value={selectedItemId}
+                onChange={(e) => setSelectedItemId(e.target.value)}
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+              >
+                {productGroup === "DEVICE"
+                  ? filteredDropdownItems.map((d: any) => (
+                      <option key={d.Device_ID} value={d.Device_ID}>
+                        {d.Model_Varian} ({d.Storage}){" "}
+                        {d.Barcode_EAN ? `— UPC: ${d.Barcode_EAN}` : `— SKU: ${d.SAP_Article}`}
+                      </option>
+                    ))
+                  : filteredDropdownItems.map((a: any) => (
+                      <option key={a.Acc_ID} value={a.Acc_ID}>
+                        {a.Merek} — {a.Nama_Produk}{" "}
+                        {a.Barcode_EAN ? `(UPC: ${a.Barcode_EAN})` : `(SKU: ${a.SAP_Article})`}
+                      </option>
+                    ))}
+              </select>
+            </div>
+
+            {/* Preview Kartu Produk Terpilih + Tombol Masuk Cart */}
+            {selectedDropdownObject && (
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-500/30 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono text-slate-400">
+                    SKU: {selectedDropdownObject.SAP_Article}
+                    {(selectedDropdownObject as any).Barcode_EAN
+                      ? ` • UPC/EAN: ${(selectedDropdownObject as any).Barcode_EAN}`
+                      : ""}
+                  </div>
+                  <div className="text-xs font-bold truncate mt-0.5">
+                    {productGroup === "DEVICE"
+                      ? `${(selectedDropdownObject as any).Model_Varian} (${(selectedDropdownObject as any).Storage})`
+                      : `${(selectedDropdownObject as any).Merek} - ${(selectedDropdownObject as any).Nama_Produk}`}
+                  </div>
+                  <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400">
+                    {formatIDR(
+                      productGroup === "DEVICE"
+                        ? (selectedDropdownObject as any).Harga_SRP_Promo
+                        : (selectedDropdownObject as any).Harga_Promo
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (productGroup === "DEVICE") {
+                      onAddDeviceToCart(selectedDropdownObject as MasterDevice);
+                      handleFeedback(
+                        `${(selectedDropdownObject as any).Model_Varian} (${(selectedDropdownObject as any).Storage})`
+                      );
+                    } else {
+                      onAddAccToCart(selectedDropdownObject as AccessoryItem);
+                      handleFeedback((selectedDropdownObject as any).Nama_Produk);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Tambah
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
