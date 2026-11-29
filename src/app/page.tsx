@@ -44,6 +44,7 @@ import {
   normalizeMasterBundle,
   normalizeTradeInRows,
 } from "@/lib/dataNormalizer";
+import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 
 type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 
@@ -59,7 +60,9 @@ export default function DigiChoiceHomePage() {
   const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
   const [accessories, setAccessories] =
     useState<AccessoryItem[]>(SEED_ACCESSORIES);
-  const [qoalaTiers, setQoalaTiers] = useState<QoalaTier[]>(SEED_QOALA_TIERS);
+  const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(
+    SEED_QOALA_TIERS as LiveQoalaTier[]
+  );
   const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
   const [bnplProviders, setBnplProviders] =
     useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
@@ -102,7 +105,7 @@ export default function DigiChoiceHomePage() {
         if (Array.isArray(parsed.accessories) && parsed.accessories.length)
           setAccessories(parsed.accessories);
         if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length)
-          setQoalaTiers(parsed.qoalaTiers);
+          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
         if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length)
           setBankPromos(parsed.bankPromos);
         if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length)
@@ -118,10 +121,23 @@ export default function DigiChoiceHomePage() {
     }
   }, []);
 
+  // Sinkronisasi otomatis harga Qoala dari tab "3 Proteksi Qoala" Google Sheets
+  useEffect(() => {
+    let active = true;
+    fetchLiveQoalaTiers().then((liveTiers) => {
+      if (active && Array.isArray(liveTiers) && liveTiers.length > 0) {
+        setQoalaTiers(liveTiers);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const persistMaster = (next: {
     devices?: MasterDevice[];
     accessories?: AccessoryItem[];
-    qoalaTiers?: QoalaTier[];
+    qoalaTiers?: LiveQoalaTier[];
     bankPromos?: BankPromo[];
     bnplProviders?: BnplProvider[];
     tradeInDevices?: TradeInDevice[];
@@ -180,7 +196,7 @@ export default function DigiChoiceHomePage() {
     });
   };
 
- const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 24) => {
+  const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 24) => {
     const sku = duration === 12 ? tier.SKU_12_Bln : tier.SKU_24_Bln;
     const price = duration === 12 ? tier.Premi_12_Bln : tier.Premi_24_Bln;
     upsertCartItem({
@@ -222,7 +238,7 @@ export default function DigiChoiceHomePage() {
   const handleResetAllToDefault = () => {
     setDevices(SEED_MASTER_DEVICES);
     setAccessories(SEED_ACCESSORIES);
-    setQoalaTiers(SEED_QOALA_TIERS);
+    setQoalaTiers(SEED_QOALA_TIERS as LiveQoalaTier[]);
     setBankPromos(SEED_BANK_PROMOS);
     setBnplProviders(SEED_BNPL_PROVIDERS);
     setTradeInDevices(SEED_TRADEIN_DEVICES);
@@ -231,6 +247,9 @@ export default function DigiChoiceHomePage() {
     } catch {
       // Ignore
     }
+    fetchLiveQoalaTiers().then((liveTiers) => {
+      if (liveTiers.length > 0) setQoalaTiers(liveTiers);
+    });
   };
 
   const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
@@ -389,6 +408,7 @@ export default function DigiChoiceHomePage() {
               SRP: d.Harga_SRP_Promo,
               Promo: d.Harga_SRP_Promo,
             }))}
+            qoalaTiers={qoalaTiers}
             onAddToCart={(item) =>
               upsertCartItem({
                 id: `${item.sku}-${Date.now()}`,
@@ -458,20 +478,37 @@ export default function DigiChoiceHomePage() {
               SRP: a.Harga_Promo,
               Badge: a.Label_Best_Seller,
             }))}
-            customQoala={qoalaTiers.flatMap((q) => [
-              {
-                SKU_ETP: q.SKU_12_Bln,
-                Durasi: "12 Bulan",
-                Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
-                Premi: q.Premi_12_Bln,
-              },
-              {
+            customQoala={qoalaTiers.flatMap((q) => {
+              const items = [
+                {
+                  SKU_ETP: q.SKU_12_Bln,
+                  Durasi: "12 Bulan",
+                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
+                  SRP: q.SRP_12_Bln ?? Math.round(q.Premi_12_Bln * 1.25),
+                  Premi: q.Premi_12_Bln,
+                },
+              ];
+
+              if (q.Premi_18_Bln && q.Premi_18_Bln > 0) {
+                items.push({
+                  SKU_ETP: q.SKU_18_Bln || `${q.Kode_Tier}-18M`,
+                  Durasi: "18 Bulan",
+                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
+                  SRP: q.SRP_18_Bln ?? Math.round(q.Premi_18_Bln * 1.25),
+                  Premi: q.Premi_18_Bln,
+                });
+              }
+
+              items.push({
                 SKU_ETP: q.SKU_24_Bln,
                 Durasi: "24 Bulan",
                 Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
+                SRP: q.SRP_24_Bln ?? Math.round(q.Premi_24_Bln * 1.25),
                 Premi: q.Premi_24_Bln,
-              },
-            ])}
+              });
+
+              return items;
+            })}
             onAddToCart={(item) =>
               handleAddManualItem(item.name, item.sku, item.price)
             }
@@ -529,8 +566,14 @@ export default function DigiChoiceHomePage() {
           persistMaster({ tradeInDevices: normalized });
         }}
         onApplyQoala={(updated) => {
-          setQoalaTiers(updated);
-          persistMaster({ qoalaTiers: updated });
+          const enriched = updated.map((q: any) => ({
+            ...q,
+            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
+            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
+            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
+          }));
+          setQoalaTiers(enriched);
+          persistMaster({ qoalaTiers: enriched });
         }}
         onResetAllToDefault={handleResetAllToDefault}
       />
