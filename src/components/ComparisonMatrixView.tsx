@@ -517,6 +517,7 @@ export default function ComparisonMatrixView({
     recommendedBundle.qoala24Item.price;
 
   const triggerFeedback = (msg: string) => {
+ const triggerFeedback = (msg: string) => {
     setAddedMsg(msg);
     setTimeout(() => setAddedMsg(null), 2000);
   };
