@@ -393,8 +393,11 @@ export interface MasterCatalog {
   qoala: NormalizedPricelistItem[];
   qoalaSource: "sheet" | "fallback";
   issues: ParseIssue[];
-  sheetReport: { sheet: string; mappedTo: CatalogKey | null; rows: number; parsed: number }[];
+  sheetReport: { sheet: string; mappedTo: CatalogKey | null; rows: number; parsed: number; headers: string[] }[];
 }
+
+/** Penugasan manual sheet → kategori dari tab Audit ("ignore" = abaikan sheet). */
+export type SheetOverrides = Record<string, CatalogKey | "ignore">;
 
 /** Jumlah baris Qoala yang diharapkan (8 tier × 3 tenor). Ubah bila struktur pricelist Qoala berbeda. */
 export const EXPECTED_QOALA_ROWS = 24;
@@ -427,21 +430,31 @@ function mergeUnique(
   return Array.from(seen.values());
 }
 
-export function buildMasterCatalog(sheetData: SheetData): MasterCatalog {
+export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrides = {}): MasterCatalog {
   const issues: ParseIssue[] = [];
+  if (!Object.keys(sheetData ?? {}).length) {
+    issues.push({
+      level: "error",
+      sheet: "-",
+      message: "Komponen tidak menerima satu sheet pun (sheetData kosong). Upload file master atau letakkan di public/data/master-pricelist.xlsx.",
+    });
+  }
   const bucket: Record<CatalogKey, NormalizedPricelistItem[]> = { devices: [], legacy: [], accessories: [], qoala: [] };
   const sheetReport: MasterCatalog["sheetReport"] = [];
 
   for (const [sheet, rows] of Object.entries(sheetData ?? {})) {
-    const key = mapSheetName(sheet);
+    const ov = overrides[sheet];
+    const key = ov === "ignore" ? null : ov ?? mapSheetName(sheet);
     const count = rows?.length ?? 0;
+    const headers = count ? Object.keys(rows![0]).slice(0, 14) : [];
     if (!key) {
-      sheetReport.push({ sheet, mappedTo: null, rows: count, parsed: 0 });
+      sheetReport.push({ sheet, mappedTo: null, rows: count, parsed: 0, headers });
+      if (!ov) issues.push({ level: "warn", sheet, message: "Nama sheet tidak dikenali — pilih kategorinya manual di tab Audit." });
       continue;
     }
     if (!count) {
       issues.push({ level: "warn", sheet, message: "Sheet kosong." });
-      sheetReport.push({ sheet, mappedTo: key, rows: 0, parsed: 0 });
+      sheetReport.push({ sheet, mappedTo: key, rows: 0, parsed: 0, headers });
       continue;
     }
     const parsed =
@@ -450,7 +463,7 @@ export function buildMasterCatalog(sheetData: SheetData): MasterCatalog {
       : key === "accessories" ? parseAccessoryRows(rows!, issues, sheet)
       : parseQoalaRows(rows!, issues, sheet);
     bucket[key].push(...parsed);
-    sheetReport.push({ sheet, mappedTo: key, rows: count, parsed: parsed.length });
+    sheetReport.push({ sheet, mappedTo: key, rows: count, parsed: parsed.length, headers });
     if (count > 10 && parsed.length < count * 0.5) {
       issues.push({ level: "warn", sheet, message: `Hanya ${parsed.length} dari ${count} baris terbaca. Cek nama kolom & format harga.` });
     }
