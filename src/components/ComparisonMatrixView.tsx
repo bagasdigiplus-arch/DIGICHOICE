@@ -517,7 +517,7 @@ export default function ComparisonMatrixView({
     recommendedBundle.qoala24Item.price;
 
   const triggerFeedback = (msg: string) => {
- const triggerFeedback = (msg: string) => {
+const triggerFeedback = (msg: string) => {
     setAddedMsg(msg);
     setTimeout(() => setAddedMsg(null), 2000);
   };
@@ -580,3 +580,347 @@ export default function ComparisonMatrixView({
         {/* Kanan: Rekomendasi Upgrade / Model B (Dropdown TANPA storage & harga) */}
         <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-500">
+              Rekomendasi Upgrade / Model B
+            </span>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+              {isProSegment ? "Pro/Flagship" : "Base/Entry"}
+            </span>
+          </div>
+
+          <select
+            value={selectedTargetModel}
+            onChange={(e) => setSelectedTargetModel(e.target.value)}
+            className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 focus:border-blue-500 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-white"
+          >
+            {uniqueTargetModelNames.map((modelName) => (
+              <option key={modelName} value={modelName}>
+                {modelName}
+              </option>
+            ))}
+          </select>
+
+          {activeTarget && (
+            <div className="space-y-2 pt-1">
+              {variantsOfSelectedModel.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {variantsOfSelectedModel.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setSelectedVariantId(v.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        v.id === activeTarget.id
+                          ? "bg-blue-600 text-white border-blue-600"
+                          : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      {v.Storage}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-mono text-slate-400">
+                  SKU: {activeTarget.SKU}
+                  {activeTarget.Barcode_EAN ? ` • UPC: ${activeTarget.Barcode_EAN}` : ""}
+                </span>
+                <span className="text-base font-extrabold text-blue-600 dark:text-blue-400">
+                  {formatIDR(activeTarget.Promo || activeTarget.SRP)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 3. WHAT YOU GAIN IF YOU UPGRADE (TAMPILAN ASLI 3 KARTU BESAR) */}
+      {activeTarget && (
+        <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-500 shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                What You Gain If You Upgrade ke {activeTarget.Model}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Poin nilai tambah utama untuk disampaikan saat konsultasi customer
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {gainCards.map((card) => (
+              <div
+                key={card.badge}
+                className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2"
+              >
+                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                  {card.badge}
+                </span>
+                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {card.title}
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {card.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 4. KOMPARASI SPESIFIKASI TEKNIS (TABEL BERDAMPINGAN ASLI) */}
+      {activeTarget && activeLegacy && targetSpecs && (
+        <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+            <Table2 className="w-4 h-4 text-blue-500" />
+            <h3 className="text-sm font-extrabold uppercase tracking-wider">
+              Komparasi Spesifikasi Teknis
+            </h3>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] uppercase tracking-wider">
+                  <th className="py-3 px-4 font-bold text-slate-500 w-1/4">
+                    Aspek Teknis
+                  </th>
+                  <th className="py-3 px-4 font-extrabold text-slate-700 dark:text-slate-300 w-[37.5%]">
+                    {activeLegacy.name} (Saat Ini)
+                  </th>
+                  <th className="py-3 px-4 font-extrabold text-blue-600 dark:text-blue-400 w-[37.5%]">
+                    {activeTarget.Model}{" "}
+                    {activeTarget.Storage && activeTarget.Storage !== "-"
+                      ? `(${activeTarget.Storage})`
+                      : ""}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Chipset / Prosesor
+                  </td>
+                  <td className="py-3 px-4 font-medium">{activeLegacy.chip}</td>
+                  <td className="py-3 px-4 font-bold text-blue-600 dark:text-blue-400">
+                    {targetSpecs.chip}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Layar / Desain
+                  </td>
+                  <td className="py-3 px-4 font-medium">{activeLegacy.display}</td>
+                  <td className="py-3 px-4 font-bold">{targetSpecs.display}</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Kamera / Fitur Audio
+                  </td>
+                  <td className="py-3 px-4 font-medium">
+                    {activeLegacy.cameraOrAudio}
+                  </td>
+                  <td className="py-3 px-4 font-bold">
+                    {targetSpecs.cameraOrAudio}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Daya Tahan Baterai
+                  </td>
+                  <td className="py-3 px-4 font-medium">{activeLegacy.battery}</td>
+                  <td className="py-3 px-4 font-bold">{targetSpecs.battery}</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Konektivitas / Port
+                  </td>
+                  <td className="py-3 px-4 font-medium">{activeLegacy.port}</td>
+                  <td className="py-3 px-4 font-bold text-emerald-600 dark:text-emerald-400">
+                    {targetSpecs.port}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-slate-500">
+                    Harga Resmi Digimap
+                  </td>
+                  <td className="py-3 px-4 text-slate-400 italic">
+                    Perangkat Lama (Cek Trade-In Laku6)
+                  </td>
+                  <td className="py-3 px-4 font-extrabold text-emerald-600 dark:text-emerald-400">
+                    {formatIDR(activeTarget.Promo || activeTarget.SRP)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 5. SMART ATTACH-RATE ENGINE (SELALU TAWARKAN QOALA 24 BULAN DULU) */}
+      {activeTarget && (
+        <div className="bg-slate-900 text-white border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-lg space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
+            <div>
+              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  SMART ATTACH-RATE ENGINE • {recommendedBundle.segmenLabel}
+                </span>
+              </div>
+              <h3 className="text-base sm:text-lg font-extrabold mt-1">
+                Rekomendasi Essential Bundle untuk {activeTarget.Model}
+              </h3>
+              <p className="text-xs text-slate-400">
+                Prioritas proteksi <strong>Qoala 24 Bulan</strong> untuk perlindungan
+                maksimal 2 tahun &amp; peningkatan value transaksi.
+              </p>
+            </div>
+            <div className="text-left sm:text-right">
+              <div className="text-[11px] text-slate-400">
+                Estimasi Paket Aksesoris &amp; Qoala 24 Bln
+              </div>
+              <div className="text-xl font-black text-emerald-400">
+                {formatIDR(bundleTotal)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                  PROTEKSI FISIK
+                </span>
+                <div className="text-xs font-bold mt-1.5">
+                  {recommendedBundle.caseItem.name}
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                  SKU: {recommendedBundle.caseItem.sku}
+                </div>
+              </div>
+              <div className="text-sm font-extrabold text-white">
+                {formatIDR(recommendedBundle.caseItem.price)}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-500/20 text-blue-300">
+                  ESSENTIAL ADD-ON
+                </span>
+                <div className="text-xs font-bold mt-1.5">
+                  {recommendedBundle.extraItem.name}
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                  SKU: {recommendedBundle.extraItem.sku}
+                </div>
+              </div>
+              <div className="text-sm font-extrabold text-white">
+                {formatIDR(recommendedBundle.extraItem.price)}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-500 text-slate-950">
+                  QOALA 24 BLN (PRIORITAS UTAMA)
+                </span>
+                <div className="text-xs font-bold mt-1.5 text-emerald-200">
+                  {recommendedBundle.qoala24Item.name}
+                </div>
+                <div className="text-[10px] font-mono text-emerald-300/80 mt-0.5">
+                  SKU: {recommendedBundle.qoala24Item.sku}
+                </div>
+              </div>
+              <div className="text-sm font-extrabold text-emerald-400">
+                {formatIDR(recommendedBundle.qoala24Item.price)}
+              </div>
+            </div>
+          </div>
+
+          {addedMsg && (
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{addedMsg}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+            <span className="text-xs text-slate-400 flex items-center gap-1.5">
+              <Cpu className="w-4 h-4 text-blue-400" />
+              Langsung masukkan ke Simulasi Pembayaran &amp; Kasir ETP:
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onAddToCart({
+                    sku: activeTarget.SKU,
+                    name: `${activeTarget.Model}${
+                      activeTarget.Storage && activeTarget.Storage !== "-"
+                        ? ` (${activeTarget.Storage})`
+                        : ""
+                    }`,
+                    category: "Device",
+                    price: activeTarget.Promo || activeTarget.SRP,
+                  });
+                  triggerFeedback(`${activeTarget.Model} ditambahkan ke keranjang!`);
+                }}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition"
+              >
+                + Unit Saja
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAddToCart({
+                    sku: activeTarget.SKU,
+                    name: `${activeTarget.Model}${
+                      activeTarget.Storage && activeTarget.Storage !== "-"
+                        ? ` (${activeTarget.Storage})`
+                        : ""
+                    }`,
+                    category: "Device",
+                    price: activeTarget.Promo || activeTarget.SRP,
+                  });
+                  onAddToCart({
+                    sku: recommendedBundle.caseItem.sku,
+                    name: recommendedBundle.caseItem.name,
+                    category: "Bundle Accessory",
+                    price: recommendedBundle.caseItem.price,
+                  });
+                  onAddToCart({
+                    sku: recommendedBundle.extraItem.sku,
+                    name: recommendedBundle.extraItem.name,
+                    category: "Bundle Accessory",
+                    price: recommendedBundle.extraItem.price,
+                  });
+                  onAddToCart({
+                    sku: recommendedBundle.qoala24Item.sku,
+                    name: recommendedBundle.qoala24Item.name,
+                    category: "Qoala 24 Bulan",
+                    price: recommendedBundle.qoala24Item.price,
+                  });
+                  triggerFeedback(
+                    `${activeTarget.Model} + Essential Bundle & Qoala 24 Bulan masuk ke Kasir ETP!`
+                  );
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>+ Unit &amp; Bundle Qoala 24 Bln</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
