@@ -496,7 +496,6 @@ export default function DigiChoiceHomePage() {
         )}
 
         {activeTab === "PRICELIST" && (
-          {activeTab === "PRICELIST" && (
           <MasterPricelistView
             customDevices={devices.map((d) => ({
               SKU: d.SAP_Article,
