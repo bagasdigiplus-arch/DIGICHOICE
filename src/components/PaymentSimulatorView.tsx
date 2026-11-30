@@ -2,470 +2,406 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  AccessoryArticle,
-  DeviceArticle,
-  LobCategory,
-  PromoPaymentScheme,
-  QoalaProtectionTier,
-  TradeInReference,
+  Calculator,
+  CreditCard,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  CartItem,
+  MasterAccessory,
+  MasterDevice,
+  PromoPayment,
+  QoalaTier,
+  TradeInItem,
 } from '@/types/ascg';
-import { getQoalaTierByPrice } from '@/utils/csvParser';
+import { formatRupiah } from '@/utils/csvParser';
 
-interface Props {
-  devices: DeviceArticle[];
-  accessories: AccessoryArticle[];
-  qoalaTiers: QoalaProtectionTier[];
-  promoPayments: PromoPaymentScheme[];
-  tradeInList: TradeInReference[];
-}
-
-interface CartItem {
-  sku: string;
-  nama: string;
-  kategori: string;
-  harga: number;
-  qty: number;
-  isDevice: boolean;
+interface PaymentSimulatorViewProps {
+  devices: MasterDevice[];
+  accessories: MasterAccessory[];
+  qoalaTiers: QoalaTier[];
+  promoPayments: PromoPayment[];
+  tradeInList: TradeInItem[];
+  cart: CartItem[];
+  onAddToCart: (item: Omit<CartItem, 'qty'>) => void;
+  darkMode: boolean;
 }
 
 export default function PaymentSimulatorView({
   devices,
-  accessories,
   qoalaTiers,
   promoPayments,
   tradeInList,
-}: Props) {
-  // Cascade Selector States (Revisi 1: Kategori Produk -> Kategori Device/Acc -> Tipe -> Merk/Varian)
-  const [productGroup, setProductGroup] = useState<'Device' | 'Accessories'>('Device');
-  const [selectedSubCategory, setSelectedSubCategory] = useState<string>('iPhone');
-  const [selectedType, setSelectedType] = useState<string>('');
-  const [selectedSku, setSelectedSku] = useState<string>('');
+  cart,
+  onAddToCart,
+  darkMode,
+}: PaymentSimulatorViewProps) {
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(devices[0]?.deviceId || '');
+  const [selectedTradeInId, setSelectedTradeInId] = useState<string>('NONE');
+  const [tradeInGrade, setTradeInGrade] = useState<'A' | 'B'>('A');
+  const [selectedPromoId, setSelectedPromoId] = useState<string>(
+    promoPayments[0]?.promoId || ''
+  );
+  const [selectedTenor, setSelectedTenor] = useState<number>(12);
+  const [useCartMode, setUseCartMode] = useState<boolean>(cart.length > 0);
+  const [addQoala24M, setAddQoala24M] = useState<boolean>(true);
 
-  // Keranjang Mini-ETP
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const selectedDevice = useMemo(
+    () => devices.find((d) => d.deviceId === selectedDeviceId) || devices[0],
+    [devices, selectedDeviceId]
+  );
 
-  // Proteksi Qoala (Default wajib 24 bulan sesuai Revisi 1)
-  const [qoalaTenor, setQoalaTenor] = useState<24 | 18 | 12 | 0>(24);
-
-  // Trade-In & Cicilan
-  const [selectedTradeInModel, setSelectedTradeInModel] = useState<string>('');
-  const [selectedTenorCicilan, setSelectedTenorCicilan] = useState<number>(12);
-
-  // Opsi Level 2: Kategori Device / Kategori Acc
-  const subCategoryOptions = useMemo(() => {
-    if (productGroup === 'Device') {
-      return ['iPhone', 'iPad', 'MacBook', 'Apple Watch', 'AirPods'] as LobCategory[];
-    }
-    const set = new Set(accessories.map((a) => a.kategori).filter(Boolean));
-    return Array.from(set).sort();
-  }, [productGroup, accessories]);
-
-  // Opsi Level 3: Tipe Device / Tipe Acc
-  const typeOptions = useMemo(() => {
-    if (productGroup === 'Device') {
-      const list = devices.filter(
-        (d) => d.lob === selectedSubCategory && d.statusSku !== 'EOL' && d.hargaAktif > 0
-      );
-      return Array.from(new Set(list.map((d) => d.modelSeries))).sort();
-    } else {
-      const list = accessories.filter(
-        (a) => a.kategori === selectedSubCategory && a.statusSku !== 'EOL' && a.hargaAktif > 0
-      );
-      return Array.from(new Set(list.map((a) => a.kompatibilitas))).sort();
-    }
-  }, [productGroup, selectedSubCategory, devices, accessories]);
-
-  const activeType =
-    selectedType && typeOptions.includes(selectedType) ? selectedType : typeOptions[0] || '';
-
-  // Opsi Level 4: Merk / Varian SKU Spesifik
-  const variantOptions = useMemo(() => {
-    if (productGroup === 'Device') {
-      return devices.filter(
-        (d) =>
-          d.lob === selectedSubCategory &&
-          d.modelSeries === activeType &&
-          d.statusSku !== 'EOL' &&
-          d.hargaAktif > 0
-      );
-    }
-    return accessories.filter(
-      (a) =>
-        a.kategori === selectedSubCategory &&
-        a.kompatibilitas === activeType &&
-        a.statusSku !== 'EOL' &&
-        a.hargaAktif > 0
+  const matchedQoala = useMemo(() => {
+    const basePrice = selectedDevice?.hargaNet || 15000000;
+    return (
+      qoalaTiers.find(
+        (q) => basePrice >= q.minHargaDevice && basePrice <= q.maxHargaDevice
+      ) || qoalaTiers[0]
     );
-  }, [productGroup, selectedSubCategory, activeType, devices, accessories]);
+  }, [selectedDevice, qoalaTiers]);
 
-  const activeVariant =
-    variantOptions.find((v) => v.sku === selectedSku) || variantOptions[0] || null;
-
-  const formatRupiah = (num: number) =>
-    new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      maximumFractionDigits: 0,
-    }).format(num);
-
-  const handleAddToCart = () => {
-    if (!activeVariant) return;
-    setCart((prev) => {
-      const idx = prev.findIndex((i) => i.sku === activeVariant.sku);
-      if (idx > -1) {
-        const updated = [...prev];
-        updated[idx].qty += 1;
-        return updated;
-      }
-      return [
-        ...prev,
-        {
-          sku: activeVariant.sku,
-          nama: activeVariant.namaProduk,
-          kategori:
-            productGroup === 'Device'
-              ? (activeVariant as DeviceArticle).lob
-              : `${(activeVariant as AccessoryArticle).brand} - ${(activeVariant as AccessoryArticle).kategori}`,
-          harga: activeVariant.hargaAktif,
-          qty: 1,
-          isDevice: productGroup === 'Device',
-        },
-      ];
-    });
-  };
-
-  // Hitung Device Utama untuk penentuan Tier Qoala
-  const primaryDevicePrice = useMemo(() => {
-    const deviceItems = cart.filter((c) => c.isDevice);
-    if (deviceItems.length > 0) {
-      return Math.max(...deviceItems.map((d) => d.harga));
-    }
-    if (productGroup === 'Device' && activeVariant) {
-      return activeVariant.hargaAktif;
-    }
-    return 0;
-  }, [cart, productGroup, activeVariant]);
-
-  const activeQoalaTier = useMemo(() => {
-    if (primaryDevicePrice <= 0) return null;
-    return getQoalaTierByPrice(primaryDevicePrice, qoalaTiers);
-  }, [primaryDevicePrice, qoalaTiers]);
-
-  const qoalaCost = useMemo(() => {
-    if (!activeQoalaTier || qoalaTenor === 0) return 0;
-    if (qoalaTenor === 24) return activeQoalaTier.premi24Bulan;
-    if (qoalaTenor === 18) return activeQoalaTier.premi18Bulan;
-    return activeQoalaTier.premi12Bulan;
-  }, [activeQoalaTier, qoalaTenor]);
+  const activeTradeIn = useMemo(
+    () => tradeInList.find((t) => t.tradeInId === selectedTradeInId),
+    [tradeInList, selectedTradeInId]
+  );
 
   const tradeInDeduction = useMemo(() => {
-    const found = tradeInList.find((t) => t.modelLama === selectedTradeInModel);
-    return found ? found.estimasiGradeA + found.bonusTradeIn : 0;
-  }, [tradeInList, selectedTradeInModel]);
+    if (!activeTradeIn) return 0;
+    const buyback =
+      tradeInGrade === 'A'
+        ? activeTradeIn.estimasiBuybackGradeA
+        : activeTradeIn.estimasiBuybackGradeB;
+    return buyback + activeTradeIn.subsidiStore;
+  }, [activeTradeIn, tradeInGrade]);
 
-  const subtotalCart = useMemo(
-    () => cart.reduce((sum, item) => sum + item.harga * item.qty, 0),
+  const activePromo = useMemo(
+    () => promoPayments.find((p) => p.promoId === selectedPromoId) || promoPayments[0],
+    [promoPayments, selectedPromoId]
+  );
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.priceNet * item.qty, 0),
     [cart]
   );
 
-  const grandTotal = Math.max(0, subtotalCart + qoalaCost - tradeInDeduction);
-  const cicilanPerBulan = selectedTenorCicilan > 0 ? Math.round(grandTotal / selectedTenorCicilan) : grandTotal;
+  const standaloneSubtotal = useMemo(() => {
+    const devPrice = selectedDevice?.hargaNet || 0;
+    const qoalaPrice = addQoala24M && matchedQoala ? matchedQoala.premi24Bulan : 0;
+    return devPrice + qoalaPrice;
+  }, [selectedDevice, addQoala24M, matchedQoala]);
+
+  const grossTotal = useCartMode && cart.length > 0 ? cartSubtotal : standaloneSubtotal;
+
+  const promoCashback = useMemo(() => {
+    if (!activePromo) return 0;
+    return grossTotal >= activePromo.minTransaksi ? activePromo.cashbackDiskon : 0;
+  }, [activePromo, grossTotal]);
+
+  const netFinanced = Math.max(0, grossTotal - tradeInDeduction - promoCashback);
+  const adminFee = activePromo
+    ? Math.round((netFinanced * activePromo.adminFeePersen) / 100)
+    : 0;
+  const finalPayable = netFinanced + adminFee;
+  const monthlyInstallment =
+    selectedTenor > 0 ? Math.round(finalPayable / selectedTenor) : finalPayable;
+
+  // Hitung selisih cicilan bulanan untuk Qoala 24 Bulan (Framing cicilan ringan)
+  const qoalaMonthlyDelta =
+    matchedQoala && selectedTenor > 0
+      ? Math.round(matchedQoala.premi24Bulan / selectedTenor)
+      : 0;
+
+  const cardBg = darkMode
+    ? 'bg-slate-900/90 border-slate-800 text-slate-100'
+    : 'bg-white border-slate-200 text-slate-900';
+  const inputBg = darkMode
+    ? 'bg-slate-800 border-slate-700 text-slate-100'
+    : 'bg-white border-slate-300 text-slate-900';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* KIRI: Cascade Selector Produk (7 Kolom) */}
-      <div className="lg:col-span-7 space-y-5">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <h3 className="text-base font-bold">
-            1. Pilih Produk (Cascade Selector Master Database)
-          </h3>
+      {/* Left Configuration Panel */}
+      <div className={`lg:col-span-7 p-5 rounded-2xl border shadow-sm space-y-5 ${cardBg}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/30 pb-3">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Calculator className="w-5 h-5 text-blue-500" />
+            Simulator Cicilan CC 0%, BNPL & Trade-In Laku6
+          </h2>
 
-          {/* Step 1: Kategori Produk (Device / Accessories) */}
-          <div className="grid grid-cols-2 gap-2">
-            {(['Device', 'Accessories'] as const).map((grp) => (
+          {cart.length > 0 && (
+            <div className="flex rounded-xl overflow-hidden border border-blue-500/40 text-xs font-bold">
               <button
-                key={grp}
-                onClick={() => {
-                  setProductGroup(grp);
-                  setSelectedSubCategory(grp === 'Device' ? 'iPhone' : 'Case');
-                  setSelectedType('');
-                  setSelectedSku('');
-                }}
-                className={`py-2.5 px-4 rounded-xl text-sm font-bold border transition ${
-                  productGroup === grp
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                type="button"
+                onClick={() => setUseCartMode(true)}
+                className={`px-3 py-1.5 ${
+                  useCartMode ? 'bg-blue-600 text-white' : 'text-blue-500'
                 }`}
               >
-                {grp === 'Device' ? 'Apple Device' : 'Accessories & Proteksi'}
+                Gunakan Keranjang ({cart.length})
               </button>
-            ))}
-          </div>
-
-          {/* Step 2, 3, 4: Kategori -> Tipe -> Merk / Varian SKU */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                {productGroup === 'Device' ? 'Kategori Device (LOB)' : 'Kategori Accessories'}
-              </label>
-              <select
-                value={selectedSubCategory}
-                onChange={(e) => {
-                  setSelectedSubCategory(e.target.value);
-                  setSelectedType('');
-                  setSelectedSku('');
-                }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                {subCategoryOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                {productGroup === 'Device' ? 'Tipe Device' : 'Tipe / Kompatibilitas'}
-              </label>
-              <select
-                value={activeType}
-                onChange={(e) => {
-                  setSelectedType(e.target.value);
-                  setSelectedSku('');
-                }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                {typeOptions.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                {productGroup === 'Device' ? 'Varian SKU' : 'Merk & Varian Article'}
-              </label>
-              <select
-                value={activeVariant?.sku || ''}
-                onChange={(e) => setSelectedSku(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                {variantOptions.map((v) => (
-                  <option key={v.sku} value={v.sku}>
-                    {productGroup === 'Accessories' ? `[${(v as AccessoryArticle).brand}] ` : ''}
-                    {v.namaProduk} ({v.sku})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Preview Item Terpilih */}
-          {activeVariant && (
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-mono text-slate-500">{activeVariant.sku}</p>
-                <p className="text-sm font-bold">{activeVariant.namaProduk}</p>
-                <p className="text-base font-extrabold text-blue-600 mt-0.5">
-                  {formatRupiah(activeVariant.hargaAktif)}
-                </p>
-              </div>
               <button
-                onClick={handleAddToCart}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm"
+                type="button"
+                onClick={() => setUseCartMode(false)}
+                className={`px-3 py-1.5 ${
+                  !useCartMode ? 'bg-blue-600 text-white' : 'text-blue-500'
+                }`}
               >
-                + Tambah ke Simulasi
+                Simulasi Unit Satuan
               </button>
             </div>
           )}
         </div>
 
-        {/* Section 2: Proteksi Qoala Full Protection (Default 24 Bulan) */}
-        <div className="rounded-2xl border-2 border-indigo-500/30 bg-white dark:bg-slate-900 p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-indigo-700 dark:text-indigo-400">
-              2. Proteksi Qoala Full Protection (Rekomendasi Utama: 24 Bulan)
-            </h3>
-            {activeQoalaTier && (
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
-                {activeQoalaTier.kodePlan}
-              </span>
+        {/* Device Selection (if not using cart) */}
+        {(!useCartMode || cart.length === 0) && (
+          <div className="space-y-3">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+              1. Pilih Unit Perangkat Utama
+            </label>
+            <select
+              value={selectedDeviceId}
+              onChange={(e) => setSelectedDeviceId(e.target.value)}
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${inputBg}`}
+            >
+              {devices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.namaDevice} • {d.varianStorage} ({d.warna}) — {formatRupiah(d.hargaNet)}
+                </option>
+              ))}
+            </select>
+
+            {matchedQoala && (
+              <label
+                className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer ${
+                  addQoala24M
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-slate-700/40'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={addQoala24M}
+                    onChange={(e) => setAddQoala24M(e.target.checked)}
+                    className="rounded text-emerald-600"
+                  />
+                  <div>
+                    <p className="text-xs font-bold flex items-center gap-1">
+                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                      Sertakan Proteksi Qoala 24 Bulan (Rekomendasi Utama)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Cuma tambah +{formatRupiah(qoalaMonthlyDelta)}/bulan di cicilan!
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-extrabold text-emerald-500">
+                  {formatRupiah(matchedQoala.premi24Bulan)}
+                </span>
+              </label>
             )}
           </div>
+        )}
 
-          {activeQoalaTier ? (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {[
-                  {
-                    tenor: 24 as const,
-                    label: '24 Bulan (Best Value)',
-                    price: activeQoalaTier.premi24Bulan,
-                  },
-                  {
-                    tenor: 18 as const,
-                    label: '18 Bulan',
-                    price: activeQoalaTier.premi18Bulan,
-                  },
-                  {
-                    tenor: 12 as const,
-                    label: '12 Bulan',
-                    price: activeQoalaTier.premi12Bulan,
-                  },
-                  {
-                    tenor: 0 as const,
-                    label: 'Tanpa Proteksi',
-                    price: 0,
-                  },
-                ].map((opt) => (
-                  <button
-                    key={opt.tenor}
-                    onClick={() => setQoalaTenor(opt.tenor)}
-                    className={`p-3 rounded-xl border text-left transition ${
-                      qoalaTenor === opt.tenor
-                        ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 ring-1 ring-indigo-600'
-                        : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <p className="text-xs font-bold">{opt.label}</p>
-                    <p className="text-sm font-extrabold text-indigo-600 mt-1">
-                      {opt.price === 0 ? 'Rp 0' : formatRupiah(opt.price)}
-                    </p>
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500">{activeQoalaTier.cakupanProteksi}</p>
-            </>
-          ) : (
-            <p className="text-xs text-slate-500">
-              Pilih atau tambahkan Apple Device terlebih dahulu untuk menghitung tier premi Qoala secara otomatis.
-            </p>
+        {/* Trade-In Laku6 Section */}
+        <div className="space-y-3">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <RefreshCw className="w-3.5 h-3.5 text-amber-500" />
+            2. Tukar Tambah / Trade-In Laku6 + Subsidi Store (Opsional)
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <select
+              value={selectedTradeInId}
+              onChange={(e) => setSelectedTradeInId(e.target.value)}
+              className={`sm:col-span-2 px-3.5 py-2.5 rounded-xl border text-sm font-medium ${inputBg}`}
+            >
+              <option value="NONE">-- Tanpa Trade-In --</option>
+              {tradeInList.map((t) => (
+                <option key={t.tradeInId} value={t.tradeInId}>
+                  {t.modelDevice} ({t.kapasitas}) — Est. s/d {formatRupiah(t.totalNilaiTradeIn)}
+                </option>
+              ))}
+            </select>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={selectedTradeInId === 'NONE'}
+                onClick={() => setTradeInGrade('A')}
+                className={`py-2 px-2 rounded-xl text-xs font-bold border ${
+                  tradeInGrade === 'A' && selectedTradeInId !== 'NONE'
+                    ? 'bg-amber-500 text-white border-amber-500'
+                    : 'border-slate-600/40 opacity-60'
+                }`}
+              >
+                Grade A (Mulus)
+              </button>
+              <button
+                type="button"
+                disabled={selectedTradeInId === 'NONE'}
+                onClick={() => setTradeInGrade('B')}
+                className={`py-2 px-2 rounded-xl text-xs font-bold border ${
+                  tradeInGrade === 'B' && selectedTradeInId !== 'NONE'
+                    ? 'bg-amber-500 text-white border-amber-500'
+                    : 'border-slate-600/40 opacity-60'
+                }`}
+              >
+                Grade B (Normal)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Payment Method & Tenor */}
+        <div className="space-y-3">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <CreditCard className="w-3.5 h-3.5 text-blue-500" />
+            3. Skema Pembayaran & Tenor Cicilan
+          </label>
+
+          <select
+            value={selectedPromoId}
+            onChange={(e) => {
+              const id = e.target.value;
+              setSelectedPromoId(id);
+              const found = promoPayments.find((p) => p.promoId === id);
+              if (found && !found.tenorBulan.includes(selectedTenor)) {
+                setSelectedTenor(found.tenorBulan[found.tenorBulan.length - 1] || 12);
+              }
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${inputBg}`}
+          >
+            {promoPayments.map((p) => (
+              <option key={p.promoId} value={p.promoId}>
+                {p.metode} — {p.bankProvider} (Cashback s/d {formatRupiah(p.cashbackDiskon)})
+              </option>
+            ))}
+          </select>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {(activePromo?.tenorBulan || [3, 6, 12, 18, 24]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setSelectedTenor(t)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                  selectedTenor === t
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : darkMode
+                    ? 'bg-slate-800 text-slate-300 border-slate-700'
+                    : 'bg-slate-100 text-slate-700 border-slate-300'
+                }`}
+              >
+                {t} Bulan
+              </button>
+            ))}
+          </div>
+          {activePromo && (
+            <p className="text-xs text-slate-400">{activePromo.syaratKetentuan}</p>
           )}
         </div>
       </div>
 
-      {/* KANAN: Ringkasan Mini-ETP & Simulasi Cicilan (5 Kolom) */}
-      <div className="lg:col-span-5">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 sticky top-4">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h3 className="text-base font-bold">Ringkasan Mini-ETP & Cicilan</h3>
-            {cart.length > 0 && (
-              <button
-                onClick={() => setCart([])}
-                className="text-xs text-rose-600 hover:underline font-semibold"
-              >
-                Reset Keranjang
-              </button>
-            )}
+      {/* Right Result Summary Card */}
+      <div className={`lg:col-span-5 p-6 rounded-2xl border shadow-sm flex flex-col justify-between ${cardBg}`}>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-700/30 pb-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-500 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" /> Ringkasan Simulasi Pembayaran
+            </span>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-500">
+              Tenor {selectedTenor}x
+            </span>
           </div>
 
-          {cart.length === 0 ? (
-            <p className="text-xs text-slate-400 py-6 text-center">
-              Keranjang simulasi masih kosong. Tambahkan Device atau Accessories dari panel kiri.
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-lg">
+            <p className="text-xs uppercase tracking-wider opacity-85">
+              Estimasi Cicilan per Bulan
             </p>
-          ) : (
-            <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-              {cart.map((item) => (
-                <div
-                  key={item.sku}
-                  className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70"
-                >
-                  <div className="pr-2">
-                    <p className="font-bold">{item.nama}</p>
-                    <p className="text-slate-400 font-mono">
-                      {item.sku} • {item.qty}x
-                    </p>
-                  </div>
-                  <p className="font-extrabold whitespace-nowrap">
-                    {formatRupiah(item.harga * item.qty)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
+            <p className="text-3xl font-extrabold mt-1">
+              {formatRupiah(monthlyInstallment)}
+              <span className="text-sm font-normal opacity-85"> / bulan</span>
+            </p>
+            <p className="text-xs mt-2 opacity-90">
+              {activePromo?.metode} • {activePromo?.bankProvider}
+            </p>
+          </div>
 
-          {/* Opsi Trade-In Laku6 */}
-          {tradeInList.length > 0 && (
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                Potongan Trade-In Laku6 (Opsional)
-              </label>
-              <select
-                value={selectedTradeInModel}
-                onChange={(e) => setSelectedTradeInModel(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs"
-              >
-                <option value="">Tidak Trade-In</option>
-                {tradeInList.map((t, idx) => (
-                  <option key={idx} value={t.modelLama}>
-                    {t.modelLama} ({t.kapasitas}) — Estimasi {formatRupiah(t.estimasiGradeA + t.bonusTradeIn)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Rincian Biaya */}
-          <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-sm">
+          <dl className="space-y-2.5 text-sm pt-2">
             <div className="flex justify-between">
-              <span className="text-slate-500">Subtotal Produk</span>
-              <span className="font-semibold">{formatRupiah(subtotalCart)}</span>
+              <dt className="text-slate-400">
+                {useCartMode && cart.length > 0
+                  ? `Subtotal Keranjang ETP (${cart.reduce((a, b) => a + b.qty, 0)} item)`
+                  : 'Subtotal Unit & Proteksi'}
+              </dt>
+              <dd className="font-semibold">{formatRupiah(grossTotal)}</dd>
             </div>
-            <div className="flex justify-between text-indigo-600">
-              <span>Proteksi Qoala ({qoalaTenor > 0 ? `${qoalaTenor} Bln` : 'Off'})</span>
-              <span className="font-semibold">+ {formatRupiah(qoalaCost)}</span>
-            </div>
-            {tradeInDeduction > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span>Estimasi Potongan Trade-In</span>
-                <span className="font-semibold">- {formatRupiah(tradeInDeduction)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-base font-extrabold pt-2 border-t border-slate-200 dark:border-slate-700">
-              <span>Total Transaksi</span>
-              <span className="text-blue-600">{formatRupiah(grandTotal)}</span>
-            </div>
-          </div>
 
-          {/* Pilihan Tenor Cicilan 0% */}
-          <div className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Tenor Cicilan 0% CC / BNPL
-              </span>
-              <div className="flex gap-1">
-                {[3, 6, 12, 24].map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => setSelectedTenorCicilan(t)}
-                    className={`px-2 py-1 rounded text-xs font-bold ${
-                      selectedTenorCicilan === t
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-white dark:bg-slate-800 text-slate-600'
-                    }`}
-                  >
-                    {t}x
-                  </button>
-                ))}
+            {tradeInDeduction > 0 && (
+              <div className="flex justify-between text-amber-500">
+                <dt>Potongan Trade-In + Subsidi Store</dt>
+                <dd className="font-bold">- {formatRupiah(tradeInDeduction)}</dd>
               </div>
-            </div>
-            <div className="flex items-baseline justify-between pt-1">
-              <span className="text-xs text-slate-500">Estimasi per bulan:</span>
-              <span className="text-lg font-extrabold text-blue-700 dark:text-blue-400">
-                {formatRupiah(cicilanPerBulan)}/bln
-              </span>
-            </div>
-            {promoPayments.length > 0 && (
-              <p className="text-[11px] text-slate-500">
-                Partner aktif: {promoPayments.map((p) => p.bankAtauPartner).slice(0, 5).join(', ')}
-              </p>
             )}
-          </div>
+
+            {promoCashback > 0 && (
+              <div className="flex justify-between text-emerald-500">
+                <dt>Voucher / Cashback Bank</dt>
+                <dd className="font-bold">- {formatRupiah(promoCashback)}</dd>
+              </div>
+            )}
+
+            {adminFee > 0 && (
+              <div className="flex justify-between text-slate-400">
+                <dt>Biaya Layanan ({activePromo?.adminFeePersen}%)</dt>
+                <dd>+ {formatRupiah(adminFee)}</dd>
+              </div>
+            )}
+
+            <div className="flex justify-between pt-3 border-t border-slate-700/30 text-base font-extrabold">
+              <dt>Total Pembiayaan Net</dt>
+              <dd className="text-blue-500">{formatRupiah(finalPayable)}</dd>
+            </div>
+          </dl>
         </div>
+
+        {!useCartMode && selectedDevice && (
+          <button
+            type="button"
+            onClick={() => {
+              onAddToCart({
+                id: selectedDevice.deviceId,
+                sku: selectedDevice.deviceId,
+                barcodeEan: selectedDevice.barcodeEan,
+                name: selectedDevice.namaDevice,
+                variant: `${selectedDevice.varianStorage} • ${selectedDevice.warna}`,
+                category: 'Device',
+                priceSrp: selectedDevice.hargaSrp,
+                priceNet: selectedDevice.hargaNet,
+                meta: selectedDevice.statusStok,
+              });
+              if (addQoala24M && matchedQoala) {
+                onAddToCart({
+                  id: `${matchedQoala.qoalaId}-24M`,
+                  sku: `${matchedQoala.qoalaId}-24M`,
+                  name: 'Qoala Full Protection (24 Bulan)',
+                  variant: matchedQoala.kategoriDevice,
+                  category: 'Qoala',
+                  priceSrp: matchedQoala.premi24Bulan,
+                  priceNet: matchedQoala.premi24Bulan,
+                  meta: '24 Bulan',
+                });
+              }
+            }}
+            className="mt-6 w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Simpan Simulasi ke Keranjang ETP</span>
+          </button>
+        )}
       </div>
     </div>
   );
