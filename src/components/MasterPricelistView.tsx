@@ -1,91 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { usePricelist } from "../context/PricelistContext";
 import {
-  buildMasterCatalog,
+  MODULE_LABEL,
   mapSheetName,
-  type CatalogKey,
-  type SheetData,
-  type SheetOverrides,
+  type ModuleKey,
   type NormalizedPricelistItem,
 } from "../utils/pricelistParser";
 
-// ✅ Props = interface biasa (perbaikan error build). sheetData OPSIONAL:
-// bila page.tsx tidak mengirim data, komponen memuat sendiri dari upload / public/data.
-export interface MasterPricelistViewProps {
-  sheetData?: SheetData;
-}
+// Props lama dari page.tsx (sheetData, customDevices, dst.) diabaikan: data berasal dari PricelistProvider.
+export type MasterPricelistViewProps = Record<string, unknown>;
 
-const AUTO_URLS = ["/data/master-pricelist.xlsx", "/data/master-pricelist.csv"];
 const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
-
 type Tab = "devices" | "legacy" | "accessories" | "qoala" | "audit";
+const MODULE_ORDER: ModuleKey[] = ["devices", "accessories", "promoCC", "bnpl", "tradeIn", "qoala"];
 
-async function parseWorkbook(buf: ArrayBuffer, fileName: string): Promise<SheetData> {
-  const XLSX = await import("xlsx");
-  const wb = XLSX.read(buf, { type: "array" });
-  const out: SheetData = {};
-  const isCsv = /\.csv$/i.test(fileName);
-  wb.SheetNames.forEach((n) => {
-    const rows = XLSX.utils.sheet_to_json<Record<string, any>>(wb.Sheets[n], { defval: "" });
-    out[isCsv ? fileName.replace(/\.[^.]+$/, "") : n] = rows;
-  });
-  return out;
-}
-
-export default function MasterPricelistView({ sheetData }: MasterPricelistViewProps) {
-  const [loaded, setLoaded] = useState<SheetData>({});
-  const [overrides, setOverrides] = useState<SheetOverrides>({});
-  const [status, setStatus] = useState("");
+export default function MasterPricelistView(_props: MasterPricelistViewProps) {
+  const { catalog, modules, overrides, setOverride } = usePricelist();
   const [tab, setTab] = useState<Tab>("devices");
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Semua");
 
-  const hasProp = Object.keys(sheetData ?? {}).length > 0;
-  const effective: SheetData = hasProp ? (sheetData as SheetData) : loaded;
-  const hasData = Object.keys(effective).length > 0;
-
-  // Muat otomatis dari public/data/master-pricelist.xlsx (atau .csv) bila ada
-  useEffect(() => {
-    if (hasProp) return;
-    let cancelled = false;
-    (async () => {
-      for (const url of AUTO_URLS) {
-        try {
-          const r = await fetch(url);
-          if (!r.ok) continue;
-          const d = await parseWorkbook(await r.arrayBuffer(), url.split("/").pop()!);
-          if (!cancelled && Object.keys(d).length) {
-            setLoaded(d);
-            setStatus(`Dimuat otomatis dari ${url}`);
-            return;
-          }
-        } catch {
-          /* coba URL berikutnya */
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [hasProp]);
-
-  async function onUpload(files: FileList | null) {
-    if (!files?.length) return;
-    setStatus("Membaca file…");
-    try {
-      let merged: SheetData = { ...loaded };
-      for (const f of Array.from(files)) {
-        merged = { ...merged, ...(await parseWorkbook(await f.arrayBuffer(), f.name)) };
-      }
-      setLoaded(merged);
-      setStatus(`Terbaca ${Object.keys(merged).length} sheet dari ${files.length} file`);
-    } catch (e) {
-      setStatus("Gagal membaca file: " + (e instanceof Error ? e.message : String(e)));
-    }
-  }
-
-  const catalog = useMemo(() => buildMasterCatalog(effective, overrides), [effective, overrides]);
   const errors = catalog.issues.filter((i) => i.level === "error").length;
   const warns = catalog.issues.filter((i) => i.level === "warn").length;
 
@@ -114,44 +50,27 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
     setQ("");
   };
 
-  const setOverride = (sheet: string, v: string) =>
-    setOverrides((o) => {
-      const n = { ...o };
-      if (v === "auto") delete n[sheet];
-      else n[sheet] = v as CatalogKey | "ignore";
-      return n;
-    });
-
   return (
     <div className="space-y-4 text-slate-100">
-      {/* Sumber data */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm">
-        <label className="cursor-pointer rounded-lg bg-white px-3 py-1.5 font-medium text-slate-900">
-          Upload master (.xlsx / .csv)
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              onUpload(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        <span className="text-slate-300">
-          {status || (hasProp ? `Data dari halaman: ${Object.keys(effective).length} sheet` : "Belum ada data dimuat")}
-        </span>
+      {/* Status modul — upload dilakukan lewat tombol "Upload Excel" (Sync Hub) di header */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 p-3 text-xs">
+        {MODULE_ORDER.map((m) => {
+          const d = modules[m];
+          return (
+            <span
+              key={m}
+              title={d ? `${d.fileNames.join(", ")} · ${new Date(d.updatedAt).toLocaleString("id-ID")}` : "Belum ada upload"}
+              className={`rounded-full border px-2.5 py-1 ${
+                d ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300" : "border-slate-700 text-slate-400"
+              }`}
+            >
+              {MODULE_LABEL[m]} {d ? "✓" : "—"}
+            </span>
+          );
+        })}
+        <span className="ml-auto text-slate-400">Perbarui lewat “Upload Excel” di kanan atas</span>
       </div>
 
-      {!hasData && (
-        <div className="rounded-lg border border-amber-400 bg-amber-950 p-3 text-sm text-amber-200">
-          Belum ada sheet yang diterima. Upload file master di atas, atau letakkan file di{" "}
-          <code className="font-mono">public/data/master-pricelist.xlsx</code> agar dimuat otomatis.
-        </div>
-      )}
-
-      {/* Tab */}
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button
@@ -172,7 +91,7 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
         <>
           {tab === "qoala" && catalog.qoalaSource === "fallback" && (
             <div className="rounded-lg border border-amber-400 bg-amber-950 p-3 text-sm text-amber-200">
-              Data Qoala dari sheet tidak terbaca — yang tampil adalah data cadangan (DEFAULT_QOALA_MASTER). Cek tab Audit.
+              Belum ada data Qoala dari upload — yang tampil adalah data cadangan (DEFAULT_QOALA_MASTER). Upload lewat modul QOALA.
             </div>
           )}
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -212,9 +131,7 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
                     <td className="p-2 font-mono text-xs">{it.sku}</td>
                     <td className="p-2">
                       {it.fullName}
-                      {it.badge && (
-                        <span className="ml-2 rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-100">{it.badge}</span>
-                      )}
+                      {it.badge && <span className="ml-2 rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-100">{it.badge}</span>}
                     </td>
                     <td className="p-2">{it.category}</td>
                     <td className="p-2">{it.brand}</td>
@@ -232,21 +149,21 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
         <div className="space-y-4">
           <div className="rounded-lg border border-slate-700 p-3">
             <h3 className="mb-2 font-semibold">Pemetaan sheet</h3>
-            {catalog.sheetReport.length === 0 && <p className="text-sm text-red-400">Tidak ada sheet diterima.</p>}
+            {catalog.sheetReport.length === 0 && <p className="text-sm text-red-400">Belum ada sheet diterima.</p>}
             <ul className="space-y-3 text-sm">
               {catalog.sheetReport.map((s) => (
                 <li key={s.sheet} className="rounded border border-slate-800 p-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono">{s.sheet}</span>
                     <span>
-                      → {s.mappedTo ? <b>{s.mappedTo}</b> : <span className="text-red-400">tidak dikenali</span>} · {s.parsed}/{s.rows} baris terbaca
+                      → {s.mappedTo ? <b>{s.mappedTo}</b> : <span className="text-red-400">diabaikan</span>} · {s.parsed}/{s.rows} baris terbaca
                     </span>
                     <select
                       value={overrides[s.sheet] ?? "auto"}
-                      onChange={(e) => setOverride(s.sheet, e.target.value)}
+                      onChange={(e) => setOverride(s.sheet, e.target.value as any)}
                       className="ml-auto rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white"
                     >
-                      <option value="auto">Otomatis{mapSheetName(s.sheet) ? ` (${mapSheetName(s.sheet)})` : ""}</option>
+                      <option value="auto">Sesuai modul{mapSheetName(s.sheet) ? "" : ""}</option>
                       <option value="devices">Devices</option>
                       <option value="legacy">Legacy</option>
                       <option value="accessories">Accessories</option>
@@ -254,9 +171,7 @@ export default function MasterPricelistView({ sheetData }: MasterPricelistViewPr
                       <option value="ignore">Abaikan</option>
                     </select>
                   </div>
-                  {s.headers.length > 0 && (
-                    <p className="mt-1 break-words text-xs text-slate-400">Kolom terdeteksi: {s.headers.join(" | ")}</p>
-                  )}
+                  {s.headers.length > 0 && <p className="mt-1 break-words text-xs text-slate-400">Kolom terdeteksi: {s.headers.join(" | ")}</p>}
                 </li>
               ))}
             </ul>
