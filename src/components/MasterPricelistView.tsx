@@ -1,235 +1,181 @@
-"use client";
+'use client';
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from 'react';
+import {
+  AccessoryArticle,
+  DeviceArticle,
+  QoalaProtectionTier,
+} from '@/types/ascg';
 
-export interface MasterDeviceRow {
-  SKU: string;
-  LOB: string;
-  Model: string;
-  Storage?: string;
-  SRP: number;
+interface Props {
+  devices: DeviceArticle[];
+  accessories: AccessoryArticle[];
+  qoalaTiers: QoalaProtectionTier[];
 }
-export interface MasterAccessoryRow {
-  SKU: string;
-  Tier?: string;
-  Nama_Produk: string;
-  SRP: number;
-  Badge?: string;
-}
-export interface MasterQoalaRow {
-  SKU_ETP: string;
-  Durasi: string;
-  Nama_Paket: string;
-  SRP: number;
-  Premi?: number;
-}
-export interface MasterCartPayload {
-  name: string;
-  sku: string;
-  price: number;
-}
-
-// Props = yang sudah dikirim page.tsx. Semua opsional supaya tidak crash bila data belum ada.
-export interface MasterPricelistViewProps {
-  customDevices?: MasterDeviceRow[];
-  customLegacyDevices?: MasterDeviceRow[];
-  customAccessories?: MasterAccessoryRow[];
-  customQoala?: MasterQoalaRow[];
-  onAddToCart?: (item: MasterCartPayload) => void;
-}
-
-type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "QOALA";
-
-interface Row {
-  key: string;
-  sku: string;
-  name: string;
-  category: string;
-  srp: number;
-  premi?: number;
-  badge?: string;
-}
-
-const rupiah = (n: number) => "Rp " + (Number.isFinite(n) ? n : 0).toLocaleString("id-ID");
-const PAGE = 200;
 
 export default function MasterPricelistView({
-  customDevices = [],
-  customLegacyDevices = [],
-  customAccessories = [],
-  customQoala = [],
-  onAddToCart,
-}: MasterPricelistViewProps) {
-  const [tab, setTab] = useState<Tab>("DEVICES");
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState("Semua");
-  const [limit, setLimit] = useState(PAGE);
+  devices,
+  accessories,
+  qoalaTiers,
+}: Props) {
+  const [tab, setTab] = useState<'devices' | 'accessories' | 'qoala'>('devices');
+  const [query, setQuery] = useState('');
+  const [lobFilter, setLobFilter] = useState('ALL');
+  const [hideEol, setHideEol] = useState(false);
 
-  const toDevRows = (list: MasterDeviceRow[], prefix: string): Row[] =>
-    list.map((d, i) => ({
-      key: `${prefix}-${d.SKU}-${i}`,
-      sku: d.SKU,
-      name: d.Storage ? `${d.Model} (${d.Storage})` : d.Model,
-      category: d.LOB,
-      srp: d.SRP,
-    }));
+  const formatRupiah = (num: number) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(num);
 
-  const data = useMemo<Record<Tab, Row[]>>(
-    () => ({
-      DEVICES: toDevRows(customDevices, "dev"),
-      LEGACY: toDevRows(customLegacyDevices, "leg"),
-      ACCESSORIES: customAccessories.map((a, i) => ({
-        key: `acc-${a.SKU}-${i}`,
-        sku: a.SKU,
-        name: a.Nama_Produk,
-        category: a.Tier || "Aksesoris",
-        srp: a.SRP,
-        badge: a.Badge || undefined,
-      })),
-      QOALA: customQoala.map((x, i) => ({
-        key: `qoa-${x.SKU_ETP}-${i}`,
-        sku: x.SKU_ETP,
-        name: x.Nama_Paket,
-        category: x.Durasi,
-        srp: x.SRP,
-        premi: x.Premi,
-      })),
-    }),
-    [customDevices, customLegacyDevices, customAccessories, customQoala]
-  );
+  const filteredDevices = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    return devices.filter((d) => {
+      if (hideEol && d.statusSku === 'EOL') return false;
+      if (lobFilter !== 'ALL' && d.lob !== lobFilter) return false;
+      if (!q) return true;
+      return (
+        d.sku.toLowerCase().includes(q) ||
+        d.cleanSku.toLowerCase().includes(q) ||
+        d.namaProduk.toLowerCase().includes(q) ||
+        d.modelSeries.toLowerCase().includes(q)
+      );
+    });
+  }, [devices, query, lobFilter, hideEol]);
 
-  const tabs: { id: Tab; label: string; hide?: boolean }[] = [
-    { id: "DEVICES", label: "Devices" },
-    { id: "LEGACY", label: "Legacy", hide: data.LEGACY.length === 0 },
-    { id: "ACCESSORIES", label: "Accessories" },
-    { id: "QOALA", label: "Proteksi Qoala" },
-  ];
-
-  const list = data[tab];
-  const categories = useMemo(() => ["Semua", ...Array.from(new Set(list.map((r) => r.category))).sort()], [list]);
-
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return list.filter((r) => (cat === "Semua" || r.category === cat) && (!s || `${r.sku} ${r.name}`.toLowerCase().includes(s)));
-  }, [list, q, cat]);
-
-  useEffect(() => setLimit(PAGE), [tab, q, cat]);
-
-  // Cek kualitas data: harga 0, SKU kosong, SKU ganda
-  const quality = useMemo(() => {
-    const seen = new Set<string>();
-    let dup = 0;
-    let noPrice = 0;
-    let noSku = 0;
-    for (const r of list) {
-      if (!r.sku) noSku++;
-      else if (seen.has(r.sku)) dup++;
-      else seen.add(r.sku);
-      if (!r.srp || r.srp <= 0) noPrice++;
-    }
-    return { dup, noPrice, noSku };
-  }, [list]);
-
-  const switchTab = (t: Tab) => {
-    setTab(t);
-    setQ("");
-    setCat("Semua");
-  };
-
-  const shown = filtered.slice(0, limit);
-  const isQoala = tab === "QOALA";
+  const filteredAccessories = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    return accessories.filter((a) => {
+      if (hideEol && a.statusSku === 'EOL') return false;
+      if (!q) return true;
+      return (
+        a.sku.toLowerCase().includes(q) ||
+        a.namaProduk.toLowerCase().includes(q) ||
+        a.brand.toLowerCase().includes(q) ||
+        a.kategori.toLowerCase().includes(q)
+      );
+    });
+  }, [accessories, query, hideEol]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {tabs
-          .filter((t) => !t.hide)
-          .map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => switchTab(t.id)}
-              className={`rounded-xl border px-3 py-1.5 text-sm font-semibold transition ${
-                tab === t.id
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              }`}
-            >
-              {t.label} <span className="opacity-70">({data[t.id].length})</span>
-            </button>
-          ))}
-      </div>
-
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Cari SKU / nama produk…"
-          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-        />
-        <select
-          value={cat}
-          onChange={(e) => setCat(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-        >
-          {categories.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-        <span>
-          {filtered.length} dari {list.length} item
-        </span>
-        {quality.noPrice > 0 && <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noPrice} item harga 0</span>}
-        {quality.noSku > 0 && <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noSku} item tanpa SKU</span>}
-        {quality.dup > 0 && <span className="text-amber-600 dark:text-amber-400">⚠ {quality.dup} SKU ganda</span>}
-      </div>
-
-      {list.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          Belum ada data untuk tab ini. Gunakan “Upload Excel” di kanan atas.
+    <div className="space-y-5">
+      {/* Header Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setTab('devices')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold ${
+              tab === 'devices'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Apple Devices ({devices.length})
+          </button>
+          <button
+            onClick={() => setTab('accessories')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold ${
+              tab === 'accessories'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Accessories & AppleCare+ ({accessories.length})
+          </button>
+          <button
+            onClick={() => setTab('qoala')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold ${
+              tab === 'qoala'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Proteksi Qoala ({qoalaTiers.length} Tier)
+          </button>
         </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-left text-slate-700 dark:bg-slate-900 dark:text-slate-200">
+
+        {tab !== 'qoala' && (
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideEol}
+              onChange={(e) => setHideEol(e.target.checked)}
+              className="rounded"
+            />
+            Sembunyikan SKU EOL
+          </label>
+        )}
+      </div>
+
+      {/* Search & Filter */}
+      {tab !== 'qoala' && (
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari SAP Article / SKU, nama produk, kapasitas, warna..."
+            className="flex-1 min-w-[240px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm"
+          />
+          {tab === 'devices' && (
+            <select
+              value={lobFilter}
+              onChange={(e) => setLobFilter(e.target.value)}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
+            >
+              <option value="ALL">Semua LOB</option>
+              <option value="iPhone">iPhone</option>
+              <option value="iPad">iPad</option>
+              <option value="MacBook">MacBook</option>
+              <option value="Apple Watch">Apple Watch</option>
+              <option value="AirPods">AirPods</option>
+            </select>
+          )}
+        </div>
+      )}
+
+      {/* TAB 1: TABLE APPLE DEVICES */}
+      {tab === 'devices' && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 uppercase">
               <tr>
-                <th className="p-2.5">SKU</th>
-                <th className="p-2.5">Produk</th>
-                <th className="p-2.5">{isQoala ? "Durasi" : "Kategori"}</th>
-                <th className="p-2.5 text-right">{isQoala ? "SRP" : "Harga"}</th>
-                {isQoala && <th className="p-2.5 text-right">Premi</th>}
-                {onAddToCart && <th className="p-2.5" />}
+                <th className="p-3">SAP Article / SKU</th>
+                <th className="p-3">LOB</th>
+                <th className="p-3">Deskripsi Produk</th>
+                <th className="p-3 text-right">Harga Normal</th>
+                <th className="p-3 text-right">Harga Promo / Aktif</th>
+                <th className="p-3">Keterangan / Status</th>
               </tr>
             </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.key} className="border-t border-slate-200 dark:border-slate-800">
-                  <td className="p-2.5 font-mono text-xs">{r.sku || "—"}</td>
-                  <td className="p-2.5">
-                    {r.name}
-                    {r.badge && (
-                      <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                        {r.badge}
-                      </span>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredDevices.slice(0, 150).map((d) => (
+                <tr key={d.sku} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="p-3 font-mono font-bold text-blue-600">{d.sku}</td>
+                  <td className="p-3 font-semibold">{d.lob}</td>
+                  <td className="p-3 font-medium">{d.namaProduk}</td>
+                  <td className="p-3 text-right text-slate-400">
+                    {formatRupiah(d.hargaNormal)}
+                  </td>
+                  <td className="p-3 text-right font-extrabold">
+                    {formatRupiah(d.hargaAktif)}
+                  </td>
+                  <td className="p-3">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                        d.statusSku === 'EOL'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {d.statusSku}
+                    </span>
+                    {d.periodePromo && (
+                      <span className="ml-2 text-slate-500">{d.periodePromo}</span>
                     )}
                   </td>
-                  <td className="p-2.5">{r.category}</td>
-                  <td className="p-2.5 text-right">{rupiah(r.srp)}</td>
-                  {isQoala && <td className="p-2.5 text-right">{r.premi ? rupiah(r.premi) : "—"}</td>}
-                  {onAddToCart && (
-                    <td className="p-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onAddToCart({ name: r.name, sku: r.sku, price: isQoala && r.premi ? r.premi : r.srp })}
-                        className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
-                      >
-                        + Keranjang
-                      </button>
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>
@@ -237,14 +183,80 @@ export default function MasterPricelistView({
         </div>
       )}
 
-      {filtered.length > shown.length && (
-        <button
-          type="button"
-          onClick={() => setLimit((l) => l + PAGE)}
-          className="w-full rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi ({filtered.length - shown.length} tersisa)
-        </button>
+      {/* TAB 2: TABLE ACCESSORIES */}
+      {tab === 'accessories' && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 uppercase">
+              <tr>
+                <th className="p-3">SAP Article</th>
+                <th className="p-3">Brand</th>
+                <th className="p-3">Kategori</th>
+                <th className="p-3">Nama Produk</th>
+                <th className="p-3 text-right">SRP Normal</th>
+                <th className="p-3 text-right">Harga Aktif</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredAccessories.slice(0, 150).map((a) => (
+                <tr key={a.sku} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="p-3 font-mono font-bold text-blue-600">{a.sku}</td>
+                  <td className="p-3 font-bold">{a.brand}</td>
+                  <td className="p-3">{a.kategori}</td>
+                  <td className="p-3 font-medium">{a.namaProduk}</td>
+                  <td className="p-3 text-right text-slate-400">
+                    {formatRupiah(a.hargaNormal)}
+                  </td>
+                  <td className="p-3 text-right font-extrabold">
+                    {formatRupiah(a.hargaAktif)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* TAB 3: TABLE HARGA PROTEKSI QOALA (8 TIER) */}
+      {tab === 'qoala' && (
+        <div className="overflow-x-auto rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-slate-900">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 uppercase">
+              <tr>
+                <th className="p-3.5">Kode Plan</th>
+                <th className="p-3.5">Tier Harga Perangkat</th>
+                <th className="p-3.5 text-right bg-indigo-100/70 dark:bg-indigo-900/50">
+                  Premi 24 Bulan (Prioritas)
+                </th>
+                <th className="p-3.5 text-right">Premi 18 Bulan</th>
+                <th className="p-3.5 text-right">Premi 12 Bulan</th>
+                <th className="p-3.5">Cakupan Perlindungan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {qoalaTiers.map((q) => (
+                <tr key={q.kodePlan} className="hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20">
+                  <td className="p-3.5 font-mono font-bold text-indigo-600">{q.kodePlan}</td>
+                  <td className="p-3.5 font-semibold">
+                    {formatRupiah(q.minHarga)} – {formatRupiah(q.maxHarga)}
+                  </td>
+                  <td className="p-3.5 text-right font-extrabold text-indigo-700 dark:text-indigo-300 bg-indigo-50/50 dark:bg-indigo-950/30">
+                    {formatRupiah(q.premi24Bulan)}
+                  </td>
+                  <td className="p-3.5 text-right font-semibold">
+                    {formatRupiah(q.premi18Bulan)}
+                  </td>
+                  <td className="p-3.5 text-right font-semibold">
+                    {formatRupiah(q.premi12Bulan)}
+                  </td>
+                  <td className="p-3.5 text-slate-600 dark:text-slate-400">
+                    {q.cakupanProteksi}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
