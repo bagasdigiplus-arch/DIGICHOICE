@@ -10,9 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import {
-  buildMasterCatalog,
+  buildCatalogFromModules,
+  MODULE_LABEL,
   type CatalogKey,
   type MasterCatalog,
+  type ModuleData,
+  type ModuleKey,
+  type ModuleStore,
   type SheetData,
   type SheetOverrides,
 } from "../utils/pricelistParser";
@@ -55,22 +59,10 @@ async function idbSet(key: string, value: unknown): Promise<void> {
     /* mode privat / storage penuh: data tetap jalan di memori */
   }
 }
-async function idbDel(key: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(key);
-      tx.oncomplete = () => resolve();
-    });
-  } catch {
-    /* abaikan */
-  }
-}
 
-/* ---------- baca file Excel / CSV ---------- */
+/* ---------- baca file Excel / CSV → { namaSheet: rows[] } ---------- */
 
-async function readWorkbook(buf: ArrayBuffer, fileName: string): Promise<SheetData> {
+export async function readWorkbook(buf: ArrayBuffer, fileName: string): Promise<SheetData> {
   const XLSX = await import("xlsx");
   const wb = XLSX.read(buf, { type: "array" });
   const out: SheetData = {};
@@ -83,100 +75,104 @@ async function readWorkbook(buf: ArrayBuffer, fileName: string): Promise<SheetDa
   return out;
 }
 
-const AUTO_URLS = ["/data/master-pricelist.xlsx", "/data/master-pricelist.csv"];
-
 /* ---------- context ---------- */
 
-interface StoredMaster {
-  sheetData: SheetData;
-  fileNames: string[];
-  updatedAt: number;
+export interface ApplyResult {
+  ok: boolean;
+  message: string;
 }
 
 export interface PricelistContextValue {
-  /** Katalog hasil parsing — pakai ini di SEMUA menu (komparasi, aksesoris, Qoala, simulasi, master). */
+  /** Katalog hasil parsing — pakai di SEMUA menu (komparasi, aksesoris, Qoala, simulasi, master). */
   catalog: MasterCatalog;
-  sheetData: SheetData;
+  /** Data mentah per modul (Devices, Accessories, Promo CC, BNPL, Trade In, Qoala). */
+  modules: ModuleStore;
+  /** Ambil data mentah satu modul — untuk Promo CC / BNPL / Trade In yang belum punya parser. */
+  getModule: (key: ModuleKey) => ModuleData | undefined;
   hasData: boolean;
-  loading: boolean;
-  status: string;
-  fileNames: string[];
-  updatedAt: number | null;
   overrides: SheetOverrides;
-  /** Upload 1 atau beberapa file; SELURUH data lama diganti dan semua menu langsung ter-update. */
-  uploadFiles: (files: FileList | File[] | null) => Promise<void>;
+
+  /**
+   * Dipanggil tombol "Terapkan ke Master Database App" di Sync Hub.
+   * Membaca file, mengganti data modul tsb, menyimpan, dan SEMUA menu langsung ter-update.
+   */
+  applyModule: (module: ModuleKey, files: FileList | File[] | null) => Promise<ApplyResult>;
+  /** Alternatif bila Sync Hub sudah punya hasil parsing sendiri. */
+  applyModuleData: (module: ModuleKey, sheetData: SheetData, fileNames: string[]) => void;
+  /** "Reset ke Data Bawaan": hapus data upload satu modul (atau semua bila module kosong). */
+  resetModule: (module?: ModuleKey) => void;
+  /** "Export Excel Saat Ini": unduh data modul yang sedang aktif. Mengembalikan false bila kosong. */
+  exportModule: (module: ModuleKey) => Promise<boolean>;
   setOverride: (sheet: string, value: CatalogKey | "ignore" | "auto") => void;
-  clearData: () => Promise<void>;
 }
 
 const Ctx = createContext<PricelistContextValue | null>(null);
 
 export function PricelistProvider({ children }: { children: ReactNode }) {
-  const [sheetData, setSheetData] = useState<SheetData>({});
-  const [fileNames, setFileNames] = useState<string[]>([]);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [modules, setModules] = useState<ModuleStore>({});
   const [overrides, setOverrides] = useState<SheetOverrides>({});
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState("");
+  const [ready, setReady] = useState(false);
 
-  // Saat pertama dibuka: data tersimpan di browser → kalau tidak ada, coba file di public/data
+  // Pulihkan data dari browser saat halaman dibuka
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const saved = await idbGet<StoredMaster>("master");
-      const savedOv = await idbGet<SheetOverrides>("overrides");
+      const saved = await idbGet<ModuleStore>("modules");
+      const ov = await idbGet<SheetOverrides>("overrides");
       if (cancelled) return;
-      if (savedOv) setOverrides(savedOv);
-      if (saved && Object.keys(saved.sheetData).length) {
-        setSheetData(saved.sheetData);
-        setFileNames(saved.fileNames);
-        setUpdatedAt(saved.updatedAt);
-        setStatus(`Dimuat dari penyimpanan browser (${saved.fileNames.join(", ")})`);
-        return;
-      }
-      for (const url of AUTO_URLS) {
-        try {
-          const r = await fetch(url);
-          if (!r.ok) continue;
-          const d = await readWorkbook(await r.arrayBuffer(), url.split("/").pop()!);
-          if (cancelled || !Object.keys(d).length) continue;
-          setSheetData(d);
-          setFileNames([url.split("/").pop()!]);
-          setUpdatedAt(Date.now());
-          setStatus(`Dimuat otomatis dari ${url}`);
-          return;
-        } catch {
-          /* coba URL berikutnya */
-        }
-      }
+      if (saved) setModules(saved);
+      if (ov) setOverrides(ov);
+      setReady(true);
     })();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const uploadFiles = useCallback(async (files: FileList | File[] | null) => {
-    const list = files ? Array.from(files) : [];
-    if (!list.length) return;
-    setLoading(true);
-    setStatus("Membaca file…");
-    try {
-      let merged: SheetData = {};
-      for (const f of list) merged = { ...merged, ...(await readWorkbook(await f.arrayBuffer(), f.name)) };
-      const names = list.map((f) => f.name);
-      const now = Date.now();
-      setSheetData(merged);
-      setFileNames(names);
-      setUpdatedAt(now);
+  // Simpan setiap perubahan (setelah pemulihan selesai, supaya data lama tidak tertimpa kosong)
+  useEffect(() => {
+    if (ready) void idbSet("modules", modules);
+  }, [modules, ready]);
+  useEffect(() => {
+    if (ready) void idbSet("overrides", overrides);
+  }, [overrides, ready]);
+
+  const applyModuleData = useCallback((module: ModuleKey, sheetData: SheetData, fileNames: string[]) => {
+    setModules((m) => ({ ...m, [module]: { sheetData, fileNames, updatedAt: Date.now() } }));
+    // pemetaan manual lama untuk modul ini sudah tidak berlaku
+    setOverrides((o) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(`${module}/`))));
+  }, []);
+
+  const applyModule = useCallback(
+    async (module: ModuleKey, files: FileList | File[] | null): Promise<ApplyResult> => {
+      const list = files ? Array.from(files) : [];
+      if (!list.length) return { ok: false, message: "Belum ada file dipilih." };
+      try {
+        let merged: SheetData = {};
+        for (const f of list) merged = { ...merged, ...(await readWorkbook(await f.arrayBuffer(), f.name)) };
+        const sheets = Object.keys(merged).length;
+        if (!sheets) return { ok: false, message: "File tidak berisi sheet yang bisa dibaca." };
+        applyModuleData(module, merged, list.map((f) => f.name));
+        return { ok: true, message: `${MODULE_LABEL[module]}: ${sheets} sheet dari ${list.map((f) => f.name).join(", ")} diterapkan.` };
+      } catch (e) {
+        return { ok: false, message: "Gagal membaca file: " + (e instanceof Error ? e.message : String(e)) };
+      }
+    },
+    [applyModuleData]
+  );
+
+  const resetModule = useCallback((module?: ModuleKey) => {
+    if (!module) {
+      setModules({});
       setOverrides({});
-      setStatus(`Berhasil: ${Object.keys(merged).length} sheet dari ${names.join(", ")}`);
-      await idbSet("master", { sheetData: merged, fileNames: names, updatedAt: now } satisfies StoredMaster);
-      await idbDel("overrides");
-    } catch (e) {
-      setStatus("Gagal membaca file: " + (e instanceof Error ? e.message : String(e)));
-    } finally {
-      setLoading(false);
+      return;
     }
+    setModules((m) => {
+      const n = { ...m };
+      delete n[module];
+      return n;
+    });
+    setOverrides((o) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(`${module}/`))));
   }, []);
 
   const setOverride = useCallback((sheet: string, value: CatalogKey | "ignore" | "auto") => {
@@ -184,38 +180,61 @@ export function PricelistProvider({ children }: { children: ReactNode }) {
       const n = { ...o };
       if (value === "auto") delete n[sheet];
       else n[sheet] = value;
-      void idbSet("overrides", n);
       return n;
     });
   }, []);
 
-  const clearData = useCallback(async () => {
-    setSheetData({});
-    setFileNames([]);
-    setUpdatedAt(null);
-    setOverrides({});
-    setStatus("Data dihapus");
-    await idbDel("master");
-    await idbDel("overrides");
-  }, []);
+  const catalog = useMemo(() => buildCatalogFromModules(modules, overrides), [modules, overrides]);
 
-  const catalog = useMemo(() => buildMasterCatalog(sheetData, overrides), [sheetData, overrides]);
+  const exportModule = useCallback(
+    async (module: ModuleKey): Promise<boolean> => {
+      const XLSX = await import("xlsx");
+      const wb = XLSX.utils.book_new();
+      const items =
+        module === "devices" ? [...catalog.devices, ...catalog.legacy]
+        : module === "accessories" ? catalog.accessories
+        : module === "qoala" ? catalog.qoala
+        : null;
+
+      if (items) {
+        if (!items.length) return false;
+        const rows = items.map((i) => ({
+          "SAP Article": i.sku,
+          SAPDescription: i.fullName,
+          Category: i.category,
+          Brand: i.brand,
+          "Normal Price": i.srp,
+          "Promotion Price": i.promoPrice ?? "",
+          UPC: i.upcEan ?? "",
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), `Master ${MODULE_LABEL[module]}`.slice(0, 31));
+      } else {
+        const d = modules[module];
+        if (!d) return false;
+        Object.entries(d.sheetData).forEach(([name, rows]) =>
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows ?? []), name.slice(0, 31) || "Sheet")
+        );
+      }
+      XLSX.writeFile(wb, `master-${module}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      return true;
+    },
+    [catalog, modules]
+  );
 
   const value = useMemo<PricelistContextValue>(
     () => ({
       catalog,
-      sheetData,
-      hasData: Object.keys(sheetData).length > 0,
-      loading,
-      status,
-      fileNames,
-      updatedAt,
+      modules,
+      getModule: (key) => modules[key],
+      hasData: Object.keys(modules).length > 0,
       overrides,
-      uploadFiles,
+      applyModule,
+      applyModuleData,
+      resetModule,
+      exportModule,
       setOverride,
-      clearData,
     }),
-    [catalog, sheetData, loading, status, fileNames, updatedAt, overrides, uploadFiles, setOverride, clearData]
+    [catalog, modules, overrides, applyModule, applyModuleData, resetModule, exportModule, setOverride]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
