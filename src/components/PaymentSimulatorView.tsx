@@ -1,4 +1,3 @@
-// src/components/PaymentSimulatorView.tsx
 'use client';
 
 import React, { useMemo, useState } from 'react';
