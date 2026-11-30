@@ -49,12 +49,43 @@ import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
+const QOALA_MANUAL_KEY = "digi_choice_qoala_manual_v1";
+
+function detectLob(model: string): string {
+  const t = model.toUpperCase();
+  if (/AIRPODS/.test(t)) return "AirPods";
+  if (/IPAD/.test(t)) return "iPad";
+  if (/WATCH/.test(t)) return "Apple Watch";
+  if (/MACBOOK|IMAC|\bMAC\b|\bMBA\b|\bMBP\b/.test(t)) return "MacBook";
+  if (/IPHONE/.test(t)) return "iPhone";
+  return "Lainnya";
+}
 
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
+  const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
+
+useEffect(() => {
+  if (!notice) return;
+  const t = setTimeout(() => setNotice(null), 10000);
+  return () => clearTimeout(t);
+}, [notice]);
+
+// true = boleh diterapkan; false = batalkan (data lama dipertahankan)
+const report = (label: string, input: number, output: number): boolean => {
+  if (output === 0) {
+    setNotice({ type: "warn", text: `${label}: 0 dari ${input} baris valid. Upload DIBATALKAN, data sebelumnya dipertahankan. Cek nama kolom dan format harga.` });
+    return false;
+  }
+  setNotice({
+    type: output < input ? "warn" : "ok",
+    text: `${label}: ${output} dari ${input} baris diterapkan.${output < input ? ` ${input - output} baris dilewati (SKU/harga tidak valid).` : ""}`,
+  });
+  return true;
+};
 
   // Master Data States
   const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
@@ -124,11 +155,15 @@ export default function DigiChoiceHomePage() {
   // Sinkronisasi otomatis harga Qoala dari tab "3 Proteksi Qoala" Google Sheets
   useEffect(() => {
     let active = true;
-    fetchLiveQoalaTiers().then((liveTiers) => {
-      if (active && Array.isArray(liveTiers) && liveTiers.length > 0) {
-        setQoalaTiers(liveTiers);
-      }
-    });
+     fetchLiveQoalaTiers().then((liveTiers) => {
+        let manual = false;
+        try {
+          manual = window.localStorage.getItem(QOALA_MANUAL_KEY) === "1";
+        } catch {}
+        if (active && !manual && Array.isArray(liveTiers) && liveTiers.length > 0) {
+          setQoalaTiers(liveTiers);
+        }
+      });
     return () => {
       active = false;
     };
@@ -244,6 +279,7 @@ export default function DigiChoiceHomePage() {
     setTradeInDevices(SEED_TRADEIN_DEVICES);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(QOALA_MANUAL_KEY);
     } catch {
       // Ignore
     }
@@ -388,6 +424,20 @@ export default function DigiChoiceHomePage() {
       </header>
 
       {/* Main Content Container */}
+      {notice && (
+  <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
+    <div
+      className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+        notice.type === "ok"
+          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+      }`}
+    >
+      <span>{notice.text}</span>
+      <button type="button" onClick={() => setNotice(null)} className="font-semibold">✕</button>
+    </div>
+  </div>
+)}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
@@ -540,40 +590,50 @@ export default function DigiChoiceHomePage() {
         bnplProviders={bnplProviders}
         tradeInDevices={tradeInDevices}
         qoalaTiers={qoalaTiers}
-        onApplyDevices={(updated) => {
-          const normalized = normalizeDeviceRows(updated) as MasterDevice[];
-          setDevices(normalized);
-          persistMaster({ devices: normalized });
-        }}
-        onApplyAccessories={(updated) => {
-          const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
-          setAccessories(normalized);
-          persistMaster({ accessories: normalized });
-        }}
-        onApplyBankPromos={(updated) => {
-          const normalized = normalizeBankPromoRows(updated) as BankPromo[];
-          setBankPromos(normalized);
-          persistMaster({ bankPromos: normalized });
-        }}
-        onApplyBnpl={(updated) => {
-          const normalized = normalizeBnplRows(updated) as BnplProvider[];
-          setBnplProviders(normalized);
-          persistMaster({ bnplProviders: normalized });
-        }}
-        onApplyTradeIn={(updated) => {
-          const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
-          setTradeInDevices(normalized);
-          persistMaster({ tradeInDevices: normalized });
-        }}
-        onApplyQoala={(updated) => {
-          const enriched = updated.map((q: any) => ({
-            ...q,
-            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
-            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
-            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
-          }));
-          setQoalaTiers(enriched);
-          persistMaster({ qoalaTiers: enriched });
+       onApplyDevices={(updated) => {
+        const normalized = normalizeDeviceRows(updated) as MasterDevice[];
+        if (!report("Devices", updated.length, normalized.length)) return;
+        setDevices(normalized);
+        persistMaster({ devices: normalized });
+      }}
+      onApplyAccessories={(updated) => {
+        const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
+        if (!report("Accessories", updated.length, normalized.length)) return;
+        setAccessories(normalized);
+        persistMaster({ accessories: normalized });
+      }}
+      onApplyBankPromos={(updated) => {
+        const normalized = normalizeBankPromoRows(updated) as BankPromo[];
+        if (!report("Promo CC", updated.length, normalized.length)) return;
+        setBankPromos(normalized);
+        persistMaster({ bankPromos: normalized });
+      }}
+      onApplyBnpl={(updated) => {
+        const normalized = normalizeBnplRows(updated) as BnplProvider[];
+        if (!report("BNPL", updated.length, normalized.length)) return;
+        setBnplProviders(normalized);
+        persistMaster({ bnplProviders: normalized });
+      }}
+      onApplyTradeIn={(updated) => {
+        const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
+        if (!report("Trade In", updated.length, normalized.length)) return;
+        setTradeInDevices(normalized);
+        persistMaster({ tradeInDevices: normalized });
+      }}
+      onApplyQoala={(updated) => {
+        if (!report("Qoala", updated.length, updated.length)) return;
+        const enriched = updated.map((q: any) => ({
+          ...q,
+          SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
+          SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
+          SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
+        }));
+        try {
+          window.localStorage.setItem(QOALA_MANUAL_KEY, "1"); // cegah sinkron Google Sheets menimpa upload
+        } catch {}
+        setQoalaTiers(enriched);
+        persistMaster({ qoalaTiers: enriched });
+      }}
         }}
         onResetAllToDefault={handleResetAllToDefault}
       />
