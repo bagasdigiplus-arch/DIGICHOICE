@@ -436,7 +436,7 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
     issues.push({
       level: "error",
       sheet: "-",
-      message: "Komponen tidak menerima satu sheet pun (sheetData kosong). Upload file master atau letakkan di public/data/master-pricelist.xlsx.",
+      message: "Belum ada data master. Klik “Upload Excel” → pilih modul → “Terapkan ke Master Database App”.",
     });
   }
   const bucket: Record<CatalogKey, NormalizedPricelistItem[]> = { devices: [], legacy: [], accessories: [], qoala: [] };
@@ -491,4 +491,44 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
   if (!accessories.length) issues.push({ level: "error", sheet: "Accessories", message: "Tidak ada aksesoris yang terbaca. Cek nama sheet & kolom SKU/harga." });
 
   return { devices, legacy, accessories, qoala, qoalaSource, issues, sheetReport };
+}
+
+
+/* =========================================================================
+ * 5. BARU — Modul upload (Sync Hub): Devices / Accessories / Promo CC / BNPL / Trade In / Qoala
+ *    Modul yang dipilih saat upload menentukan kategori sheet, jadi nama sheet tidak lagi menentukan.
+ * ========================================================================= */
+
+export type ModuleKey = "devices" | "accessories" | "promoCC" | "bnpl" | "tradeIn" | "qoala";
+
+export const MODULE_LABEL: Record<ModuleKey, string> = {
+  devices: "Devices",
+  accessories: "Accessories",
+  promoCC: "Promo CC",
+  bnpl: "BNPL",
+  tradeIn: "Trade In",
+  qoala: "Qoala",
+};
+
+export interface ModuleData {
+  sheetData: SheetData;
+  fileNames: string[];
+  updatedAt: number;
+}
+export type ModuleStore = Partial<Record<ModuleKey, ModuleData>>;
+
+/** Bangun katalog dari data per-modul. Sheet bernama "legacy/lama" di modul Devices masuk ke tab Legacy. */
+export function buildCatalogFromModules(store: ModuleStore, userOverrides: SheetOverrides = {}): MasterCatalog {
+  const sheets: SheetData = {};
+  const ov: SheetOverrides = {};
+  (["devices", "accessories", "qoala"] as const).forEach((mod) => {
+    const d = store[mod];
+    if (!d) return;
+    for (const [name, rows] of Object.entries(d.sheetData)) {
+      const key = `${mod}/${name}`;
+      sheets[key] = rows;
+      ov[key] = mod === "devices" && /legacy|lama/i.test(name) ? "legacy" : mod;
+    }
+  });
+  return buildMasterCatalog(sheets, { ...ov, ...userOverrides });
 }
