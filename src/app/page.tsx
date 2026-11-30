@@ -68,38 +68,39 @@ export default function DigiChoiceHomePage() {
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
 
-useEffect(() => {
-  if (!notice) return;
-  const t = setTimeout(() => setNotice(null), 10000);
-  return () => clearTimeout(t);
-}, [notice]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 10000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
-// true = boleh diterapkan; false = batalkan (data lama dipertahankan)
-const report = (label: string, input: number, output: number): boolean => {
-  if (output === 0) {
-    setNotice({ type: "warn", text: `${label}: 0 dari ${input} baris valid. Upload DIBATALKAN, data sebelumnya dipertahankan. Cek nama kolom dan format harga.` });
-    return false;
-  }
-  setNotice({
-    type: output < input ? "warn" : "ok",
-    text: `${label}: ${output} dari ${input} baris diterapkan.${output < input ? ` ${input - output} baris dilewati (SKU/harga tidak valid).` : ""}`,
-  });
-  return true;
-};
+  // true = boleh diterapkan; false = batalkan (data lama dipertahankan)
+  const report = (label: string, input: number, output: number): boolean => {
+    if (output === 0) {
+      setNotice({
+        type: "warn",
+        text: `${label}: 0 dari ${input} baris valid. Upload DIBATALKAN, data sebelumnya dipertahankan. Cek nama kolom dan format harga.`,
+      });
+      return false;
+    }
+    setNotice({
+      type: output < input ? "warn" : "ok",
+      text: `${label}: ${output} dari ${input} baris diterapkan.${
+        output < input ? ` ${input - output} baris dilewati (SKU/harga tidak valid).` : ""
+      }`,
+    });
+    return true;
+  };
 
   // Master Data States
   const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
-  const [accessories, setAccessories] =
-    useState<AccessoryItem[]>(SEED_ACCESSORIES);
+  const [accessories, setAccessories] = useState<AccessoryItem[]>(SEED_ACCESSORIES);
   const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(
     SEED_QOALA_TIERS as LiveQoalaTier[]
   );
   const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
-  const [bnplProviders, setBnplProviders] =
-    useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
-  const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(
-    SEED_TRADEIN_DEVICES
-  );
+  const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
+  const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
 
   // Unified ETP Consultation Cart
   const [cart, setCart] = useState<CartItem[]>([
@@ -141,10 +142,7 @@ const report = (label: string, input: number, output: number): boolean => {
           setBankPromos(parsed.bankPromos);
         if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length)
           setBnplProviders(parsed.bnplProviders);
-        if (
-          Array.isArray(parsed.tradeInDevices) &&
-          parsed.tradeInDevices.length
-        )
+        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length)
           setTradeInDevices(parsed.tradeInDevices);
       }
     } catch {
@@ -155,15 +153,15 @@ const report = (label: string, input: number, output: number): boolean => {
   // Sinkronisasi otomatis harga Qoala dari tab "3 Proteksi Qoala" Google Sheets
   useEffect(() => {
     let active = true;
-     fetchLiveQoalaTiers().then((liveTiers) => {
-        let manual = false;
-        try {
-          manual = window.localStorage.getItem(QOALA_MANUAL_KEY) === "1";
-        } catch {}
-        if (active && !manual && Array.isArray(liveTiers) && liveTiers.length > 0) {
-          setQoalaTiers(liveTiers);
-        }
-      });
+    fetchLiveQoalaTiers().then((liveTiers) => {
+      let manual = false;
+      try {
+        manual = window.localStorage.getItem(QOALA_MANUAL_KEY) === "1";
+      } catch {}
+      if (active && !manual && Array.isArray(liveTiers) && liveTiers.length > 0) {
+        setQoalaTiers(liveTiers);
+      }
+    });
     return () => {
       active = false;
     };
@@ -257,9 +255,7 @@ const report = (label: string, input: number, output: number): boolean => {
   const handleUpdateQty = (id: string, delta: number) => {
     setCart((prev) =>
       prev
-        .map((item) =>
-          item.id === id ? { ...item, qty: item.qty + delta } : item
-        )
+        .map((item) => (item.id === id ? { ...item, qty: item.qty + delta } : item))
         .filter((item) => item.qty > 0)
     );
   };
@@ -425,37 +421,32 @@ const report = (label: string, input: number, output: number): boolean => {
 
       {/* Main Content Container */}
       {notice && (
-  <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
-    <div
-      className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
-        notice.type === "ok"
-          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-          : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-      }`}
-    >
-      <span>{notice.text}</span>
-      <button type="button" onClick={() => setNotice(null)} className="font-semibold">✕</button>
-    </div>
-  </div>
-)}
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
+          <div
+            className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+              notice.type === "ok"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+            }`}
+          >
+            <span>{notice.text}</span>
+            <button type="button" onClick={() => setNotice(null)} className="font-semibold">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
             customDevices={devices.map((d) => ({
               id: d.Device_ID,
               SKU: d.SAP_Article,
-              LOB: d.Model_Varian.includes("AirPods")
-                ? "AirPods"
-                : d.Model_Varian.includes("iPad")
-                ? "iPad"
-                : d.Model_Varian.includes("Mac")
-                ? "MacBook"
-                : d.Model_Varian.includes("Watch")
-                ? "Apple Watch"
-                : "iPhone",
+              LOB: detectLob(d.Model_Varian),
               Model: d.Model_Varian,
               Storage: d.Storage,
-              SRP: d.Harga_SRP_Promo,
+              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
               Promo: d.Harga_SRP_Promo,
             }))}
             qoalaTiers={qoalaTiers}
@@ -507,25 +498,21 @@ const report = (label: string, input: number, output: number): boolean => {
         {activeTab === "PRICELIST" && (
           <MasterPricelistView
             customDevices={devices.map((d) => ({
-              SKU: d.SAP_Article,
-              LOB: d.Model_Varian.includes("AirPods")
-                ? "AirPods"
-                : d.Model_Varian.includes("iPad")
-                ? "iPad"
-                : d.Model_Varian.includes("Mac")
-                ? "MacBook"
-                : d.Model_Varian.includes("Watch")
-                ? "Apple Watch"
-                : "iPhone",
-              Model: d.Model_Varian,
-              Storage: d.Storage,
-              SRP: d.Harga_SRP_Promo,
+              "SAP Article": d.SAP_Article,
+              UPC: (d as any).UPC || (d as any).EAN || "",
+              Category: detectLob(d.Model_Varian),
+              SAPDescription: `${d.Model_Varian} ${d.Storage || ""}`.trim(),
+              "Normal Price": (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
+              "Promotion Price": d.Harga_SRP_Promo,
             }))}
             customAccessories={accessories.map((a) => ({
-              SKU: a.SAP_Article,
-              Tier: a.Merek,
-              Nama_Produk: `${a.Merek} - ${a.Nama_Produk}`,
-              SRP: a.Harga_Promo,
+              "SAP Article": a.SAP_Article,
+              UPC: (a as any).UPC || (a as any).EAN || "",
+              Category: (a as any).Kategori || (a as any).Segmen || "",
+              Merk: a.Merek,
+              SAPDescription: a.Nama_Produk,
+              MSRP: (a as any).Harga_Normal ?? a.Harga_Promo,
+              "Harga Jual Promo": a.Harga_Promo,
               Badge: a.Label_Best_Seller,
             }))}
             customQoala={qoalaTiers.flatMap((q) => {
@@ -533,8 +520,8 @@ const report = (label: string, input: number, output: number): boolean => {
                 {
                   SKU_ETP: q.SKU_12_Bln,
                   Durasi: "12 Bulan",
+                  Tier: q.Kode_Tier,
                   Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
-                  SRP: q.SRP_12_Bln ?? Math.round(q.Premi_12_Bln * 1.25),
                   Premi: q.Premi_12_Bln,
                 },
               ];
@@ -543,8 +530,8 @@ const report = (label: string, input: number, output: number): boolean => {
                 items.push({
                   SKU_ETP: q.SKU_18_Bln || `${q.Kode_Tier}-18M`,
                   Durasi: "18 Bulan",
+                  Tier: q.Kode_Tier,
                   Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
-                  SRP: q.SRP_18_Bln ?? Math.round(q.Premi_18_Bln * 1.25),
                   Premi: q.Premi_18_Bln,
                 });
               }
@@ -552,8 +539,8 @@ const report = (label: string, input: number, output: number): boolean => {
               items.push({
                 SKU_ETP: q.SKU_24_Bln,
                 Durasi: "24 Bulan",
+                Tier: q.Kode_Tier,
                 Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
-                SRP: q.SRP_24_Bln ?? Math.round(q.Premi_24_Bln * 1.25),
                 Premi: q.Premi_24_Bln,
               });
 
@@ -590,50 +577,49 @@ const report = (label: string, input: number, output: number): boolean => {
         bnplProviders={bnplProviders}
         tradeInDevices={tradeInDevices}
         qoalaTiers={qoalaTiers}
-       onApplyDevices={(updated) => {
-        const normalized = normalizeDeviceRows(updated) as MasterDevice[];
-        if (!report("Devices", updated.length, normalized.length)) return;
-        setDevices(normalized);
-        persistMaster({ devices: normalized });
-      }}
-      onApplyAccessories={(updated) => {
-        const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
-        if (!report("Accessories", updated.length, normalized.length)) return;
-        setAccessories(normalized);
-        persistMaster({ accessories: normalized });
-      }}
-      onApplyBankPromos={(updated) => {
-        const normalized = normalizeBankPromoRows(updated) as BankPromo[];
-        if (!report("Promo CC", updated.length, normalized.length)) return;
-        setBankPromos(normalized);
-        persistMaster({ bankPromos: normalized });
-      }}
-      onApplyBnpl={(updated) => {
-        const normalized = normalizeBnplRows(updated) as BnplProvider[];
-        if (!report("BNPL", updated.length, normalized.length)) return;
-        setBnplProviders(normalized);
-        persistMaster({ bnplProviders: normalized });
-      }}
-      onApplyTradeIn={(updated) => {
-        const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
-        if (!report("Trade In", updated.length, normalized.length)) return;
-        setTradeInDevices(normalized);
-        persistMaster({ tradeInDevices: normalized });
-      }}
-      onApplyQoala={(updated) => {
-        if (!report("Qoala", updated.length, updated.length)) return;
-        const enriched = updated.map((q: any) => ({
-          ...q,
-          SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
-          SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
-          SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
-        }));
-        try {
-          window.localStorage.setItem(QOALA_MANUAL_KEY, "1"); // cegah sinkron Google Sheets menimpa upload
-        } catch {}
-        setQoalaTiers(enriched);
-        persistMaster({ qoalaTiers: enriched });
-      }}
+        onApplyDevices={(updated) => {
+          const normalized = normalizeDeviceRows(updated) as MasterDevice[];
+          if (!report("Devices", updated.length, normalized.length)) return;
+          setDevices(normalized);
+          persistMaster({ devices: normalized });
+        }}
+        onApplyAccessories={(updated) => {
+          const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
+          if (!report("Accessories", updated.length, normalized.length)) return;
+          setAccessories(normalized);
+          persistMaster({ accessories: normalized });
+        }}
+        onApplyBankPromos={(updated) => {
+          const normalized = normalizeBankPromoRows(updated) as BankPromo[];
+          if (!report("Promo CC", updated.length, normalized.length)) return;
+          setBankPromos(normalized);
+          persistMaster({ bankPromos: normalized });
+        }}
+        onApplyBnpl={(updated) => {
+          const normalized = normalizeBnplRows(updated) as BnplProvider[];
+          if (!report("BNPL", updated.length, normalized.length)) return;
+          setBnplProviders(normalized);
+          persistMaster({ bnplProviders: normalized });
+        }}
+        onApplyTradeIn={(updated) => {
+          const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
+          if (!report("Trade In", updated.length, normalized.length)) return;
+          setTradeInDevices(normalized);
+          persistMaster({ tradeInDevices: normalized });
+        }}
+        onApplyQoala={(updated) => {
+          if (!report("Qoala", updated.length, updated.length)) return;
+          const enriched = updated.map((q: any) => ({
+            ...q,
+            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
+            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
+            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
+          }));
+          try {
+            window.localStorage.setItem(QOALA_MANUAL_KEY, "1");
+          } catch {}
+          setQoalaTiers(enriched);
+          persistMaster({ qoalaTiers: enriched });
         }}
         onResetAllToDefault={handleResetAllToDefault}
       />
