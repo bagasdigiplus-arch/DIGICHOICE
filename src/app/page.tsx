@@ -1,254 +1,92 @@
-"use client";
+'use client';
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Layers,
-  ShieldCheck,
+  Barcode,
   Calculator,
-  FileSpreadsheet,
-  Upload,
-  ScanBarcode,
-  Sun,
+  Check,
+  Copy,
+  Database,
+  Layers,
   Moon,
-  ShoppingCart,
-  Sparkles,
-} from "lucide-react";
-import ComparisonMatrixView from "@/components/ComparisonMatrixView";
-import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
-import PaymentSimulatorView from "@/components/PaymentSimulatorView";
-import MasterPricelistView from "@/components/MasterPricelistView";
-import DataUploadModal from "@/components/DataUploadModal";
-import BarcodeModal from "@/components/BarcodeModal";
+  Package,
+  Plus,
+  RefreshCw,
+  ShoppingBag,
+  Sun,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import ComparisonMatrixView from '@/components/ComparisonMatrixView';
+import AccessoriesCatalogView from '@/components/AccessoriesCatalogView';
+import PaymentSimulatorView from '@/components/PaymentSimulatorView';
+import MasterPricelistView from '@/components/MasterPricelistView';
+import { CartItem, MasterDatabasePayload } from '@/types/ascg';
 import {
-  SEED_MASTER_DEVICES,
-  SEED_ACCESSORIES,
-  SEED_QOALA_TIERS,
-  SEED_BANK_PROMOS,
-  SEED_BNPL_PROVIDERS,
-  SEED_TRADEIN_DEVICES,
-} from "@/data/seedData";
-import {
-  MasterDevice,
-  AccessoryItem,
-  QoalaTier,
-  BankPromo,
-  BnplProvider,
-  TradeInDevice,
-  CartItem,
-} from "@/types/ascg";
-import {
-  normalizeAccessoryRows,
-  normalizeBankPromoRows,
-  normalizeBnplRows,
-  normalizeDeviceRows,
-  normalizeMasterBundle,
-  normalizeTradeInRows,
-} from "@/lib/dataNormalizer";
-import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
+  formatRupiah,
+  getFallbackMasterData,
+  loadAllMasterData,
+  mergeUploadedCsv,
+} from '@/utils/csvParser';
 
-type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
-
-const STORAGE_KEY = "digi_choice_ascg_db_v1";
-const QOALA_MANUAL_KEY = "digi_choice_qoala_manual_v1";
-
-function detectLob(model: string): string {
-  const t = model.toUpperCase();
-  if (/AIRPODS/.test(t)) return "AirPods";
-  if (/IPAD/.test(t)) return "iPad";
-  if (/WATCH/.test(t)) return "Apple Watch";
-  if (/MACBOOK|IMAC|\bMAC\b|\bMBA\b|\bMBP\b/.test(t)) return "MacBook";
-  if (/IPHONE/.test(t)) return "iPhone";
-  return "Lainnya";
-}
+type MainTab = 'compare' | 'accessories' | 'simulator' | 'pricelist';
 
 export default function DigiChoiceHomePage() {
-  const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
+  const [data, setData] = useState<MasterDatabasePayload>(() => getFallbackMasterData());
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<MainTab>('compare');
+
+  // Mini-ETP Cart State
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
+  const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
+
+  // Modal Upload CSV Manual
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
-  const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
-  const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
+  const [uploadTarget, setUploadTarget] = useState<
+    'devices' | 'accessories' | 'legacy' | 'bundles' | 'qoala' | 'promos' | 'tradeIn'
+  >('devices');
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 10000);
-    return () => clearTimeout(t);
-  }, [notice]);
+  // Modal Pilih Produk Cepat (Cascading Picker + Barcode Input)
+  const [isQuickPickerOpen, setIsQuickPickerOpen] = useState<boolean>(false);
+  const [barcodeInput, setBarcodeInput] = useState<string>('');
+  const [pickerProductGroup, setPickerProductGroup] = useState<'Device' | 'Accessories'>('Device');
+  const [pickerSubCategory, setPickerSubCategory] = useState<string>('');
+  const [pickerItemType, setPickerItemType] = useState<string>('');
+  const [pickerBrandOrVariant, setPickerBrandOrVariant] = useState<string>('');
 
-  // true = boleh diterapkan; false = batalkan (data lama dipertahankan)
-  const report = (label: string, input: number, output: number): boolean => {
-    if (output === 0) {
-      setNotice({
-        type: "warn",
-        text: `${label}: 0 dari ${input} baris valid. Upload DIBATALKAN, data sebelumnya dipertahankan. Cek nama kolom dan format harga.`,
-      });
-      return false;
-    }
-    setNotice({
-      type: output < input ? "warn" : "ok",
-      text: `${label}: ${output} dari ${input} baris diterapkan.${
-        output < input ? ` ${input - output} baris dilewati (SKU/harga tidak valid).` : ""
-      }`,
-    });
-    return true;
-  };
-
-  // Master Data States
-  const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
-  const [accessories, setAccessories] = useState<AccessoryItem[]>(SEED_ACCESSORIES);
-  const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(
-    SEED_QOALA_TIERS as LiveQoalaTier[]
-  );
-  const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
-  const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
-  const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
-
-  // Unified ETP Consultation Cart
-  const [cart, setCart] = useState<CartItem[]>([
-    {
-      id: "DEV-IP17PRO-256",
-      sku: "APPMG8G4ID/A",
-      name: "iPhone 17 Pro (256GB)",
-      category: "Device",
-      segmen: "Pro/Flagship",
-      brand: "Apple",
-      price: 23499000,
-      qty: 1,
-    },
-  ]);
-
-  // Apply Dark/Light theme class to <html>
-  useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-  }, [darkMode]);
-
-  // Load & normalize persisted Master Data updates from localStorage
-  useEffect(() => {
+  const handleSyncSheets = async () => {
+    setIsSyncing(true);
+    setSyncError(null);
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = normalizeMasterBundle(JSON.parse(raw));
-        if (Array.isArray(parsed.devices) && parsed.devices.length)
-          setDevices(parsed.devices);
-        if (Array.isArray(parsed.accessories) && parsed.accessories.length)
-          setAccessories(parsed.accessories);
-        if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length)
-          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
-        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length)
-          setBankPromos(parsed.bankPromos);
-        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length)
-          setBnplProviders(parsed.bnplProviders);
-        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length)
-          setTradeInDevices(parsed.tradeInDevices);
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }, []);
-
-  // Sinkronisasi otomatis harga Qoala dari tab "3 Proteksi Qoala" Google Sheets
-  useEffect(() => {
-    let active = true;
-    fetchLiveQoalaTiers().then((liveTiers) => {
-      let manual = false;
-      try {
-        manual = window.localStorage.getItem(QOALA_MANUAL_KEY) === "1";
-      } catch {}
-      if (active && !manual && Array.isArray(liveTiers) && liveTiers.length > 0) {
-        setQoalaTiers(liveTiers);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const persistMaster = (next: {
-    devices?: MasterDevice[];
-    accessories?: AccessoryItem[];
-    qoalaTiers?: LiveQoalaTier[];
-    bankPromos?: BankPromo[];
-    bnplProviders?: BnplProvider[];
-    tradeInDevices?: TradeInDevice[];
-  }) => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          devices: next.devices ?? devices,
-          accessories: next.accessories ?? accessories,
-          qoalaTiers: next.qoalaTiers ?? qoalaTiers,
-          bankPromos: next.bankPromos ?? bankPromos,
-          bnplProviders: next.bnplProviders ?? bnplProviders,
-          tradeInDevices: next.tradeInDevices ?? tradeInDevices,
-        })
+      const payload = await loadAllMasterData();
+      setData(payload);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal sinkronisasi Google Sheets. Menampilkan data lokal/cadangan.'
       );
-    } catch {
-      // Ignore storage quota
+    } finally {
+      setIsSyncing(false);
     }
   };
 
-  // Cart Actions
-  const upsertCartItem = (newItem: Omit<CartItem, "qty">) => {
+  useEffect(() => {
+    handleSyncSheets();
+  }, []);
+
+  // Cart Handlers
+  const handleAddToCart = (incoming: Omit<CartItem, 'qty'>) => {
     setCart((prev) => {
-      const idx = prev.findIndex((i) => i.id === newItem.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], qty: copy[idx].qty + 1 };
-        return copy;
+      const existing = prev.find((i) => i.id === incoming.id);
+      if (existing) {
+        return prev.map((i) => (i.id === incoming.id ? { ...i, qty: i.qty + 1 } : i));
       }
-      return [...prev, { ...newItem, qty: 1 }];
-    });
-  };
-
-  const handleAddDeviceToCart = (device: MasterDevice) => {
-    upsertCartItem({
-      id: device.Device_ID,
-      sku: device.SAP_Article,
-      name: `${device.Model_Varian} (${device.Storage})`,
-      category: "Device",
-      segmen: device.Segmen_Target,
-      brand: "Apple",
-      price: device.Harga_SRP_Promo,
-    });
-  };
-
-  const handleAddAccToCart = (acc: AccessoryItem) => {
-    upsertCartItem({
-      id: acc.Acc_ID,
-      sku: acc.SAP_Article,
-      name: `${acc.Merek} - ${acc.Nama_Produk}`,
-      category: "Accessory",
-      brand: acc.Merek,
-      bestSeller: acc.Label_Best_Seller === "BEST SELLER",
-      price: acc.Harga_Promo,
-    });
-  };
-
-  const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 24) => {
-    const sku = duration === 12 ? tier.SKU_12_Bln : tier.SKU_24_Bln;
-    const price = duration === 12 ? tier.Premi_12_Bln : tier.Premi_24_Bln;
-    upsertCartItem({
-      id: `${tier.Tier_ID}-${duration}M`,
-      sku,
-      name: `Proteksi Qoala ${tier.Kode_Tier} (${duration} Bulan)`,
-      category: "Qoala",
-      brand: "Qoala",
-      price,
-    });
-  };
-
-  const handleAddManualItem = (name: string, sku: string, price: number) => {
-    upsertCartItem({
-      id: `MANUAL-${sku}-${Date.now()}`,
-      sku,
-      name,
-      category: "Manual",
-      price,
+      return [...prev, { ...incoming, qty: 1 }];
     });
   };
 
@@ -260,388 +98,725 @@ export default function DigiChoiceHomePage() {
     );
   };
 
-  const handleRemoveItem = (id: string) => {
-    setCart((prev) => prev.filter((item) => item.id !== id));
-  };
-
   const handleClearCart = () => setCart([]);
 
-  const handleResetAllToDefault = () => {
-    setDevices(SEED_MASTER_DEVICES);
-    setAccessories(SEED_ACCESSORIES);
-    setQoalaTiers(SEED_QOALA_TIERS as LiveQoalaTier[]);
-    setBankPromos(SEED_BANK_PROMOS);
-    setBnplProviders(SEED_BNPL_PROVIDERS);
-    setTradeInDevices(SEED_TRADEIN_DEVICES);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem(QOALA_MANUAL_KEY);
-    } catch {
-      // Ignore
+  const cartCount = useMemo(() => cart.reduce((acc, i) => acc + i.qty, 0), [cart]);
+  const cartTotalNet = useMemo(
+    () => cart.reduce((acc, i) => acc + i.priceNet * i.qty, 0),
+    [cart]
+  );
+  const cartTotalSrp = useMemo(
+    () => cart.reduce((acc, i) => acc + i.priceSrp * i.qty, 0),
+    [cart]
+  );
+
+  // Cascading Picker Options (Sesuai Draft Revisi: Kategori Produk > Kategori Device/Acc > Tipe > Merk/Varian)
+  const subCategories = useMemo(() => {
+    if (pickerProductGroup === 'Device') {
+      return Array.from(new Set(data.devices.map((d) => String(d.kategori))));
     }
-    fetchLiveQoalaTiers().then((liveTiers) => {
-      if (liveTiers.length > 0) setQoalaTiers(liveTiers);
-    });
+    return Array.from(new Set(data.accessories.map((a) => a.kategoriAcc)));
+  }, [pickerProductGroup, data.devices, data.accessories]);
+
+  useEffect(() => {
+    setPickerSubCategory(subCategories[0] || '');
+  }, [pickerProductGroup, subCategories]);
+
+  const itemTypes = useMemo(() => {
+    if (pickerProductGroup === 'Device') {
+      return Array.from(
+        new Set(
+          data.devices
+            .filter((d) => String(d.kategori) === pickerSubCategory)
+            .map((d) => d.namaDevice)
+        )
+      );
+    }
+    return Array.from(
+      new Set(
+        data.accessories
+          .filter((a) => a.kategoriAcc === pickerSubCategory)
+          .map((a) => a.namaProduk)
+      )
+    );
+  }, [pickerProductGroup, pickerSubCategory, data.devices, data.accessories]);
+
+  useEffect(() => {
+    setPickerItemType(itemTypes[0] || '');
+  }, [pickerSubCategory, itemTypes]);
+
+  const brandOrVariantOptions = useMemo(() => {
+    if (pickerProductGroup === 'Device') {
+      return data.devices.filter(
+        (d) => String(d.kategori) === pickerSubCategory && d.namaDevice === pickerItemType
+      );
+    }
+    return data.accessories.filter(
+      (a) => a.kategoriAcc === pickerSubCategory && a.namaProduk === pickerItemType
+    );
+  }, [pickerProductGroup, pickerSubCategory, pickerItemType, data.devices, data.accessories]);
+
+  useEffect(() => {
+    const first = brandOrVariantOptions[0];
+    if (!first) {
+      setPickerBrandOrVariant('');
+      return;
+    }
+    setPickerBrandOrVariant('deviceId' in first ? first.deviceId : first.accId);
+  }, [brandOrVariantOptions]);
+
+  const handleBarcodeLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = barcodeInput.trim().toLowerCase();
+    if (!code) return;
+
+    const matchedDev = data.devices.find(
+      (d) =>
+        d.barcodeEan.toLowerCase() === code || d.deviceId.toLowerCase() === code
+    );
+    if (matchedDev) {
+      handleAddToCart({
+        id: matchedDev.deviceId,
+        sku: matchedDev.deviceId,
+        barcodeEan: matchedDev.barcodeEan,
+        name: matchedDev.namaDevice,
+        variant: `${matchedDev.varianStorage} • ${matchedDev.warna}`,
+        category: 'Device',
+        priceSrp: matchedDev.hargaSrp,
+        priceNet: matchedDev.hargaNet,
+        meta: matchedDev.statusStok,
+      });
+      setBarcodeInput('');
+      setIsQuickPickerOpen(false);
+      setIsCartOpen(true);
+      return;
+    }
+
+    const matchedAcc = data.accessories.find(
+      (a) => a.barcodeEan.toLowerCase() === code || a.accId.toLowerCase() === code
+    );
+    if (matchedAcc) {
+      handleAddToCart({
+        id: matchedAcc.accId,
+        sku: matchedAcc.accId,
+        barcodeEan: matchedAcc.barcodeEan,
+        name: matchedAcc.namaProduk,
+        variant: `${matchedAcc.brand} • ${matchedAcc.kategoriAcc}`,
+        category: 'Accessory',
+        priceSrp: matchedAcc.hargaSrp,
+        priceNet: matchedAcc.hargaNet,
+        meta: matchedAcc.kompatibilitas,
+      });
+      setBarcodeInput('');
+      setIsQuickPickerOpen(false);
+      setIsCartOpen(true);
+    }
   };
 
-  const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
+  const handleAddCascadingItem = () => {
+    if (pickerProductGroup === 'Device') {
+      const dev = data.devices.find((d) => d.deviceId === pickerBrandOrVariant);
+      if (!dev) return;
+      handleAddToCart({
+        id: dev.deviceId,
+        sku: dev.deviceId,
+        barcodeEan: dev.barcodeEan,
+        name: dev.namaDevice,
+        variant: `${dev.varianStorage} • ${dev.warna}`,
+        category: 'Device',
+        priceSrp: dev.hargaSrp,
+        priceNet: dev.hargaNet,
+        meta: dev.statusStok,
+      });
+    } else {
+      const acc = data.accessories.find((a) => a.accId === pickerBrandOrVariant);
+      if (!acc) return;
+      handleAddToCart({
+        id: acc.accId,
+        sku: acc.accId,
+        barcodeEan: acc.barcodeEan,
+        name: acc.namaProduk,
+        variant: `${acc.brand} • ${acc.kategoriAcc}`,
+        category: 'Accessory',
+        priceSrp: acc.hargaSrp,
+        priceNet: acc.hargaNet,
+        meta: acc.kompatibilitas,
+      });
+    }
+    setIsQuickPickerOpen(false);
+    setIsCartOpen(true);
+  };
+
+  const handleCopyWhatsAppSummary = () => {
+    const lines = [
+      '*RINGKASAN PENAWARAN DIGICHOICE (ASCG)*',
+      '----------------------------------',
+      ...cart.map(
+        (item, idx) =>
+          `${idx + 1}. ${item.name}${item.variant ? ` (${item.variant})` : ''} x${
+            item.qty
+          }
+   SKU: ${item.sku} | ${formatRupiah(item.priceNet * item.qty)}`
+      ),
+      '----------------------------------',
+      `*Total Estimasi: ${formatRupiah(cartTotalNet)}*`,
+    ];
+    navigator.clipboard.writeText(lines.join('
+'));
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 2000);
+  };
+
+  const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = String(ev.target?.result || '');
+      if (text) {
+        setData((prev) => mergeUploadedCsv(prev, uploadTarget, text));
+        setIsUploadOpen(false);
+      }
+    };
+    reader.readAsText(file);
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {/* Top Sticky Glass Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          {/* Brand Identity */}
+    <div
+      className={`min-h-screen transition-colors ${
+        darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
+      }`}
+    >
+      {/* Top Navbar */}
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-md ${
+          darkMode
+            ? 'bg-slate-950/90 border-slate-800'
+            : 'bg-white/90 border-slate-200'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          {/* Brand Title */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
-              <Sparkles className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-black text-lg shadow-md">
+              DC
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold tracking-tight text-base sm:text-lg">
-                  DIGI CHOICE
-                </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                  Digimap Retail Suite
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
-                Compare Smart, Bundle Right, Checkout Fast
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight">
+                DigiChoice <span className="text-blue-500">ASCG</span>
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                Compare Smart • Bundle Right • Checkout Fast ({data.source} • {data.syncedAt})
               </p>
             </div>
           </div>
 
-          {/* Right Action Controls */}
+          {/* Action Controls */}
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsBarcodeOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
-              title="Scan Barcode / Cari SAP Article"
+              onClick={() => setIsQuickPickerOpen(true)}
+              className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition"
             >
-              <ScanBarcode className="w-4 h-4 text-blue-500" />
-              <span className="hidden sm:inline">Scan Barcode</span>
+              <Barcode className="w-4 h-4" />
+              <span className="hidden sm:inline">Pilih Cepat / Scan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSyncSheets}
+              disabled={isSyncing}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                darkMode
+                  ? 'bg-slate-900 border-slate-700 hover:bg-slate-800 text-slate-200'
+                  : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-blue-500' : ''}`} />
+              <span className="hidden md:inline">Sync Sheets</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
-              title="Upload Excel / CSV Pricelist Digimap"
+              className={`p-2 rounded-xl border transition ${
+                darkMode
+                  ? 'bg-slate-900 border-slate-700 hover:bg-slate-800 text-slate-300'
+                  : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
+              }`}
+              title="Upload CSV Manual"
             >
               <Upload className="w-4 h-4" />
-              <span className="hidden sm:inline">Upload Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("SIMULATOR")}
-              className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition"
-              title="Buka Keranjang ETP & Simulasi Cicilan"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span className="hidden md:inline">Keranjang ETP</span>
-              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold">
-                {totalCartQty}
-              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
-              aria-label="Toggle Dark/Light Mode"
-              className="p-2 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 hover:border-blue-500 transition"
+              className={`p-2 rounded-xl border transition ${
+                darkMode
+                  ? 'bg-slate-900 border-slate-700 hover:bg-slate-800 text-amber-400'
+                  : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
+              }`}
+              title="Toggle Dark / Light Mode"
             >
-              {darkMode ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-700" />
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              className="relative px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-2 shadow-md shadow-blue-600/20 transition"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Mini-ETP</span>
+              {cartCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-white text-blue-600 text-[10px] font-extrabold">
+                  {cartCount}
+                </span>
               )}
             </button>
           </div>
         </div>
 
-        {/* Navigation Pill Bar */}
-        <div className="border-t border-slate-200/60 dark:border-slate-800/60 bg-slate-100/50 dark:bg-slate-900/40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setActiveTab("COMPARISON")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
-                activeTab === "COMPARISON"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-              1. Komparasi &amp; Upgrade LOB
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("ACCESSORIES")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
-                activeTab === "ACCESSORIES"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              2. Aksesoris &amp; Proteksi Qoala
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("SIMULATOR")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
-                activeTab === "SIMULATOR"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <Calculator className="w-4 h-4" />
-              3. Simulasi Trade-In, Cicilan &amp; ETP
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("PRICELIST")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
-                activeTab === "PRICELIST"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              4. Master Pricelist SAP
-            </button>
-          </div>
+        {/* Main 4-View Navigation Tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex gap-2 overflow-x-auto">
+          {[
+            { id: 'compare', label: '1. Komparasi & Upgrade LOB', icon: <Layers className="w-4 h-4" /> },
+            { id: 'accessories', label: '2. Essential Bundle & Aksesoris', icon: <Package className="w-4 h-4" /> },
+            { id: 'simulator', label: '3. Simulasi Cicilan & Trade-In', icon: <Calculator className="w-4 h-4" /> },
+            { id: 'pricelist', label: '4. Master Pricelist & SKU', icon: <Database className="w-4 h-4" /> },
+          ].map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as MainTab)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : darkMode
+                    ? 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                    : 'bg-slate-200/70 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </header>
 
-      {/* Main Content Container */}
-      {notice && (
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
-          <div
-            className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
-              notice.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-            }`}
-          >
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} className="font-semibold">
-              ✕
-            </button>
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        {syncError && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500 text-xs font-medium">
+            {syncError}
           </div>
-        </div>
-      )}
+        )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {activeTab === "COMPARISON" && (
+        {activeTab === 'compare' && (
           <ComparisonMatrixView
-            customDevices={devices.map((d) => ({
-              id: d.Device_ID,
-              SKU: d.SAP_Article,
-              LOB: detectLob(d.Model_Varian),
-              Model: d.Model_Varian,
-              Storage: d.Storage,
-              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              Promo: d.Harga_SRP_Promo,
-            }))}
-            qoalaTiers={qoalaTiers}
-            onAddToCart={(item) =>
-              upsertCartItem({
-                id: `${item.sku}-${Date.now()}`,
-                sku: item.sku,
-                name: item.name,
-                category: item.category.includes("Qoala")
-                  ? "Qoala"
-                  : item.category.includes("Bundle")
-                  ? "Accessory"
-                  : "Device",
-                price: item.price,
-              })
-            }
+            devices={data.devices}
+            legacyDevices={data.legacyDevices}
+            essentialBundles={data.essentialBundles}
+            qoalaTiers={data.qoalaTiers}
+            onAddToCart={handleAddToCart}
+            darkMode={darkMode}
           />
         )}
 
-        {activeTab === "ACCESSORIES" && (
+        {activeTab === 'accessories' && (
           <AccessoriesCatalogView
-            accessories={accessories}
-            qoalaTiers={qoalaTiers}
-            onAddAccToCart={handleAddAccToCart}
-            onAddQoalaToCart={handleAddQoalaToCart}
+            accessories={data.accessories}
+            essentialBundles={data.essentialBundles}
+            qoalaTiers={data.qoalaTiers}
+            onAddAccToCart={handleAddToCart}
+            onAddQoalaToCart={handleAddToCart}
+            darkMode={darkMode}
           />
         )}
 
-        {activeTab === "SIMULATOR" && (
+        {activeTab === 'simulator' && (
           <PaymentSimulatorView
+            devices={data.devices}
+            accessories={data.accessories}
+            qoalaTiers={data.qoalaTiers}
+            promoPayments={data.promoPayments}
+            tradeInList={data.tradeInList}
             cart={cart}
-            devices={devices}
-            accessories={accessories}
-            qoalaTiers={qoalaTiers}
-            bankPromos={bankPromos}
-            bnplProviders={bnplProviders}
-            tradeInDevices={tradeInDevices}
-            onUpdateQty={handleUpdateQty}
-            onRemoveItem={handleRemoveItem}
-            onClearCart={handleClearCart}
-            onAddDeviceToCart={handleAddDeviceToCart}
-            onAddAccToCart={handleAddAccToCart}
-            onAddQoalaToCart={handleAddQoalaToCart}
-            onAddManualItem={handleAddManualItem}
-            onOpenBarcodeModal={() => setIsBarcodeOpen(true)}
+            onAddToCart={handleAddToCart}
+            darkMode={darkMode}
           />
         )}
 
-        {activeTab === "PRICELIST" && (
+        {activeTab === 'pricelist' && (
           <MasterPricelistView
-            customDevices={devices.map((d) => ({
-              SKU: d.SAP_Article,
-              "SAP Article": d.SAP_Article,
-              LOB: detectLob(d.Model_Varian),
-              Category: detectLob(d.Model_Varian),
-              Model: d.Model_Varian,
-              Storage: d.Storage,
-              SAPDescription: `${d.Model_Varian} ${d.Storage || ""}`.trim(),
-              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              "Normal Price": (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              Promo: d.Harga_SRP_Promo,
-              "Promotion Price": d.Harga_SRP_Promo,
-            }))}
-            customAccessories={accessories.map((a) => ({
-              SKU: a.SAP_Article,
-              "SAP Article": a.SAP_Article,
-              Tier: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
-              Category: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
-              Merk: a.Merek,
-              Nama_Produk: a.Nama_Produk,
-              SAPDescription: a.Nama_Produk,
-              SRP: (a as any).Harga_Normal ?? a.Harga_Promo,
-              MSRP: (a as any).Harga_Normal ?? a.Harga_Promo,
-              Promo: a.Harga_Promo,
-              "Harga Jual Promo": a.Harga_Promo,
-              Badge: a.Label_Best_Seller,
-            }))}
-            customQoala={qoalaTiers.flatMap((q) => {
-              const items = [
-                {
-                  SKU_ETP: q.SKU_12_Bln,
-                  Durasi: "12 Bulan",
-                  Tier: q.Kode_Tier,
-                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
-                  Premi: q.Premi_12_Bln,
-                },
-              ];
-
-              if (q.Premi_18_Bln && q.Premi_18_Bln > 0) {
-                items.push({
-                  SKU_ETP: q.SKU_18_Bln || `${q.Kode_Tier}-18M`,
-                  Durasi: "18 Bulan",
-                  Tier: q.Kode_Tier,
-                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
-                  Premi: q.Premi_18_Bln,
-                });
-              }
-
-              items.push({
-                SKU_ETP: q.SKU_24_Bln,
-                Durasi: "24 Bulan",
-                Tier: q.Kode_Tier,
-                Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
-                Premi: q.Premi_24_Bln,
-              });
-
-              return items;
-            })}
-            onAddToCart={(item) =>
-              handleAddManualItem(item.name, item.sku, item.price)
-            }
+            devices={data.devices}
+            accessories={data.accessories}
+            qoalaTiers={data.qoalaTiers}
+            onAddToCart={handleAddToCart}
+            darkMode={darkMode}
           />
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 py-5 px-4 sm:px-6 lg:px-8 text-xs text-slate-500 dark:text-slate-400">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div>
-            <strong>DIGI CHOICE — Apple Smart Choice Guide (ASCG)</strong> •
-            Digimap Retail Consultation System
-          </div>
-          <div>
-            Master Pricelist 23 November 2026 • Siap Deploy GitHub Codespaces
-            &amp; Vercel
+      {/* Modal: Pilih Produk Cepat (Cascading Picker + Barcode Input) */}
+      {isQuickPickerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className={`w-full max-w-lg rounded-2xl border p-6 space-y-5 shadow-2xl ${
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <Barcode className="w-5 h-5 text-amber-500" />
+                Pilih Produk Cepat / Scan Barcode UPC
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsQuickPickerOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-500/20"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Cascading Dropdowns sesuai Draft Revisi */}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1">
+                  1. Kategori Produk
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['Device', 'Accessories'] as const).map((grp) => (
+                    <button
+                      key={grp}
+                      type="button"
+                      onClick={() => setPickerProductGroup(grp)}
+                      className={`py-2 rounded-xl text-xs font-bold border ${
+                        pickerProductGroup === grp
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : darkMode
+                          ? 'bg-slate-800 border-slate-700'
+                          : 'bg-slate-100 border-slate-300'
+                      }`}
+                    >
+                      {grp}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1">
+                  2. Kategori {pickerProductGroup}
+                </label>
+                <select
+                  value={pickerSubCategory}
+                  onChange={(e) => setPickerSubCategory(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl border text-xs font-medium ${
+                    darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {subCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1">
+                  3. Tipe {pickerProductGroup}
+                </label>
+                <select
+                  value={pickerItemType}
+                  onChange={(e) => setPickerItemType(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl border text-xs font-medium ${
+                    darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {itemTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1">
+                  4. {pickerProductGroup === 'Device' ? 'Varian Storage & Warna' : 'Merk & SKU'}
+                </label>
+                <select
+                  value={pickerBrandOrVariant}
+                  onChange={(e) => setPickerBrandOrVariant(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl border text-xs font-medium ${
+                    darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {brandOrVariantOptions.map((item) =>
+                    'deviceId' in item ? (
+                      <option key={item.deviceId} value={item.deviceId}>
+                        {item.varianStorage} • {item.warna} — {formatRupiah(item.hargaNet)}
+                      </option>
+                    ) : (
+                      <option key={item.accId} value={item.accId}>
+                        {item.brand} ({item.accId}) — {formatRupiah(item.hargaNet)}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddCascadingItem}
+                className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambahkan ke Keranjang ETP</span>
+              </button>
+            </div>
+
+            {/* Direct Barcode Scanner Input */}
+            <form
+              onSubmit={handleBarcodeLookup}
+              className="pt-4 border-t border-slate-700/30 space-y-2"
+            >
+              <label className="block text-xs font-bold text-slate-400">
+                Atau Scan / Ketik Langsung Kode Barcode UPC / EAN:
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={barcodeInput}
+                  onChange={(e) => setBarcodeInput(e.target.value)}
+                  placeholder="Contoh: 195950643862"
+                  className={`flex-1 px-3 py-2 rounded-xl border text-xs font-mono ${
+                    darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  Cari & Add
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-      </footer>
+      )}
 
-      {/* Excel / CSV Upload Modal */}
-      <DataUploadModal
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        devices={devices}
-        accessories={accessories}
-        bankPromos={bankPromos}
-        bnplProviders={bnplProviders}
-        tradeInDevices={tradeInDevices}
-        qoalaTiers={qoalaTiers}
-        onApplyDevices={(updated) => {
-          const normalized = normalizeDeviceRows(updated) as MasterDevice[];
-          if (!report("Devices", updated.length, normalized.length)) return;
-          setDevices(normalized);
-          persistMaster({ devices: normalized });
-        }}
-        onApplyAccessories={(updated) => {
-          const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
-          if (!report("Accessories", updated.length, normalized.length)) return;
-          setAccessories(normalized);
-          persistMaster({ accessories: normalized });
-        }}
-        onApplyBankPromos={(updated) => {
-          const normalized = normalizeBankPromoRows(updated) as BankPromo[];
-          if (!report("Promo CC", updated.length, normalized.length)) return;
-          setBankPromos(normalized);
-          persistMaster({ bankPromos: normalized });
-        }}
-        onApplyBnpl={(updated) => {
-          const normalized = normalizeBnplRows(updated) as BnplProvider[];
-          if (!report("BNPL", updated.length, normalized.length)) return;
-          setBnplProviders(normalized);
-          persistMaster({ bnplProviders: normalized });
-        }}
-        onApplyTradeIn={(updated) => {
-          const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
-          if (!report("Trade In", updated.length, normalized.length)) return;
-          setTradeInDevices(normalized);
-          persistMaster({ tradeInDevices: normalized });
-        }}
-        onApplyQoala={(updated) => {
-          if (!report("Qoala", updated.length, updated.length)) return;
-          const enriched = updated.map((q: any) => ({
-            ...q,
-            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
-            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
-            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
-          }));
-          try {
-            window.localStorage.setItem(QOALA_MANUAL_KEY, "1");
-          } catch {}
-          setQoalaTiers(enriched);
-          persistMaster({ qoalaTiers: enriched });
-        }}
-        onResetAllToDefault={handleResetAllToDefault}
-      />
+      {/* Modal: Upload CSV Manual */}
+      {isUploadOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className={`w-full max-w-md rounded-2xl border p-6 space-y-4 shadow-2xl ${
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <Upload className="w-5 h-5 text-blue-500" />
+                Upload CSV Database Lokal
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsUploadOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-500/20"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-      {/* Barcode / SAP Lookup Modal */}
-      <BarcodeModal
-        isOpen={isBarcodeOpen}
-        onClose={() => setIsBarcodeOpen(false)}
-        devices={devices}
-        accessories={accessories}
-        onAddDeviceToCart={handleAddDeviceToCart}
-        onAddAccToCart={handleAddAccToCart}
-      />
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-slate-400">
+                Pilih Target Tabel Database:
+              </label>
+              <select
+                value={uploadTarget}
+                onChange={(e) =>
+                  setUploadTarget(e.target.value as typeof uploadTarget)
+                }
+                className={`w-full px-3 py-2 rounded-xl border text-xs font-medium ${
+                  darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'
+                }`}
+              >
+                <option value="devices">1. Master Devices</option>
+                <option value="accessories">3. Master Accessories</option>
+                <option value="bundles">4. Essential Bundles</option>
+                <option value="qoala">5. Proteksi Qoala</option>
+                <option value="promos">5. Promo CC & BNPL</option>
+                <option value="tradeIn">6. Trade-In Laku6</option>
+                <option value="legacy">8. Legacy Apple Devices</option>
+              </select>
+
+              <input
+                type="file"
+                accept=".csv"
+                onChange={handleCsvFileUpload}
+                className="block w-full text-xs file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Slide-Over Mini-ETP Cart Drawer */}
+      {isCartOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
+          <div
+            className={`w-full max-w-md h-full border-l p-5 flex flex-col justify-between shadow-2xl ${
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-700/30">
+              <div>
+                <h3 className="text-base font-extrabold flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5 text-blue-500" />
+                  Mini-ETP Checkout Cart
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Siap input SKU/UPC ke POS Kasir & kirim penawaran WA
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-500/20"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 space-y-3">
+              {cart.length === 0 ? (
+                <div className="text-center py-12 text-slate-400 text-sm">
+                  Keranjang transaksi masih kosong.
+                </div>
+              ) : (
+                cart.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`p-3.5 rounded-xl border space-y-2 ${
+                      darkMode
+                        ? 'bg-slate-800/70 border-slate-700'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-500">
+                          {item.category}
+                        </span>
+                        <h4 className="text-xs font-bold mt-1">{item.name}</h4>
+                        {item.variant && (
+                          <p className="text-[11px] text-slate-400">{item.variant}</p>
+                        )}
+                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          SKU: {item.sku} {item.barcodeEan ? `| EAN: ${item.barcodeEan}` : ''}
+                        </p>
+                      </div>
+                      <p className="text-xs font-extrabold text-emerald-500 whitespace-nowrap">
+                        {formatRupiah(item.priceNet * item.qty)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(item.id, -1)}
+                          className="w-6 h-6 rounded-lg bg-slate-700/40 font-bold text-xs"
+                        >
+                          -
+                        </button>
+                        <span className="text-xs font-bold">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(item.id, 1)}
+                          className="w-6 h-6 rounded-lg bg-slate-700/40 font-bold text-xs"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateQty(item.id, -item.qty)}
+                        className="text-rose-400 hover:text-rose-500 text-xs flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="pt-4 border-t border-slate-700/30 space-y-3">
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Total Harga SRP</span>
+                    <span>{formatRupiah(cartTotalSrp)}</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-500 font-semibold">
+                    <span>Total Hemat / Diskon</span>
+                    <span>- {formatRupiah(Math.max(0, cartTotalSrp - cartTotalNet))}</span>
+                  </div>
+                  <div className="flex justify-between text-base font-extrabold pt-1">
+                    <span>Total Net ETP</span>
+                    <span className="text-blue-500">{formatRupiah(cartTotalNet)}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyWhatsAppSummary}
+                    className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    {copiedSummary ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>{copiedSummary ? 'Tersalin!' : 'Copy Ringkasan WA'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCartOpen(false);
+                      setActiveTab('simulator');
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Calculator className="w-4 h-4" />
+                    <span>Hitung Cicilan</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleClearCart}
+                  className="w-full py-1.5 text-xs text-rose-400 hover:text-rose-500 font-semibold"
+                >
+                  Kosongkan Keranjang
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
