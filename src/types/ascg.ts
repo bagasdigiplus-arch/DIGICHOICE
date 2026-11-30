@@ -1,3 +1,5 @@
+// src/types/ascg.ts
+
 export type SegmenTarget = "Base/Entry" | "Pro/Flagship" | "Ecosystem";
 
 export type AppleLobCategory = "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
@@ -18,14 +20,21 @@ export interface MasterDevice {
   Model_Varian: string;
   Segmen_Target: SegmenTarget;
   Storage: string;
-  MSRP_Normal: number;
-  Harga_SRP_Promo: number;
+  Warna?: string;                      // Kolom G (1. Master Devices)
+  MSRP_Normal: number;                 // Kolom H
+  Harga_SRP_Promo: number;             // Kolom I
+  Nominal_Diskon?: number;             // Kolom J
+  Periode_Promo?: string;              // Kolom K
+  Status_SKU?: "Active" | "Promo" | "EOL" | (string & {}); // Kolom L
+  Tahun_Rilis?: string;                // Kolom M
   Casing_Compatibility_Tier: string;
-  Layar_Refresh_Rate: string;
-  Chipset_AI: string;
-  Kamera_Utama: string;
-  Baterai_Port: string;
-  Material: string;
+  Layar_Refresh_Rate: string;          // Kolom N
+  Chipset_AI: string;                  // Kolom O
+  Kamera_Utama: string;                // Kolom P
+  Baterai_Port: string;                // Kolom Q
+  Material: string;                    // Kolom R
+  Key_Selling_Points?: string;         // Kolom S
+  Rekomendasi_Bundling?: string;       // Kolom T
   Remarks?: string;
 }
 
@@ -33,9 +42,11 @@ export interface PricelistDeviceRow {
   SAP_Article: string;
   SAP_Description: string;
   Category: AppleLobCategory;
+  Barcode_EAN?: string;
   Seri_Group: string;
   Normal_Price: number;
   Promotion_Price: number;
+  Nominal_Diskon?: number;
   Remarks: string;
   Status: "Active" | "Promo" | "EOL";
 }
@@ -84,22 +95,35 @@ export interface AccessoryItem {
   Acc_ID: string;
   SAP_Article: string;
   Barcode_EAN: string;
-  Kategori_Aksesoris: AccessoryCategory5 | "Screen & Lens Protector" | "Audio / AirPods";
+  Kategori_Aksesoris:
+    | AccessoryCategory5
+    | "Screen & Lens Protector"
+    | "Audio / AirPods"
+    | "AppleCare+"
+    | "Pencil & Keyboard"
+    | (string & {}); // Tetap autocomplete namun aman untuk kategori baru dari Pricelist
   LOB_Target?: AppleLobCategory | "Universal";
   Tier_Casing: string;
   Merek: string;
   Nama_Produk: string;
+  Varian?: string;                     // Kolom F (3. Master Accessories)
   Label_Best_Seller: "BEST SELLER" | "Regular";
   Tag_Value_Utama: string[];
   Kompatibilitas_Segmen: string;
-  Harga_Normal: number;
-  Harga_Promo: number;
-  Material_Proteksi: string;
+  Harga_Normal: number;                // Kolom G
+  Harga_Promo: number;                 // Kolom H
+  Nominal_Diskon?: number;             // Kolom I
+  Keterangan_Promo?: string;           // Kolom J
+  Status_SKU?: string;                 // Kolom K
+  Material_Proteksi: string;           // Kolom M
+  Profil_Customer?: string;            // Kolom N
+  Prioritas_Bundling?: string;         // Kolom O
 }
 
 export interface PricelistAccessoryRow {
   Brand: string;
   SAP_Article: string;
+  Article_Mapemall?: string;
   SAP_Description: string;
   Category: string;
   Reference_SRP: number;
