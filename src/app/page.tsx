@@ -496,22 +496,32 @@ export default function DigiChoiceHomePage() {
         )}
 
         {activeTab === "PRICELIST" && (
+          {activeTab === "PRICELIST" && (
           <MasterPricelistView
             customDevices={devices.map((d) => ({
+              SKU: d.SAP_Article,
               "SAP Article": d.SAP_Article,
-              UPC: (d as any).UPC || (d as any).EAN || "",
+              LOB: detectLob(d.Model_Varian),
               Category: detectLob(d.Model_Varian),
+              Model: d.Model_Varian,
+              Storage: d.Storage,
               SAPDescription: `${d.Model_Varian} ${d.Storage || ""}`.trim(),
+              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
               "Normal Price": (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
+              Promo: d.Harga_SRP_Promo,
               "Promotion Price": d.Harga_SRP_Promo,
             }))}
             customAccessories={accessories.map((a) => ({
+              SKU: a.SAP_Article,
               "SAP Article": a.SAP_Article,
-              UPC: (a as any).UPC || (a as any).EAN || "",
-              Category: (a as any).Kategori || (a as any).Segmen || "",
+              Tier: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
+              Category: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
               Merk: a.Merek,
+              Nama_Produk: a.Nama_Produk,
               SAPDescription: a.Nama_Produk,
+              SRP: (a as any).Harga_Normal ?? a.Harga_Promo,
               MSRP: (a as any).Harga_Normal ?? a.Harga_Promo,
+              Promo: a.Harga_Promo,
               "Harga Jual Promo": a.Harga_Promo,
               Badge: a.Label_Best_Seller,
             }))}
