@@ -766,7 +766,7 @@ export default function ComparisonMatrixView({
         onAddToCart({
           sku: b.sku,
           name: b.name,
-          category: "Bundle / Qoala",
+          category: b.tag.toLowerCase().includes("qoala") ? "Qoala" : "Accessory Bundle",
           price: Number(b.price || 0),
           qty: 1,
         })

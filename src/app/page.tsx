@@ -20,6 +20,8 @@ import PaymentSimulatorView from "@/components/PaymentSimulatorView";
 import MasterPricelistView, { MasterProviderRow } from "@/components/MasterPricelistView";
 import DataUploadModal from "@/components/DataUploadModal";
 import BarcodeModal from "@/components/BarcodeModal";
+import StaffBatchModal, { StaffModalMode } from "@/components/StaffBatchModal";
+import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import {
   SEED_MASTER_DEVICES,
   SEED_ACCESSORIES,
@@ -35,7 +37,9 @@ import {
   BankPromo,
   BnplProvider,
   TradeInDevice,
-  CartItem,
+  BatchCartState,
+  BatchPaymentConfig,
+  BatchStatus,
 } from "@/types/ascg";
 import {
   normalizeAccessoryRows,
@@ -51,10 +55,24 @@ import {
   loadMasterBundleIdb,
   saveMasterBundleIdb,
 } from "@/lib/masterStorage";
+import { type ParsedWorkbookBundle } from "@/lib/uploadParser";
 import {
-  syncCartWithMasterData,
-  type ParsedWorkbookBundle,
-} from "@/lib/uploadParser";
+  AddableCartItem,
+  EMPTY_BATCH_CART_STATE,
+  addItemsToBatch,
+  clearBatchItems,
+  collectKnownStaffNames,
+  countTotalBatchItems,
+  createBatch,
+  deleteBatch,
+  getActiveBatch,
+  normalizeStoredBatchState,
+  removeBatchItem,
+  setBatchStatus,
+  syncBatchesWithMasterData,
+  updateBatchItemQty,
+  updateBatchMetadata,
+} from "@/lib/batchCart";
 import {
   DEFAULT_QOALA_TIERS,
   isSpreadsheetHeaderOrJunk,
@@ -66,6 +84,9 @@ type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
+const BATCH_STORAGE_KEY = "digi_choice_batches_v1";
+const ACTIVE_BATCH_SESSION_KEY = "digi_choice_active_batch_tab_v1";
+const BATCH_CHANNEL_NAME = "digi_choice_batches_channel_v1";
 
 function asText(val: unknown, fallback = ""): string {
   if (val === null || val === undefined) return fallback;
@@ -269,19 +290,109 @@ export default function DigiChoiceHomePage() {
     };
   }, [devices, accessories, qoalaTiers, bankPromos, bnplProviders, tradeInDevices]);
 
-  // Unified ETP Consultation Cart
-  const [cart, setCart] = useState<CartItem[]>([
-    {
-      id: "DEV-IP17PRO-256",
-      sku: "APPMG8G4ID/A",
-      name: "iPhone 17 Pro (256GB)",
-      category: "Device",
-      segmen: "Pro/Flagship",
-      brand: "Apple",
-      price: 23499000,
-      qty: 1,
+  // Multi-Staff Batch Cart State + Cross-Tab Broadcast Sync
+  const [batchState, setBatchState] = useState<BatchCartState>(EMPTY_BATCH_CART_STATE);
+  const batchStateRef = useRef<BatchCartState>(EMPTY_BATCH_CART_STATE);
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
+
+  const [staffModal, setStaffModal] = useState<{
+    open: boolean;
+    mode: StaffModalMode;
+  }>({ open: false, mode: "new_batch" });
+  const pendingItemsRef = useRef<AddableCartItem[]>([]);
+  const [pendingQueue, setPendingQueue] = useState<AddableCartItem[]>([]);
+
+  const updateBatchState = useCallback(
+    (updater: (prev: BatchCartState) => BatchCartState, broadcastChange = true) => {
+      const next = updater(batchStateRef.current);
+      batchStateRef.current = next;
+      setBatchState(next);
+      try {
+        window.localStorage.setItem(
+          BATCH_STORAGE_KEY,
+          JSON.stringify({
+            batches: next.batches,
+            nextBatchNumber: next.nextBatchNumber,
+          })
+        );
+        if (next.activeBatchId) {
+          window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, next.activeBatchId);
+        } else {
+          window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
+        }
+        if (broadcastChange && broadcastRef.current) {
+          broadcastRef.current.postMessage({
+            type: "SYNC_BATCHES",
+            batches: next.batches,
+            nextBatchNumber: next.nextBatchNumber,
+          });
+        }
+      } catch {
+        // Ignore storage / channel errors
+      }
     },
-  ]);
+    []
+  );
+
+  useEffect(() => {
+    try {
+      const rawBatches = window.localStorage.getItem(BATCH_STORAGE_KEY);
+      const sessionActive = window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+      if (rawBatches) {
+        const parsed = normalizeStoredBatchState({
+          ...JSON.parse(rawBatches),
+          activeBatchId: sessionActive,
+        });
+        batchStateRef.current = parsed;
+        setBatchState(parsed);
+      }
+    } catch {
+      // Ignore hydration storage errors
+    }
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel(BATCH_CHANNEL_NAME);
+        broadcastRef.current = channel;
+        channel.onmessage = (ev) => {
+          if (!ev?.data || ev.data.type !== "SYNC_BATCHES") return;
+          const currentActive =
+            batchStateRef.current.activeBatchId ||
+            window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+          const merged = normalizeStoredBatchState({
+            batches: ev.data.batches,
+            nextBatchNumber: ev.data.nextBatchNumber,
+            activeBatchId: currentActive,
+          });
+          batchStateRef.current = merged;
+          setBatchState(merged);
+        };
+      }
+    } catch {}
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== BATCH_STORAGE_KEY || !e.newValue) return;
+      try {
+        const currentActive =
+          batchStateRef.current.activeBatchId ||
+          window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+        const merged = normalizeStoredBatchState({
+          ...JSON.parse(e.newValue),
+          activeBatchId: currentActive,
+        });
+        batchStateRef.current = merged;
+        setBatchState(merged);
+      } catch {}
+    };
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      if (channel) channel.close();
+      broadcastRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -353,8 +464,9 @@ export default function DigiChoiceHomePage() {
       }
       setQoalaTiers(resolvedQoala);
 
-      setCart((prev) =>
-        syncCartWithMasterData(prev, {
+      updateBatchState((prev) => ({
+        ...prev,
+        batches: syncBatchesWithMasterData(prev.batches, {
           devices:
             Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0
               ? sheetData.masterDevices
@@ -364,8 +476,8 @@ export default function DigiChoiceHomePage() {
               ? sheetData.masterAccessories
               : latestMasterRef.current.accessories,
           qoalaTiers: resolvedQoala,
-        })
-      );
+        }),
+      }));
 
       if (showFeedback) {
         setNotice({
@@ -429,7 +541,13 @@ export default function DigiChoiceHomePage() {
           const parsed = normalizeMasterBundle(idbData);
           applyParsedBundle(parsed);
           if (!cancelled) {
-            setCart((prev) => syncCartWithMasterData(prev, parsed));
+            updateBatchState(
+              (prev) => ({
+                ...prev,
+                batches: syncBatchesWithMasterData(prev.batches, parsed),
+              }),
+              false
+            );
           }
         } else {
           const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -437,7 +555,13 @@ export default function DigiChoiceHomePage() {
             const parsed = normalizeMasterBundle(JSON.parse(raw));
             applyParsedBundle(parsed);
             if (!cancelled) {
-              setCart((prev) => syncCartWithMasterData(prev, parsed));
+              updateBatchState(
+                (prev) => ({
+                  ...prev,
+                  batches: syncBatchesWithMasterData(prev.batches, parsed),
+                }),
+                false
+              );
             }
           }
         }
@@ -452,23 +576,96 @@ export default function DigiChoiceHomePage() {
     return () => {
       cancelled = true;
     };
-  }, [syncFromGoogleSheets]);
+  }, [syncFromGoogleSheets, updateBatchState]);
 
-  // Cart Actions
-  const upsertCartItem = (newItem: Omit<CartItem, "qty">) => {
-    setCart((prev) => {
-      const idx = prev.findIndex((i) => i.id === newItem.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], qty: copy[idx].qty + 1 };
-        return copy;
-      }
-      return [...prev, { ...newItem, qty: 1 }];
+  // Batch & Cart Actions
+  const enqueueCartItem = (newItem: AddableCartItem) => {
+    const active = getActiveBatch(batchStateRef.current);
+    if (!active) {
+      pendingItemsRef.current = [...pendingItemsRef.current, newItem];
+      setPendingQueue([...pendingItemsRef.current]);
+      setStaffModal({ open: true, mode: "onboarding_add" });
+      return;
+    }
+    if (active.status === "Finish") {
+      pendingItemsRef.current = [...pendingItemsRef.current, newItem];
+      setPendingQueue([...pendingItemsRef.current]);
+      setStaffModal({ open: true, mode: "finished_guard" });
+      return;
+    }
+    updateBatchState((prev) => addItemsToBatch(prev, active.id, [newItem]));
+  };
+
+  const handleCreateBatchFromModal = (input: {
+    staffName: string;
+    memberMapPhone: string;
+    status: BatchStatus;
+    includePending: boolean;
+  }) => {
+    const itemsToInsert = input.includePending ? [...pendingItemsRef.current] : [];
+    pendingItemsRef.current = [];
+    setPendingQueue([]);
+    setStaffModal({ open: false, mode: "new_batch" });
+
+    updateBatchState((prev) => {
+      const created = createBatch(prev, {
+        staffName: input.staffName,
+        memberMapPhone: input.memberMapPhone,
+        status: input.status,
+      });
+      return itemsToInsert.length > 0
+        ? addItemsToBatch(created.state, created.batch.id, itemsToInsert)
+        : created.state;
     });
   };
 
+  const handleStartQuickBatch = (staffName: string, memberMapPhone: string) => {
+    updateBatchState((prev) =>
+      createBatch(prev, { staffName, memberMapPhone, status: "Hold" }).state
+    );
+  };
+
+  const handleReopenFinishedAndAddPending = () => {
+    const active = getActiveBatch(batchStateRef.current);
+    const itemsToInsert = [...pendingItemsRef.current];
+    pendingItemsRef.current = [];
+    setPendingQueue([]);
+    setStaffModal({ open: false, mode: "new_batch" });
+    if (!active) return;
+
+    updateBatchState((prev) => {
+      const reopened = setBatchStatus(prev, active.id, "Hold");
+      return itemsToInsert.length > 0
+        ? addItemsToBatch(reopened, active.id, itemsToInsert)
+        : reopened;
+    });
+  };
+
+  const handleSelectBatch = (batchId: string) => {
+    updateBatchState((prev) => ({ ...prev, activeBatchId: batchId }), false);
+  };
+
+  const handleSetBatchStatus = (batchId: string, status: BatchStatus) => {
+    updateBatchState((prev) => setBatchStatus(prev, batchId, status));
+  };
+
+  const handleUpdateBatchMeta = (
+    batchId: string,
+    patch: {
+      staffName?: string;
+      memberMapPhone?: string;
+      paymentConfig?: Partial<BatchPaymentConfig>;
+    }
+  ) => {
+    updateBatchState((prev) => updateBatchMetadata(prev, batchId, patch));
+  };
+
+  const handleDeleteBatch = (batchId: string) => {
+    updateBatchState((prev) => deleteBatch(prev, batchId));
+  };
+
   const handleAddDeviceToCart = (device: MasterDevice) => {
-    upsertCartItem({
+    enqueueCartItem({
       id: device.Device_ID,
       sku: device.SAP_Article,
       name: `${device.Model_Varian} (${device.Storage})`,
@@ -490,7 +687,7 @@ export default function DigiChoiceHomePage() {
       raw.isBestSeller === true ||
       asText(raw.Label_Best_Seller ?? raw.labelBestSeller).toUpperCase().includes("BEST");
 
-    upsertCartItem({
+    enqueueCartItem({
       id: asText(raw.Acc_ID, `ACC-${sku}`),
       sku,
       name: brand ? `${brand} - ${name}` : name,
@@ -504,7 +701,7 @@ export default function DigiChoiceHomePage() {
   const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 24) => {
     const sku = duration === 12 ? tier.SKU_12_Bln : tier.SKU_24_Bln;
     const price = duration === 12 ? tier.Premi_12_Bln : tier.Premi_24_Bln;
-    upsertCartItem({
+    enqueueCartItem({
       id: `${tier.Tier_ID}-${duration}M`,
       sku,
       name: `Proteksi Qoala ${tier.Kode_Tier} (${duration} Bulan)`,
@@ -515,7 +712,7 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleAddManualItem = (name: string, sku: string, price: number) => {
-    upsertCartItem({
+    enqueueCartItem({
       id: `MANUAL-${sku}-${Date.now()}`,
       sku,
       name,
@@ -525,18 +722,22 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleUpdateQty = (id: string, delta: number) => {
-    setCart((prev) =>
-      prev
-        .map((item) => (item.id === id ? { ...item, qty: item.qty + delta } : item))
-        .filter((item) => item.qty > 0)
-    );
+    const active = getActiveBatch(batchStateRef.current);
+    if (!active) return;
+    updateBatchState((prev) => updateBatchItemQty(prev, active.id, id, delta));
   };
 
   const handleRemoveItem = (id: string) => {
-    setCart((prev) => prev.filter((item) => item.id !== id));
+    const active = getActiveBatch(batchStateRef.current);
+    if (!active) return;
+    updateBatchState((prev) => removeBatchItem(prev, active.id, id));
   };
 
-  const handleClearCart = () => setCart([]);
+  const handleClearCart = () => {
+    const active = getActiveBatch(batchStateRef.current);
+    if (!active) return;
+    updateBatchState((prev) => clearBatchItems(prev, active.id));
+  };
 
   const handleResetAllToDefault = () => {
     try {
@@ -553,7 +754,9 @@ export default function DigiChoiceHomePage() {
     syncFromGoogleSheets(true);
   };
 
-  const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
+  const activeBatch = getActiveBatch(batchState);
+  const totalCartQty = countTotalBatchItems(batchState.batches);
+  const knownStaffNames = collectKnownStaffNames(batchState.batches);
 
   const safeDevices = Array.isArray(devices) && devices.length > 0 ? devices.filter(Boolean) : SEED_MASTER_DEVICES;
   const safeAccessories = Array.isArray(accessories) && accessories.length > 0 ? accessories.filter(Boolean) : SEED_ACCESSORIES;
@@ -615,18 +818,18 @@ export default function DigiChoiceHomePage() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {/* Top Sticky Glass Header */}
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand Identity */}
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
-              <Sparkles className="w-5 h-5" />
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
+              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-extrabold tracking-tight text-base sm:text-lg">
+                <span className="font-extrabold tracking-tight text-sm sm:text-lg whitespace-nowrap">
                   DIGI CHOICE
                 </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
                   Digimap Retail Suite
                 </span>
               </div>
@@ -637,11 +840,11 @@ export default function DigiChoiceHomePage() {
           </div>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsBarcodeOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
               title="Scan Barcode / Cari SAP Article"
             >
               <ScanBarcode className="w-4 h-4 text-blue-500" />
@@ -652,7 +855,7 @@ export default function DigiChoiceHomePage() {
               type="button"
               onClick={() => syncFromGoogleSheets(true)}
               disabled={isSyncingSheets}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
               title="Tarik Ulang Seluruh Data dari Google Sheets"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
@@ -664,7 +867,7 @@ export default function DigiChoiceHomePage() {
             <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
               title="Upload Excel / CSV Pricelist Digimap"
             >
               <Upload className="w-4 h-4" />
@@ -674,13 +877,15 @@ export default function DigiChoiceHomePage() {
             <button
               type="button"
               onClick={() => setActiveTab("SIMULATOR")}
-              className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition"
+              className="relative inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition whitespace-nowrap"
               title="Buka Keranjang ETP & Simulasi Cicilan"
             >
-              <ShoppingCart className="w-4 h-4" />
+              <ShoppingCart className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Keranjang ETP</span>
-              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold">
-                {totalCartQty}
+              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold whitespace-nowrap leading-none">
+                {batchState.batches.length > 0
+                  ? `${batchState.batches.length}B • ${totalCartQty}`
+                  : "0"}
               </span>
             </button>
 
@@ -757,6 +962,26 @@ export default function DigiChoiceHomePage() {
         </div>
       </header>
 
+      {/* Active Staff & Batch Bar */}
+      <ActiveStaffBatchBar
+        batches={batchState.batches}
+        activeBatch={activeBatch}
+        nextBatchNumber={batchState.nextBatchNumber}
+        knownStaffNames={knownStaffNames}
+        onSelectBatch={handleSelectBatch}
+        onStartQuickBatch={handleStartQuickBatch}
+        onOpenNewBatchModal={() => {
+          pendingItemsRef.current = [];
+          setPendingQueue([]);
+          setStaffModal({ open: true, mode: "new_batch" });
+        }}
+        onToggleStatus={handleSetBatchStatus}
+        onUpdateMemberPhone={(batchId, phone) =>
+          handleUpdateBatchMeta(batchId, { memberMapPhone: phone })
+        }
+        onOpenSimulator={() => setActiveTab("SIMULATOR")}
+      />
+
       {/* Main Content Container */}
       {notice && (
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
@@ -790,15 +1015,16 @@ export default function DigiChoiceHomePage() {
             accessories={safeAccessories}
             qoalaTiers={safeQoala}
             onAddToCart={(item) =>
-              upsertCartItem({
-                id: `${item.sku}-${Date.now()}`,
+              enqueueCartItem({
+                id: `${item.sku}-${item.category}`,
                 sku: item.sku,
                 name: item.name,
-                category: item.category.includes("Qoala")
-                  ? "Qoala"
-                  : item.category.includes("Bundle")
-                  ? "Accessory"
-                  : "Device",
+                category:
+                  item.category.includes("Qoala") || item.name.toLowerCase().includes("qoala")
+                    ? "Qoala"
+                    : item.category.includes("Bundle") || item.category.includes("Accessory")
+                    ? "Accessory"
+                    : "Device",
                 price: item.price,
               })
             }
@@ -816,13 +1042,23 @@ export default function DigiChoiceHomePage() {
 
         {activeTab === "SIMULATOR" && (
           <PaymentSimulatorView
-            cart={cart}
+            batches={batchState.batches}
+            activeBatch={activeBatch}
             devices={safeDevices}
             accessories={safeAccessories}
             qoalaTiers={safeQoala}
             bankPromos={safeBanks}
             bnplProviders={safeBnpl}
             tradeInDevices={safeTradeIn}
+            onSelectBatch={handleSelectBatch}
+            onOpenNewBatchModal={() => {
+              pendingItemsRef.current = [];
+              setPendingQueue([]);
+              setStaffModal({ open: true, mode: "new_batch" });
+            }}
+            onDeleteBatch={handleDeleteBatch}
+            onSetBatchStatus={handleSetBatchStatus}
+            onUpdateBatchMeta={handleUpdateBatchMeta}
             onUpdateQty={handleUpdateQty}
             onRemoveItem={handleRemoveItem}
             onClearCart={handleClearCart}
@@ -1017,13 +1253,14 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           persistMaster(nextPersist);
-          setCart((prev) =>
-            syncCartWithMasterData(prev, {
+          updateBatchState((prev) => ({
+            ...prev,
+            batches: syncBatchesWithMasterData(prev.batches, {
               devices: nextPersist.devices ?? latestMasterRef.current.devices,
               accessories: nextPersist.accessories ?? latestMasterRef.current.accessories,
               qoalaTiers: nextPersist.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
-            })
-          );
+            }),
+          }));
           setNotice({
             type: "ok",
             text: `Pembaruan Excel/CSV diterapkan ke seluruh website: ${summaryParts.join(", ")}.`,
@@ -1037,7 +1274,10 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setDevices(normalized);
           persistMaster({ devices: normalized });
-          setCart((prev) => syncCartWithMasterData(prev, { devices: normalized }));
+          updateBatchState((prev) => ({
+            ...prev,
+            batches: syncBatchesWithMasterData(prev.batches, { devices: normalized }),
+          }));
         }}
         onApplyAccessories={(updated) => {
           const normalized = mapUploadedAccessories(updated);
@@ -1047,7 +1287,10 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setAccessories(normalized);
           persistMaster({ accessories: normalized });
-          setCart((prev) => syncCartWithMasterData(prev, { accessories: normalized }));
+          updateBatchState((prev) => ({
+            ...prev,
+            batches: syncBatchesWithMasterData(prev.batches, { accessories: normalized }),
+          }));
         }}
         onApplyBankPromos={(updated) => {
           const normalized = normalizeBankPromoRows(updated) as BankPromo[];
@@ -1089,7 +1332,10 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setQoalaTiers(enriched);
           persistMaster({ qoalaTiers: enriched });
-          setCart((prev) => syncCartWithMasterData(prev, { qoalaTiers: enriched }));
+          updateBatchState((prev) => ({
+            ...prev,
+            batches: syncBatchesWithMasterData(prev.batches, { qoalaTiers: enriched }),
+          }));
         }}
         onResetAllToDefault={handleResetAllToDefault}
       />
@@ -1102,6 +1348,23 @@ export default function DigiChoiceHomePage() {
         accessories={safeAccessories}
         onAddDeviceToCart={handleAddDeviceToCart}
         onAddAccToCart={handleAddAccToCart}
+      />
+
+      {/* Staff Identity & Batch Creation Modal */}
+      <StaffBatchModal
+        isOpen={staffModal.open}
+        mode={staffModal.mode}
+        nextBatchNumber={batchState.nextBatchNumber}
+        knownStaffNames={knownStaffNames}
+        activeBatch={activeBatch}
+        pendingItems={pendingQueue}
+        onClose={() => {
+          pendingItemsRef.current = [];
+          setPendingQueue([]);
+          setStaffModal({ open: false, mode: "new_batch" });
+        }}
+        onCreateBatch={handleCreateBatchFromModal}
+        onReopenActiveBatchAndAdd={handleReopenFinishedAndAddPending}
       />
     </div>
   );

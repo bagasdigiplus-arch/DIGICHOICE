@@ -223,3 +223,37 @@ export interface CartItem {
   price: number;
   qty: number;
 }
+
+export type BatchStatus = "Hold" | "Finish";
+
+export interface BatchPaymentConfig {
+  selectedTradeInId: string;
+  tradeInGrade: "A" | "B" | "C";
+  tradeInBonus: number;
+  selectedBankId: string;
+  manualBankDiscount: number;
+  voucherAmount: number;
+  mapclubPoints: number;
+  paymentMethod: "FULL" | "CC_0" | "BNPL";
+  tenor: number;
+  selectedBnplId: string;
+  splitDpCash: number;
+}
+
+export interface CartBatch {
+  id: string;
+  batchNumber: number;
+  staffName: string;
+  memberMapPhone: string;
+  status: BatchStatus;
+  items: CartItem[];
+  createdAt: string;
+  updatedAt: string;
+  paymentConfig?: BatchPaymentConfig;
+}
+
+export interface BatchCartState {
+  batches: CartBatch[];
+  activeBatchId: string | null;
+  nextBatchNumber: number;
+}

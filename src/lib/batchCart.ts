@@ -1,0 +1,440 @@
+import type {
+  AccessoryItem,
+  BatchCartState,
+  BatchPaymentConfig,
+  BatchStatus,
+  CartBatch,
+  CartItem,
+  MasterDevice,
+  QoalaTier,
+} from "@/types/ascg";
+import { syncCartWithMasterData } from "./uploadParser";
+
+export const STAFF_PRESETS = ["Staf A", "Staf B", "Staf C", "Staf D"] as const;
+
+export const DEFAULT_BATCH_PAYMENT_CONFIG: BatchPaymentConfig = {
+  selectedTradeInId: "",
+  tradeInGrade: "A",
+  tradeInBonus: 0,
+  selectedBankId: "",
+  manualBankDiscount: 0,
+  voucherAmount: 0,
+  mapclubPoints: 0,
+  paymentMethod: "CC_0",
+  tenor: 12,
+  selectedBnplId: "",
+  splitDpCash: 0,
+};
+
+export const EMPTY_BATCH_CART_STATE: BatchCartState = {
+  batches: [],
+  activeBatchId: null,
+  nextBatchNumber: 1,
+};
+
+export function normalizeMemberMapPhone(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const hasPlus = trimmed.startsWith("+");
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return hasPlus ? "+" : "";
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function validateMemberMapPhone(raw: string): {
+  valid: boolean;
+  normalized: string;
+  message?: string;
+} {
+  const normalized = normalizeMemberMapPhone(raw);
+  if (!normalized) {
+    return { valid: true, normalized: "" };
+  }
+  const digits = normalized.replace(/\D/g, "");
+  if (digits.length < 9 || digits.length > 15) {
+    return {
+      valid: false,
+      normalized,
+      message: "Nomor telepon Member MAP harus 9–15 digit (contoh: 081234567890).",
+    };
+  }
+  if (!/^(0|62)/.test(digits)) {
+    return {
+      valid: false,
+      normalized,
+      message: "Gunakan awalan 08... atau +628... untuk nomor telepon Member MAP.",
+    };
+  }
+  return { valid: true, normalized };
+}
+
+export function createInitialBatchPaymentConfig(): BatchPaymentConfig {
+  return { ...DEFAULT_BATCH_PAYMENT_CONFIG };
+}
+
+export function createBatch(
+  state: BatchCartState,
+  input: {
+    staffName: string;
+    memberMapPhone?: string;
+    status?: BatchStatus;
+    items?: CartItem[];
+    nowIso?: string;
+  }
+): { state: BatchCartState; batch: CartBatch } {
+  const now = input.nowIso || new Date().toISOString();
+  const cleanStaff = String(input.staffName || "").trim() || "Staf";
+  const cleanPhone = normalizeMemberMapPhone(input.memberMapPhone || "");
+  const batchNumber = Math.max(1, state.nextBatchNumber || 1);
+
+  let candidateId = `BATCH-${batchNumber}`;
+  let suffix = 1;
+  while (state.batches.some((b) => b.id === candidateId)) {
+    suffix += 1;
+    candidateId = `BATCH-${batchNumber}-${suffix}`;
+  }
+
+  const batch: CartBatch = {
+    id: candidateId,
+    batchNumber,
+    staffName: cleanStaff,
+    memberMapPhone: cleanPhone,
+    status: input.status || "Hold",
+    items: Array.isArray(input.items) ? [...input.items] : [],
+    createdAt: now,
+    updatedAt: now,
+    paymentConfig: createInitialBatchPaymentConfig(),
+  };
+
+  return {
+    batch,
+    state: {
+      batches: [...state.batches, batch],
+      activeBatchId: batch.id,
+      nextBatchNumber: batchNumber + 1,
+    },
+  };
+}
+
+export type AddableCartItem = Omit<CartItem, "qty"> & { qty?: number };
+
+export function addItemsToBatch(
+  state: BatchCartState,
+  batchId: string,
+  incomingItems: AddableCartItem[],
+  nowIso?: string
+): BatchCartState {
+  if (!batchId || !Array.isArray(incomingItems) || incomingItems.length === 0) {
+    return state;
+  }
+  const now = nowIso || new Date().toISOString();
+
+  return {
+    ...state,
+    batches: state.batches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      const nextItems = [...batch.items];
+
+      incomingItems.forEach((raw) => {
+        const qtyToAdd = Math.max(1, Number(raw.qty || 1));
+        const normalizedSku = String(raw.sku || "").trim().toUpperCase();
+        const idx = nextItems.findIndex(
+          (existing) =>
+            existing.id === raw.id ||
+            (normalizedSku !== "" &&
+              normalizedSku !== "MANUAL" &&
+              existing.sku.toUpperCase() === normalizedSku &&
+              existing.category === raw.category)
+        );
+        if (idx >= 0) {
+          nextItems[idx] = {
+            ...nextItems[idx],
+            price: raw.price > 0 ? raw.price : nextItems[idx].price,
+            qty: nextItems[idx].qty + qtyToAdd,
+          };
+        } else {
+          nextItems.push({
+            ...raw,
+            qty: qtyToAdd,
+          });
+        }
+      });
+
+      return {
+        ...batch,
+        items: nextItems,
+        updatedAt: now,
+      };
+    }),
+  };
+}
+
+export function updateBatchItemQty(
+  state: BatchCartState,
+  batchId: string,
+  itemId: string,
+  delta: number,
+  nowIso?: string
+): BatchCartState {
+  const now = nowIso || new Date().toISOString();
+  return {
+    ...state,
+    batches: state.batches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      return {
+        ...batch,
+        items: batch.items
+          .map((item) => (item.id === itemId ? { ...item, qty: item.qty + delta } : item))
+          .filter((item) => item.qty > 0),
+        updatedAt: now,
+      };
+    }),
+  };
+}
+
+export function removeBatchItem(
+  state: BatchCartState,
+  batchId: string,
+  itemId: string,
+  nowIso?: string
+): BatchCartState {
+  const now = nowIso || new Date().toISOString();
+  return {
+    ...state,
+    batches: state.batches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      return {
+        ...batch,
+        items: batch.items.filter((item) => item.id !== itemId),
+        updatedAt: now,
+      };
+    }),
+  };
+}
+
+export function clearBatchItems(
+  state: BatchCartState,
+  batchId: string,
+  nowIso?: string
+): BatchCartState {
+  const now = nowIso || new Date().toISOString();
+  return {
+    ...state,
+    batches: state.batches.map((batch) =>
+      batch.id === batchId ? { ...batch, items: [], updatedAt: now } : batch
+    ),
+  };
+}
+
+export function setBatchStatus(
+  state: BatchCartState,
+  batchId: string,
+  status: BatchStatus,
+  nowIso?: string
+): BatchCartState {
+  const now = nowIso || new Date().toISOString();
+  return {
+    ...state,
+    batches: state.batches.map((batch) =>
+      batch.id === batchId ? { ...batch, status, updatedAt: now } : batch
+    ),
+  };
+}
+
+export function updateBatchMetadata(
+  state: BatchCartState,
+  batchId: string,
+  patch: {
+    staffName?: string;
+    memberMapPhone?: string;
+    paymentConfig?: Partial<BatchPaymentConfig>;
+  },
+  nowIso?: string
+): BatchCartState {
+  const now = nowIso || new Date().toISOString();
+  return {
+    ...state,
+    batches: state.batches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      return {
+        ...batch,
+        staffName:
+          patch.staffName !== undefined ? patch.staffName : batch.staffName,
+        memberMapPhone:
+          patch.memberMapPhone !== undefined
+            ? normalizeMemberMapPhone(patch.memberMapPhone)
+            : batch.memberMapPhone,
+        paymentConfig: patch.paymentConfig
+          ? {
+              ...(batch.paymentConfig || createInitialBatchPaymentConfig()),
+              ...patch.paymentConfig,
+            }
+          : batch.paymentConfig,
+        updatedAt: now,
+      };
+    }),
+  };
+}
+
+export function deleteBatch(state: BatchCartState, batchId: string): BatchCartState {
+  const remaining = state.batches.filter((b) => b.id !== batchId);
+  let nextActive = state.activeBatchId;
+  if (state.activeBatchId === batchId) {
+    nextActive = remaining.length > 0 ? remaining[0].id : null;
+  }
+  return {
+    batches: remaining,
+    activeBatchId: nextActive,
+    nextBatchNumber: remaining.length === 0 ? 1 : state.nextBatchNumber,
+  };
+}
+
+export function getActiveBatch(state: BatchCartState): CartBatch | null {
+  if (!state.batches.length) return null;
+  if (state.activeBatchId) {
+    const found = state.batches.find((b) => b.id === state.activeBatchId);
+    if (found) return found;
+  }
+  return state.batches[0];
+}
+
+export function countTotalBatchItems(batches: CartBatch[]): number {
+  return batches.reduce(
+    (sum, b) => sum + b.items.reduce((itemSum, item) => itemSum + Number(item.qty || 0), 0),
+    0
+  );
+}
+
+export function collectKnownStaffNames(batches: CartBatch[]): string[] {
+  const seen = new Set<string>(STAFF_PRESETS);
+  batches.forEach((b) => {
+    const clean = String(b.staffName || "").trim();
+    if (clean) seen.add(clean);
+  });
+  return Array.from(seen);
+}
+
+export function syncBatchesWithMasterData(
+  batches: CartBatch[],
+  data: {
+    devices?: MasterDevice[];
+    accessories?: AccessoryItem[];
+    qoalaTiers?: QoalaTier[];
+  }
+): CartBatch[] {
+  if (!Array.isArray(batches) || batches.length === 0) return batches;
+  return batches.map((batch) => ({
+    ...batch,
+    items: syncCartWithMasterData(batch.items, data),
+  }));
+}
+
+export function normalizeStoredBatchState(raw: unknown): BatchCartState {
+  if (!raw || typeof raw !== "object") return EMPTY_BATCH_CART_STATE;
+  const obj = raw as Record<string, unknown>;
+  const rawBatches = Array.isArray(obj.batches) ? obj.batches : [];
+  const batches: CartBatch[] = [];
+  let maxBatchNum = 0;
+
+  rawBatches.forEach((entry, idx) => {
+    if (!entry || typeof entry !== "object") return;
+    const b = entry as Record<string, unknown>;
+    const batchNumber = Math.max(1, Number(b.batchNumber || idx + 1));
+    maxBatchNum = Math.max(maxBatchNum, batchNumber);
+    const id = String(b.id || `BATCH-${batchNumber}`);
+    const status: BatchStatus = b.status === "Finish" ? "Finish" : "Hold";
+    const items = Array.isArray(b.items)
+      ? (b.items.filter(
+          (it) => it && typeof it === "object" && typeof (it as CartItem).sku === "string"
+        ) as CartItem[])
+      : [];
+    const pc =
+      b.paymentConfig && typeof b.paymentConfig === "object"
+        ? { ...DEFAULT_BATCH_PAYMENT_CONFIG, ...(b.paymentConfig as Partial<BatchPaymentConfig>) }
+        : createInitialBatchPaymentConfig();
+
+    batches.push({
+      id,
+      batchNumber,
+      staffName: String(b.staffName || `Staf ${batchNumber}`).trim() || `Staf ${batchNumber}`,
+      memberMapPhone: normalizeMemberMapPhone(String(b.memberMapPhone || "")),
+      status,
+      items,
+      createdAt: String(b.createdAt || new Date().toISOString()),
+      updatedAt: String(b.updatedAt || new Date().toISOString()),
+      paymentConfig: pc,
+    });
+  });
+
+  const requestedActive = typeof obj.activeBatchId === "string" ? obj.activeBatchId : null;
+  const activeBatchId =
+    requestedActive && batches.some((b) => b.id === requestedActive)
+      ? requestedActive
+      : batches[0]?.id ?? null;
+
+  const nextBatchNumber = Math.max(
+    maxBatchNum + 1,
+    Number(obj.nextBatchNumber || 1)
+  );
+
+  return {
+    batches,
+    activeBatchId,
+    nextBatchNumber,
+  };
+}
+
+const formatIdrPlain = (val: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Math.max(0, Math.round(val || 0)));
+
+export function buildEtpBatchSummary(
+  batch: CartBatch | null,
+  calc: {
+    items: CartItem[];
+    subtotal: number;
+    tradeInValue: number;
+    tradeInLabel?: string;
+    tradeInGrade?: string;
+    bankDiscount: number;
+    voucherAmount: number;
+    mapclubPoints: number;
+    netPayable: number;
+    splitDpCash: number;
+    paymentMethod: "FULL" | "CC_0" | "BNPL";
+    tenor: number;
+    monthlyInstallment: number;
+  }
+): string {
+  const headerLines = batch
+    ? [
+        `=== RINGKASAN KASIR ETP — DIGI CHOICE ===`,
+        `Batch: #${batch.batchNumber} | Staf: ${batch.staffName} | Status: ${batch.status.toUpperCase()}`,
+        `Member MAP (No. HP): ${batch.memberMapPhone || "-"}`,
+      ]
+    : ["=== RINGKASAN KASIR ETP — DIGI CHOICE ==="];
+
+  const lines = [
+    ...headerLines,
+    ...calc.items.map(
+      (i) => `• [${i.sku}] ${i.name} x${i.qty} = ${formatIdrPlain(i.price * i.qty)}`
+    ),
+    `Subtotal: ${formatIdrPlain(calc.subtotal)}`,
+    calc.tradeInValue > 0
+      ? `Trade-In (${calc.tradeInLabel || "Device Lama"} - Grade ${calc.tradeInGrade || "A"}): -${formatIdrPlain(calc.tradeInValue)}`
+      : "",
+    calc.bankDiscount > 0 ? `Promo Bank: -${formatIdrPlain(calc.bankDiscount)}` : "",
+    calc.voucherAmount > 0 ? `Voucher: -${formatIdrPlain(calc.voucherAmount)}` : "",
+    calc.mapclubPoints > 0 ? `MAPCLUB: -${formatIdrPlain(calc.mapclubPoints)}` : "",
+    `TOTAL BAYAR NET: ${formatIdrPlain(calc.netPayable)}`,
+    calc.splitDpCash > 0 ? `Split DP Cash: ${formatIdrPlain(calc.splitDpCash)}` : "",
+    calc.paymentMethod !== "FULL"
+      ? `Cicilan ${calc.tenor}x: ${formatIdrPlain(calc.monthlyInstallment)}/bln`
+      : "Skema: Full Payment",
+  ].filter(Boolean);
+
+  return lines.join("\n");
+}
