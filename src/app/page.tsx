@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Layers,
   ShieldCheck,
@@ -12,6 +12,7 @@ import {
   Moon,
   ShoppingCart,
   Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
@@ -45,11 +46,16 @@ import {
   normalizeTradeInRows,
 } from "@/lib/dataNormalizer";
 import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
+import {
+  DEFAULT_QOALA_TIERS,
+  loadAllAscgSheetData,
+  parseCurrency,
+} from "@/utils/csvParser";
 
 type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
-const QOALA_MANUAL_KEY = "digi_choice_qoala_manual_v1";
+const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
 
 function asText(val: unknown, fallback = ""): string {
   if (val === null || val === undefined) return fallback;
@@ -62,9 +68,8 @@ function asText(val: unknown, fallback = ""): string {
 function asNumber(val: unknown, fallback = 0): number {
   if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
   if (typeof val === "string") {
-    const cleaned = val.replace(/[^0-9.-]/g, "");
-    const num = Number(cleaned);
-    return Number.isFinite(num) ? num : fallback;
+    const parsed = parseCurrency(val);
+    return parsed > 0 ? parsed : fallback;
   }
   return fallback;
 }
@@ -79,11 +84,128 @@ function detectLob(model: unknown): string {
   return "Lainnya";
 }
 
+function getInitialQoala(): LiveQoalaTier[] {
+  const seed = Array.isArray(SEED_QOALA_TIERS) && SEED_QOALA_TIERS.length > 0
+    ? SEED_QOALA_TIERS
+    : DEFAULT_QOALA_TIERS;
+  return seed as LiveQoalaTier[];
+}
+
+// Konversi fleksibel untuk baris upload Excel/CSV agar 100% kolom Master Google Sheets terbaca
+function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
+  const fromNorm = normalizeDeviceRows(rawRows) as MasterDevice[];
+  if (fromNorm.length >= rawRows.filter(Boolean).length * 0.8 && fromNorm.length > 0) {
+    return fromNorm;
+  }
+
+  const out: MasterDevice[] = [];
+  rawRows.forEach((r: any, i: number) => {
+    if (!r || typeof r !== "object") return;
+    const sku = asText(
+      r.SAP_Article ?? r["SKU / Article Code"] ?? r["SAP Article"] ?? r.SKU ?? r.sku
+    ).trim();
+    const model = asText(
+      r.Model_Varian ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.Model ?? r.fullName
+    ).trim();
+    if (!sku || !model || sku === "SKU / Article Code" || sku === "SAP Article") return;
+
+    const normal = asNumber(
+      r.MSRP_Normal ?? r["Harga Normal (SRP)"] ?? r["Normal Price"] ?? r.SRP ?? r.srp
+    );
+    const promo =
+      asNumber(
+        r.Harga_SRP_Promo ?? r["Harga Jual Aktif"] ?? r["Promotion Price"] ?? r.Promo ?? r.promoPrice
+      ) || normal;
+    if (normal <= 0 && promo <= 0) return;
+
+    const lob = detectLob(`${asText(r.Kategori ?? r["Kategori / LOB"] ?? r.Category)} ${model}`) as any;
+    out.push({
+      Device_ID: asText(r.Device_ID, `UP-DEV-${i + 1}`),
+      SAP_Article: sku,
+      Barcode_EAN: asText(r.Barcode_EAN ?? r["Clean SKU / MPN"] ?? r.UPC, sku),
+      Kategori: lob,
+      Seri_Keluarga: asText(r.Seri_Keluarga ?? r["Model Series"], model),
+      Model_Varian: model,
+      Segmen_Target: model.toUpperCase().includes("PRO") || model.toUpperCase().includes("MAX")
+        ? "Pro/Flagship"
+        : "Base/Entry",
+      Storage: asText(r.Storage ?? r["Kapasitas / Ukuran"], "-"),
+      Warna: asText(r.Warna ?? r["Warna / Finish"]),
+      MSRP_Normal: normal || promo,
+      Harga_SRP_Promo: promo,
+      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+      Periode_Promo: asText(r.Periode_Promo ?? r["Periode & Kode Promo"]),
+      Status_SKU: asText(r.Status_SKU ?? r["Status SKU"], "Active"),
+      Casing_Compatibility_Tier: "Base Series",
+      Layar_Refresh_Rate: asText(r.Layar_Refresh_Rate ?? r["Layar & Refresh Rate"], "-"),
+      Chipset_AI: asText(r.Chipset_AI, "-"),
+      Kamera_Utama: asText(r.Kamera_Utama, "-"),
+      Baterai_Port: asText(r.Baterai_Port, "-"),
+      Material: asText(r.Material, "-"),
+    });
+  });
+  return out.length > fromNorm.length ? out : fromNorm;
+}
+
+function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
+  const fromNorm = normalizeAccessoryRows(rawRows) as AccessoryItem[];
+  if (fromNorm.length >= rawRows.filter(Boolean).length * 0.8 && fromNorm.length > 0) {
+    return fromNorm;
+  }
+
+  const out: AccessoryItem[] = [];
+  rawRows.forEach((r: any, i: number) => {
+    if (!r || typeof r !== "object") return;
+    const sku = asText(
+      r.SAP_Article ?? r["SKU / Article Code"] ?? r["SAP Article"] ?? r.SKU ?? r.sku
+    ).trim();
+    const nama = asText(
+      r.Nama_Produk ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.fullName
+    ).trim();
+    if (!sku || !nama || sku === "SKU / Article Code" || sku === "SAP Article") return;
+
+    const normal = asNumber(
+      r.Harga_Normal ?? r["Harga Normal (SRP)"] ?? r.MSRP ?? r["Reference SRP"] ?? r.SRP ?? r.srp
+    );
+    const promo =
+      asNumber(
+        r.Harga_Promo ?? r["Harga Jual Aktif"] ?? r["Harga Jual Promo"] ?? r["Repricing Cash"] ?? r.Promo ?? r.promoPrice
+      ) || normal;
+    if (normal <= 0 && promo <= 0) return;
+
+    const merk = asText(r.Merek ?? r["Brand / Merek"] ?? r.Brand ?? r.brand, "APPLE");
+    const kat = asText(r.Kategori_Aksesoris ?? r["Kategori Aksesoris"] ?? r.Category ?? r.category, "Aksesoris");
+
+    out.push({
+      Acc_ID: asText(r.Acc_ID, `UP-ACC-${i + 1}`),
+      SAP_Article: sku,
+      Barcode_EAN: asText(r.Barcode_EAN ?? r.UPC, sku),
+      Kategori_Aksesoris: kat,
+      LOB_Target: "iPhone",
+      Tier_Casing: asText(r.Tier_Casing ?? r["Tier Harga"], "Mid Protection Tier"),
+      Merek: merk,
+      Nama_Produk: nama,
+      Varian: asText(r.Varian ?? r["Varian / Spesifikasi"]),
+      Label_Best_Seller: asText(r.Label_Best_Seller ?? r.Badge) === "BEST SELLER" ? "BEST SELLER" : "Regular",
+      Tag_Value_Utama: [kat, merk].filter(Boolean),
+      Kompatibilitas_Segmen: asText(r.Kompatibilitas_Segmen ?? r["Kompatibilitas Device"], "Universal Apple"),
+      Harga_Normal: normal || promo,
+      Harga_Promo: promo,
+      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+      Keterangan_Promo: asText(r.Keterangan_Promo ?? r["Keterangan Promo"]),
+      Status_SKU: asText(r.Status_SKU ?? r["Status SKU"], "Active"),
+      Material_Proteksi: asText(r.Material_Proteksi ?? r["Material & Fitur Utama"], "-"),
+    });
+  });
+  return out.length > fromNorm.length ? out : fromNorm;
+}
+
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
+  const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
 
   useEffect(() => {
@@ -112,9 +234,7 @@ export default function DigiChoiceHomePage() {
   // Master Data States
   const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
   const [accessories, setAccessories] = useState<AccessoryItem[]>(SEED_ACCESSORIES);
-  const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(
-    SEED_QOALA_TIERS as LiveQoalaTier[]
-  );
+  const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(getInitialQoala);
   const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
   const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
@@ -122,7 +242,7 @@ export default function DigiChoiceHomePage() {
   const latestMasterRef = useRef({
     devices: SEED_MASTER_DEVICES,
     accessories: SEED_ACCESSORIES,
-    qoalaTiers: SEED_QOALA_TIERS as LiveQoalaTier[],
+    qoalaTiers: getInitialQoala(),
     bankPromos: SEED_BANK_PROMOS,
     bnplProviders: SEED_BNPL_PROVIDERS,
     tradeInDevices: SEED_TRADEIN_DEVICES,
@@ -162,45 +282,6 @@ export default function DigiChoiceHomePage() {
     }
   }, [darkMode]);
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = normalizeMasterBundle(JSON.parse(raw));
-        if (Array.isArray(parsed.devices) && parsed.devices.length)
-          setDevices(parsed.devices);
-        if (Array.isArray(parsed.accessories) && parsed.accessories.length)
-          setAccessories(parsed.accessories);
-        if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length)
-          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
-        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length)
-          setBankPromos(parsed.bankPromos);
-        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length)
-          setBnplProviders(parsed.bnplProviders);
-        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length)
-          setTradeInDevices(parsed.tradeInDevices);
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    fetchLiveQoalaTiers().then((liveTiers) => {
-      let manual = false;
-      try {
-        manual = window.localStorage.getItem(QOALA_MANUAL_KEY) === "1";
-      } catch {}
-      if (active && !manual && Array.isArray(liveTiers) && liveTiers.length > 0) {
-        setQoalaTiers(liveTiers);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const persistMaster = (next: {
     devices?: MasterDevice[];
     accessories?: AccessoryItem[];
@@ -217,9 +298,97 @@ export default function DigiChoiceHomePage() {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     } catch {
-      // Ignore storage quota
+      // Abaikan jika melebihi kuota localStorage 5MB; state React tetap menyimpan seluruh ribuan baris
     }
   };
+
+  // Fungsi tarik seluruh data lengkap dari Google Sheets (1.127+ Devices, 4.204+ Accessories, Qoala, Promo, Trade-In)
+  const syncFromGoogleSheets = useCallback(async (showFeedback = false) => {
+    setIsSyncingSheets(true);
+    try {
+      const sheetData = await loadAllAscgSheetData();
+
+      if (Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0) {
+        setDevices(sheetData.masterDevices);
+      }
+      if (Array.isArray(sheetData.masterAccessories) && sheetData.masterAccessories.length > 0) {
+        setAccessories(sheetData.masterAccessories);
+      }
+      if (Array.isArray(sheetData.bankPromos) && sheetData.bankPromos.length > 0) {
+        setBankPromos(sheetData.bankPromos);
+      }
+      if (Array.isArray(sheetData.bnplProviders) && sheetData.bnplProviders.length > 0) {
+        setBnplProviders(sheetData.bnplProviders);
+      }
+      if (Array.isArray(sheetData.tradeInDevices) && sheetData.tradeInDevices.length > 0) {
+        setTradeInDevices(sheetData.tradeInDevices);
+      }
+
+      // Qoala: coba fetchLiveQoalaTiers dulu, jika kosong gunakan hasil loadAllAscgSheetData / DEFAULT_QOALA_TIERS
+      let resolvedQoala: LiveQoalaTier[] = [];
+      try {
+        const liveTiers = await fetchLiveQoalaTiers();
+        if (Array.isArray(liveTiers) && liveTiers.length > 0) {
+          resolvedQoala = liveTiers;
+        }
+      } catch {}
+
+      if (resolvedQoala.length === 0) {
+        const tiersSource =
+          Array.isArray(sheetData.qoalaTiers) && sheetData.qoalaTiers.length > 0
+            ? sheetData.qoalaTiers
+            : DEFAULT_QOALA_TIERS;
+        resolvedQoala = tiersSource as LiveQoalaTier[];
+      }
+      setQoalaTiers(resolvedQoala);
+
+      if (showFeedback) {
+        setNotice({
+          type: "ok",
+          text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala diterapkan.`,
+        });
+      }
+    } catch {
+      if (showFeedback) {
+        setNotice({
+          type: "warn",
+          text: "Gagal memuat Google Sheets secara langsung. Pastikan koneksi internet aktif atau gunakan Upload Excel.",
+        });
+      }
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  }, []);
+
+  // Load dari localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
+  useEffect(() => {
+    let hasManualUpload = false;
+    try {
+      hasManualUpload = window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = normalizeMasterBundle(JSON.parse(raw));
+        if (Array.isArray(parsed.devices) && parsed.devices.length > 0)
+          setDevices(parsed.devices);
+        if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0)
+          setAccessories(parsed.accessories);
+        if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0)
+          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
+        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0)
+          setBankPromos(parsed.bankPromos);
+        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0)
+          setBnplProviders(parsed.bnplProviders);
+        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0)
+          setTradeInDevices(parsed.tradeInDevices);
+      }
+    } catch {
+      // Ignore storage error
+    }
+
+    if (!hasManualUpload) {
+      syncFromGoogleSheets(false);
+    }
+  }, [syncFromGoogleSheets]);
 
   // Cart Actions
   const upsertCartItem = (newItem: Omit<CartItem, "qty">) => {
@@ -296,28 +465,24 @@ export default function DigiChoiceHomePage() {
   const handleClearCart = () => setCart([]);
 
   const handleResetAllToDefault = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(MANUAL_OVERRIDE_KEY);
+    } catch {}
     setDevices(SEED_MASTER_DEVICES);
     setAccessories(SEED_ACCESSORIES);
-    setQoalaTiers(SEED_QOALA_TIERS as LiveQoalaTier[]);
+    setQoalaTiers(getInitialQoala());
     setBankPromos(SEED_BANK_PROMOS);
     setBnplProviders(SEED_BNPL_PROVIDERS);
     setTradeInDevices(SEED_TRADEIN_DEVICES);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem(QOALA_MANUAL_KEY);
-    } catch {
-      // Ignore
-    }
-    fetchLiveQoalaTiers().then((liveTiers) => {
-      if (liveTiers.length > 0) setQoalaTiers(liveTiers);
-    });
+    syncFromGoogleSheets(true);
   };
 
   const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
 
-  const safeDevices = Array.isArray(devices) ? devices.filter(Boolean) : [];
-  const safeAccessories = Array.isArray(accessories) ? accessories.filter(Boolean) : [];
-  const safeQoala = Array.isArray(qoalaTiers) ? qoalaTiers.filter(Boolean) : [];
+  const safeDevices = Array.isArray(devices) && devices.length > 0 ? devices.filter(Boolean) : SEED_MASTER_DEVICES;
+  const safeAccessories = Array.isArray(accessories) && accessories.length > 0 ? accessories.filter(Boolean) : SEED_ACCESSORIES;
+  const safeQoala = Array.isArray(qoalaTiers) && qoalaTiers.length > 0 ? qoalaTiers.filter(Boolean) : getInitialQoala();
   const safeBanks = Array.isArray(bankPromos) ? bankPromos.filter(Boolean) : [];
   const safeBnpl = Array.isArray(bnplProviders) ? bnplProviders.filter(Boolean) : [];
   const safeTradeIn = Array.isArray(tradeInDevices) ? tradeInDevices.filter(Boolean) : [];
@@ -394,6 +559,19 @@ export default function DigiChoiceHomePage() {
             >
               <ScanBarcode className="w-4 h-4 text-blue-500" />
               <span className="hidden sm:inline">Scan Barcode</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => syncFromGoogleSheets(true)}
+              disabled={isSyncingSheets}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
+              title="Tarik Ulang Seluruh Data dari Google Sheets"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
+              <span className="hidden lg:inline">
+                {isSyncingSheets ? "Syncing..." : "Sync Sheets"}
+              </span>
             </button>
 
             <button
@@ -486,7 +664,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <FileSpreadsheet className="w-4 h-4" />
-              4. Master Pricelist SAP
+              4. Master Pricelist SAP ({safeDevices.length + safeAccessories.length})
             </button>
           </div>
         </div>
@@ -653,6 +831,8 @@ export default function DigiChoiceHomePage() {
               handleAddManualItem(item.name, item.sku, item.price)
             }
             onOpenUpload={() => setIsUploadOpen(true)}
+            onSyncSheets={() => syncFromGoogleSheets(true)}
+            isSyncing={isSyncingSheets}
           />
         )}
       </main>
@@ -682,14 +862,20 @@ export default function DigiChoiceHomePage() {
         tradeInDevices={safeTradeIn}
         qoalaTiers={safeQoala}
         onApplyDevices={(updated) => {
-          const normalized = normalizeDeviceRows(updated) as MasterDevice[];
+          const normalized = mapUploadedDevices(updated);
           if (!report("Devices", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
           setDevices(normalized);
           persistMaster({ devices: normalized });
         }}
         onApplyAccessories={(updated) => {
-          const normalized = normalizeAccessoryRows(updated) as AccessoryItem[];
+          const normalized = mapUploadedAccessories(updated);
           if (!report("Accessories", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
           setAccessories(normalized);
           persistMaster({ accessories: normalized });
         }}
@@ -720,7 +906,7 @@ export default function DigiChoiceHomePage() {
             SRP_24_Bln: q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
           }));
           try {
-            window.localStorage.setItem(QOALA_MANUAL_KEY, "1");
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setQoalaTiers(enriched);
           persistMaster({ qoalaTiers: enriched });
