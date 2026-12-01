@@ -14,6 +14,27 @@ export interface NormalizedPricelistItem {
   badge?: string;
 }
 
+export interface NormalizedProviderItem {
+  id: string;
+  jenis: "Bank CC" | "BNPL";
+  namaProvider: string;
+  program: string;
+  tenor: string;
+  benefit: string;
+  minTransaksi: number;
+  keterangan?: string;
+}
+
+export interface NormalizedTradeInItem {
+  id: string;
+  brand: string;
+  model: string;
+  storage?: string;
+  estimasiHarga: number;
+  bonusTopUp?: number;
+  kondisi?: string;
+}
+
 /** Temuan saat parsing — ditampilkan di tab Audit, tidak ada lagi baris yang hilang diam-diam. */
 export interface ParseIssue {
   level: "error" | "warn";
@@ -25,8 +46,8 @@ export interface ParseIssue {
 type Row = Record<string, any>;
 
 /* =========================================================================
- * Helper dasar
- * ========================================================================= */
+- Helper dasar
+- ========================================================================= */
 
 /** Normalisasi nama kolom: "Promotion   Price" == "promotion price" == "Promotion_Price" */
 const nk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -52,8 +73,8 @@ function pick(m: Map<string, any>, ...aliases: string[]): any {
 }
 
 /**
- * Membersihkan kapasitas (64GB, 128GB, 256GB, 512GB, 1TB, 2TB) & harga
- * agar pilihan dropdown LOB tampil bersih sesuai Revisi 1.
+- Membersihkan kapasitas (64GB, 128GB, 256GB, 512GB, 1TB, 2TB) & harga
+- agar pilihan dropdown LOB tampil bersih sesuai Revisi 1.
  */
 export function formatCleanDropdownLabel(rawName: string): string {
   return rawName
@@ -66,9 +87,8 @@ export function formatCleanDropdownLabel(rawName: string): string {
 }
 
 /**
- * ✅ FIX UTAMA: kode lama membuang semua titik ("Rp 11.499.000" → "11.499.000" → NaN → 0),
- * sehingga harga berformat Indonesia dianggap 0 dan barisnya hilang.
- * Sekarang mengerti: 11499000 | "11.499.000" | "Rp 11.499.000,-" | "11,499,000" | "11499000.00"
+- Parsing harga berformat Indonesia & Internasional:
+- 11499000 | "11.499.000" | "Rp 11.499.000,-" | "11,499,000" | "11499000.00"
  */
 export function parseNumericPrice(val: unknown): number {
   if (typeof val === "number") return Number.isFinite(val) && val > 0 ? val : 0;
@@ -83,14 +103,16 @@ export function parseNumericPrice(val: unknown): number {
 }
 
 /**
- * ✅ FIX: jika sheet punya baris judul di atas tabel, header terbaca sebagai "__EMPTY_1", "Unnamed: 4", dst.
- * Fungsi ini mencari baris header sebenarnya lalu mengganti nama kolomnya.
+- Jika sheet punya baris judul di atas tabel, header terbaca sebagai "__EMPTY_1", "Unnamed: 4", dst.
+- Fungsi ini mencari baris header sebenarnya lalu mengganti nama kolomnya.
  */
 const HEADER_HINTS = new Set(
   [
     "sap article", "sku", "sapdescription", "sap description", "description", "nama produk", "nama_produk",
-    "normal price", "msrp", "srp", "price", "harga", "promotion price", "premi", "tier", "category",
-    "kategori", "infinite article", "upc", "ean", "durasi", "tenor",
+    "model_varian", "model varian", "normal price", "msrp", "msrp_normal", "srp", "price", "harga",
+    "promotion price", "harga_srp_promo", "harga_promo", "premi", "tier", "kode_tier", "category",
+    "kategori", "infinite article", "upc", "ean", "durasi", "tenor", "nama_bank", "nama_provider",
+    "tipe_device_lama", "harga_grade_a",
   ].map(nk)
 );
 
@@ -121,7 +143,6 @@ function detectAppleLob(rawCat: string, name: string): string {
   if (/IPAD/.test(text)) return "iPad";
   if (/WATCH/.test(text)) return "Apple Watch";
   if (/AIRPODS/.test(text)) return "AirPods";
-  // ✅ FIX: sebelumnya includes("MBA") ikut mengenai kata seperti "COMBAT"; sekarang pakai batas kata
   if (/\b(MACBOOK|IMAC|MAC|MBA|MBP)\b/.test(text) || /MACBOOK/.test(text)) return "MacBook";
   return "Apple Device";
 }
@@ -142,9 +163,8 @@ function detectBrand(productGroup: "Device" | "Acc" | "Qoala", name: string, exp
 }
 
 /* =========================================================================
- * 1. Parser Device (PRICE LIST APPLE DEVICE, 1. Master Devices, 8. Legacy Apple Devices, CSV Master Database)
- * Termasuk memperbaiki kolom bergeser pada CSV baris 434+ (Infinite Article berisi SAP Article).
- * ========================================================================= */
+- 1. Parser Device (PRICE LIST APPLE DEVICE, 1. Master Devices, 8. Legacy Apple Devices, CSV Master Database)
+- ========================================================================= */
 export function parseDeviceRows(
   rows: Row[],
   isLegacy = false,
@@ -158,8 +178,21 @@ export function parseDeviceRows(
     const rowNo = idx + 1;
 
     const col0 = str(pick(m, "Infinite Article"));
-    const col1 = str(pick(m, "SAP Article", "SKU", "Kode SKU", "Material"));
-    const col2 = str(pick(m, "SAPDescription", "SAP Description", "Material Description", "Description", "Model", "Nama_Produk"));
+    const col1 = str(pick(m, "SAP Article", "SAP_Article", "SKU", "Kode SKU", "SKU / Article Code", "Material"));
+    const col2 = str(
+      pick(
+        m,
+        "SAPDescription",
+        "SAP Description",
+        "Material Description",
+        "Description",
+        "Model_Varian",
+        "Model Varian",
+        "Model",
+        "Nama_Produk",
+        "Nama Produk"
+      )
+    );
     const col3 = str(pick(m, "Category", "LOB", "Kategori"));
     const col4 = str(pick(m, "Unnamed: 4"));
 
@@ -167,31 +200,56 @@ export function parseDeviceRows(
     const isShifted = /^(APP|M)/i.test(col0) && col3.toUpperCase().startsWith("APP");
 
     const sku = (isShifted ? col0 : col1 || col4).replace(/\s+/g, "");
-    const fullName = isShifted ? col1 : col2; // ✅ FIX: pengecekan kosong sekarang memakai nama SETELAH koreksi geser
+    const rawModel = isShifted ? col1 : col2;
+    const storageCol = str(pick(m, "Storage", "Kapasitas"));
+    const fullName =
+      rawModel && storageCol && storageCol !== "-" && !rawModel.toUpperCase().includes(storageCol.toUpperCase())
+        ? `${rawModel} (${storageCol})`
+        : rawModel;
     const rawCategory = isShifted ? col2 : col3;
 
     if (!sku && !fullName) return; // baris kosong
     if (col3 === "EOL Status") return; // baris header yang terulang
     if (/^#(ERROR|REF|N\/A|VALUE|NAME)/i.test(col3) || /^#/.test(fullName)) {
-      issues.push({ level: "warn", sheet, row: rowNo, message: `Baris berisi error Excel (${col3 || fullName}) — dilewati. Perbaiki di file master.` });
+      issues.push({
+        level: "warn",
+        sheet,
+        row: rowNo,
+        message: `Baris berisi error Excel (${col3 || fullName}) — dilewati. Perbaiki di file master.`,
+      });
       return;
     }
     if (!fullName || fullName.toLowerCase() === "nan") return;
 
-    const normalPrice = parseNumericPrice(pick(m, "Normal Price", "SRP", "MSRP", "Price", "Harga", "Retail Price"));
-    const promoRaw = parseNumericPrice(pick(m, "Promotion Price", "Promo", "Promo_Price", "Promo Price", "Net Price"));
+    const normalPrice = parseNumericPrice(
+      pick(m, "Normal Price", "MSRP_Normal", "Harga_Normal", "SRP", "MSRP", "Price", "Harga", "Retail Price")
+    );
+    const promoRaw = parseNumericPrice(
+      pick(m, "Promotion Price", "Harga_SRP_Promo", "Harga_Promo", "Promo", "Promo_Price", "Promo Price", "Net Price")
+    );
 
     if (!sku) {
-      // baris judul seksi (mis. "Macbook Air 2021") tanpa harga → normal, abaikan. Ada harga tapi tanpa SKU → laporkan.
-      if (normalPrice || promoRaw) issues.push({ level: "warn", sheet, row: rowNo, message: `"${fullName}" punya harga tapi SKU kosong — dilewati.` });
+      if (normalPrice || promoRaw) {
+        issues.push({
+          level: "warn",
+          sheet,
+          row: rowNo,
+          message: `"${fullName}" punya harga tapi SKU kosong — dilewati.`,
+        });
+      }
       return;
     }
     if (!normalPrice && !promoRaw) {
-      issues.push({ level: "error", sheet, row: rowNo, message: `${sku} "${fullName}" harga kosong/0/tidak terbaca — tidak masuk website.` });
+      issues.push({
+        level: "error",
+        sheet,
+        row: rowNo,
+        message: `${sku} "${fullName}" harga kosong/0/tidak terbaca — tidak masuk website.`,
+      });
       return;
     }
 
-    const upcEan = str(pick(m, "UPC", "EAN", "UPC/EAN", "Barcode", "UPC EAN"));
+    const upcEan = str(pick(m, "UPC", "EAN", "UPC/EAN", "Barcode", "Barcode_EAN", "UPC EAN"));
     const lob = detectAppleLob(rawCategory, fullName);
     const hasPromo = promoRaw > 0 && (normalPrice === 0 || promoRaw < normalPrice);
 
@@ -215,10 +273,9 @@ export function parseDeviceRows(
 }
 
 /* =========================================================================
- * 2. Parser Accessories (seluruh 4.200+ baris tab PRICE LIST ACCESSORIES & 3. Master Accessories)
- * ========================================================================= */
+- 2. Parser Accessories (seluruh 4.200+ baris tab PRICE LIST ACCESSORIES & 3. Master Accessories)
+- ========================================================================= */
 
-/** ✅ FIX urutan: lens & screen dicek DULU (sebelumnya "Lens Protector" jatuh ke Casing karena kata COVER/GLASS). */
 function detectAccCategory(rawSub: string, fullName: string): string {
   const upper = `${rawSub} ${fullName}`.toUpperCase();
   if (/\bLENS\b|\bCAMERA\s+(PROTECTOR|COVER|RING)/.test(upper)) return "Lens Protector";
@@ -240,28 +297,50 @@ export function parseAccessoryRows(
     const m = indexRow(raw);
     const rowNo = idx + 1;
 
-    const sku = str(pick(m, "SAP Article", "SKU", "Kode_SKU", "Kode SKU", "Material", "Article")).replace(/\s+/g, "");
-    const fullName = str(pick(m, "SAPDescription", "SAP Description", "Nama_Produk", "Nama Produk", "Name", "Description"));
+    const sku = str(
+      pick(m, "SAP Article", "SAP_Article", "SKU", "Kode_SKU", "Kode SKU", "SKU / Article Code", "Material", "Article")
+    ).replace(/\s+/g, "");
+    const fullName = str(
+      pick(m, "SAPDescription", "SAP Description", "Nama_Produk", "Nama Produk", "Name", "Description")
+    );
 
     if (!sku && !fullName) return;
     if (!fullName || fullName.toLowerCase() === "nan") return;
 
-    const srp = parseNumericPrice(pick(m, "MSRP", "Normal Price", "SRP", "Price", "Harga"));
-    const promo = parseNumericPrice(pick(m, "Harga Jual Promo", "Promotion Price", "Promo", "Net", "Net Price"));
+    const srp = parseNumericPrice(
+      pick(m, "MSRP", "Reference SRP", "Normal Price", "Harga_Normal", "SRP", "Price", "Harga")
+    );
+    const promo = parseNumericPrice(
+      pick(m, "Harga Jual Promo", "Harga_Promo", "Repricing Cash", "Promotion Price", "Promo", "Net", "Net Price")
+    );
 
     if (!sku) {
-      if (srp || promo) issues.push({ level: "warn", sheet, row: rowNo, message: `"${fullName}" punya harga tapi SKU kosong — dilewati.` });
+      if (srp || promo) {
+        issues.push({
+          level: "warn",
+          sheet,
+          row: rowNo,
+          message: `"${fullName}" punya harga tapi SKU kosong — dilewati.`,
+        });
+      }
       return;
     }
     if (!srp && !promo) {
-      issues.push({ level: "error", sheet, row: rowNo, message: `${sku} "${fullName}" harga kosong/0/tidak terbaca — tidak masuk website.` });
+      issues.push({
+        level: "error",
+        sheet,
+        row: rowNo,
+        message: `${sku} "${fullName}" harga kosong/0/tidak terbaca — tidak masuk website.`,
+      });
       return;
     }
 
-    const rawSub = str(pick(m, "Kategori_Acc", "Kategori Acc", "Category", "Tier", "SubCategory", "Sub Category"));
-    const upcEan = str(pick(m, "UPC", "EAN", "UPC/EAN", "Barcode", "UPC EAN"));
-    const explicitBrand = str(pick(m, "Merk", "Brand"));
-    const badgeRaw = str(pick(m, "Badge"));
+    const rawSub = str(
+      pick(m, "Kategori_Acc", "Kategori Acc", "Kategori_Aksesoris", "Category", "Tier", "SubCategory", "Sub Category")
+    );
+    const upcEan = str(pick(m, "UPC", "EAN", "UPC/EAN", "Barcode", "Barcode_EAN", "UPC EAN"));
+    const explicitBrand = str(pick(m, "Merk", "Merek", "Brand"));
+    const badgeRaw = str(pick(m, "Badge", "Label_Best_Seller"));
     const hasPromo = promo > 0 && (srp === 0 || promo < srp);
 
     items.push({
@@ -275,7 +354,7 @@ export function parseAccessoryRows(
       brand: detectBrand("Acc", fullName, explicitBrand),
       srp: srp || promo,
       promoPrice: hasPromo ? promo : undefined,
-      badge: hasPromo ? "PROMO" : badgeRaw || undefined,
+      badge: hasPromo ? "PROMO" : badgeRaw && badgeRaw !== "Regular" ? badgeRaw : undefined,
     });
   });
 
@@ -283,11 +362,10 @@ export function parseAccessoryRows(
 }
 
 /* =========================================================================
- * 3. Parser Proteksi Qoala (8 Tier x 3 Tenor dari PRICE LIST QOALA & 5. Proteksi Qoala)
- * Mengurutkan tenor 24 Bulan di posisi teratas (Prioritas Utama).
- * ========================================================================= */
+- 3. Parser Proteksi Qoala (8 Tier x 3 Tenor dari PRICE LIST QOALA & 5. Proteksi Qoala)
+- Mendukung format baris per-tenor (SKU_ETP, Durasi, Premi) maupun format lebar per-tier (Premi_12_Bln, Premi_18_Bln, Premi_24_Bln).
+- ========================================================================= */
 
-/** ✅ FIX: sebelumnya tenor selain 24/18 otomatis dianggap "12 Bulan" (36 bln, dll jadi salah). */
 function detectMonths(sku: string, duration: string, tier: string): number {
   const cands = [
     sku.match(/(\d{1,2})\s*M\b/i),
@@ -312,9 +390,46 @@ export function parseQoalaRows(
     const m = indexRow(raw);
     const rowNo = idx + 1;
 
-    const sku = str(pick(m, "SKU_ETP", "SKU ETP", "SAP Article", "Kode_Artikel", "Kode Artikel", "Tier_ID", "SKU")).replace(/\s+/g, "");
+    // Cek format lebar (1 baris berisi Premi_12_Bln, Premi_18_Bln, Premi_24_Bln)
+    const p12 = parseNumericPrice(pick(m, "Premi_12_Bln", "Premi 12 Bln", "12 Bulan", "12M"));
+    const p18 = parseNumericPrice(pick(m, "Premi_18_Bln", "Premi 18 Bln", "18 Bulan", "18M"));
+    const p24 = parseNumericPrice(pick(m, "Premi_24_Bln", "Premi 24 Bln", "24 Bulan", "24M"));
+    const kodeTier = str(pick(m, "Kode_Tier", "Kode Tier", "Tier"));
+
+    if (kodeTier && (p12 > 0 || p18 > 0 || p24 > 0)) {
+      const namaPaket = str(pick(m, "Nama_Paket", "Nama Paket")) || `Proteksi Qoala ${kodeTier}`;
+      const tenors: { months: number; price: number; sku: string }[] = [
+        { months: 24, price: p24, sku: str(pick(m, "SKU_24_Bln")) || `${kodeTier}-24M` },
+        { months: 18, price: p18, sku: str(pick(m, "SKU_18_Bln")) || `${kodeTier}-18M` },
+        { months: 12, price: p12, sku: str(pick(m, "SKU_12_Bln")) || `${kodeTier}-12M` },
+      ];
+      for (const t of tenors) {
+        if (t.price <= 0) continue;
+        const is24M = t.months === 24;
+        items.push({
+          id: `qoa-${t.sku}-${idx}`,
+          sku: t.sku,
+          productGroup: "Qoala",
+          category: `${t.months} Bulan`,
+          typeName: kodeTier,
+          fullName: `${namaPaket} (${t.months} Bulan)`,
+          brand: "Qoala",
+          srp: t.price,
+          isPriority24M: is24M,
+          badge: is24M ? "PRIORITAS 24 BLN" : undefined,
+        });
+      }
+      return;
+    }
+
+    // Format standar per-baris (SKU_ETP, Durasi, Premi)
+    const sku = str(
+      pick(m, "SKU_ETP", "SKU ETP", "SAP Article", "Kode_Artikel", "Kode Artikel", "Tier_ID", "SKU")
+    ).replace(/\s+/g, "");
     const rawDuration = str(pick(m, "Durasi", "Tenor", "Duration", "Bulan"));
-    const tierName = str(pick(m, "Tier", "Nama_Paket", "Nama Paket", "SAPDescription", "SAP Description", "Paket", "Plan"));
+    const tierName = str(
+      pick(m, "Tier", "Kode_Tier", "Nama_Paket", "Nama Paket", "SAPDescription", "SAP Description", "Paket", "Plan")
+    );
     const rangeInfo = str(pick(m, "Range_Harga", "Range Harga", "Keterangan"));
     const price = parseNumericPrice(pick(m, "Premi", "Premium", "Harga", "SRP", "Normal Price", "Price"));
 
@@ -324,12 +439,19 @@ export function parseQoalaRows(
       return;
     }
     if (!price) {
-      issues.push({ level: "error", sheet, row: rowNo, message: `Qoala ${sku} premi/harga kosong atau tidak terbaca — tidak masuk website.` });
+      issues.push({
+        level: "error",
+        sheet,
+        row: rowNo,
+        message: `Qoala ${sku} premi/harga kosong atau tidak terbaca — tidak masuk website.`,
+      });
       return;
     }
 
     const months = detectMonths(sku, rawDuration, tierName);
-    if (!months) issues.push({ level: "warn", sheet, row: rowNo, message: `Qoala ${sku}: tenor tidak terbaca.` });
+    if (!months) {
+      issues.push({ level: "warn", sheet, row: rowNo, message: `Qoala ${sku}: tenor tidak terbaca.` });
+    }
     const durationLabel = months ? `${months} Bulan` : "Tenor ?";
     const is24M = months === 24;
 
@@ -351,46 +473,161 @@ export function parseQoalaRows(
     });
   });
 
-  // Prioritaskan 24 Bulan, lalu tenor yang lebih panjang (sort stabil → urutan tier dari sheet terjaga)
+  // Prioritaskan 24 Bulan, lalu tenor yang lebih panjang
   const monthsOf = (i: NormalizedPricelistItem) => parseInt(i.category, 10) || 0;
-  return items.sort((a, b) => Number(Boolean(b.isPriority24M)) - Number(Boolean(a.isPriority24M)) || monthsOf(b) - monthsOf(a));
+  return items.sort(
+    (a, b) => Number(Boolean(b.isPriority24M)) - Number(Boolean(a.isPriority24M)) || monthsOf(b) - monthsOf(a)
+  );
 }
 
 /**
- * ⚠️ Fallback Master Data Qoala — DATA CADANGAN, bukan dari pricelist.
- * Hanya 4 tier × 3 tenor (komentar kode menyebut 8 tier). Angka ini harus dicocokkan dengan pricelist Qoala resmi.
- * Pakai lewat buildMasterCatalog() supaya pemakaian fallback tercatat di Audit.
+- Fallback Master Data Qoala (8 Tier Resmi Terbaru × 3 Tenor = 24 Paket)
  */
 export const DEFAULT_QOALA_MASTER: NormalizedPricelistItem[] = [
-  { id: "qoa-bronze-24", sku: "KLABRONZE-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (24 Bulan)", brand: "Qoala", srp: 499000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
-  { id: "qoa-silver-24", sku: "KLASILVER-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (24 Bulan)", brand: "Qoala", srp: 749000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
-  { id: "qoa-gold-24", sku: "KLAGOLD-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (24 Bulan)", brand: "Qoala", srp: 1199000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
-  { id: "qoa-emerald-24", sku: "KLAEMERALD-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (24 Bulan)", brand: "Qoala", srp: 1899000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
-  { id: "qoa-bronze-18", sku: "KLABRONZE-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (18 Bulan)", brand: "Qoala", srp: 399000 },
-  { id: "qoa-silver-18", sku: "KLASILVER-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (18 Bulan)", brand: "Qoala", srp: 599000 },
-  { id: "qoa-gold-18", sku: "KLAGOLD-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (18 Bulan)", brand: "Qoala", srp: 949000 },
-  { id: "qoa-emerald-18", sku: "KLAEMERALD-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (18 Bulan)", brand: "Qoala", srp: 1499000 },
-  { id: "qoa-bronze-12", sku: "KLABRONZE-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (12 Bulan)", brand: "Qoala", srp: 299000 },
-  { id: "qoa-silver-12", sku: "KLASILVER-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (12 Bulan)", brand: "Qoala", srp: 449000 },
-  { id: "qoa-gold-12", sku: "KLAGOLD-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (12 Bulan)", brand: "Qoala", srp: 699000 },
-  { id: "qoa-emerald-12", sku: "KLAEMERALD-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (12 Bulan)", brand: "Qoala", srp: 1099000 },
+  // Prioritas 24 Bulan (8 Tier)
+  { id: "qoa-bronze-24", sku: "KLABRONZE-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (24 Bulan)", brand: "Qoala", srp: 280000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-silver-24", sku: "KLASILVER-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (24 Bulan)", brand: "Qoala", srp: 490000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-gold-24", sku: "KLAGOLD-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (24 Bulan)", brand: "Qoala", srp: 700000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-emerald-24", sku: "KLAEMERALD-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (24 Bulan)", brand: "Qoala", srp: 1315000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-diamond-24", sku: "KLADIAMOND-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLADIAMOND", fullName: "Proteksi Qoala KLADIAMOND (24 Bulan)", brand: "Qoala", srp: 1975000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-platinum-24", sku: "KLAPLATINUM-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAPLATINUM", fullName: "Proteksi Qoala KLAPLATINUM (24 Bulan)", brand: "Qoala", srp: 2645000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-titanium-24", sku: "KLATITANIUM-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLATITANIUM", fullName: "Proteksi Qoala KLATITANIUM (24 Bulan)", brand: "Qoala", srp: 3735000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  { id: "qoa-vvip-24", sku: "KLAVVIP-24M", productGroup: "Qoala", category: "24 Bulan", typeName: "KLAVVIP", fullName: "Proteksi Qoala KLAVVIP (24 Bulan)", brand: "Qoala", srp: 5065000, isPriority24M: true, badge: "PRIORITAS 24 BLN" },
+  // 18 Bulan (8 Tier)
+  { id: "qoa-bronze-18", sku: "KLABRONZE-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (18 Bulan)", brand: "Qoala", srp: 250000 },
+  { id: "qoa-silver-18", sku: "KLASILVER-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (18 Bulan)", brand: "Qoala", srp: 440000 },
+  { id: "qoa-gold-18", sku: "KLAGOLD-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (18 Bulan)", brand: "Qoala", srp: 625000 },
+  { id: "qoa-emerald-18", sku: "KLAEMERALD-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (18 Bulan)", brand: "Qoala", srp: 1175000 },
+  { id: "qoa-diamond-18", sku: "KLADIAMOND-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLADIAMOND", fullName: "Proteksi Qoala KLADIAMOND (18 Bulan)", brand: "Qoala", srp: 1765000 },
+  { id: "qoa-platinum-18", sku: "KLAPLATINUM-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAPLATINUM", fullName: "Proteksi Qoala KLAPLATINUM (18 Bulan)", brand: "Qoala", srp: 2360000 },
+  { id: "qoa-titanium-18", sku: "KLATITANIUM-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLATITANIUM", fullName: "Proteksi Qoala KLATITANIUM (18 Bulan)", brand: "Qoala", srp: 3335000 },
+  { id: "qoa-vvip-18", sku: "KLAVVIP-18M", productGroup: "Qoala", category: "18 Bulan", typeName: "KLAVVIP", fullName: "Proteksi Qoala KLAVVIP (18 Bulan)", brand: "Qoala", srp: 4525000 },
+  // 12 Bulan (8 Tier)
+  { id: "qoa-bronze-12", sku: "KLABRONZE-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLABRONZE", fullName: "Proteksi Qoala KLABRONZE (12 Bulan)", brand: "Qoala", srp: 200000 },
+  { id: "qoa-silver-12", sku: "KLASILVER-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLASILVER", fullName: "Proteksi Qoala KLASILVER (12 Bulan)", brand: "Qoala", srp: 350000 },
+  { id: "qoa-gold-12", sku: "KLAGOLD-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAGOLD", fullName: "Proteksi Qoala KLAGOLD (12 Bulan)", brand: "Qoala", srp: 500000 },
+  { id: "qoa-emerald-12", sku: "KLAEMERALD-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAEMERALD", fullName: "Proteksi Qoala KLAEMERALD (12 Bulan)", brand: "Qoala", srp: 940000 },
+  { id: "qoa-diamond-12", sku: "KLADIAMOND-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLADIAMOND", fullName: "Proteksi Qoala KLADIAMOND (12 Bulan)", brand: "Qoala", srp: 1410000 },
+  { id: "qoa-platinum-12", sku: "KLAPLATINUM-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAPLATINUM", fullName: "Proteksi Qoala KLAPLATINUM (12 Bulan)", brand: "Qoala", srp: 1890000 },
+  { id: "qoa-titanium-12", sku: "KLATITANIUM-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLATITANIUM", fullName: "Proteksi Qoala KLATITANIUM (12 Bulan)", brand: "Qoala", srp: 2670000 },
+  { id: "qoa-vvip-12", sku: "KLAVVIP-12M", productGroup: "Qoala", category: "12 Bulan", typeName: "KLAVVIP", fullName: "Proteksi Qoala KLAVVIP (12 Bulan)", brand: "Qoala", srp: 3620000 },
 ];
 
 /* =========================================================================
- * 4. BARU — buildMasterCatalog: pengganti pola `sheetData["A"] || sheetData["B"]`
- *    • mencocokkan nama sheet secara fleksibel & menggabungkan SEMUA sheet yang cocok
- *    • membuang SKU ganda (dan mencatat bila harganya berbeda)
- *    • fallback Qoala hanya dipakai bila sheet kosong, dan DICATAT sebagai temuan
- * ========================================================================= */
+- 3B. Parser Provider (Bank CC & BNPL) dan Trade-In
+- ========================================================================= */
+export function parseProviderRows(
+  rows: Row[],
+  issues: ParseIssue[] = [],
+  sheet = "Providers",
+  defaultJenis?: "Bank CC" | "BNPL"
+): NormalizedProviderItem[] {
+  const items: NormalizedProviderItem[] = [];
+
+  repairRows(rows).forEach((raw, idx) => {
+    const m = indexRow(raw);
+    const rowNo = idx + 1;
+
+    const metode = str(pick(m, "Metode Pembayaran", "Jenis", "Tipe", "Category"));
+    const namaProvider = str(
+      pick(m, "Nama_Bank", "Nama Bank", "Nama_Provider", "Nama Provider", "Bank", "Provider", "Merchant")
+    );
+    const program = str(
+      pick(m, "Nama_Program", "Nama Program", "Program", "Jenis_Kartu", "Skema", "Catatan_Promo")
+    );
+    const tenor = str(pick(m, "Tenor_Tersedia", "Tenor Tersedia", "Tenor", "Cicilan"));
+    const benefit = str(pick(m, "Benefit", "Promo", "Cashback", "Catatan_Promo", "Bunga_Bulanan_Pct", "Bunga_Pct"));
+    const minTrx = parseNumericPrice(pick(m, "Min_Transaksi", "Min Transaksi", "Minimum Transaksi", "Min_Trx"));
+    const keterangan = str(pick(m, "Syarat_Ketentuan", "Keterangan", "Catatan", "Remarks"));
+    const id = str(pick(m, "Bank_ID", "BNPL_ID", "Promo_ID", "Provider_ID", "ID")) || `PRV-${idx + 1}`;
+
+    if (!namaProvider && !program) return;
+    if (!namaProvider) {
+      issues.push({ level: "warn", sheet, row: rowNo, message: `Baris provider tanpa nama bank/BNPL — dilewati.` });
+      return;
+    }
+
+    const isBnpl =
+      defaultJenis === "BNPL" ||
+      /bnpl|paylater|kredivo|akulaku|indodana|spaylater|home\s?credit|aeon/i.test(`${metode} ${namaProvider} ${sheet}`);
+
+    items.push({
+      id,
+      jenis: isBnpl ? "BNPL" : "Bank CC",
+      namaProvider,
+      program: program || (isBnpl ? "PayLater / Cicilan Tanpa Kartu" : "Cicilan 0% & Promo Bank"),
+      tenor: tenor || "3, 6, 12, 24 Bln",
+      benefit: benefit || (isBnpl ? "Instan Approval" : "Cicilan 0%"),
+      minTransaksi: minTrx,
+      keterangan: keterangan || undefined,
+    });
+  });
+
+  return items;
+}
+
+export function parseTradeInPricelistRows(
+  rows: Row[],
+  issues: ParseIssue[] = [],
+  sheet = "Trade-In"
+): NormalizedTradeInItem[] {
+  const items: NormalizedTradeInItem[] = [];
+
+  repairRows(rows).forEach((raw, idx) => {
+    const m = indexRow(raw);
+    const rowNo = idx + 1;
+
+    const model = str(
+      pick(m, "Tipe_Device_Lama", "Tipe Device Lama", "Model", "Model_Varian", "Nama_Produk", "Device")
+    );
+    const storage = str(pick(m, "Storage", "Kapasitas"));
+    const brand = str(pick(m, "Brand", "Merek")) || "Apple";
+    const estimasi = parseNumericPrice(
+      pick(m, "Harga_Grade_A", "Harga Grade A", "Harga_TradeIn", "Estimasi_Harga", "Harga", "SRP")
+    );
+    const bonus = parseNumericPrice(pick(m, "Bonus_TopUp", "Bonus TopUp", "TopUp", "Bonus"));
+    const kondisi = str(pick(m, "Kondisi", "Grade"));
+    const id = str(pick(m, "TradeIn_ID", "ID")) || `TI-${idx + 1}`;
+
+    if (!model) return;
+    if (!estimasi) {
+      issues.push({
+        level: "warn",
+        sheet,
+        row: rowNo,
+        message: `Trade-In "${model}" harga estimasi kosong/0 — dilewati.`,
+      });
+      return;
+    }
+
+    items.push({
+      id,
+      brand,
+      model,
+      storage: storage || undefined,
+      estimasiHarga: estimasi,
+      bonusTopUp: bonus || undefined,
+      kondisi: kondisi || undefined,
+    });
+  });
+
+  return items;
+}
+
+/* =========================================================================
+- 4. buildMasterCatalog: pengganti pola `sheetData["A"] || sheetData["B"]`
+- ========================================================================= */
 
 export type SheetData = Record<string, Row[] | undefined>;
-export type CatalogKey = "devices" | "legacy" | "accessories" | "qoala";
+export type CatalogKey = "devices" | "legacy" | "accessories" | "qoala" | "providers" | "tradeIn";
 
 export interface MasterCatalog {
   devices: NormalizedPricelistItem[];
   legacy: NormalizedPricelistItem[];
   accessories: NormalizedPricelistItem[];
   qoala: NormalizedPricelistItem[];
+  providers: NormalizedProviderItem[];
+  tradeIn: NormalizedTradeInItem[];
   qoalaSource: "sheet" | "fallback";
   issues: ParseIssue[];
   sheetReport: { sheet: string; mappedTo: CatalogKey | null; rows: number; parsed: number; headers: string[] }[];
@@ -399,7 +636,7 @@ export interface MasterCatalog {
 /** Penugasan manual sheet → kategori dari tab Audit ("ignore" = abaikan sheet). */
 export type SheetOverrides = Record<string, CatalogKey | "ignore">;
 
-/** Jumlah baris Qoala yang diharapkan (8 tier × 3 tenor). Ubah bila struktur pricelist Qoala berbeda. */
+/** Jumlah baris Qoala yang diharapkan (8 tier × 3 tenor). */
 export const EXPECTED_QOALA_ROWS = 24;
 
 export function mapSheetName(name: string): CatalogKey | null {
@@ -407,6 +644,8 @@ export function mapSheetName(name: string): CatalogKey | null {
   if (/legacy|lama/.test(n)) return "legacy";
   if (/qoala|proteksi|protection/.test(n)) return "qoala";
   if (/accessor|aksesori|aksesoris/.test(n)) return "accessories";
+  if (/promo|bank|cc|bnpl|paylater|provider|cicilan/.test(n)) return "providers";
+  if (/trade[\s_-]?in|laku6|tukar/.test(n)) return "tradeIn";
   if (/device|iphone|ipad|macbook|apple/.test(n)) return "devices";
   return null;
 }
@@ -424,7 +663,11 @@ function mergeUnique(
     if (!prev) {
       seen.set(k, it);
     } else if (prev.srp !== it.srp) {
-      issues.push({ level: "warn", sheet: label, message: `SKU ${it.sku} ganda dengan harga berbeda (${prev.srp} vs ${it.srp}); dipakai yang pertama.` });
+      issues.push({
+        level: "warn",
+        sheet: label,
+        message: `SKU ${it.sku} ganda dengan harga berbeda (${prev.srp} vs ${it.srp}); dipakai yang pertama.`,
+      });
     }
   }
   return Array.from(seen.values());
@@ -439,7 +682,14 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
       message: "Belum ada data master. Klik “Upload Excel” → pilih modul → “Terapkan ke Master Database App”.",
     });
   }
-  const bucket: Record<CatalogKey, NormalizedPricelistItem[]> = { devices: [], legacy: [], accessories: [], qoala: [] };
+  const bucket: Record<Exclude<CatalogKey, "providers" | "tradeIn">, NormalizedPricelistItem[]> = {
+    devices: [],
+    legacy: [],
+    accessories: [],
+    qoala: [],
+  };
+  const providerBucket: NormalizedProviderItem[] = [];
+  const tradeInBucket: NormalizedTradeInItem[] = [];
   const sheetReport: MasterCatalog["sheetReport"] = [];
 
   for (const [sheet, rows] of Object.entries(sheetData ?? {})) {
@@ -449,7 +699,9 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
     const headers = count ? Object.keys(rows![0]).slice(0, 14) : [];
     if (!key) {
       sheetReport.push({ sheet, mappedTo: null, rows: count, parsed: 0, headers });
-      if (!ov) issues.push({ level: "warn", sheet, message: "Nama sheet tidak dikenali — pilih kategorinya manual di tab Audit." });
+      if (!ov) {
+        issues.push({ level: "warn", sheet, message: "Nama sheet tidak dikenali — pilih kategorinya manual di tab Audit." });
+      }
       continue;
     }
     if (!count) {
@@ -457,15 +709,38 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
       sheetReport.push({ sheet, mappedTo: key, rows: 0, parsed: 0, headers });
       continue;
     }
+
+    if (key === "providers") {
+      const defaultJenis = sheet.toLowerCase().startsWith("bnpl/") ? "BNPL" : undefined;
+      const parsed = parseProviderRows(rows!, issues, sheet, defaultJenis);
+      providerBucket.push(...parsed);
+      sheetReport.push({ sheet, mappedTo: key, rows: count, parsed: parsed.length, headers });
+      continue;
+    }
+
+    if (key === "tradeIn") {
+      const parsed = parseTradeInPricelistRows(rows!, issues, sheet);
+      tradeInBucket.push(...parsed);
+      sheetReport.push({ sheet, mappedTo: key, rows: count, parsed: parsed.length, headers });
+      continue;
+    }
+
     const parsed =
-      key === "devices" ? parseDeviceRows(rows!, false, issues, sheet)
-      : key === "legacy" ? parseDeviceRows(rows!, true, issues, sheet)
-      : key === "accessories" ? parseAccessoryRows(rows!, issues, sheet)
-      : parseQoalaRows(rows!, issues, sheet);
+      key === "devices"
+        ? parseDeviceRows(rows!, false, issues, sheet)
+        : key === "legacy"
+        ? parseDeviceRows(rows!, true, issues, sheet)
+        : key === "accessories"
+        ? parseAccessoryRows(rows!, issues, sheet)
+        : parseQoalaRows(rows!, issues, sheet);
     bucket[key].push(...parsed);
     sheetReport.push({ sheet, mappedTo: key, rows: count, parsed: parsed.length, headers });
     if (count > 10 && parsed.length < count * 0.5) {
-      issues.push({ level: "warn", sheet, message: `Hanya ${parsed.length} dari ${count} baris terbaca. Cek nama kolom & format harga.` });
+      issues.push({
+        level: "warn",
+        sheet,
+        message: `Hanya ${parsed.length} dari ${count} baris terbaca. Cek nama kolom & format harga.`,
+      });
     }
   }
 
@@ -481,23 +756,44 @@ export function buildMasterCatalog(sheetData: SheetData, overrides: SheetOverrid
     issues.push({
       level: "error",
       sheet: "Qoala",
-      message: "Tidak ada data Qoala yang terbaca dari sheet → website memakai DEFAULT_QOALA_MASTER (data cadangan, harga bisa tidak sesuai pricelist).",
+      message:
+        "Tidak ada data Qoala yang terbaca dari sheet → website memakai DEFAULT_QOALA_MASTER (data cadangan, harga bisa tidak sesuai pricelist).",
     });
   } else if (qoala.length !== EXPECTED_QOALA_ROWS) {
-    issues.push({ level: "warn", sheet: "Qoala", message: `Terbaca ${qoala.length} paket Qoala, diharapkan ${EXPECTED_QOALA_ROWS} (8 tier × 3 tenor).` });
+    issues.push({
+      level: "warn",
+      sheet: "Qoala",
+      message: `Terbaca ${qoala.length} paket Qoala, diharapkan ${EXPECTED_QOALA_ROWS} (8 tier × 3 tenor).`,
+    });
   }
 
-  if (!devices.length) issues.push({ level: "error", sheet: "Devices", message: "Tidak ada device yang terbaca. Cek nama sheet & kolom SKU/harga." });
-  if (!accessories.length) issues.push({ level: "error", sheet: "Accessories", message: "Tidak ada aksesoris yang terbaca. Cek nama sheet & kolom SKU/harga." });
+  if (!devices.length) {
+    issues.push({ level: "error", sheet: "Devices", message: "Tidak ada device yang terbaca. Cek nama sheet & kolom SKU/harga." });
+  }
+  if (!accessories.length) {
+    issues.push({
+      level: "error",
+      sheet: "Accessories",
+      message: "Tidak ada aksesoris yang terbaca. Cek nama sheet & kolom SKU/harga.",
+    });
+  }
 
-  return { devices, legacy, accessories, qoala, qoalaSource, issues, sheetReport };
+  return {
+    devices,
+    legacy,
+    accessories,
+    qoala,
+    providers: providerBucket,
+    tradeIn: tradeInBucket,
+    qoalaSource,
+    issues,
+    sheetReport,
+  };
 }
 
-
 /* =========================================================================
- * 5. BARU — Modul upload (Sync Hub): Devices / Accessories / Promo CC / BNPL / Trade In / Qoala
- *    Modul yang dipilih saat upload menentukan kategori sheet, jadi nama sheet tidak lagi menentukan.
- * ========================================================================= */
+- 5. Modul upload (Sync Hub): Devices / Accessories / Promo CC / BNPL / Trade In / Qoala
+- ========================================================================= */
 
 export type ModuleKey = "devices" | "accessories" | "promoCC" | "bnpl" | "tradeIn" | "qoala";
 
@@ -517,17 +813,23 @@ export interface ModuleData {
 }
 export type ModuleStore = Partial<Record<ModuleKey, ModuleData>>;
 
-/** Bangun katalog dari data per-modul. Sheet bernama "legacy/lama" di modul Devices masuk ke tab Legacy. */
+/** Bangun katalog dari data per-modul. Mencakup Devices, Accessories, Qoala, Promo CC, BNPL, dan Trade-In. */
 export function buildCatalogFromModules(store: ModuleStore, userOverrides: SheetOverrides = {}): MasterCatalog {
   const sheets: SheetData = {};
   const ov: SheetOverrides = {};
-  (["devices", "accessories", "qoala"] as const).forEach((mod) => {
+  (["devices", "accessories", "qoala", "promoCC", "bnpl", "tradeIn"] as const).forEach((mod) => {
     const d = store[mod];
     if (!d) return;
     for (const [name, rows] of Object.entries(d.sheetData)) {
       const key = `${mod}/${name}`;
       sheets[key] = rows;
-      ov[key] = mod === "devices" && /legacy|lama/i.test(name) ? "legacy" : mod;
+      if (mod === "devices") {
+        ov[key] = /legacy|lama/i.test(name) ? "legacy" : "devices";
+      } else if (mod === "promoCC" || mod === "bnpl") {
+        ov[key] = "providers";
+      } else {
+        ov[key] = mod;
+      }
     }
   });
   return buildMasterCatalog(sheets, { ...ov, ...userOverrides });
