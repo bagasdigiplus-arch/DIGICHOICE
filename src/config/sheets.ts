@@ -1,17 +1,29 @@
-// src/config/sheets.ts
+const SPREADSHEET_ID =
+  process.env.NEXT_PUBLIC_SPREADSHEET_ID || "1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4";
 
-/**
- * KONFIGURASI GOOGLE SHEETS PUBLISHED CSV — DIGI CHOICE
- * Base Endpoint Master Database Publik:
- * https://docs.google.com/spreadsheets/d/e/2PACX-1vSMZKZA-DhA8Ku0mKea1m5snrB19oxVxQpt0UfR0u0yMe4gZCYYJN_NELRwM0qHfzz7PJTpVTNJquZN/pub?output=csv&gid=<id_tab>
- *
- * Cara menghubungkan tab secara live:
- * Isi `SHEET_TAB_GIDS` di bawah ini atau atur variabel environment `NEXT_PUBLIC_GID_*` / `NEXT_PUBLIC_CSV_*`.
- * Jika GID dibiarkan kosong (""), aplikasi otomatis menggunakan Fallback Master Seed Data.
- */
+const sheetCsvUrl = (gid: string): string => {
+  const cleanId = SPREADSHEET_ID.trim();
+  const cleanGid = (gid || "").trim();
+  if (!cleanId || cleanId === "GANTI_DENGAN_ID_SPREADSHEET_ANDA" || !cleanGid) {
+    return "";
+  }
+  return `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=csv&gid=${encodeURIComponent(cleanGid)}`;
+};
 
-export const MASTER_SHEET_BASE_PUB_URL =
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMZKZA-DhA8Ku0mKea1m5snrB19oxVxQpt0UfR0u0yMe4gZCYYJN_NELRwM0qHfzz7PJTpVTNJquZN/pub";
+export const SHEET_TAB_GIDS = {
+  PRICE_LIST_APPLE_DEVICE: process.env.NEXT_PUBLIC_GID_PRICE_LIST_DEVICE || "895393787",       // Tab: PRICE LIST APPLE DEVICE
+  PRICE_LIST_ACCESSORIES: process.env.NEXT_PUBLIC_GID_PRICE_LIST_ACCESSORIES || "1965063687", // Tab: PRICE LIST ACCESSORIES
+  PRICE_LIST_QOALA: process.env.NEXT_PUBLIC_GID_PRICE_LIST_QOALA || "0107",             // Tab: PRICE LIST QOALA
+  MASTER_DEVICES: process.env.NEXT_PUBLIC_GID_MASTER_DEVICES || "0",                 // Tab: 1. Master Devices
+  COMPARISON_MATRIX: process.env.NEXT_PUBLIC_GID_COMPARISON_MATRIX || "1014601533",           // Tab: 2. Comparison Matrix Apple
+  MASTER_ACCESSORIES: process.env.NEXT_PUBLIC_GID_MASTER_ACCESSORIES || "101",         // Tab: 3. Master Accessories
+  ESSENTIAL_BUNDLES: process.env.NEXT_PUBLIC_GID_ESSENTIAL_BUNDLES || "103",           // Tab: 4 Essential Bundles
+  PROTEKSI_QOALA: process.env.NEXT_PUBLIC_GID_PROTEKSI_QOALA || "102",                 // Tab: 5. Proteksi Qoala
+  PROMO_CC_BNPL: process.env.NEXT_PUBLIC_GID_PROMO_CC_BNPL || "104",                   // Tab: 5 Promo CC BNPL
+  TRADEIN_LAKU6: process.env.NEXT_PUBLIC_GID_TRADEIN_LAKU6 || "105",                   // Tab: 6 TradeIn Laku6
+  SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_GID_SIMULASI_ETP_TESTER || "106",       // Tab: 7 Simulasi ETP Tester
+  LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "1471052982",     // Tab: 8. Legacy Apple Devices
+};
 
 export interface SheetTabRegistryItem {
   key: keyof typeof SHEET_TAB_GIDS;
@@ -19,21 +31,6 @@ export interface SheetTabRegistryItem {
   description: string;
   layoutType: "vertical" | "horizontal-5-blocks";
 }
-
-export const SHEET_TAB_GIDS = {
-  PRICE_LIST_APPLE_DEVICE: process.env.NEXT_PUBLIC_GID_PRICE_LIST_DEVICE || "",
-  PRICE_LIST_ACCESSORIES: process.env.NEXT_PUBLIC_GID_PRICE_LIST_ACCESSORIES || "",
-  PRICE_LIST_QOALA: process.env.NEXT_PUBLIC_GID_PRICE_LIST_QOALA || "",
-  MASTER_DEVICES: process.env.NEXT_PUBLIC_GID_MASTER_DEVICES || "",
-  COMPARISON_MATRIX: process.env.NEXT_PUBLIC_GID_COMPARISON_MATRIX || "",
-  MASTER_ACCESSORIES: process.env.NEXT_PUBLIC_GID_MASTER_ACCESSORIES || "",
-  ESSENTIAL_BUNDLES: process.env.NEXT_PUBLIC_GID_ESSENTIAL_BUNDLES || "",
-  PROTEKSI_QOALA: process.env.NEXT_PUBLIC_GID_PROTEKSI_QOALA || "",
-  PROMO_CC_BNPL: process.env.NEXT_PUBLIC_GID_PROMO_CC_BNPL || "",
-  TRADEIN_LAKU6: process.env.NEXT_PUBLIC_GID_TRADEIN_LAKU6 || "",
-  SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_GID_SIMULASI_ETP_TESTER || "",
-  LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "",
-};
 
 export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   {
@@ -83,7 +80,7 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   },
   {
     key: "PROTEKSI_QOALA",
-    tabName: "3 Proteksi Qoala",
+    tabName: "5. Proteksi Qoala",
     description:
       "Skema 8 tier proteksi Qoala (KLABRONZE–KLAVVIP) dengan prioritas penawaran 24 Bulan (opsi 12, 18, & 24 Bulan)",
     layoutType: "vertical",
@@ -115,66 +112,59 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   },
 ];
 
-export function buildSheetCsvUrl(gidOrFullUrl: string): string {
-  const val = (gidOrFullUrl || "").trim();
-  if (!val) return "";
-  if (val.startsWith("http://") || val.startsWith("https://")) {
-    if (val.includes("output=csv")) return val;
-    if (val.includes("/pub&gid=")) {
-      return val.replace("/pub&gid=", "/pub?output=csv&gid=");
-    }
-    return val.includes("?") ? `${val}&output=csv` : `${val}?output=csv`;
-  }
-  return `${MASTER_SHEET_BASE_PUB_URL}?output=csv&gid=${encodeURIComponent(val)}`;
-}
-
 export const GOOGLE_SHEET_CSV_URLS = {
-  PRICE_LIST_APPLE_DEVICE: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_DEVICE || SHEET_TAB_GIDS.PRICE_LIST_APPLE_DEVICE
-  ),
-  PRICE_LIST_ACCESSORIES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_ACCESSORIES || SHEET_TAB_GIDS.PRICE_LIST_ACCESSORIES
-  ),
-  PRICE_LIST_QOALA: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_QOALA || SHEET_TAB_GIDS.PRICE_LIST_QOALA
-  ),
-  MASTER_DEVICES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_MASTER_DEVICES || SHEET_TAB_GIDS.MASTER_DEVICES
-  ),
-  COMPARISON_MATRIX: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_COMPARISON_MATRIX || SHEET_TAB_GIDS.COMPARISON_MATRIX
-  ),
-  MASTER_ACCESSORIES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_MASTER_ACCESSORIES || SHEET_TAB_GIDS.MASTER_ACCESSORIES
-  ),
-  ESSENTIAL_BUNDLES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_ESSENTIAL_BUNDLES || SHEET_TAB_GIDS.ESSENTIAL_BUNDLES
-  ),
-  PROTEKSI_QOALA: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_PROTEKSI_QOALA || SHEET_TAB_GIDS.PROTEKSI_QOALA
-  ),
-  PROMO_CC_BNPL: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL || SHEET_TAB_GIDS.PROMO_CC_BNPL
-  ),
-  TRADEIN_LAKU6: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_TRADEIN_LAKU6 || SHEET_TAB_GIDS.TRADEIN_LAKU6
-  ),
-  SIMULASI_ETP_TESTER: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_SIMULASI_ETP_TESTER || SHEET_TAB_GIDS.SIMULASI_ETP_TESTER
-  ),
-  LEGACY_APPLE_DEVICES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_LEGACY_APPLE_DEVICES || SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES
-  ),
+  PRICE_LIST_APPLE_DEVICE:
+    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_DEVICE ||
+    sheetCsvUrl(SHEET_TAB_GIDS.PRICE_LIST_APPLE_DEVICE),
+  PRICE_LIST_ACCESSORIES:
+    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_ACCESSORIES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.PRICE_LIST_ACCESSORIES),
+  PRICE_LIST_QOALA:
+    process.env.NEXT_PUBLIC_CSV_PRICE_LIST_QOALA ||
+    sheetCsvUrl(SHEET_TAB_GIDS.PRICE_LIST_QOALA),
+  MASTER_DEVICES:
+    process.env.NEXT_PUBLIC_CSV_MASTER_DEVICES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.MASTER_DEVICES),
+  COMPARISON_MATRIX:
+    process.env.NEXT_PUBLIC_CSV_COMPARISON_MATRIX ||
+    sheetCsvUrl(SHEET_TAB_GIDS.COMPARISON_MATRIX),
+  MASTER_ACCESSORIES:
+    process.env.NEXT_PUBLIC_CSV_MASTER_ACCESSORIES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.MASTER_ACCESSORIES),
+  ESSENTIAL_BUNDLES:
+    process.env.NEXT_PUBLIC_CSV_ESSENTIAL_BUNDLES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.ESSENTIAL_BUNDLES),
+  PROTEKSI_QOALA:
+    process.env.NEXT_PUBLIC_CSV_PROTEKSI_QOALA ||
+    sheetCsvUrl(SHEET_TAB_GIDS.PROTEKSI_QOALA),
+  PROMO_CC_BNPL:
+    process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL ||
+    sheetCsvUrl(SHEET_TAB_GIDS.PROMO_CC_BNPL),
+  TRADEIN_LAKU6:
+    process.env.NEXT_PUBLIC_CSV_TRADEIN_LAKU6 ||
+    sheetCsvUrl(SHEET_TAB_GIDS.TRADEIN_LAKU6),
+  SIMULASI_ETP_TESTER:
+    process.env.NEXT_PUBLIC_CSV_SIMULASI_ETP_TESTER ||
+    sheetCsvUrl(SHEET_TAB_GIDS.SIMULASI_ETP_TESTER),
+  LEGACY_APPLE_DEVICES:
+    process.env.NEXT_PUBLIC_CSV_LEGACY_APPLE_DEVICES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES),
   // Alias backward-compatible
-  LOB_APPLE_DEVICES: buildSheetCsvUrl(
-    process.env.NEXT_PUBLIC_CSV_LOB_DEVICES || SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES
-  ),
+  LOB_APPLE_DEVICES:
+    process.env.NEXT_PUBLIC_CSV_LOB_DEVICES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES),
 };
 
-export function getSheetCsvUrlByKey(key: keyof typeof GOOGLE_SHEET_CSV_URLS): string {
+export function getSheetCsvUrlByKey(
+  key: keyof typeof GOOGLE_SHEET_CSV_URLS
+): string {
   return GOOGLE_SHEET_CSV_URLS[key] || "";
 }
 
 export function hasConfiguredLiveSheets(): boolean {
-  return Object.values(GOOGLE_SHEET_CSV_URLS).some((url) => Boolean(url && url.trim()));
+  return (
+    Boolean(SPREADSHEET_ID.trim()) &&
+    SPREADSHEET_ID.trim() !== "GANTI_DENGAN_ID_SPREADSHEET_ANDA" &&
+    Object.values(GOOGLE_SHEET_CSV_URLS).some((url) => Boolean(url && url.trim()))
+  );
 }
