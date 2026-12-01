@@ -67,6 +67,8 @@ export interface MasterPricelistViewProps {
   customTradeIn?: MasterTradeInRow[];
   onAddToCart?: (item: MasterCartPayload) => void;
   onOpenUpload?: () => void;
+  onSyncSheets?: () => void;
+  isSyncing?: boolean;
 }
 
 type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "QOALA" | "PROVIDERS" | "TRADEIN";
@@ -87,7 +89,6 @@ interface Row {
   canAddToCart?: boolean;
 }
 
-// Sanitasi anti-crash: mencegah objek/null/undefined dirender langsung oleh React
 const safeStr = (val: unknown, fallback = ""): string => {
   if (val === null || val === undefined) return fallback;
   if (typeof val === "string") return val;
@@ -147,7 +148,7 @@ class PricelistErrorBoundary extends React.Component<
             onClick={() => {
               try {
                 window.localStorage.removeItem("digi_choice_ascg_db_v1");
-                window.localStorage.removeItem("digi_choice_qoala_manual_v1");
+                window.localStorage.removeItem("digi_choice_manual_upload_v1");
               } catch {}
               window.location.reload();
             }}
@@ -171,6 +172,8 @@ function MasterPricelistContent({
   customTradeIn = [],
   onAddToCart,
   onOpenUpload,
+  onSyncSheets,
+  isSyncing = false,
 }: MasterPricelistViewProps) {
   const [tab, setTab] = useState<Tab>("DEVICES");
   const [q, setQ] = useState("");
@@ -351,18 +354,32 @@ function MasterPricelistContent({
             Master Pricelist &amp; Database Lengkap
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Total {totalAllItems.toLocaleString("id-ID")} item aktif tersinkronisasi di seluruh sistem.
+            {isSyncing
+              ? "Sedang menarik seluruh data terbaru dari Google Sheets..."
+              : `Total ${totalAllItems.toLocaleString("id-ID")} item aktif tersinkronisasi di seluruh sistem.`}
           </p>
         </div>
-        {onOpenUpload && (
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-          >
-            Sync / Upload Excel &amp; CSV
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onSyncSheets && (
+            <button
+              type="button"
+              onClick={onSyncSheets}
+              disabled={isSyncing}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+            >
+              {isSyncing ? "Menarik Data Sheets..." : "Sync Google Sheets"}
+            </button>
+          )}
+          {onOpenUpload && (
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+            >
+              Upload Excel &amp; CSV
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -379,7 +396,7 @@ function MasterPricelistContent({
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               }`}
             >
-              {t.label} <span className="opacity-70">({data[t.id].length})</span>
+              {t.label} <span className="opacity-70">({data[t.id].length.toLocaleString("id-ID")})</span>
             </button>
           ))}
       </div>
@@ -410,7 +427,7 @@ function MasterPricelistContent({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <span>
-          Menampilkan {shown.length} dari {filtered.length} item (Total tab: {list.length})
+          Menampilkan {shown.length.toLocaleString("id-ID")} dari {filtered.length.toLocaleString("id-ID")} item (Total tab: {list.length.toLocaleString("id-ID")})
         </span>
         {quality.noPrice > 0 && (
           <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noPrice} item harga 0</span>
@@ -425,7 +442,7 @@ function MasterPricelistContent({
 
       {list.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          Belum ada data untuk tab ini. Gunakan tombol “Upload Excel” untuk sinkronisasi data.
+          Belum ada data untuk tab ini. Klik “Sync Google Sheets” atau “Upload Excel”.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -558,7 +575,7 @@ function MasterPricelistContent({
             onClick={() => setLimit(filtered.length)}
             className="rounded-xl border border-blue-600/40 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
           >
-            Tampilkan Semua ({filtered.length})
+            Tampilkan Semua ({filtered.length.toLocaleString("id-ID")})
           </button>
         </div>
       )}
