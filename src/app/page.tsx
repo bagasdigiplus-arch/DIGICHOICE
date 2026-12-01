@@ -47,7 +47,17 @@ import {
 } from "@/lib/dataNormalizer";
 import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 import {
+  clearMasterBundleIdb,
+  loadMasterBundleIdb,
+  saveMasterBundleIdb,
+} from "@/lib/masterStorage";
+import {
+  syncCartWithMasterData,
+  type ParsedWorkbookBundle,
+} from "@/lib/uploadParser";
+import {
   DEFAULT_QOALA_TIERS,
+  isSpreadsheetHeaderOrJunk,
   loadAllAscgSheetData,
   parseCurrency,
 } from "@/utils/csvParser";
@@ -107,7 +117,7 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
     const model = asText(
       r.Model_Varian ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.Model ?? r.fullName
     ).trim();
-    if (!sku || !model || sku === "SKU / Article Code" || sku === "SAP Article") return;
+    if (!sku || !model || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(model)) return;
 
     const normal = asNumber(
       r.MSRP_Normal ?? r["Harga Normal (SRP)"] ?? r["Normal Price"] ?? r.SRP ?? r.srp
@@ -162,7 +172,7 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
     const nama = asText(
       r.Nama_Produk ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.fullName
     ).trim();
-    if (!sku || !nama || sku === "SKU / Article Code" || sku === "SAP Article") return;
+    if (!sku || !nama || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(nama)) return;
 
     const normal = asNumber(
       r.Harga_Normal ?? r["Harga Normal (SRP)"] ?? r.MSRP ?? r["Reference SRP"] ?? r.SRP ?? r.srp
@@ -295,10 +305,11 @@ export default function DigiChoiceHomePage() {
       ...next,
     };
     latestMasterRef.current = merged;
+    void saveMasterBundleIdb(merged);
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     } catch {
-      // Abaikan jika melebihi kuota localStorage 5MB; state React tetap menyimpan seluruh ribuan baris
+      // Jika melebihi kuota localStorage 5MB, data tetap tersimpan penuh di IndexedDB
     }
   };
 
@@ -342,6 +353,20 @@ export default function DigiChoiceHomePage() {
       }
       setQoalaTiers(resolvedQoala);
 
+      setCart((prev) =>
+        syncCartWithMasterData(prev, {
+          devices:
+            Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0
+              ? sheetData.masterDevices
+              : latestMasterRef.current.devices,
+          accessories:
+            Array.isArray(sheetData.masterAccessories) && sheetData.masterAccessories.length > 0
+              ? sheetData.masterAccessories
+              : latestMasterRef.current.accessories,
+          qoalaTiers: resolvedQoala,
+        })
+      );
+
       if (showFeedback) {
         setNotice({
           type: "ok",
@@ -360,34 +385,73 @@ export default function DigiChoiceHomePage() {
     }
   }, []);
 
-  // Load dari localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
+  // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
   useEffect(() => {
-    let hasManualUpload = false;
-    try {
-      hasManualUpload = window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = normalizeMasterBundle(JSON.parse(raw));
-        if (Array.isArray(parsed.devices) && parsed.devices.length > 0)
-          setDevices(parsed.devices);
-        if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0)
-          setAccessories(parsed.accessories);
-        if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0)
-          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
-        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0)
-          setBankPromos(parsed.bankPromos);
-        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0)
-          setBnplProviders(parsed.bnplProviders);
-        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0)
-          setTradeInDevices(parsed.tradeInDevices);
-      }
-    } catch {
-      // Ignore storage error
-    }
+    let cancelled = false;
+    (async () => {
+      let hasManualUpload = false;
+      let loadedAny = false;
+      try {
+        hasManualUpload = window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
+      } catch {}
 
-    if (!hasManualUpload) {
-      syncFromGoogleSheets(false);
-    }
+      const applyParsedBundle = (parsed: ReturnType<typeof normalizeMasterBundle>) => {
+        if (cancelled) return;
+        if (Array.isArray(parsed.devices) && parsed.devices.length > 0) {
+          setDevices(parsed.devices);
+          loadedAny = true;
+        }
+        if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0) {
+          setAccessories(parsed.accessories);
+          loadedAny = true;
+        }
+        if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
+          setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
+          loadedAny = true;
+        }
+        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0) {
+          setBankPromos(parsed.bankPromos);
+          loadedAny = true;
+        }
+        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0) {
+          setBnplProviders(parsed.bnplProviders);
+          loadedAny = true;
+        }
+        if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0) {
+          setTradeInDevices(parsed.tradeInDevices);
+          loadedAny = true;
+        }
+      };
+
+      try {
+        const idbData = await loadMasterBundleIdb();
+        if (idbData) {
+          const parsed = normalizeMasterBundle(idbData);
+          applyParsedBundle(parsed);
+          if (!cancelled) {
+            setCart((prev) => syncCartWithMasterData(prev, parsed));
+          }
+        } else {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = normalizeMasterBundle(JSON.parse(raw));
+            applyParsedBundle(parsed);
+            if (!cancelled) {
+              setCart((prev) => syncCartWithMasterData(prev, parsed));
+            }
+          }
+        }
+      } catch {
+        // Ignore storage error
+      }
+
+      if (!cancelled && (!hasManualUpload || !loadedAny)) {
+        syncFromGoogleSheets(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [syncFromGoogleSheets]);
 
   // Cart Actions
@@ -479,6 +543,7 @@ export default function DigiChoiceHomePage() {
       window.localStorage.removeItem(STORAGE_KEY);
       window.localStorage.removeItem(MANUAL_OVERRIDE_KEY);
     } catch {}
+    void clearMasterBundleIdb();
     setDevices(SEED_MASTER_DEVICES);
     setAccessories(SEED_ACCESSORIES);
     setQoalaTiers(getInitialQoala());
@@ -502,13 +567,18 @@ export default function DigiChoiceHomePage() {
       ID: asText(b.Promo_ID || b.Bank_ID, `BANK-${i + 1}`),
       Jenis: "Bank CC" as const,
       Nama_Provider: asText(b.Nama_Bank || b.Bank || b.Provider, "-"),
-      Program: asText(b.Nama_Program || b.Program || b.Jenis_Kartu, "Cicilan 0% & Cashback Bank"),
+      Program: asText(
+        b.Kode_Voucher
+          ? `Voucher ${b.Kode_Voucher}`
+          : b.Nama_Program || b.Program || b.Jenis_Kartu,
+        "Cicilan 0% & Cashback Bank"
+      ),
       Tenor: Array.isArray(b.Tenor_Tersedia)
         ? b.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
         : asText(b.Tenor || b.Tenor_Bulan, "3, 6, 12, 24 Bln"),
       Benefit:
-        asNumber(b.Cashback) > 0
-          ? `Cashback Rp ${asNumber(b.Cashback).toLocaleString("id-ID")}`
+        asNumber(b.Nominal_Diskon ?? b.Cashback) > 0 && !asText(b.Catatan_Promo).includes("Cashback")
+          ? `Cashback Rp ${asNumber(b.Nominal_Diskon ?? b.Cashback).toLocaleString("id-ID")}`
           : asText(b.Benefit || b.Catatan_Promo || b.Promo, "Cicilan 0%"),
       Min_Transaksi: asNumber(b.Min_Transaksi || b.Minimum_Transaksi, 0),
       Keterangan: asText(b.Syarat_Ketentuan || b.Catatan),
@@ -517,13 +587,20 @@ export default function DigiChoiceHomePage() {
       ID: asText(p.Provider_ID || p.BNPL_ID || p.Bnpl_ID, `BNPL-${i + 1}`),
       Jenis: "BNPL" as const,
       Nama_Provider: asText(p.Nama_Provider || p.Provider, "-"),
-      Program: asText(p.Nama_Program || p.Program, "PayLater / Cicilan Tanpa Kartu"),
+      Program: asText(
+        p.Kode_Voucher ? `Voucher ${p.Kode_Voucher}` : p.Nama_Program || p.Program,
+        "PayLater / Cicilan Tanpa Kartu"
+      ),
       Tenor: Array.isArray(p.Tenor_Tersedia)
         ? p.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
         : asText(p.Tenor || p.Tenor_Bulan, "1 - 12 Bln"),
       Benefit:
         p.Bunga_Bulanan_Pct !== undefined || p.Bunga_Persen !== undefined
-          ? `Bunga ${asNumber(p.Bunga_Bulanan_Pct ?? p.Bunga_Persen)}%${
+          ? `${
+              asNumber(p.Nominal_Diskon) > 0
+                ? `Cashback Rp ${asNumber(p.Nominal_Diskon).toLocaleString("id-ID")} • `
+                : ""
+            }Bunga ${asNumber(p.Bunga_Bulanan_Pct ?? p.Bunga_Persen)}%${
               asNumber(p.Biaya_Admin ?? p.Admin_Fee) > 0
                 ? ` • Admin Rp ${asNumber(p.Biaya_Admin ?? p.Admin_Fee).toLocaleString("id-ID")}`
                 : ""
@@ -704,12 +781,13 @@ export default function DigiChoiceHomePage() {
             customDevices={safeDevices.map((d: any) => ({
               id: asText(d.Device_ID),
               SKU: asText(d.SAP_Article),
-              LOB: detectLob(d.Model_Varian),
+              LOB: detectLob(`${asText(d.Kategori)} ${asText(d.Model_Varian)}`),
               Model: asText(d.Model_Varian),
               Storage: asText(d.Storage),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
             }))}
+            accessories={safeAccessories}
             qoalaTiers={safeQoala}
             onAddToCart={(item) =>
               upsertCartItem({
@@ -760,7 +838,7 @@ export default function DigiChoiceHomePage() {
           <MasterPricelistView
             customDevices={safeDevices.map((d: any) => ({
               SKU: asText(d.SAP_Article),
-              LOB: detectLob(d.Model_Varian),
+              LOB: detectLob(`${asText(d.Kategori)} ${asText(d.Model_Varian)}`),
               Model: asText(d.Model_Varian),
               Storage: asText(d.Storage),
               Segmen: asText(d.Segmen_Target),
@@ -871,6 +949,86 @@ export default function DigiChoiceHomePage() {
         bnplProviders={safeBnpl}
         tradeInDevices={safeTradeIn}
         qoalaTiers={safeQoala}
+        onApplyBundle={(bundle: ParsedWorkbookBundle) => {
+          const nextPersist: Parameters<typeof persistMaster>[0] = {};
+          const summaryParts: string[] = [];
+
+          if (bundle.devices && bundle.devices.length > 0) {
+            const normalized = mapUploadedDevices(bundle.devices);
+            if (normalized.length > 0) {
+              setDevices(normalized);
+              nextPersist.devices = normalized;
+              summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Devices`);
+            }
+          }
+          if (bundle.accessories && bundle.accessories.length > 0) {
+            const normalized = mapUploadedAccessories(bundle.accessories);
+            if (normalized.length > 0) {
+              setAccessories(normalized);
+              nextPersist.accessories = normalized;
+              summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Accessories`);
+            }
+          }
+          if (bundle.qoala && bundle.qoala.length > 0) {
+            const enriched = bundle.qoala.map((q: any) => ({
+              ...q,
+              SRP_12_Bln: q.SRP_12_Bln ?? Math.round((asNumber(q.Premi_12_Bln) || 0) * 1.25),
+              SRP_18_Bln: q.SRP_18_Bln ?? Math.round((asNumber(q.Premi_18_Bln) || 0) * 1.25),
+              SRP_24_Bln: q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
+            }));
+            setQoalaTiers(enriched);
+            nextPersist.qoalaTiers = enriched;
+            summaryParts.push(`${enriched.length} Tier Qoala`);
+          }
+          if (bundle.bankPromos && bundle.bankPromos.length > 0) {
+            const normalized = normalizeBankPromoRows(bundle.bankPromos) as BankPromo[];
+            if (normalized.length > 0) {
+              setBankPromos(normalized);
+              nextPersist.bankPromos = normalized;
+              summaryParts.push(`${normalized.length} Promo Bank`);
+            }
+          }
+          if (bundle.bnpl && bundle.bnpl.length > 0) {
+            const normalized = normalizeBnplRows(bundle.bnpl) as BnplProvider[];
+            if (normalized.length > 0) {
+              setBnplProviders(normalized);
+              nextPersist.bnplProviders = normalized;
+              summaryParts.push(`${normalized.length} BNPL`);
+            }
+          }
+          if (bundle.tradeIn && bundle.tradeIn.length > 0) {
+            const normalized = normalizeTradeInRows(bundle.tradeIn) as TradeInDevice[];
+            if (normalized.length > 0) {
+              setTradeInDevices(normalized);
+              nextPersist.tradeInDevices = normalized;
+              summaryParts.push(`${normalized.length} Trade-In`);
+            }
+          }
+
+          if (summaryParts.length === 0) {
+            setNotice({
+              type: "warn",
+              text: "Tidak ada baris valid dari file upload. Data sebelumnya dipertahankan.",
+            });
+            return;
+          }
+
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
+          persistMaster(nextPersist);
+          setCart((prev) =>
+            syncCartWithMasterData(prev, {
+              devices: nextPersist.devices ?? latestMasterRef.current.devices,
+              accessories: nextPersist.accessories ?? latestMasterRef.current.accessories,
+              qoalaTiers: nextPersist.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
+            })
+          );
+          setNotice({
+            type: "ok",
+            text: `Pembaruan Excel/CSV diterapkan ke seluruh website: ${summaryParts.join(", ")}.`,
+          });
+        }}
         onApplyDevices={(updated) => {
           const normalized = mapUploadedDevices(updated);
           if (!report("Devices", updated.length, normalized.length)) return;
@@ -879,6 +1037,7 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setDevices(normalized);
           persistMaster({ devices: normalized });
+          setCart((prev) => syncCartWithMasterData(prev, { devices: normalized }));
         }}
         onApplyAccessories={(updated) => {
           const normalized = mapUploadedAccessories(updated);
@@ -888,22 +1047,32 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setAccessories(normalized);
           persistMaster({ accessories: normalized });
+          setCart((prev) => syncCartWithMasterData(prev, { accessories: normalized }));
         }}
         onApplyBankPromos={(updated) => {
           const normalized = normalizeBankPromoRows(updated) as BankPromo[];
           if (!report("Promo CC", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
           setBankPromos(normalized);
           persistMaster({ bankPromos: normalized });
         }}
         onApplyBnpl={(updated) => {
           const normalized = normalizeBnplRows(updated) as BnplProvider[];
           if (!report("BNPL", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
           setBnplProviders(normalized);
           persistMaster({ bnplProviders: normalized });
         }}
         onApplyTradeIn={(updated) => {
           const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
           if (!report("Trade In", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
           setTradeInDevices(normalized);
           persistMaster({ tradeInDevices: normalized });
         }}
@@ -920,6 +1089,7 @@ export default function DigiChoiceHomePage() {
           } catch {}
           setQoalaTiers(enriched);
           persistMaster({ qoalaTiers: enriched });
+          setCart((prev) => syncCartWithMasterData(prev, { qoalaTiers: enriched }));
         }}
         onResetAllToDefault={handleResetAllToDefault}
       />

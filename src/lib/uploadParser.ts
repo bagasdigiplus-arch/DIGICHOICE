@@ -1,0 +1,1765 @@
+import type {
+  AccessoryItem,
+  AppleLobCategory,
+  BankPromo,
+  BnplProvider,
+  CartItem,
+  MasterDevice,
+  QoalaTier,
+  SegmenTarget,
+  TradeInDevice,
+} from "@/types/ascg";
+import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
+import { formatRupiah } from "@/utils/formatters";
+
+export type UploadDatasetType =
+  | "ALL_SHEETS"
+  | "DEVICES"
+  | "ACCESSORIES"
+  | "QOALA"
+  | "PROMO_CC"
+  | "BNPL"
+  | "TRADE_IN";
+
+export type UploadUpdateMode = "merge" | "replace";
+
+export interface UploadChangeSample {
+  id: string;
+  name: string;
+  oldPrice?: number;
+  newPrice: number;
+  kind?: "updated" | "new";
+}
+
+export interface ParsedWorkbookBundle {
+  devices?: MasterDevice[];
+  accessories?: AccessoryItem[];
+  qoala?: QoalaTier[];
+  bankPromos?: BankPromo[];
+  bnpl?: BnplProvider[];
+  tradeIn?: TradeInDevice[];
+}
+
+export interface ParseResultSummary {
+  matchedCount: number;
+  priceChangedCount: number;
+  newCount: number;
+  totalParsed: number;
+  details: string[];
+  sampleChanges: UploadChangeSample[];
+}
+
+export function cleanUploadNum(val: unknown): number {
+  if (typeof val === "number") return Number.isFinite(val) ? Math.round(val) : 0;
+  if (val === null || val === undefined) return 0;
+  let s = String(val).trim();
+  if (!s || s === "-" || s.startsWith("#")) return 0;
+  if (/^[+-]?\d+(\.\d+)?e[+-]?\d+$/i.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? Math.round(n) : 0;
+  }
+  s = s.replace(/rp|idr/gi, "").replace(/\s+/g, "").replace(/,-$/, "");
+  s = s.replace(/[.,]00$/, "");
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+    return Number(s.replace(/\./g, "")) || 0;
+  }
+  if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+    return Number(s.replace(/,/g, "")) || 0;
+  }
+  const digits = s.replace(/[^0-9-]/g, "");
+  const num = Number(digits);
+  return Number.isFinite(num) ? Math.round(num) : 0;
+}
+
+const normalizeHeaderKey = (k: string): string =>
+  k.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+function buildNormalizedRowIndex(row: Record<string, unknown>): Map<string, unknown> {
+  const m = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(row)) {
+    const nk = normalizeHeaderKey(k);
+    if (nk && !m.has(nk)) {
+      m.set(nk, v);
+    }
+  }
+  return m;
+}
+
+function pickCol(
+  row: Record<string, unknown>,
+  normIdx: Map<string, unknown>,
+  ...aliases: string[]
+): unknown {
+  for (const alias of aliases) {
+    if (
+      row[alias] !== undefined &&
+      row[alias] !== null &&
+      String(row[alias]).trim() !== ""
+    ) {
+      return row[alias];
+    }
+    const val = normIdx.get(normalizeHeaderKey(alias));
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+function pickColStr(
+  row: Record<string, unknown>,
+  normIdx: Map<string, unknown>,
+  ...aliases: string[]
+): string {
+  const val = pickCol(row, normIdx, ...aliases);
+  return val === undefined || val === null ? "" : String(val).trim();
+}
+
+export function detectLob(rawCat: string, model: string): AppleLobCategory {
+  const combined = `${rawCat} ${model}`.toUpperCase();
+  if (combined.includes("IPHONE") || combined.includes("SMARTPHONE")) return "iPhone";
+  if (combined.includes("IPAD")) return "iPad";
+  if (
+    combined.includes("MACBOOK") ||
+    combined.includes("IMAC") ||
+    combined.includes("MAC MINI") ||
+    combined.includes("MAC STUDIO") ||
+    /\b(MBA|MBP|MBN|MAC)\b/.test(combined)
+  ) {
+    return "MacBook";
+  }
+  if (combined.includes("WATCH")) return "Apple Watch";
+  return "AirPods";
+}
+
+export function detectSegmen(lob: AppleLobCategory, text: string): SegmenTarget {
+  const u = text.toUpperCase();
+  if (lob === "Apple Watch" || lob === "AirPods") return "Ecosystem";
+  if (
+    u.includes("PRO") ||
+    u.includes("MAX") ||
+    u.includes("ULTRA") ||
+    u.includes("STUDIO")
+  ) {
+    return "Pro/Flagship";
+  }
+  return "Base/Entry";
+}
+
+export function extractStorage(text: string): string {
+  const m = text.match(
+    /\b(32GB|64GB|128GB|256GB|512GB|1TB|2TB|4TB|8TB|38MM|40MM|41MM|42MM|44MM|45MM|46MM|49MM)\b/i
+  );
+  return m ? m[1].toUpperCase() : "-";
+}
+
+const HEADER_DETECT_KEYWORDS = [
+  "sku / article code",
+  "nama produk lengkap",
+  "sap article",
+  "sap_article",
+  "sap description",
+  "sapdescription",
+  "infinite article",
+  "article code",
+  "kode sku",
+  "device_id",
+  "acc_id",
+  "model_varian",
+  "nama_produk",
+  "qoala description",
+  "harga unit gadget",
+  "tier_id",
+  "kode_tier",
+  "premi_12_bln",
+  "promo id",
+  "provider partner",
+  "bank_id",
+  "bnpl_id",
+  "nama_bank",
+  "nama_provider",
+  "tradein id",
+  "tradein_id",
+  "brand tipe lama",
+  "metode pembayaran",
+  "kategori payment",
+  "tipe_device_lama",
+  "harga_grade_a",
+  "harga normal",
+  "harga promo",
+  "harga jual",
+  "normal price",
+  "promotion price",
+];
+
+export function matrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>[] {
+  if (!Array.isArray(rawMatrix) || rawMatrix.length === 0) return [];
+  let headerIdx = 0;
+  let bestScore = -1;
+
+  for (let i = 0; i < Math.min(20, rawMatrix.length); i++) {
+    const row = rawMatrix[i] || [];
+    const cells = row.map((c) => String(c || "").trim().toLowerCase()).filter(Boolean);
+    if (cells.length < 2) continue;
+
+    let score = 0;
+    for (const kw of HEADER_DETECT_KEYWORDS) {
+      if (cells.some((c) => c === kw || c.includes(kw))) {
+        score += 1;
+      }
+    }
+
+    if (score >= 2 && score > bestScore) {
+      bestScore = score;
+      headerIdx = i;
+      break;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      headerIdx = i;
+    }
+  }
+
+  const headers = (rawMatrix[headerIdx] || []).map((h, idx) =>
+    h ? String(h).trim().replace(/\s+/g, " ") : `col_${idx}`
+  );
+
+  const rows: Record<string, unknown>[] = [];
+  for (let r = headerIdx + 1; r < rawMatrix.length; r++) {
+    const rowArr = rawMatrix[r] || [];
+    if (
+      rowArr.every(
+        (cell) => cell === null || cell === undefined || String(cell).trim() === ""
+      )
+    ) {
+      continue;
+    }
+    const obj: Record<string, unknown> = {};
+    headers.forEach((h, cIdx) => {
+      obj[h] = rowArr[cIdx];
+    });
+    rows.push(obj);
+  }
+  return rows;
+}
+
+export function detectSheetDatasetType(
+  sheetName: string,
+  rows: Record<string, unknown>[]
+): Exclude<UploadDatasetType, "ALL_SHEETS" | "PROMO_CC" | "BNPL"> | "PROMO_CC_BNPL" | null {
+  const n = sheetName.toLowerCase();
+
+  // 1. Cek berdasarkan nama sheet terlebih dahulu jika eksplisit
+  if (/qoala|proteksi/i.test(n)) return "QOALA";
+  if (/trade[\s_-]?in|laku6/i.test(n)) return "TRADE_IN";
+  if (/promo\s*cc|bnpl|paylater|bank/i.test(n)) return "PROMO_CC_BNPL";
+  if (/price list accessories|master accessories|accessor|aksesoris/i.test(n)) {
+    return "ACCESSORIES";
+  }
+  if (/price list apple device|master devices|apple device|\bdevices?\b/i.test(n)) {
+    return "DEVICES";
+  }
+
+  // 2. Fallback cerdas: cek header kolom dari isi sheet/CSV (penting untuk single CSV atau Excel "Sheet1")
+  const sampleRow = rows[0];
+  if (!sampleRow) return null;
+  const headerKeys = Object.keys(sampleRow).map((k) => normalizeHeaderKey(k));
+  const hasAny = (...candidates: string[]) =>
+    candidates.some((c) => headerKeys.includes(normalizeHeaderKey(c)));
+
+  if (
+    hasAny(
+      "QOALA Description",
+      "Harga Unit Gadget",
+      "Kode_Tier",
+      "Premi_12_Bln",
+      "Premi_24_Bln",
+      "SKU_ETP",
+      "12 Months",
+      "24 Months"
+    )
+  ) {
+    return "QOALA";
+  }
+
+  if (
+    hasAny(
+      "TradeIn ID",
+      "TradeIn_ID",
+      "Tipe_Device_Lama",
+      "Brand Tipe Lama",
+      "Estimasi Harga Grade A",
+      "Harga_Grade_A",
+      "TopUp Subsidi Store",
+      "Bonus_TopUp"
+    )
+  ) {
+    return "TRADE_IN";
+  }
+
+  if (
+    hasAny(
+      "Promo ID",
+      "Provider Partner",
+      "Bank_ID",
+      "Nama_Bank",
+      "BNPL_ID",
+      "Nama_Provider",
+      "Metode Pembayaran",
+      "Kategori Payment",
+      "Suku Bunga Pct",
+      "Bunga_Bulanan_Pct"
+    )
+  ) {
+    return "PROMO_CC_BNPL";
+  }
+
+  if (
+    hasAny(
+      "Acc_ID",
+      "Accessory_ID",
+      "Kategori Aksesoris",
+      "Kategori_Aksesoris",
+      "Tier_Casing",
+      "Tier Harga",
+      "Brand / Merek",
+      "Repricing Cash",
+      "Reference SRP",
+      "Current SRP Cash",
+      "Harga_Normal",
+      "Harga_Promo"
+    )
+  ) {
+    return "ACCESSORIES";
+  }
+
+  if (
+    hasAny(
+      "Device_ID",
+      "Model_Varian",
+      "MSRP_Normal",
+      "Harga_SRP_Promo",
+      "Layar & Refresh Rate",
+      "Chipset & AI",
+      "Kategori / LOB",
+      "SKU / Article Code",
+      "SAP Article",
+      "SAP_Article",
+      "Nama Produk Lengkap",
+      "SAPDescription",
+      "SAP Description",
+      "Normal Price",
+      "Promotion Price",
+      "Harga Normal",
+      "Harga Promo",
+      "Harga Jual Aktif",
+      "SRP",
+      "SKU"
+    )
+  ) {
+    // Jika kolom generik (mis. SKU + Nama Produk + Harga), cek beberapa baris awal
+    const textSample = rows
+      .slice(0, 10)
+      .map((r) => Object.values(r).join(" "))
+      .join(" ")
+      .toUpperCase();
+    if (
+      /\b(CASE|CASING|TEMPERED|GLASS|STRAP|ADAPTER|CHARGER|CABLE|SLEEVE|PROTECTOR)\b/.test(
+        textSample
+      ) &&
+      !/\b(IPHONE 1[4-9]|MACBOOK|IPAD (PRO|AIR|MINI)|APPLE WATCH)\b/.test(textSample)
+    ) {
+      return "ACCESSORIES";
+    }
+    return "DEVICES";
+  }
+
+  return null;
+}
+
+export function parseDeviceObjects(
+  rows: Record<string, unknown>[],
+  existingDevices: MasterDevice[],
+  updateMode: UploadUpdateMode = "merge"
+): {
+  list: MasterDevice[];
+  matchedCount: number;
+  priceChangedCount: number;
+  newCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, MasterDevice>();
+  existingDevices.forEach((d) => {
+    if (
+      !d ||
+      isSpreadsheetHeaderOrJunk(d.SAP_Article) ||
+      isSpreadsheetHeaderOrJunk(d.Model_Varian) ||
+      (d.MSRP_Normal <= 0 && d.Harga_SRP_Promo <= 0)
+    ) {
+      return;
+    }
+    const key = (d.SAP_Article || d.Device_ID).toUpperCase();
+    existingMap.set(key, { ...d });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, MasterDevice>() : new Map(existingMap);
+
+  let matchedCount = 0;
+  let priceChangedCount = 0;
+  let newCount = 0;
+  const updatedChanges: UploadChangeSample[] = [];
+  const addedChanges: UploadChangeSample[] = [];
+
+  rows.forEach((r, idx) => {
+    const ni = buildNormalizedRowIndex(r);
+    const sap = pickColStr(
+      r,
+      ni,
+      "SKU / Article Code",
+      "SAP Article",
+      "SAP_Article",
+      "Infinite Article",
+      "Article Code",
+      "Kode SKU",
+      "SKU"
+    );
+    const devId = pickColStr(r, ni, "Device_ID", "ID");
+    const desc = pickColStr(
+      r,
+      ni,
+      "Nama Produk Lengkap",
+      "SAPDescription",
+      "SAP Description",
+      "Model_Varian",
+      "Model Varian",
+      "Nama Produk",
+      "Model",
+      "Description"
+    );
+
+    if (!sap && !devId) return;
+    if (
+      isSpreadsheetHeaderOrJunk(sap) ||
+      (desc && isSpreadsheetHeaderOrJunk(desc))
+    ) {
+      return;
+    }
+
+    const normalPrice = cleanUploadNum(
+      pickCol(
+        r,
+        ni,
+        "Harga Normal (SRP)",
+        "Normal Price",
+        "MSRP_Normal",
+        "Harga Normal",
+        "MSRP",
+        "SRP"
+      )
+    );
+    const promoRaw = cleanUploadNum(
+      pickCol(
+        r,
+        ni,
+        "Harga Jual Aktif",
+        "Promotion Price",
+        "Harga_SRP_Promo",
+        "Harga Promo",
+        "Harga Jual",
+        "Selling Price",
+        "Promo Price",
+        "Promo"
+      )
+    );
+
+    const lookupKey = (sap || devId).toUpperCase();
+    const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
+
+    const promoPrice = promoRaw || normalPrice || existing?.Harga_SRP_Promo || 0;
+    const resolvedNormal =
+      normalPrice || (existing?.MSRP_Normal && existing.MSRP_Normal >= promoPrice ? existing.MSRP_Normal : promoPrice);
+
+    if (resolvedNormal <= 0 && promoPrice <= 0) return;
+
+    const rawCat = pickColStr(r, ni, "Kategori / LOB", "Category", "Kategori", "LOB");
+    const modelName = desc || existing?.Model_Varian || sap;
+    const lob = detectLob(rawCat, modelName);
+    const segmen = detectSegmen(lob, modelName);
+    const storage =
+      pickColStr(r, ni, "Kapasitas / Ukuran", "Storage", "Kapasitas") ||
+      existing?.Storage ||
+      extractStorage(modelName);
+
+    const record: MasterDevice = {
+      Device_ID:
+        existing?.Device_ID ||
+        devId ||
+        `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
+      SAP_Article: sap || existing?.SAP_Article || devId,
+      Barcode_EAN:
+        pickColStr(r, ni, "Clean SKU / MPN", "Barcode_EAN", "UPC", "EAN") ||
+        existing?.Barcode_EAN ||
+        sap.replace(/\//g, "-"),
+      Kategori: lob,
+      Seri_Keluarga:
+        pickColStr(r, ni, "Model Series", "Seri_Keluarga") ||
+        existing?.Seri_Keluarga ||
+        modelName,
+      Model_Varian: modelName,
+      Segmen_Target: segmen,
+      Storage: storage,
+      Warna:
+        pickColStr(r, ni, "Warna / Finish", "Warna") ||
+        existing?.Warna ||
+        undefined,
+      MSRP_Normal: resolvedNormal || promoPrice,
+      Harga_SRP_Promo: promoPrice || resolvedNormal,
+      Nominal_Diskon:
+        cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon")) ||
+        Math.max(0, (resolvedNormal || promoPrice) - (promoPrice || resolvedNormal)),
+      Periode_Promo:
+        pickColStr(r, ni, "Periode & Kode Promo", "Periode_Promo", "Remarks") ||
+        existing?.Periode_Promo ||
+        undefined,
+      Status_SKU:
+        pickColStr(r, ni, "Status SKU", "Status_SKU", "EOL Status") ||
+        existing?.Status_SKU ||
+        "Active",
+      Tahun_Rilis:
+        pickColStr(r, ni, "Tahun Rilis", "Tahun_Rilis") ||
+        existing?.Tahun_Rilis ||
+        undefined,
+      Casing_Compatibility_Tier:
+        segmen === "Pro/Flagship" ? "Pro Series" : "Base Series",
+      Layar_Refresh_Rate:
+        pickColStr(r, ni, "Layar & Refresh Rate", "Layar_Refresh_Rate") ||
+        existing?.Layar_Refresh_Rate ||
+        "-",
+      Chipset_AI:
+        pickColStr(r, ni, "Chipset & AI", "Chipset_AI") ||
+        existing?.Chipset_AI ||
+        "-",
+      Kamera_Utama:
+        pickColStr(r, ni, "Kamera Utama", "Kamera_Utama") ||
+        existing?.Kamera_Utama ||
+        "-",
+      Baterai_Port:
+        pickColStr(r, ni, "Baterai & Port", "Baterai_Port") ||
+        existing?.Baterai_Port ||
+        "-",
+      Material:
+        pickColStr(r, ni, "Material") || existing?.Material || "-",
+      Key_Selling_Points:
+        pickColStr(r, ni, "Key Selling Points", "Key_Selling_Points") ||
+        existing?.Key_Selling_Points ||
+        undefined,
+      Rekomendasi_Bundling:
+        pickColStr(r, ni, "Rekomendasi Bundling", "Rekomendasi_Bundling") ||
+        existing?.Rekomendasi_Bundling ||
+        undefined,
+    };
+
+    if (existing) {
+      matchedCount++;
+      if (
+        existing.Harga_SRP_Promo !== record.Harga_SRP_Promo ||
+        existing.MSRP_Normal !== record.MSRP_Normal
+      ) {
+        priceChangedCount++;
+        updatedChanges.push({
+          id: record.SAP_Article,
+          name: record.Model_Varian,
+          oldPrice: existing.Harga_SRP_Promo,
+          newPrice: record.Harga_SRP_Promo,
+          kind: "updated",
+        });
+      }
+    } else {
+      newCount++;
+      addedChanges.push({
+        id: record.SAP_Article,
+        name: record.Model_Varian,
+        newPrice: record.Harga_SRP_Promo,
+        kind: "new",
+      });
+    }
+
+    targetMap.set(lookupKey, record);
+  });
+
+  const list = Array.from(targetMap.values());
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  if (changes.length === 0 && list.length > 0) {
+    list.slice(-5).forEach((d) =>
+      changes.push({
+        id: d.SAP_Article,
+        name: d.Model_Varian,
+        newPrice: d.Harga_SRP_Promo,
+      })
+    );
+  }
+
+  return { list, matchedCount, priceChangedCount, newCount, changes };
+}
+
+export function parseAccessoryObjects(
+  rows: Record<string, unknown>[],
+  existingAccessories: AccessoryItem[],
+  updateMode: UploadUpdateMode = "merge"
+): {
+  list: AccessoryItem[];
+  matchedCount: number;
+  priceChangedCount: number;
+  newCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, AccessoryItem>();
+  existingAccessories.forEach((a) => {
+    if (
+      !a ||
+      isSpreadsheetHeaderOrJunk(a.SAP_Article) ||
+      isSpreadsheetHeaderOrJunk(a.Nama_Produk) ||
+      (a.Harga_Normal <= 0 && a.Harga_Promo <= 0)
+    ) {
+      return;
+    }
+    const key = (a.SAP_Article || a.Acc_ID).toUpperCase();
+    existingMap.set(key, { ...a });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, AccessoryItem>() : new Map(existingMap);
+
+  let matchedCount = 0;
+  let priceChangedCount = 0;
+  let newCount = 0;
+  const updatedChanges: UploadChangeSample[] = [];
+  const addedChanges: UploadChangeSample[] = [];
+
+  rows.forEach((r, idx) => {
+    const ni = buildNormalizedRowIndex(r);
+    const sap = pickColStr(
+      r,
+      ni,
+      "SKU / Article Code",
+      "SAP Article",
+      "SAP_Article",
+      "Article Code",
+      "Kode SKU",
+      "SKU"
+    );
+    const accId = pickColStr(r, ni, "Acc_ID", "Accessory_ID", "ID");
+    const desc = pickColStr(
+      r,
+      ni,
+      "Nama Produk Lengkap",
+      "SAP Description",
+      "SAPDescription",
+      "Nama_Produk",
+      "Nama Produk",
+      "Accessory_Name"
+    );
+
+    if (!sap && !accId) return;
+    if (
+      isSpreadsheetHeaderOrJunk(sap) ||
+      (desc && isSpreadsheetHeaderOrJunk(desc))
+    ) {
+      return;
+    }
+
+    const msrp = cleanUploadNum(
+      pickCol(
+        r,
+        ni,
+        "Harga Normal (SRP)",
+        "Reference SRP",
+        "Harga_Normal",
+        "Harga Normal",
+        "Harga_MSRP",
+        "MSRP",
+        "SRP"
+      )
+    );
+    const promoRaw = cleanUploadNum(
+      pickCol(
+        r,
+        ni,
+        "Harga Jual Aktif",
+        "Repricing Cash",
+        "Current SRP Cash",
+        "Harga_Promo",
+        "Harga Promo",
+        "Harga_Jual_Promo",
+        "Harga Jual",
+        "Promo Price",
+        "Promo"
+      )
+    );
+
+    const lookupKey = (sap || accId).toUpperCase();
+    const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
+
+    const promo = promoRaw || msrp || existing?.Harga_Promo || 0;
+    const resolvedNormal =
+      msrp || (existing?.Harga_Normal && existing.Harga_Normal >= promo ? existing.Harga_Normal : promo);
+
+    if (resolvedNormal <= 0 && promo <= 0) return;
+
+    const brand =
+      pickColStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
+      existing?.Merek ||
+      "APPLE";
+    const category =
+      pickColStr(
+        r,
+        ni,
+        "Kategori Aksesoris",
+        "Category",
+        "Kategori_Aksesoris",
+        "Kategori"
+      ) ||
+      existing?.Kategori_Aksesoris ||
+      "Aksesoris";
+    const tier =
+      pickColStr(r, ni, "Tier Harga", "Tier_Casing", "Tier") ||
+      existing?.Tier_Casing ||
+      (promo <= 550000
+        ? "Entry / Value Tier"
+        : promo <= 900000
+        ? "Mid Protection Tier"
+        : "Premium / Original Tier");
+
+    const bestCol = pickColStr(r, ni, "Label_Best_Seller", "Badge").toUpperCase();
+    const isBest =
+      bestCol.includes("BEST") ||
+      existing?.Label_Best_Seller === "BEST SELLER" ||
+      ["APPLE", "UNIQ", "ZAGG", "PANZERGLASS"].includes(brand.toUpperCase());
+
+    const record: AccessoryItem = {
+      Acc_ID:
+        existing?.Acc_ID ||
+        accId ||
+        `MA-ACC-${String(idx + 1).padStart(4, "0")}`,
+      SAP_Article: sap || existing?.SAP_Article || accId,
+      Barcode_EAN:
+        pickColStr(r, ni, "Article Mapemall", "Barcode_EAN", "UPC", "EAN") ||
+        existing?.Barcode_EAN ||
+        sap,
+      Kategori_Aksesoris: category,
+      LOB_Target: existing?.LOB_Target || "iPhone",
+      Tier_Casing: tier,
+      Merek: brand,
+      Nama_Produk: desc || existing?.Nama_Produk || sap,
+      Varian:
+        pickColStr(r, ni, "Varian / Spesifikasi", "Varian") ||
+        existing?.Varian ||
+        undefined,
+      Label_Best_Seller: isBest ? "BEST SELLER" : "Regular",
+      Tag_Value_Utama: [category, brand].filter(Boolean),
+      Kompatibilitas_Segmen:
+        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Segmen") ||
+        existing?.Kompatibilitas_Segmen ||
+        "Universal Apple",
+      Harga_Normal: resolvedNormal || promo,
+      Harga_Promo: promo || resolvedNormal,
+      Nominal_Diskon:
+        cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon")) ||
+        Math.max(0, (resolvedNormal || promo) - (promo || resolvedNormal)),
+      Keterangan_Promo:
+        pickColStr(r, ni, "Keterangan Promo", "Keterangan_Promo", "Remarks") ||
+        existing?.Keterangan_Promo ||
+        undefined,
+      Status_SKU:
+        pickColStr(r, ni, "Status SKU", "Status_SKU") ||
+        existing?.Status_SKU ||
+        "Active",
+      Material_Proteksi:
+        pickColStr(r, ni, "Material & Fitur Utama", "Material_Proteksi") ||
+        existing?.Material_Proteksi ||
+        "-",
+    };
+
+    if (existing) {
+      matchedCount++;
+      if (
+        existing.Harga_Promo !== record.Harga_Promo ||
+        existing.Harga_Normal !== record.Harga_Normal
+      ) {
+        priceChangedCount++;
+        updatedChanges.push({
+          id: record.SAP_Article,
+          name: record.Nama_Produk,
+          oldPrice: existing.Harga_Promo,
+          newPrice: record.Harga_Promo,
+          kind: "updated",
+        });
+      }
+    } else {
+      newCount++;
+      addedChanges.push({
+        id: record.SAP_Article,
+        name: record.Nama_Produk,
+        newPrice: record.Harga_Promo,
+        kind: "new",
+      });
+    }
+
+    targetMap.set(lookupKey, record);
+  });
+
+  const list = Array.from(targetMap.values());
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  if (changes.length === 0 && list.length > 0) {
+    list.slice(-5).forEach((a) =>
+      changes.push({
+        id: a.SAP_Article,
+        name: a.Nama_Produk,
+        newPrice: a.Harga_Promo,
+      })
+    );
+  }
+
+  return { list, matchedCount, priceChangedCount, newCount, changes };
+}
+
+export function parseQoalaObjects(
+  rows: Record<string, unknown>[],
+  existingQoala: QoalaTier[] = []
+): {
+  list: QoalaTier[];
+  priceChangedCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingByCode = new Map<string, QoalaTier>();
+  existingQoala.forEach((q) => {
+    if (q?.Kode_Tier) existingByCode.set(q.Kode_Tier, q);
+  });
+
+  const byCode = new Map<string, QoalaTier>();
+  let priceChangedCount = 0;
+  const changes: UploadChangeSample[] = [];
+
+  rows.forEach((r, idx) => {
+    const ni = buildNormalizedRowIndex(r);
+    const planId = pickColStr(r, ni, "Plan ID", "Harga Unit Gadget");
+    const rawCode = pickColStr(
+      r,
+      ni,
+      "QOALA Description",
+      "Kode_Tier",
+      "Tier_ID",
+      "Nama_Paket",
+      "Plan Name"
+    ).toUpperCase();
+    if (!rawCode) return;
+    if (
+      /SKEMA PROTEKSI|PLAN ID|RATA-RATA/i.test(`${planId} ${rawCode}`) ||
+      /^QOA-/i.test(planId)
+    ) {
+      return;
+    }
+
+    const base = DEFAULT_QOALA_TIERS.find((d) => {
+      const short = d.Kode_Tier.replace(/^KLA/, "");
+      return (
+        rawCode === d.Kode_Tier ||
+        rawCode.includes(d.Kode_Tier) ||
+        new RegExp(`\\b${short}\\b`).test(rawCode)
+      );
+    });
+
+    let minHarga = cleanUploadNum(pickCol(r, ni, "Min_Harga"));
+    let maxHarga = cleanUploadNum(pickCol(r, ni, "Max_Harga"));
+    const rangeStr = pickColStr(r, ni, "Harga Unit Gadget", "Range_Harga");
+    if (rangeStr && rangeStr.includes("-")) {
+      const parts = rangeStr.split("-");
+      minHarga = cleanUploadNum(parts[0]);
+      maxHarga = cleanUploadNum(parts[1]);
+    }
+
+    const premi12 = cleanUploadNum(
+      pickCol(r, ni, "12 Months", "Premi_12_Bln", "12 Bulan")
+    );
+    const premi18 = cleanUploadNum(
+      pickCol(r, ni, "18 Months", "Premi_18_Bln", "18 Bulan")
+    );
+    const premi24 = cleanUploadNum(
+      pickCol(r, ni, "24 Months", "Premi_24_Bln", "24 Bulan")
+    );
+
+    if (premi12 <= 0 && premi24 <= 0 && !base) return;
+
+    const kodeTier =
+      base?.Kode_Tier || rawCode.replace(/[^A-Z0-9]/g, "") || `QOALA-${idx + 1}`;
+    if (byCode.has(kodeTier)) return;
+
+    const finalMin = minHarga || base?.Min_Harga || 0;
+    const finalMax = maxHarga || base?.Max_Harga || 150000000;
+    const prev = existingByCode.get(kodeTier);
+
+    const resolved: QoalaTier = {
+      Tier_ID:
+        base?.Tier_ID ||
+        pickColStr(r, ni, "Tier_ID") ||
+        `QOA-${String(idx + 1).padStart(2, "0")}`,
+      Kode_Tier: kodeTier as QoalaTier["Kode_Tier"],
+      Nama_Paket:
+        pickColStr(r, ni, "Nama_Paket") ||
+        base?.Nama_Paket ||
+        `Qoala ${kodeTier} (${rangeStr || formatRupiah(finalMin)})`,
+      Min_Harga: finalMin,
+      Max_Harga: finalMax,
+      Premi_12_Bln: premi12 || base?.Premi_12_Bln || 0,
+      Premi_18_Bln: premi18 || base?.Premi_18_Bln || 0,
+      Premi_24_Bln: premi24 || base?.Premi_24_Bln || 0,
+      SKU_12_Bln: pickColStr(r, ni, "SKU_12_Bln") || `${kodeTier}-12M`,
+      SKU_18_Bln: pickColStr(r, ni, "SKU_18_Bln") || `${kodeTier}-18M`,
+      SKU_24_Bln: pickColStr(r, ni, "SKU_24_Bln") || `${kodeTier}-24M`,
+      Deductible: base?.Deductible || "10% dari nilai klaim",
+      Cakupan:
+        pickColStr(r, ni, "Cakupan") ||
+        base?.Cakupan ||
+        "Full Protection: Layar pecah, cairan, & kehilangan akibat kekerasan",
+    };
+
+    if (
+      prev &&
+      (prev.Premi_24_Bln !== resolved.Premi_24_Bln ||
+        prev.Premi_12_Bln !== resolved.Premi_12_Bln)
+    ) {
+      priceChangedCount++;
+      changes.push({
+        id: resolved.Kode_Tier,
+        name: `${resolved.Nama_Paket} (24 Bln)`,
+        oldPrice: prev.Premi_24_Bln,
+        newPrice: resolved.Premi_24_Bln,
+        kind: "updated",
+      });
+    }
+
+    byCode.set(kodeTier, resolved);
+  });
+
+  if (byCode.size === 0) return { list: [], priceChangedCount: 0, changes: [] };
+  const extras = Array.from(byCode.values()).filter(
+    (p) => !DEFAULT_QOALA_TIERS.some((d) => d.Kode_Tier === p.Kode_Tier)
+  );
+  const list = DEFAULT_QOALA_TIERS.map(
+    (def) => byCode.get(def.Kode_Tier) || existingByCode.get(def.Kode_Tier) || def
+  ).concat(extras);
+
+  return {
+    list,
+    priceChangedCount,
+    changes:
+      changes.length > 0
+        ? changes.slice(0, 8)
+        : list.slice(0, 4).map((q) => ({
+            id: q.Kode_Tier,
+            name: `${q.Nama_Paket} (24 Bln)`,
+            newPrice: q.Premi_24_Bln,
+          })),
+  };
+}
+
+export function parsePromoAndBnplObjects(
+  rows: Record<string, unknown>[],
+  existingBanks: BankPromo[] = [],
+  existingBnpl: BnplProvider[] = [],
+  updateMode: UploadUpdateMode = "merge"
+): {
+  bankPromos: BankPromo[];
+  bnpl: BnplProvider[];
+  matchedCount: number;
+  newCount: number;
+} {
+  const bankMap = new Map<string, BankPromo>();
+  const bnplMap = new Map<string, BnplProvider>();
+
+  if (updateMode === "merge") {
+    existingBanks.forEach((b) => {
+      bankMap.set((b.Bank_ID || b.Nama_Bank).toUpperCase(), { ...b });
+    });
+    existingBnpl.forEach((p) => {
+      bnplMap.set((p.BNPL_ID || p.Nama_Provider).toUpperCase(), { ...p });
+    });
+  }
+
+  let matchedCount = 0;
+  let newCount = 0;
+
+  rows.forEach((r, i) => {
+    const ni = buildNormalizedRowIndex(r);
+    const promoId = pickColStr(r, ni, "Promo ID", "Bank_ID", "BNPL_ID", "ID");
+    const metode = pickColStr(r, ni, "Kategori Payment", "Metode Pembayaran", "Jenis");
+    const nama = pickColStr(
+      r,
+      ni,
+      "Provider Partner",
+      "Nama Bank / Provider",
+      "Nama_Bank",
+      "Nama_Provider",
+      "Bank",
+      "Provider"
+    );
+
+    if (
+      !nama ||
+      isSpreadsheetHeaderOrJunk(promoId) ||
+      isSpreadsheetHeaderOrJunk(nama) ||
+      /PARTNER FINANSIAL|OPSI CICILAN|KATEGORI PAYMENT/i.test(`${metode} ${nama}`)
+    ) {
+      return;
+    }
+
+    const tenorStr = pickColStr(
+      r,
+      ni,
+      "Tenor Bulan",
+      "Tenor Cicilan",
+      "Tenor_Tersedia",
+      "Tenor"
+    );
+    const tenors = (tenorStr || "3,6,12,24").match(/\d+/g)?.map(Number) || [
+      3, 6, 12, 24,
+    ];
+    const bungaRaw = pickColStr(
+      r,
+      ni,
+      "Suku Bunga Pct",
+      "Bunga_Bulanan_Pct",
+      "Bunga_Pct"
+    );
+    const bungaPct = parseFloat(bungaRaw.replace(/[^0-9.]/g, "")) || 0;
+    const adminFee = cleanUploadNum(
+      pickCol(r, ni, "Biaya Layanan Admin", "Biaya_Admin", "Admin_Fee")
+    );
+    const minTrx =
+      cleanUploadNum(
+        pickCol(r, ni, "Min Transaksi", "Min. Transaksi", "Min_Transaksi")
+      ) || 1000000;
+    const cashback = cleanUploadNum(
+      pickCol(r, ni, "Diskon Cashback Nominal", "Cashback", "Nominal_Diskon")
+    );
+    const voucher = pickColStr(r, ni, "Kode Voucher", "Kode_Voucher");
+    const kuota = pickColStr(r, ni, "Kuota Status");
+    const explicitBenefit = pickColStr(
+      r,
+      ni,
+      "Benefit / Promo",
+      "Catatan_Promo",
+      "Benefit"
+    );
+    const benefit =
+      explicitBenefit ||
+      [
+        tenors.length ? `${tenors.join("/")} Bln` : "",
+        cashback > 0
+          ? `Cashback Rp ${cashback.toLocaleString("id-ID")}`
+          : "Cicilan 0%",
+        voucher ? `Kode: ${voucher}` : "",
+        kuota,
+      ]
+        .filter(Boolean)
+        .join(" • ") ||
+      "Cicilan 0%";
+
+    const isBnpl =
+      /^BNPL-/i.test(promoId) ||
+      /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|HOME CREDIT/i.test(
+        `${metode} ${nama}`
+      );
+
+    if (isBnpl) {
+      const id = promoId || `BNPL-${i + 1}`;
+      const k = id.toUpperCase();
+      if (bnplMap.has(k)) matchedCount++;
+      else newCount++;
+      bnplMap.set(k, {
+        BNPL_ID: id,
+        Nama_Provider: nama,
+        Tenor_Tersedia: tenors,
+        Bunga_Bulanan_Pct: bungaRaw
+          ? bungaPct
+          : benefit.includes("0%")
+          ? 0
+          : 1.99,
+        Biaya_Admin: adminFee,
+        Min_DP_Pct: cleanUploadNum(pickCol(r, ni, "Min_DP_Pct")),
+      });
+    } else {
+      const id = promoId || `BANK-${i + 1}`;
+      const k = id.toUpperCase();
+      if (bankMap.has(k)) matchedCount++;
+      else newCount++;
+      bankMap.set(k, {
+        Bank_ID: id,
+        Nama_Bank: nama,
+        Tenor_Tersedia: tenors,
+        Bunga_Pct: bungaPct,
+        Min_Transaksi: minTrx,
+        Catatan_Promo: benefit,
+        ...(cashback > 0 ? { Nominal_Diskon: cashback, Cashback: cashback } : {}),
+        ...(voucher ? { Kode_Voucher: voucher } : {}),
+      } as BankPromo);
+    }
+  });
+
+  return {
+    bankPromos: Array.from(bankMap.values()),
+    bnpl: Array.from(bnplMap.values()),
+    matchedCount,
+    newCount,
+  };
+}
+
+export function parseTradeInObjects(
+  rows: Record<string, unknown>[],
+  existingTradeIn: TradeInDevice[] = [],
+  updateMode: UploadUpdateMode = "merge"
+): {
+  list: TradeInDevice[];
+  matchedCount: number;
+  priceChangedCount: number;
+  newCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, TradeInDevice>();
+  existingTradeIn.forEach((t) => {
+    if (!t || !t.Tipe_Device_Lama) return;
+    const key = (t.TradeIn_ID || t.Tipe_Device_Lama).toUpperCase();
+    existingMap.set(key, { ...t });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, TradeInDevice>() : new Map(existingMap);
+
+  let matchedCount = 0;
+  let priceChangedCount = 0;
+  let newCount = 0;
+  const changes: UploadChangeSample[] = [];
+
+  rows.forEach((r, i) => {
+    const ni = buildNormalizedRowIndex(r);
+    const cols = Object.values(r);
+    const tiId = pickColStr(r, ni, "TradeIn ID", "TradeIn_ID", "ID");
+    const baseModel =
+      pickColStr(
+        r,
+        ni,
+        "Tipe_Device_Lama",
+        "Brand Tipe Lama",
+        "Tipe Device / Model",
+        "Tipe Device",
+        "Model"
+      ) || String(cols[0] || "").trim();
+    const gradeA = cleanUploadNum(
+      pickCol(
+        r,
+        ni,
+        "Harga_Grade_A",
+        "Estimasi Harga Grade A",
+        "Harga Grade A",
+        "Harga Grade A / Estimasi",
+        "Estimasi Trade-In"
+      ) ?? cols[2]
+    );
+
+    if (
+      !baseModel ||
+      gradeA <= 0 ||
+      isSpreadsheetHeaderOrJunk(tiId) ||
+      isSpreadsheetHeaderOrJunk(baseModel) ||
+      /TIPE SMARTPHONE POPULER/i.test(baseModel)
+    ) {
+      return;
+    }
+
+    const kap = pickColStr(r, ni, "Kapasitas", "Storage");
+    const fullModel =
+      kap && !baseModel.toUpperCase().includes(kap.toUpperCase())
+        ? `${baseModel} ${kap}`.trim()
+        : baseModel;
+
+    const bonus = cleanUploadNum(
+      pickCol(r, ni, "Bonus_TopUp", "TopUp Subsidi Store", "Bonus Top-Up") ??
+        cols[4]
+    );
+    const resolvedId = tiId || `TI-${i + 1}`;
+    const key = (tiId || fullModel).toUpperCase();
+    const prev = existingMap.get(key) || targetMap.get(key);
+
+    const record: TradeInDevice = {
+      TradeIn_ID: prev?.TradeIn_ID || resolvedId,
+      Tipe_Device_Lama: fullModel,
+      Harga_Grade_A: gradeA,
+      Bonus_TopUp: bonus,
+    };
+
+    if (prev) {
+      matchedCount++;
+      if (
+        prev.Harga_Grade_A !== record.Harga_Grade_A ||
+        prev.Bonus_TopUp !== record.Bonus_TopUp
+      ) {
+        priceChangedCount++;
+        changes.push({
+          id: record.TradeIn_ID,
+          name: record.Tipe_Device_Lama,
+          oldPrice: prev.Harga_Grade_A + prev.Bonus_TopUp,
+          newPrice: record.Harga_Grade_A + record.Bonus_TopUp,
+          kind: "updated",
+        });
+      }
+    } else {
+      newCount++;
+      changes.push({
+        id: record.TradeIn_ID,
+        name: record.Tipe_Device_Lama,
+        newPrice: record.Harga_Grade_A + record.Bonus_TopUp,
+        kind: "new",
+      });
+    }
+
+    targetMap.set(key, record);
+  });
+
+  const list = Array.from(targetMap.values());
+  return {
+    list,
+    matchedCount,
+    priceChangedCount,
+    newCount,
+    changes: changes.slice(0, 8),
+  };
+}
+
+export function parseWorkbookSheetsBundle(
+  sheets: { name: string; rows: Record<string, unknown>[] }[],
+  selectedType: UploadDatasetType,
+  currentData: {
+    devices: MasterDevice[];
+    accessories: AccessoryItem[];
+    qoalaTiers: QoalaTier[];
+    bankPromos: BankPromo[];
+    bnplProviders: BnplProvider[];
+    tradeInDevices: TradeInDevice[];
+  },
+  updateMode: UploadUpdateMode = "merge"
+): {
+  bundle: ParsedWorkbookBundle | null;
+  summary: ParseResultSummary | null;
+  errorMsg?: string;
+} {
+  if (!sheets.length || sheets.every((s) => s.rows.length === 0)) {
+    return {
+      bundle: null,
+      summary: null,
+      errorMsg: "File kosong atau format header tidak dikenali.",
+    };
+  }
+
+  const findSheetsByName = (keywords: string[]) =>
+    sheets.filter((s) =>
+      keywords.some((kw) => s.name.toLowerCase().includes(kw.toLowerCase()))
+    );
+
+  if (selectedType === "ALL_SHEETS") {
+    const bundle: ParsedWorkbookBundle = {};
+    const details: string[] = [];
+    const samples: UploadChangeSample[] = [];
+    let totalMatched = 0;
+    let totalPriceChanged = 0;
+    let totalNew = 0;
+    let totalRows = 0;
+
+    const classified = sheets.map((s) => ({
+      sheet: s,
+      detected: detectSheetDatasetType(s.name, s.rows),
+    }));
+
+    const devSheets = classified
+      .filter((c) => c.detected === "DEVICES")
+      .map((c) => c.sheet);
+    const accSheets = classified
+      .filter((c) => c.detected === "ACCESSORIES")
+      .map((c) => c.sheet);
+    const qoalaSheets = classified
+      .filter((c) => c.detected === "QOALA")
+      .map((c) => c.sheet);
+    const promoSheets = classified
+      .filter((c) => c.detected === "PROMO_CC_BNPL")
+      .map((c) => c.sheet);
+    const tiSheets = classified
+      .filter((c) => c.detected === "TRADE_IN")
+      .map((c) => c.sheet);
+
+    if (devSheets.length > 0) {
+      let currDevices = updateMode === "replace" ? [] : [...currentData.devices];
+      let devSamples: UploadChangeSample[] = [];
+      devSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseDeviceObjects(sh.rows, currDevices, updateMode);
+        currDevices = res.list;
+        totalMatched += res.matchedCount;
+        totalPriceChanged += res.priceChangedCount;
+        totalNew += res.newCount;
+        devSamples = [...res.changes, ...devSamples];
+      });
+      if (currDevices.length > 0) {
+        bundle.devices = currDevices;
+        details.push(
+          `Devices: ${currDevices.length.toLocaleString("id-ID")} SKU`
+        );
+        samples.push(...devSamples.slice(0, 4));
+      }
+    }
+
+    if (accSheets.length > 0) {
+      let currAcc = updateMode === "replace" ? [] : [...currentData.accessories];
+      let accSamples: UploadChangeSample[] = [];
+      accSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseAccessoryObjects(sh.rows, currAcc, updateMode);
+        currAcc = res.list;
+        totalMatched += res.matchedCount;
+        totalPriceChanged += res.priceChangedCount;
+        totalNew += res.newCount;
+        accSamples = [...res.changes, ...accSamples];
+      });
+      if (currAcc.length > 0) {
+        bundle.accessories = currAcc;
+        details.push(
+          `Accessories: ${currAcc.length.toLocaleString("id-ID")} SKU`
+        );
+        samples.push(...accSamples.slice(0, 4));
+      }
+    }
+
+    if (qoalaSheets.length > 0) {
+      for (const sh of qoalaSheets) {
+        totalRows += sh.rows.length;
+        const qRes = parseQoalaObjects(sh.rows, currentData.qoalaTiers);
+        if (qRes.list.length > 0) {
+          bundle.qoala = qRes.list;
+          totalMatched += qRes.list.length;
+          totalPriceChanged += qRes.priceChangedCount;
+          details.push(
+            `Qoala: ${qRes.list.length} Tier (${qRes.list.length * 3} paket)`
+          );
+          samples.push(...qRes.changes.slice(0, 3));
+          break;
+        }
+      }
+    }
+
+    if (promoSheets.length > 0) {
+      let banks = updateMode === "replace" ? [] : [...currentData.bankPromos];
+      let bnpls = updateMode === "replace" ? [] : [...currentData.bnplProviders];
+      let anyPromoParsed = false;
+      promoSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parsePromoAndBnplObjects(sh.rows, banks, bnpls, updateMode);
+        if (res.bankPromos.length > 0 || res.bnpl.length > 0) {
+          banks = res.bankPromos;
+          bnpls = res.bnpl;
+          totalMatched += res.matchedCount;
+          totalNew += res.newCount;
+          anyPromoParsed = true;
+        }
+      });
+      if (anyPromoParsed && banks.length > 0) {
+        bundle.bankPromos = banks;
+        details.push(`Promo Bank CC: ${banks.length} program`);
+      }
+      if (anyPromoParsed && bnpls.length > 0) {
+        bundle.bnpl = bnpls;
+        details.push(`BNPL / PayLater: ${bnpls.length} provider`);
+      }
+    }
+
+    if (tiSheets.length > 0) {
+      let currTi =
+        updateMode === "replace" ? [] : [...currentData.tradeInDevices];
+      tiSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseTradeInObjects(sh.rows, currTi, updateMode);
+        currTi = res.list;
+        totalMatched += res.matchedCount;
+        totalPriceChanged += res.priceChangedCount;
+        totalNew += res.newCount;
+        samples.push(...res.changes.slice(0, 2));
+      });
+      if (currTi.length > 0) {
+        bundle.tradeIn = currTi;
+        details.push(`Trade-In: ${currTi.length} tipe device`);
+      }
+    }
+
+    if (details.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg:
+          "Tidak ada tab atau kolom yang cocok dengan struktur Master Database ASCG.",
+      };
+    }
+
+    return {
+      bundle,
+      summary: {
+        matchedCount: totalMatched,
+        priceChangedCount: totalPriceChanged,
+        newCount: totalNew,
+        totalParsed: totalRows,
+        details,
+        sampleChanges: samples.slice(0, 8),
+      },
+    };
+  }
+
+  // MODE MODUL TUNGGAL
+  if (selectedType === "DEVICES") {
+    const targetSheets = findSheetsByName([
+      "price list apple device",
+      "master devices",
+      "device",
+    ]);
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let currDevices = updateMode === "replace" ? [] : [...currentData.devices];
+    let matchedCount = 0;
+    let priceChangedCount = 0;
+    let newCount = 0;
+    let totalRows = 0;
+    let sampleChanges: UploadChangeSample[] = [];
+
+    sheetsToUse.forEach((sh) => {
+      totalRows += sh.rows.length;
+      const res = parseDeviceObjects(sh.rows, currDevices, updateMode);
+      currDevices = res.list;
+      matchedCount += res.matchedCount;
+      priceChangedCount += res.priceChangedCount;
+      newCount += res.newCount;
+      sampleChanges = [...res.changes, ...sampleChanges];
+    });
+
+    if (currDevices.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan baris Device dengan SKU dan harga yang valid.",
+      };
+    }
+
+    return {
+      bundle: { devices: currDevices },
+      summary: {
+        matchedCount,
+        priceChangedCount,
+        newCount,
+        totalParsed: totalRows,
+        details: [
+          `Total ${currDevices.length.toLocaleString("id-ID")} Master Devices siap diterapkan`,
+        ],
+        sampleChanges: sampleChanges.slice(0, 8),
+      },
+    };
+  }
+
+  if (selectedType === "ACCESSORIES") {
+    const targetSheets = findSheetsByName([
+      "price list accessories",
+      "master accessories",
+      "accessor",
+    ]);
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let currAcc = updateMode === "replace" ? [] : [...currentData.accessories];
+    let matchedCount = 0;
+    let priceChangedCount = 0;
+    let newCount = 0;
+    let totalRows = 0;
+    let sampleChanges: UploadChangeSample[] = [];
+
+    sheetsToUse.forEach((sh) => {
+      totalRows += sh.rows.length;
+      const res = parseAccessoryObjects(sh.rows, currAcc, updateMode);
+      currAcc = res.list;
+      matchedCount += res.matchedCount;
+      priceChangedCount += res.priceChangedCount;
+      newCount += res.newCount;
+      sampleChanges = [...res.changes, ...sampleChanges];
+    });
+
+    if (currAcc.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg:
+          "Tidak ditemukan baris Accessories dengan SKU dan harga yang valid.",
+      };
+    }
+
+    return {
+      bundle: { accessories: currAcc },
+      summary: {
+        matchedCount,
+        priceChangedCount,
+        newCount,
+        totalParsed: totalRows,
+        details: [
+          `Total ${currAcc.length.toLocaleString("id-ID")} Master Accessories siap diterapkan`,
+        ],
+        sampleChanges: sampleChanges.slice(0, 8),
+      },
+    };
+  }
+
+  if (selectedType === "QOALA") {
+    const targetSheets = findSheetsByName([
+      "proteksi qoala",
+      "price list qoala",
+      "qoala",
+    ]);
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let qList: QoalaTier[] = [];
+    let qChanges: UploadChangeSample[] = [];
+    let priceChangedCount = 0;
+    let totalRows = 0;
+
+    for (const sh of sheetsToUse) {
+      totalRows += sh.rows.length;
+      const parsed = parseQoalaObjects(sh.rows, currentData.qoalaTiers);
+      if (parsed.list.length > 0) {
+        qList = parsed.list;
+        qChanges = parsed.changes;
+        priceChangedCount = parsed.priceChangedCount;
+        break;
+      }
+    }
+
+    if (qList.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan baris tier Qoala yang valid di file ini.",
+      };
+    }
+
+    return {
+      bundle: { qoala: qList },
+      summary: {
+        matchedCount: qList.length,
+        priceChangedCount,
+        newCount: 0,
+        totalParsed: totalRows,
+        details: [
+          `${qList.length} Tier Qoala (${qList.length * 3} paket 12/18/24 bulan)`,
+        ],
+        sampleChanges: qChanges,
+      },
+    };
+  }
+
+  if (selectedType === "PROMO_CC") {
+    const targetSheets = findSheetsByName(["promo cc", "bnpl"]);
+    const sh = targetSheets[0] || sheets[0];
+    const bankRows = sh.rows.filter((r) => {
+      const ni = buildNormalizedRowIndex(r);
+      const id = pickColStr(r, ni, "Promo ID", "Bank_ID");
+      const kat = pickColStr(r, ni, "Kategori Payment", "Metode Pembayaran");
+      return !/^BNPL-/i.test(id) && !/PAYLATER|BNPL|MULTIFINANCE/i.test(kat);
+    });
+    const res = parsePromoAndBnplObjects(
+      bankRows,
+      currentData.bankPromos,
+      [],
+      updateMode
+    );
+    if (res.bankPromos.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan data Promo Bank CC yang valid.",
+      };
+    }
+    return {
+      bundle: { bankPromos: res.bankPromos },
+      summary: {
+        matchedCount: res.matchedCount,
+        priceChangedCount: 0,
+        newCount: res.newCount,
+        totalParsed: sh.rows.length,
+        details: [`${res.bankPromos.length} Program Bank CC siap diterapkan`],
+        sampleChanges: res.bankPromos.slice(0, 6).map((b) => ({
+          id: b.Bank_ID,
+          name: `${b.Nama_Bank} (${b.Catatan_Promo})`,
+          newPrice: b.Min_Transaksi,
+        })),
+      },
+    };
+  }
+
+  if (selectedType === "BNPL") {
+    const targetSheets = findSheetsByName(["bnpl", "promo cc"]);
+    const sh = targetSheets[0] || sheets[0];
+    const bnplRows = sh.rows.filter((r) => {
+      const ni = buildNormalizedRowIndex(r);
+      const id = pickColStr(r, ni, "Promo ID", "BNPL_ID");
+      const kat = pickColStr(r, ni, "Kategori Payment", "Metode Pembayaran");
+      return !/^CC-/i.test(id) && !/KARTU KREDIT/i.test(kat);
+    });
+    const res = parsePromoAndBnplObjects(
+      bnplRows,
+      [],
+      currentData.bnplProviders,
+      updateMode
+    );
+    if (res.bnpl.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan data provider BNPL yang valid.",
+      };
+    }
+    return {
+      bundle: { bnpl: res.bnpl },
+      summary: {
+        matchedCount: res.matchedCount,
+        priceChangedCount: 0,
+        newCount: res.newCount,
+        totalParsed: sh.rows.length,
+        details: [`${res.bnpl.length} Provider BNPL siap diterapkan`],
+        sampleChanges: res.bnpl.slice(0, 6).map((p) => ({
+          id: p.BNPL_ID,
+          name: `${p.Nama_Provider} (${p.Bunga_Bulanan_Pct}%/bln)`,
+          newPrice: p.Biaya_Admin,
+        })),
+      },
+    };
+  }
+
+  // TRADE_IN
+  const targetSheets = findSheetsByName(["tradein", "trade-in", "laku6"]);
+  const sh = targetSheets[0] || sheets[0];
+  const res = parseTradeInObjects(sh.rows, currentData.tradeInDevices, updateMode);
+  if (res.list.length === 0) {
+    return {
+      bundle: null,
+      summary: null,
+      errorMsg: "Tidak ditemukan data Trade-In yang valid.",
+    };
+  }
+  return {
+    bundle: { tradeIn: res.list },
+    summary: {
+      matchedCount: res.matchedCount,
+      priceChangedCount: res.priceChangedCount,
+      newCount: res.newCount,
+      totalParsed: sh.rows.length,
+      details: [`${res.list.length} Tipe Device Trade-In siap diterapkan`],
+      sampleChanges: res.changes,
+    },
+  };
+}
+
+/**
+ * Sinkronkan harga & nama item yang sudah berada di Keranjang ETP apabila
+ * harga perangkat, aksesoris, atau proteksi Qoala berubah setelah Upload Excel / CSV.
+ */
+export function syncCartWithMasterData(
+  cart: CartItem[],
+  data: {
+    devices?: MasterDevice[];
+    accessories?: AccessoryItem[];
+    qoalaTiers?: QoalaTier[];
+  }
+): CartItem[] {
+  if (!Array.isArray(cart) || cart.length === 0) return cart;
+
+  const devBySku = new Map<string, MasterDevice>();
+  const devById = new Map<string, MasterDevice>();
+  (data.devices || []).forEach((d) => {
+    if (d?.SAP_Article) devBySku.set(d.SAP_Article.toUpperCase(), d);
+    if (d?.Device_ID) devById.set(d.Device_ID.toUpperCase(), d);
+  });
+
+  const accBySku = new Map<string, AccessoryItem>();
+  const accById = new Map<string, AccessoryItem>();
+  (data.accessories || []).forEach((a) => {
+    if (a?.SAP_Article) accBySku.set(a.SAP_Article.toUpperCase(), a);
+    if (a?.Acc_ID) accById.set(a.Acc_ID.toUpperCase(), a);
+  });
+
+  const qoalaBySku = new Map<string, { name: string; price: number }>();
+  (data.qoalaTiers || []).forEach((q) => {
+    if (!q) return;
+    if (q.SKU_12_Bln && q.Premi_12_Bln > 0) {
+      qoalaBySku.set(q.SKU_12_Bln.toUpperCase(), {
+        name: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
+        price: q.Premi_12_Bln,
+      });
+    }
+    if (q.SKU_18_Bln && q.Premi_18_Bln > 0) {
+      qoalaBySku.set(q.SKU_18_Bln.toUpperCase(), {
+        name: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
+        price: q.Premi_18_Bln,
+      });
+    }
+    if (q.SKU_24_Bln && q.Premi_24_Bln > 0) {
+      qoalaBySku.set(q.SKU_24_Bln.toUpperCase(), {
+        name: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
+        price: q.Premi_24_Bln,
+      });
+    }
+  });
+
+  return cart.map((item) => {
+    const skuKey = String(item.sku || "").toUpperCase();
+    const idKey = String(item.id || "").toUpperCase();
+
+    if (item.category === "Device") {
+      const matched = devBySku.get(skuKey) || devById.get(idKey);
+      if (matched && matched.Harga_SRP_Promo > 0) {
+        return {
+          ...item,
+          name:
+            matched.Storage && matched.Storage !== "-"
+              ? `${matched.Model_Varian} (${matched.Storage})`
+              : matched.Model_Varian,
+          segmen: matched.Segmen_Target,
+          price: matched.Harga_SRP_Promo,
+        };
+      }
+    }
+
+    if (item.category === "Accessory") {
+      const matched = accBySku.get(skuKey) || accById.get(idKey);
+      if (matched && matched.Harga_Promo > 0) {
+        return {
+          ...item,
+          name: matched.Merek
+            ? `${matched.Merek} - ${matched.Nama_Produk}`
+            : matched.Nama_Produk,
+          brand: matched.Merek,
+          bestSeller: matched.Label_Best_Seller === "BEST SELLER",
+          price: matched.Harga_Promo,
+        };
+      }
+    }
+
+    if (item.category === "Qoala") {
+      const matched = qoalaBySku.get(skuKey);
+      if (matched && matched.price > 0) {
+        return {
+          ...item,
+          name: matched.name,
+          price: matched.price,
+        };
+      }
+    }
+
+    return item;
+  });
+}

@@ -32,7 +32,7 @@ const formatIDR = (val: number) =>
   }).format(val || 0);
 
 function detectDeviceCategory(d: any): string {
-  const raw = `${d.LOB || ""} ${d.Model_Varian || ""}`.toLowerCase();
+  const raw = `${d.Kategori || ""} ${d.LOB || ""} ${d.Model_Varian || ""}`.toLowerCase();
   if (raw.includes("airpods")) return "AirPods";
   if (raw.includes("ipad")) return "iPad";
   if (raw.includes("mac")) return "MacBook";
@@ -41,8 +41,9 @@ function detectDeviceCategory(d: any): string {
 }
 
 function detectAccCategory(a: any): string {
-  if (a.Kategori_Acc && String(a.Kategori_Acc).trim() !== "") {
-    return String(a.Kategori_Acc).trim();
+  const explicit = String(a.Kategori_Aksesoris || a.Kategori_Acc || "").trim();
+  if (explicit !== "") {
+    return explicit;
   }
   const name = `${a.Nama_Produk || ""}`.toLowerCase();
   if (name.includes("case") || name.includes("casing")) return "Casing";

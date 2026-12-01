@@ -1,0 +1,219 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  matrixToObjects,
+  detectSheetDatasetType,
+  parseDeviceObjects,
+  parseWorkbookSheetsBundle,
+  syncCartWithMasterData,
+} from "./uploadParser";
+import type {
+  MasterDevice,
+  AccessoryItem,
+  QoalaTier,
+  CartItem,
+} from "@/types/ascg";
+
+const sampleDevices: MasterDevice[] = [
+  {
+    Device_ID: "DEV-IP17PRO-256",
+    SAP_Article: "APPMG8G4ID/A",
+    Barcode_EAN: "195950173256",
+    Kategori: "iPhone",
+    Seri_Keluarga: "iPhone 17 Pro",
+    Model_Varian: "iPhone 17 Pro",
+    Segmen_Target: "Pro/Flagship",
+    Storage: "256GB",
+    MSRP_Normal: 24999000,
+    Harga_SRP_Promo: 23499000,
+    Casing_Compatibility_Tier: "Tier 4 - Tier 6",
+    Layar_Refresh_Rate: '6.3" 120Hz',
+    Chipset_AI: "A19 Pro",
+    Kamera_Utama: "48MP Triple",
+    Baterai_Port: "USB-C",
+    Material: "Aluminium",
+  },
+];
+
+const sampleAccessories: AccessoryItem[] = [
+  {
+    Acc_ID: "ACC-1",
+    SAP_Article: "ACC-CASE-01",
+    Barcode_EAN: "888001",
+    Kategori_Aksesoris: "Casing",
+    Tier_Casing: "Tier 4 - Tier 6",
+    Merek: "UNIQ",
+    Nama_Produk: "UNIQ Combat MagSafe Case",
+    Label_Best_Seller: "BEST SELLER",
+    Tag_Value_Utama: ["Casing", "UNIQ"],
+    Kompatibilitas_Segmen: "iPhone 17 Pro",
+    Harga_Normal: 699000,
+    Harga_Promo: 599000,
+    Material_Proteksi: "Polycarbonate",
+  },
+];
+
+const sampleQoala: QoalaTier[] = [
+  {
+    Tier_ID: "QOA-01",
+    Kode_Tier: "KLABRONZE",
+    Nama_Paket: "Qoala KLABRONZE",
+    Min_Harga: 0,
+    Max_Harga: 3000000,
+    Premi_12_Bln: 200000,
+    Premi_18_Bln: 250000,
+    Premi_24_Bln: 280000,
+    SKU_12_Bln: "KLABRONZE-12M",
+    SKU_18_Bln: "KLABRONZE-18M",
+    SKU_24_Bln: "KLABRONZE-24M",
+    Deductible: "10%",
+    Cakupan: "Full Protection",
+  },
+];
+
+test("matrixToObjects skips leading DIGIMAP banner rows and parses real header", () => {
+  const matrix = [
+    ["DIGIMAP PRICE LIST 23 November 2026", "", "", ""],
+    ["", "", "", ""],
+    ["SKU / Article Code", "Nama Produk Lengkap", "Harga Normal (SRP)", "Harga Jual Aktif"],
+    ["APPMG8G4ID/A", "iPhone 17 Pro 256GB", "Rp 24.999.000", "Rp 21.500.000"],
+  ];
+  const objs = matrixToObjects(matrix);
+  assert.equal(objs.length, 1);
+  assert.equal(objs[0]["SKU / Article Code"], "APPMG8G4ID/A");
+  assert.equal(objs[0]["Harga Jual Aktif"], "Rp 21.500.000");
+});
+
+test("detectSheetDatasetType classifies generic CSV/Sheet1 names by columns", () => {
+  assert.equal(
+    detectSheetDatasetType("update_harga_april.csv", [
+      { "SKU / Article Code": "APP1", "Nama Produk Lengkap": "iPhone 18 Pro 256GB", "Harga Jual Aktif": "25000000" },
+    ]),
+    "DEVICES"
+  );
+  assert.equal(
+    detectSheetDatasetType("Sheet1", [
+      { "SKU / Article Code": "ACC1", "Brand / Merek": "UNIQ", "Kategori Aksesoris": "Casing", "Harga Jual Aktif": "499000" },
+    ]),
+    "ACCESSORIES"
+  );
+  assert.equal(
+    detectSheetDatasetType("tarif.csv", [
+      { "Harga Unit Gadget": "Rp 0 - Rp 3.000.000", "QOALA Description": "KLABRONZE", "12 Months": "210000", "24 Months": "310000" },
+    ]),
+    "QOALA"
+  );
+  assert.equal(
+    detectSheetDatasetType("promo.csv", [
+      { "Promo ID": "CC-TEST-01", "Provider Partner": "BCA", "Tenor Bulan": "12", "Min Transaksi": "5000000" },
+    ]),
+    "PROMO_CC_BNPL"
+  );
+  assert.equal(
+    detectSheetDatasetType("buyback.csv", [
+      { "TradeIn ID": "TI-99", "Brand Tipe Lama": "iPhone 14 Pro", "Estimasi Harga Grade A": "8500000" },
+    ]),
+    "TRADE_IN"
+  );
+});
+
+test("parseDeviceObjects tracks price diffs, preserves existing MSRP when omitted, and supports replace mode", () => {
+  const rows = [
+    { "SKU / Article Code": "APPMG8G4ID/A", "Nama Produk Lengkap": "iPhone 17 Pro 256GB", "Harga Jual Aktif": "21500000" },
+    { "SKU / Article Code": "APP-NEW-999", "Nama Produk Lengkap": "iPhone 18 Air Custom 512GB", "Harga Normal (SRP)": "20999000", "Harga Jual Aktif": "19999000" },
+    { "SKU / Article Code": "DIGIMAP PRICE LIST 23 November 2026", "Nama Produk Lengkap": "DIGIMAP PRICE LIST 23 November 2026", "Harga Jual Aktif": "0" },
+  ];
+
+  const merged = parseDeviceObjects(rows, sampleDevices, "merge");
+  assert.equal(merged.list.length, 2);
+  assert.equal(merged.matchedCount, 1);
+  assert.equal(merged.priceChangedCount, 1);
+  assert.equal(merged.newCount, 1);
+  assert.equal(merged.list[0].MSRP_Normal, 24999000);
+  assert.equal(merged.list[0].Harga_SRP_Promo, 21500000);
+  assert.equal(merged.changes[0].oldPrice, 23499000);
+  assert.equal(merged.changes[0].newPrice, 21500000);
+
+  const replaced = parseDeviceObjects([rows[1]], sampleDevices, "replace");
+  assert.equal(replaced.list.length, 1);
+  assert.equal(replaced.list[0].SAP_Article, "APP-NEW-999");
+});
+
+test("parseWorkbookSheetsBundle applies single CSV and multi-sheet workbooks in ALL_SHEETS mode", () => {
+  const res = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "update_lengkap.csv",
+        rows: [
+          { "SKU / Article Code": "APPMG8G4ID/A", "Nama Produk Lengkap": "iPhone 17 Pro 256GB", "Harga Jual Aktif": "21500000" },
+        ],
+      },
+      {
+        name: "PRICE LIST QOALA",
+        rows: [
+          { "Harga Unit Gadget": "Rp 0 - Rp 3.000.000", "QOALA Description": "KLABRONZE", "12 Months": "220000", "18 Months": "270000", "24 Months": "310000" },
+        ],
+      },
+      {
+        name: "6 TradeIn Laku6",
+        rows: [
+          { "TradeIn ID": "TI-NEW", "Brand Tipe Lama": "iPhone 15 Pro", Kapasitas: "256GB", "Estimasi Harga Grade A": "11000000", "TopUp Subsidi Store": "500000" },
+        ],
+      },
+    ],
+    "ALL_SHEETS",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+    },
+    "merge"
+  );
+
+  assert.ok(res.bundle);
+  assert.equal(res.bundle.devices?.[0].Harga_SRP_Promo, 21500000);
+  assert.equal(res.bundle.qoala?.[0].Premi_24_Bln, 310000);
+  assert.equal(res.bundle.tradeIn?.[0].Tipe_Device_Lama, "iPhone 15 Pro 256GB");
+});
+
+test("syncCartWithMasterData updates Device, Accessory, and Qoala prices in existing cart", () => {
+  const cart: CartItem[] = [
+    {
+      id: "DEV-IP17PRO-256",
+      sku: "APPMG8G4ID/A",
+      name: "iPhone 17 Pro (256GB)",
+      category: "Device",
+      price: 23499000,
+      qty: 1,
+    },
+    {
+      id: "ACC-1",
+      sku: "ACC-CASE-01",
+      name: "UNIQ - UNIQ Combat MagSafe Case",
+      category: "Accessory",
+      price: 599000,
+      qty: 2,
+    },
+    {
+      id: "QOA-01-24M",
+      sku: "KLABRONZE-24M",
+      name: "Proteksi Qoala KLABRONZE (24 Bulan)",
+      category: "Qoala",
+      price: 280000,
+      qty: 1,
+    },
+  ];
+
+  const synced = syncCartWithMasterData(cart, {
+    devices: [{ ...sampleDevices[0], Harga_SRP_Promo: 21500000 }],
+    accessories: [{ ...sampleAccessories[0], Harga_Promo: 499000 }],
+    qoalaTiers: [{ ...sampleQoala[0], Premi_24_Bln: 310000 }],
+  });
+
+  assert.equal(synced[0].price, 21500000);
+  assert.equal(synced[1].price, 499000);
+  assert.equal(synced[2].price, 310000);
+});

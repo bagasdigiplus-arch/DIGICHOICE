@@ -218,16 +218,31 @@ export function getQoalaTierForPrice(
 
 export async function fetchSheetCsvRows(csvUrl: string): Promise<string[][]> {
   if (!csvUrl || !csvUrl.trim()) return [];
-  const res = await fetch(csvUrl, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Gagal memuat CSV dari ${csvUrl}: ${res.status}`);
-  const text = await res.text();
-  const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
-  return parsed.data || [];
+  try {
+    const res = await fetch(csvUrl, { cache: "no-store" });
+    if (!res.ok) return [];
+    const text = await res.text();
+    const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
+    return parsed.data || [];
+  } catch {
+    return [];
+  }
 }
 
 // ============================================================================
 // 3. PARSER PER TAB MASTER DATABASE (SESUAI INTERFACE src/types/ascg.ts)
 // ============================================================================
+
+const HEADER_OR_JUNK_RE =
+  /DIGIMAP\s+PRICE\s+LIST|PRICE\s+LIST|MASTER\s+DATABASE|PT\.?\s*MAP|SKEMA\s+PROTEKSI|RATA-RATA|TOTAL\s+PROMO|SKU\s*\/\s*ARTICLE\s*CODE|^SAP\s*ARTICLE$|^INFINITE\s+ARTICLE$|^SAPDESCRIPTION$|^METODE\s+PEMBAYARAN$|^KATEGORI\s+PAYMENT$|^TRADEIN\s+ID$|^PLAN\s+ID$|^PROMO\s+ID$|^#(ERROR|REF|N\/A|VALUE|DIV|NAME)/i;
+
+export function isSpreadsheetHeaderOrJunk(text: string): boolean {
+  const s = String(text || "").trim();
+  if (!s || s === "0" || s.startsWith("#")) return true;
+  if (HEADER_OR_JUNK_RE.test(s)) return true;
+  if (/^Update\s+\d{1,2}\s+\w+\s+\d{4}$/i.test(s)) return true;
+  return false;
+}
 
 export function parsePricelistDevicesRows(rows: string[][]): PricelistDeviceRow[] {
   const list: PricelistDeviceRow[] = [];
@@ -240,16 +255,30 @@ export function parsePricelistDevicesRows(rows: string[][]): PricelistDeviceRow[
     const rawCat = (row[3] || "").trim();
     const cleanSku = (row[4] || "").trim();
 
-    if (!article && col0 && !col0.startsWith("#") && !col0.toLowerCase().includes("price list")) {
-      currentGroup = col0;
+    if (!article && col0) {
+      if (!isSpreadsheetHeaderOrJunk(col0)) {
+        currentGroup = col0;
+      }
       continue;
     }
-    if (!article || article === "SAP Article" || article.startsWith("#") || article === "0") {
+
+    if (!article || isSpreadsheetHeaderOrJunk(article)) {
       continue;
     }
 
     const normal = parseCurrency(row[5]);
     const promo = parseCurrency(row[6]) || normal;
+
+    // Baris section header di kolom B (mis. "Macbook Air 2021", "MBA M2 15", "iMAC NPI 2024") tidak punya deskripsi & harga 0
+    if (!desc && normal <= 0 && promo <= 0) {
+      currentGroup = article;
+      continue;
+    }
+
+    if (normal <= 0 && promo <= 0) {
+      continue;
+    }
+
     const remarks = (row[8] || "").trim();
     const statusCol = (row[12] || row[11] || "").trim().toUpperCase();
     const lob = normalizeLob(rawCat, desc);
@@ -260,9 +289,9 @@ export function parsePricelistDevicesRows(rows: string[][]): PricelistDeviceRow[
       Category: lob,
       Barcode_EAN: cleanSku || article.replace(/\//g, "-"),
       Seri_Group: currentGroup || extractCleanModelName(desc),
-      Normal_Price: normal,
+      Normal_Price: normal || promo,
       Promotion_Price: promo,
-      Nominal_Diskon: Math.max(0, normal - promo),
+      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
       Remarks: remarks,
       Status: statusCol.includes("EOL") ? "EOL" : promo < normal ? "Promo" : "Active",
     });
@@ -307,14 +336,17 @@ export function parseMergedMasterDevices(
   // Tahap 2: Gabungkan & perkaya dengan data spesifikasi dari 1. Master Devices (A3:T)
   masterRows.forEach((row, idx) => {
     const sku = (row[0] || "").trim();
-    if (!sku || sku === "SKU / Article Code" || sku.toUpperCase().includes("MASTER DATABASE")) return;
+    if (!sku || isSpreadsheetHeaderOrJunk(sku)) return;
 
     const existing = bySku.get(sku.toUpperCase());
     const namaProduk = (row[3] || "").trim() || existing?.Model_Varian || sku;
+    if (isSpreadsheetHeaderOrJunk(namaProduk)) return;
+
     const lob = normalizeLob((row[2] || "").trim(), namaProduk);
     const segmen = detectSegmenTarget(lob, namaProduk);
     const normal = parseCurrency(row[7]) || existing?.MSRP_Normal || 0;
     const promo = parseCurrency(row[8]) || existing?.Harga_SRP_Promo || normal;
+    if (normal <= 0 && promo <= 0) return;
 
     bySku.set(sku.toUpperCase(), {
       Device_ID: existing?.Device_ID || `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
@@ -356,13 +388,21 @@ export function parsePricelistAccessoriesRows(rows: string[][]): PricelistAccess
     const desc = (row[3] || "").trim();
     const cat = (row[4] || "").trim();
 
-    if (!article || article === "SAP Article" || brand.includes("PT. MAP") || brand.includes("Digimap")) {
+    if (
+      !article ||
+      isSpreadsheetHeaderOrJunk(article) ||
+      isSpreadsheetHeaderOrJunk(brand) ||
+      brand.includes("PT. MAP") ||
+      brand.includes("Digimap")
+    ) {
       continue;
     }
 
     const refSrp = parseCurrency(row[5]);
     const currSrp = parseCurrency(row[6]) || refSrp;
     const repricing = parseCurrency(row[7]) || currSrp;
+    if (refSrp <= 0 && currSrp <= 0 && repricing <= 0) continue;
+
     const remarks = `${row[8] || ""} ${row[9] || ""}`.trim();
 
     list.push({
@@ -425,12 +465,16 @@ export function parseMergedMasterAccessories(
   // Tahap 2: Gabungkan & perkaya dengan data kurasi dari 3. Master Accessories (A3:O)
   masterRows.forEach((row, idx) => {
     const sku = (row[0] || "").trim();
-    if (!sku || sku === "SKU / Article Code" || sku.toUpperCase().includes("MASTER DATABASE")) return;
+    if (!sku || isSpreadsheetHeaderOrJunk(sku)) return;
 
     const existing = bySku.get(sku.toUpperCase());
     const nama = (row[3] || "").trim() || existing?.Nama_Produk || sku;
+    if (isSpreadsheetHeaderOrJunk(nama)) return;
+
     const normal = parseCurrency(row[6]) || existing?.Harga_Normal || 0;
     const promo = parseCurrency(row[7]) || existing?.Harga_Promo || normal;
+    if (normal <= 0 && promo <= 0) return;
+
     const prioritas = (row[14] || "").trim();
 
     bySku.set(sku.toUpperCase(), {
@@ -503,14 +547,29 @@ function detectAccessoryCompatibility(desc: string): string {
 }
 
 export function parseQoalaTiersRows(rows: string[][]): QoalaTier[] {
-  const parsed: QoalaTier[] = [];
+  const byCode = new Map<string, QoalaTier>();
   for (const row of rows) {
+    const col0 = (row[0] || "").trim();
+    const col1 = (row[1] || "").trim();
     const joined = row.join(" ").toUpperCase();
+
+    // Hentikan/lewati tabel kedua ("SKEMA PROTEKSI PERANGKAT", "QOA-12M-...", "RATA-RATA")
+    if (
+      /SKEMA PROTEKSI|PLAN ID|RATA-RATA/i.test(joined) ||
+      /^QOA-/i.test(col0)
+    ) {
+      continue;
+    }
+
     const base = DEFAULT_QOALA_TIERS.find((d) => {
       const shortName = d.Kode_Tier.replace(/^KLA/, "");
-      return joined.includes(d.Kode_Tier) || new RegExp(`\\b${shortName}\\b`).test(joined);
+      return (
+        col1.toUpperCase() === d.Kode_Tier ||
+        joined.includes(d.Kode_Tier) ||
+        new RegExp(`\\b${shortName}\\b`).test(joined)
+      );
     });
-    if (!base) continue;
+    if (!base || byCode.has(base.Kode_Tier)) continue;
 
     // Abaikan sel rentang harga unit (misal "Rp 5.000.001 - Rp 10.000.000") agar tidak terbaca sebagai premi
     const candidates = row
@@ -522,7 +581,7 @@ export function parseQoalaTiersRows(rows: string[][]): QoalaTier[] {
       .filter((n) => n >= 100000 && n < 10000000)
       .sort((a, b) => a - b);
 
-    parsed.push({
+    byCode.set(base.Kode_Tier, {
       ...base,
       Premi_12_Bln: candidates[0] || base.Premi_12_Bln,
       Premi_18_Bln: candidates.length >= 3 ? candidates[1] : base.Premi_18_Bln,
@@ -531,10 +590,8 @@ export function parseQoalaTiersRows(rows: string[][]): QoalaTier[] {
     });
   }
 
-  if (parsed.length === 0) return DEFAULT_QOALA_TIERS;
-  return DEFAULT_QOALA_TIERS.map(
-    (def) => parsed.find((p) => p.Kode_Tier === def.Kode_Tier) || def
-  );
+  if (byCode.size === 0) return DEFAULT_QOALA_TIERS;
+  return DEFAULT_QOALA_TIERS.map((def) => byCode.get(def.Kode_Tier) || def);
 }
 
 export function parseLobDevicesRows(rows: string[][]): LobDevice[] {
@@ -676,11 +733,95 @@ export function parseBankAndBnplRows(rows: string[][]): {
 } {
   const bankPromos: BankPromo[] = [];
   const bnplProviders: BnplProvider[] = [];
+  let isExtendedSchema = false;
 
   rows.forEach((row, idx) => {
-    const metode = (row[0] || "").trim();
-    const nama = (row[1] || "").trim();
-    if (!metode || !nama || metode === "Metode Pembayaran") return;
+    const col0 = (row[0] || "").trim();
+    const col1 = (row[1] || "").trim();
+    const col2 = (row[2] || "").trim();
+    if (!col0 && !col1) return;
+
+    const joinedUpper = row.join(" ").toUpperCase();
+    if (
+      col0 === "Promo ID" ||
+      col1 === "Kategori Payment" ||
+      col2 === "Provider Partner"
+    ) {
+      isExtendedSchema = true;
+      return;
+    }
+
+    if (
+      col0 === "Metode Pembayaran" ||
+      isSpreadsheetHeaderOrJunk(col0) ||
+      /MASTER SKEMA|MATRIKS OPSI|RATA-RATA|TOTAL PROMO|PARTNER FINANSIAL/i.test(joinedUpper)
+    ) {
+      return;
+    }
+
+    // Skema resmi Google Sheet 5 Promo CC BNPL (10 kolom: Promo ID, Kategori Payment, Provider Partner, Tenor Bulan, Suku Bunga Pct, Biaya Layanan Admin, Min Transaksi, Diskon Cashback Nominal, Kode Voucher, Kuota Status)
+    if (isExtendedSchema || /^(CC|BNPL)-/i.test(col0)) {
+      const promoId = col0;
+      const kategori = col1;
+      const provider = col2;
+      if (!provider || !kategori) return;
+
+      const tenorNums = ((row[3] || "3, 6, 12, 24").match(/\d+/g) || ["12"]).map(Number);
+      const bungaPct = parseFloat(String(row[4] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const adminFee = parseCurrency(row[5]);
+      const minTrx = parseCurrency(row[6]) || 1000000;
+      const cashback = parseCurrency(row[7]);
+      const voucher = (row[8] || "").trim();
+      const kuota = (row[9] || "").trim();
+
+      const isBnpl =
+        /^BNPL-/i.test(promoId) ||
+        /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|HOME CREDIT/i.test(
+          `${kategori} ${provider}`
+        );
+
+      if (isBnpl) {
+        bnplProviders.push({
+          BNPL_ID: promoId || `BNPL-${idx + 1}`,
+          Nama_Provider: `${provider} (${tenorNums[0] || 12} Bln)`,
+          Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12],
+          Bunga_Bulanan_Pct: bungaPct,
+          Biaya_Admin: adminFee,
+          Min_DP_Pct: 0,
+          ...(cashback > 0 ? { Nominal_Diskon: cashback } : {}),
+          ...(minTrx > 0 ? { Min_Transaksi: minTrx } : {}),
+          ...(voucher ? { Kode_Voucher: voucher } : {}),
+          ...(kuota ? { Syarat_Ketentuan: kuota } : {}),
+        } as BnplProvider);
+      } else {
+        const promoNotes = [
+          tenorNums.length ? `${tenorNums.join("/")} Bln` : "",
+          cashback > 0 ? `Cashback Rp ${cashback.toLocaleString("id-ID")}` : "Cicilan 0%",
+          voucher ? `Kode: ${voucher}` : "",
+          kuota || "",
+        ]
+          .filter(Boolean)
+          .join(" • ");
+
+        bankPromos.push({
+          Bank_ID: promoId || `BANK-${idx + 1}`,
+          Nama_Bank: provider,
+          Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12, 24],
+          Bunga_Pct: bungaPct,
+          Min_Transaksi: minTrx,
+          Catatan_Promo: promoNotes || "Cicilan 0%",
+          ...(cashback > 0 ? { Nominal_Diskon: cashback, Cashback: cashback } : {}),
+          ...(voucher ? { Kode_Voucher: voucher } : {}),
+          ...(kuota ? { Syarat_Ketentuan: kuota } : {}),
+        } as BankPromo);
+      }
+      return;
+    }
+
+    // Skema 5-kolom sederhana
+    const metode = col0;
+    const nama = col1;
+    if (!metode || !nama) return;
 
     const tenors = ((row[2] || "3, 6, 12, 24").match(/\d+/g) || ["3", "6", "12", "24"]).map(
       Number
@@ -714,14 +855,43 @@ export function parseBankAndBnplRows(rows: string[][]): {
 
 export function parseTradeInRows(rows: string[][]): TradeInDevice[] {
   const list: TradeInDevice[] = [];
+  let isExtendedSchema = false;
+
   rows.forEach((row, idx) => {
-    const tipe = (row[0] || "").trim();
+    const col0 = (row[0] || "").trim();
+    const col1 = (row[1] || "").trim();
+    const joinedUpper = row.join(" ").toUpperCase();
+
+    if (col0 === "TradeIn ID" || col1 === "Brand Tipe Lama") {
+      isExtendedSchema = true;
+      return;
+    }
+    if (
+      !col0 ||
+      isSpreadsheetHeaderOrJunk(col0) ||
+      /MASTER BUYBACK|TABEL NILAI|RATA-RATA|TIPE SMARTPHONE POPULER/i.test(joinedUpper)
+    ) {
+      return;
+    }
+
+    if (isExtendedSchema || /^TI-/i.test(col0)) {
+      const gradeA = parseCurrency(row[3]);
+      if (!col1 || gradeA <= 0) return;
+      list.push({
+        TradeIn_ID: col0,
+        Tipe_Device_Lama: col1,
+        Harga_Grade_A: gradeA,
+        Bonus_TopUp: parseCurrency(row[6]),
+      });
+      return;
+    }
+
     const gradeA = parseCurrency(row[2]);
-    if (!tipe || gradeA <= 0) return;
+    if (gradeA <= 0) return;
 
     list.push({
       TradeIn_ID: `TI-${idx + 1}`,
-      Tipe_Device_Lama: `${tipe} ${(row[1] || "").trim()}`.trim(),
+      Tipe_Device_Lama: `${col0} ${col1}`.trim(),
       Harga_Grade_A: gradeA,
       Bonus_TopUp: parseCurrency(row[4]),
     });

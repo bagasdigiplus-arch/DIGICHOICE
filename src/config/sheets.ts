@@ -13,7 +13,7 @@ const sheetCsvUrl = (gid: string): string => {
 export const SHEET_TAB_GIDS = {
   PRICE_LIST_APPLE_DEVICE: process.env.NEXT_PUBLIC_GID_PRICE_LIST_DEVICE || "895393787",       // Tab: PRICE LIST APPLE DEVICE
   PRICE_LIST_ACCESSORIES: process.env.NEXT_PUBLIC_GID_PRICE_LIST_ACCESSORIES || "1965063687", // Tab: PRICE LIST ACCESSORIES
-  PRICE_LIST_QOALA: process.env.NEXT_PUBLIC_GID_PRICE_LIST_QOALA || "0107",             // Tab: PRICE LIST QOALA
+  PRICE_LIST_QOALA: process.env.NEXT_PUBLIC_GID_PRICE_LIST_QOALA || "",                   // Opsional: gunakan PROTEKSI_QOALA (102) sebagai default
   MASTER_DEVICES: process.env.NEXT_PUBLIC_GID_MASTER_DEVICES || "0",                 // Tab: 1. Master Devices
   COMPARISON_MATRIX: process.env.NEXT_PUBLIC_GID_COMPARISON_MATRIX || "1014601533",           // Tab: 2. Comparison Matrix Apple
   MASTER_ACCESSORIES: process.env.NEXT_PUBLIC_GID_MASTER_ACCESSORIES || "101",         // Tab: 3. Master Accessories

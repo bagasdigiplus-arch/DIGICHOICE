@@ -120,6 +120,15 @@ const rupiah = (n: unknown) => {
   return "Rp " + num.toLocaleString("id-ID");
 };
 
+const JUNK_ROW_RE =
+  /DIGIMAP\s+PRICE\s+LIST|PRICE\s+LIST|MASTER\s+DATABASE|PT\.?\s*MAP|SKEMA\s+PROTEKSI|RATA-RATA|TOTAL\s+PROMO|SKU\s*\/\s*ARTICLE\s*CODE|^SAP\s*ARTICLE$|^INFINITE\s+ARTICLE$|^#(ERROR|REF|N\/A|VALUE)/i;
+
+const isJunkRow = (sku: string, name: string, srp: number, promo: number): boolean => {
+  if (JUNK_ROW_RE.test(sku) || JUNK_ROW_RE.test(name)) return true;
+  if (srp <= 0 && promo <= 0) return true;
+  return false;
+};
+
 const PAGE = 200;
 
 class PricelistErrorBoundary extends React.Component<
@@ -180,15 +189,17 @@ function MasterPricelistContent({
   const [cat, setCat] = useState("Semua");
   const [limit, setLimit] = useState(PAGE);
 
-  const toDevRows = (list: MasterDeviceRow[], prefix: string): Row[] =>
+  const toDevRows = (list: MasterDeviceRow[], prefix: string, requirePrice = true): Row[] =>
     (Array.isArray(list) ? list : [])
       .filter((d) => d && typeof d === "object")
       .map((d, i) => {
-        const sku = safeStr(d.SKU);
-        const model = safeStr(d.Model, sku || "Produk Apple");
-        const storage = safeStr(d.Storage);
+        const sku = safeStr(d.SKU).trim();
+        const model = safeStr(d.Model, sku || "Produk Apple").trim();
+        const storage = safeStr(d.Storage).trim();
         const srp = safeNum(d.SRP, 0);
         const promo = safeNum(d.Promo, 0);
+        if (JUNK_ROW_RE.test(sku) || JUNK_ROW_RE.test(model)) return null;
+        if (requirePrice && isJunkRow(sku, model, srp, promo)) return null;
         return {
           key: `${prefix}-${sku}-${i}`,
           sku,
@@ -197,33 +208,37 @@ function MasterPricelistContent({
           category: safeStr(d.LOB, "Lainnya"),
           srp,
           promo: promo > 0 ? promo : srp,
-          canAddToCart: true,
+          canAddToCart: srp > 0 || promo > 0,
         };
-      });
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
 
   const data = useMemo<Record<Tab, Row[]>>(
     () => ({
-      DEVICES: toDevRows(customDevices, "dev"),
-      LEGACY: toDevRows(customLegacyDevices, "leg"),
+      DEVICES: toDevRows(customDevices, "dev", true),
+      LEGACY: toDevRows(customLegacyDevices, "leg", false),
       ACCESSORIES: (Array.isArray(customAccessories) ? customAccessories : [])
         .filter((a) => a && typeof a === "object")
         .map((a, i) => {
-          const sku = safeStr(a.SKU);
+          const sku = safeStr(a.SKU).trim();
           const srp = safeNum(a.SRP, 0);
           const promo = safeNum(a.Promo, 0);
           const badge = safeStr(a.Badge);
+          const namaProduk = safeStr(a.Nama_Produk, sku || "Aksesoris").trim();
+          if (isJunkRow(sku, namaProduk, srp, promo)) return null;
           return {
             key: `acc-${sku}-${i}`,
             sku,
             brand: safeStr(a.Merk, "-"),
-            name: safeStr(a.Nama_Produk, sku || "Aksesoris"),
+            name: namaProduk,
             category: safeStr(a.Tier, "Aksesoris"),
             srp,
             promo: promo > 0 ? promo : srp,
             badge: badge && badge !== "Regular" ? badge : undefined,
             canAddToCart: true,
           };
-        }),
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null),
       QOALA: (Array.isArray(customQoala) ? customQoala : [])
         .filter((x) => x && typeof x === "object")
         .map((x, i) => {
@@ -320,7 +335,7 @@ function MasterPricelistContent({
       if (!r.sku) noSku++;
       else if (seen.has(r.sku)) dup++;
       else seen.add(r.sku);
-      if (tab !== "PROVIDERS" && (!r.srp || r.srp <= 0)) noPrice++;
+      if (tab !== "PROVIDERS" && tab !== "LEGACY" && (!r.srp || r.srp <= 0)) noPrice++;
     }
     return { dup, noPrice, noSku };
   }, [list, tab]);

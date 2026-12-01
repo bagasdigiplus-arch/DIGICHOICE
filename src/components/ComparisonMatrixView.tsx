@@ -13,6 +13,7 @@ import { LOB_APPLE_DEVICES, LobDeviceSpec } from "../data/lobDevices";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
+  accessories?: any[];
   qoalaTiers?: any[];
   onAddToCart?: (item: {
     sku: string;
@@ -37,8 +38,15 @@ const normalizeModelKey = (name: string) =>
     .toLowerCase()
     .replace(/\b(base|standard|regular)\b/g, "")
     .replace(/\(\d+\s*(gb|tb)\)/gi, "")
+    .replace(/\b\d+\s*(gb|tb)\b/gi, "")
     .replace(/\s+/g, " ")
     .trim();
+
+const normalizeStorageKey = (storage: string, fallbackName = "") => {
+  const combined = `${storage || ""} ${fallbackName || ""}`;
+  const m = combined.match(/\b(\d+\s*(?:gb|tb|mm))\b/i);
+  return m ? m[1].replace(/\s+/g, "").toLowerCase() : String(storage || "").toLowerCase().trim();
+};
 
 // Tambahan daftar lengkap Legacy Apple Devices (termasuk AirPods & seri lama lintas LOB)
 const EXTRA_LEGACY_DEVICES: LobDeviceSpec[] = [
@@ -193,6 +201,7 @@ const FALLBACK_ACTIVE_AIRPODS: LobDeviceSpec[] = [
 
 export default function ComparisonMatrixView({
   customDevices = [],
+  accessories = [],
   qoalaTiers = [],
   onAddToCart,
 }: ComparisonMatrixViewProps) {
@@ -213,7 +222,12 @@ export default function ComparisonMatrixView({
     const mappedCustom: LobDeviceSpec[] =
       safeCustom.length > 0
         ? safeCustom
-            .filter((d: any) => d && typeof d === "object")
+            .filter(
+              (d: any) =>
+                d &&
+                typeof d === "object" &&
+                (Number(d.Promo || d.Promo_Price || d.promoPrice || d.SRP || d.Price || d.price || 0) > 0)
+            )
             .map((d: any, idx: number) => {
               const modelName = String(
                 d.Model || d.model || d.Nama_Produk || `Apple Device ${idx + 1}`
@@ -317,16 +331,18 @@ export default function ComparisonMatrixView({
 
     safeStatic.forEach((st) => {
       if (!st) return;
-      const alreadyExists = basePool.some(
-        (b) =>
-          (b.sku && st.sku && b.sku.toLowerCase() === st.sku.toLowerCase()) ||
-          (b.isActive === st.isActive &&
-            b.lob === st.lob &&
-            String(b.model || "").toLowerCase() ===
-              String(st.model || "").toLowerCase() &&
-            String(b.variant || "").toLowerCase() ===
-              String(st.variant || "").toLowerCase())
-      );
+      const stModelKey = normalizeModelKey(st.model);
+      const stStorageKey = normalizeStorageKey(st.variant, st.model);
+      const alreadyExists = basePool.some((b) => {
+        if (b.sku && st.sku && b.sku.toLowerCase() === st.sku.toLowerCase()) return true;
+        if (b.isActive !== st.isActive || b.lob !== st.lob) return false;
+        const bModelKey = normalizeModelKey(b.model);
+        const bStorageKey = normalizeStorageKey(b.variant, b.model);
+        return (
+          bModelKey === stModelKey &&
+          (!stStorageKey || !bStorageKey || bStorageKey === stStorageKey)
+        );
+      });
       if (!alreadyExists) {
         basePool.push(st);
       }
@@ -579,60 +595,102 @@ export default function ComparisonMatrixView({
     const devPrice = Number(rightDevice.promoPrice || rightDevice.price || 0);
     const qoala24 = resolveLiveQoala24(devPrice);
 
+    const resolveLiveAccessory = (
+      fallbackSku: string,
+      fallbackName: string,
+      fallbackPrice: number,
+      keywords: RegExp
+    ) => {
+      const safeAccs = Array.isArray(accessories) ? accessories : [];
+      const exact = safeAccs.find(
+        (a: any) =>
+          String(a?.SAP_Article || a?.sku || "").toUpperCase() ===
+          fallbackSku.toUpperCase()
+      );
+      if (exact) {
+        return {
+          sku: String(exact.SAP_Article || exact.sku || fallbackSku),
+          name: String(exact.Nama_Produk || exact.namaProduk || fallbackName),
+          price: Number(exact.Harga_Promo ?? exact.hargaAktif ?? fallbackPrice) || fallbackPrice,
+        };
+      }
+      const byKeyword = safeAccs.find((a: any) => {
+        const text = `${a?.Merek || ""} ${a?.Nama_Produk || ""} ${a?.Kategori_Aksesoris || ""}`;
+        const price = Number(a?.Harga_Promo ?? a?.hargaAktif ?? 0);
+        return price > 0 && keywords.test(text);
+      });
+      if (byKeyword) {
+        return {
+          sku: String(byKeyword.SAP_Article || byKeyword.sku || fallbackSku),
+          name: String(byKeyword.Nama_Produk || byKeyword.namaProduk || fallbackName),
+          price: Number(byKeyword.Harga_Promo ?? byKeyword.hargaAktif ?? fallbackPrice) || fallbackPrice,
+        };
+      }
+      return { sku: fallbackSku, name: fallbackName, price: fallbackPrice };
+    };
+
     if (selectedLob === "iPhone") {
-      return isPro
-        ? [
-            {
-              sku: qoala24.sku,
-              name: qoala24.name,
-              tag: "Qoala 24 Bln • Prioritas",
-              price: qoala24.price,
-            },
-            {
-              sku: "ACC-CASE-T5-MAG",
-              name: "Casing Tier 4–6 (Pro MagSafe / FineWoven / Aramid)",
-              tag: "Casing Tier 4–6",
-              price: 899000,
-            },
-            {
-              sku: "ACC-TG-SAPPHIRE",
-              name: "Tempered Glass Full-Cover + Lens Ring Protector",
-              tag: "Protection",
-              price: 449000,
-            },
-            {
-              sku: "ACC-ADP-30W-ORIG",
-              name: "Apple 30W USB-C Power Adapter Original",
-              tag: "Fast Charge",
-              price: 649000,
-            },
-          ]
-        : [
-            {
-              sku: qoala24.sku,
-              name: qoala24.name,
-              tag: "Qoala 24 Bln • Prioritas",
-              price: qoala24.price,
-            },
-            {
-              sku: "ACC-CASE-T2-CLR",
-              name: "Casing Tier 1–3 (Clear MagSafe / Silicone Essential)",
-              tag: "Casing Tier 1–3",
-              price: 499000,
-            },
-            {
-              sku: "ACC-TG-STD",
-              name: "Tempered Glass HD Anti-Scratch",
-              tag: "Protection",
-              price: 299000,
-            },
-            {
-              sku: "ACC-ADP-20W-ORIG",
-              name: "Apple 20W USB-C Power Adapter Original",
-              tag: "Fast Charge",
-              price: 449000,
-            },
-          ];
+      if (isPro) {
+        const caseItem = resolveLiveAccessory(
+          "ACC-CASE-T5-MAG",
+          "Casing Tier 4–6 (Pro MagSafe / FineWoven / Aramid)",
+          899000,
+          /(case|casing).*(magsafe|pro|aramid|finewoven)/i
+        );
+        const tgItem = resolveLiveAccessory(
+          "ACC-TG-SAPPHIRE",
+          "Tempered Glass Full-Cover + Lens Ring Protector",
+          449000,
+          /(tempered|screen|glass|sapphire)/i
+        );
+        const adpItem = resolveLiveAccessory(
+          "ACC-ADP-30W-ORIG",
+          "Apple 30W USB-C Power Adapter Original",
+          649000,
+          /(30w|35w).*adapter|usb-c power adapter/i
+        );
+        return [
+          {
+            sku: qoala24.sku,
+            name: qoala24.name,
+            tag: "Qoala 24 Bln • Prioritas",
+            price: qoala24.price,
+          },
+          { ...caseItem, tag: "Casing Tier 4–6" },
+          { ...tgItem, tag: "Protection" },
+          { ...adpItem, tag: "Fast Charge" },
+        ];
+      }
+
+      const caseItem = resolveLiveAccessory(
+        "ACC-CASE-T2-CLR",
+        "Casing Tier 1–3 (Clear MagSafe / Silicone Essential)",
+        499000,
+        /(case|casing).*(clear|silicone|magsafe)/i
+      );
+      const tgItem = resolveLiveAccessory(
+        "ACC-TG-STD",
+        "Tempered Glass HD Anti-Scratch",
+        299000,
+        /(tempered|screen|glass)/i
+      );
+      const adpItem = resolveLiveAccessory(
+        "ACC-ADP-20W-ORIG",
+        "Apple 20W USB-C Power Adapter Original",
+        449000,
+        /20w.*(adapter|power)/i
+      );
+      return [
+        {
+          sku: qoala24.sku,
+          name: qoala24.name,
+          tag: "Qoala 24 Bln • Prioritas",
+          price: qoala24.price,
+        },
+        { ...caseItem, tag: "Casing Tier 1–3" },
+        { ...tgItem, tag: "Protection" },
+        { ...adpItem, tag: "Fast Charge" },
+      ];
     }
 
     if (selectedLob === "MacBook") {
@@ -687,7 +745,7 @@ export default function ComparisonMatrixView({
         price: isPro ? 999000 : 599000,
       },
     ];
-  }, [rightDevice, selectedLob, qoalaTiers]);
+  }, [rightDevice, selectedLob, qoalaTiers, accessories]);
 
   const bundleTotal = essentialBundle.reduce(
     (acc, b) => acc + Number(b.price || 0),

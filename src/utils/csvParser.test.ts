@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  isSpreadsheetHeaderOrJunk,
+  parseBankAndBnplRows,
+  parseMergedMasterDevices,
+  parsePricelistAccessoriesRows,
+  parsePricelistDevicesRows,
+  parseQoalaTiersRows,
+  parseTradeInRows,
+} from "./csvParser";
+import { parseQoalaCsvToTiers } from "../lib/qoalaSheetSync";
+import { normalizeAccessoryRows, normalizeDeviceRows } from "../lib/dataNormalizer";
+
+test("isSpreadsheetHeaderOrJunk flags spreadsheet title, section, and error strings", () => {
+  assert.equal(isSpreadsheetHeaderOrJunk("DIGIMAP PRICE LIST  23 November  2026"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("SAP Article"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("SKU / Article Code"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("#ERROR!"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("RATA-RATA PREMI PROTEKSI"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("Update 23 November 2026"), true);
+  assert.equal(isSpreadsheetHeaderOrJunk("APPMGN63ID/A"), false);
+});
+
+test("parsePricelistDevicesRows skips DIGIMAP PRICE LIST banner and zero-price section headers", () => {
+  const rows: string[][] = [
+    ["", "  ", "", "", "", "", ""],
+    ["", "DIGIMAP PRICE LIST  23 November  2026", "", "", "", "", ""],
+    ["Infinite Article", "SAP Article", "SAPDescription", "Category", "", " Normal Price", " Promotion   Price"],
+    ["", "Macbook Air 2021", "", "", "", "", ""],
+    ["", "APPMGN63ID/A", "MBA 13.3 SPG/8C CPU/7C GPU/8GB/256GB-IND", "Apple Device - Mac & Watch", "APPMGN63ID-A", "  16,699,000 ", "  9,999,000 "],
+    ["", "MACKBOOK PRO M5 2026", "", "", "", "", "#ERROR!"],
+    ["", "APP12345ID/A", "MacBook Pro 14 M5 512GB Silver", "MacBook", "APP12345ID-A", "27,999,000", "26,999,000"],
+  ];
+
+  const parsed = parsePricelistDevicesRows(rows);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].SAP_Article, "APPMGN63ID/A");
+  assert.equal(parsed[0].Seri_Group, "Macbook Air 2021");
+  assert.equal(parsed[0].Promotion_Price, 9999000);
+  assert.equal(parsed[1].SAP_Article, "APP12345ID/A");
+  assert.equal(parsed[1].Seri_Group, "MACKBOOK PRO M5 2026");
+
+  const merged = parseMergedMasterDevices([], rows);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.some((d) => /PRICE LIST|Macbook Air 2021|MACKBOOK PRO M5/i.test(d.SAP_Article)), false);
+});
+
+test("parsePricelistAccessoriesRows skips headers and zero-price rows", () => {
+  const rows: string[][] = [
+    ["PT. MAP ZONA ADIPERKASA", "", "", "", "", "", "", ""],
+    ["Update 23 November 2026", "", "", "", "", "", "", ""],
+    ["Brand", "SAP Article", "Article Mapemall", "SAP Description", "Category", "Reference SRP", "Current SRP Cash", "Repricing Cash"],
+    ["APPLE", "ZERO001", "ZERO001", "Zero Price Placeholder", "Case", "0", "0", "0"],
+    ["A.ELEMENTS", "AMNAPAADMODAOGGY", "AMNAPAADMODAOGGY", "AEL MODEL A 5 IN 1 WIRELESS GY", "Charger", "1,199,000", "1,199,000", "1,199,000"],
+  ];
+
+  const parsed = parsePricelistAccessoriesRows(rows);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].SAP_Article, "AMNAPAADMODAOGGY");
+  assert.equal(parsed[0].Repricing_Cash, 1199000);
+});
+
+test("Qoala parsers deduplicate tiers and ignore second matrix table and average rows", () => {
+  const csvText = [
+    "PRICE LIST QOALA - QOALA FULL PROTECTION,,,,,,",
+    "Harga Unit Gadget,QOALA Description,12 Months,18 Months,24 Months,,",
+    "Rp 0 - Rp 3.000.000,KLABRONZE,\"Rp 200,000\",\"Rp 250,000\",\"Rp 280,000\",,",
+    "Rp 3.000.001 - Rp 5.000.000,KLASILVER,\"Rp 350,000\",\"Rp 435,000\",\"Rp 490,000\",,",
+    "SKEMA PROTEKSI PERANGKAT QOALA DEVICE PROTECTION,,,,,,",
+    "Plan ID,Plan Name,Tenor Proteksi,Min Harga Device,Max Harga Device,Premi Proteksi,Cakupan Proteksi",
+    "QOA-12M-BRONZE,Qoala Protection 12 Bulan (KLABRONZE: Rp 0 - Rp 3.000.000),12 Bulan,Rp0,\"Rp3,000,000\",\"Rp200,000\",Full",
+    "RATA-RATA PREMI PROTEKSI,24 Opsi Paket,,,,\"Rp1,760,417\",Summary",
+  ].join("\n");
+
+  const liveTiers = parseQoalaCsvToTiers(csvText);
+  assert.equal(liveTiers.length, 2);
+  assert.deepEqual(
+    liveTiers.map((t) => t.Kode_Tier),
+    ["KLABRONZE", "KLASILVER"]
+  );
+  assert.equal(liveTiers[0].Premi_12_Bln, 200000);
+  assert.equal(liveTiers[0].Premi_18_Bln, 250000);
+  assert.equal(liveTiers[0].Premi_24_Bln, 280000);
+
+  const rowTiers = parseQoalaTiersRows([
+    ["Rp 0 - Rp 3.000.000", "KLABRONZE", "Rp 210,000", "Rp 260,000", "Rp 290,000"],
+    ["QOA-12M-BRONZE", "Qoala Protection 12 Bulan (KLABRONZE)", "12 Bulan", "Rp0", "Rp3,000,000", "Rp200,000"],
+  ]);
+  assert.equal(rowTiers.length, 8);
+  assert.equal(rowTiers[0].Premi_12_Bln, 210000);
+});
+
+test("parseBankAndBnplRows and parseTradeInRows parse 10-column Google Sheet layout cleanly", () => {
+  const promoRows: string[][] = [
+    ["MASTER SKEMA CICILAN BANK (CC 0%) & BNPL SERTA VOUCHER CASHBACK", "", ""],
+    ["Promo ID", "Kategori Payment", "Provider Partner", "Tenor Bulan", "Suku Bunga Pct", "Biaya Layanan Admin", "Min Transaksi", "Diskon Cashback Nominal", "Kode Voucher", "Kuota Status"],
+    ["CC-BCA-12", "Kartu Kredit", "BCA", "12 Bulan", "0.0%", "Rp0", "Rp10,000,000", "Rp1,000,000", "BCAAPPLE1000", "Kuota Tersedia"],
+    ["BNPL-KRD-06", "PayLater & Multifinance", "Kredivo", "6 Bulan", "2.6%", "Rp0", "Rp3,000,000", "Rp500,000", "KREDIVO6M", "Kuota Tersedia"],
+    ["RATA-RATA / TOTAL PROMO", "25 Opsi Cicilan & BNPL", "14 Partner Finansial", "", "", "Rp7,960", "Rp8,400,000", "Rp808,000", "", ""],
+  ];
+
+  const { bankPromos, bnplProviders } = parseBankAndBnplRows(promoRows);
+  assert.equal(bankPromos.length, 1);
+  assert.equal(bankPromos[0].Bank_ID, "CC-BCA-12");
+  assert.equal(bankPromos[0].Nama_Bank, "BCA");
+  assert.equal(bankPromos[0].Min_Transaksi, 10000000);
+  assert.equal(bnplProviders.length, 1);
+  assert.equal(bnplProviders[0].BNPL_ID, "BNPL-KRD-06");
+  assert.equal(bnplProviders[0].Bunga_Bulanan_Pct, 2.6);
+
+  const tiRows: string[][] = [
+    ["MASTER BUYBACK TRADE-IN LAKU6 (MAU JUAL) & SUBSIDI STORE"],
+    ["TradeIn ID", "Brand Tipe Lama", "Brand", "Estimasi Harga Grade A", "Estimasi Harga Grade B", "Estimasi Harga Grade C", "TopUp Subsidi Store"],
+    ["TI-IP13-128", "iPhone 13 128GB", "Apple", "Rp7,800,000", "Rp6,630,000", "Rp5,460,000", "Rp800,000"],
+    ["RATA-RATA NILAI TRADE-IN", "18 Tipe Smartphone Populer", "", "Rp9,566,667", "", "", "Rp936,111"],
+  ];
+  const tradeIn = parseTradeInRows(tiRows);
+  assert.equal(tradeIn.length, 1);
+  assert.equal(tradeIn[0].TradeIn_ID, "TI-IP13-128");
+  assert.equal(tradeIn[0].Tipe_Device_Lama, "iPhone 13 128GB");
+  assert.equal(tradeIn[0].Harga_Grade_A, 7800000);
+  assert.equal(tradeIn[0].Bonus_TopUp, 800000);
+});
+
+test("normalizeDeviceRows and normalizeAccessoryRows reject header rows", () => {
+  const devs = normalizeDeviceRows([
+    { SAP_Article: "DIGIMAP PRICE LIST 23 November 2026", Model_Varian: "DIGIMAP PRICE LIST 23 November 2026", MSRP_Normal: 0, Harga_SRP_Promo: 0 },
+    { SAP_Article: "APPMG8G4ID/A", Model_Varian: "iPhone 17 Pro 256GB", MSRP_Normal: 24999000, Harga_SRP_Promo: 23499000 },
+  ]);
+  assert.equal(devs.length, 1);
+  assert.equal(devs[0].SAP_Article, "APPMG8G4ID/A");
+
+  const accs = normalizeAccessoryRows([
+    { SAP_Article: "PT. MAP ZONA ADIPERKASA", Nama_Produk: "Update 23 November 2026", Harga_Normal: 0, Harga_Promo: 0 },
+    { SAP_Article: "UNIQ-17P-01", Nama_Produk: "UNIQ Combat Case iPhone 17 Pro", Harga_Normal: 549000, Harga_Promo: 499000 },
+  ]);
+  assert.equal(accs.length, 1);
+  assert.equal(accs[0].SAP_Article, "UNIQ-17P-01");
+});

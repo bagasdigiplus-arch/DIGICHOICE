@@ -30,6 +30,17 @@ function parseRupiahNumber(val: unknown): number {
   return cleaned ? Number(cleaned) : 0;
 }
 
+const HEADER_JUNK_RE =
+  /DIGIMAP\s+PRICE\s+LIST|PRICE\s+LIST|MASTER\s+DATABASE|PT\.?\s*MAP|SKEMA\s+PROTEKSI|RATA-RATA|TOTAL\s+PROMO|SKU\s*\/\s*ARTICLE\s*CODE|^SAP\s*ARTICLE$|^INFINITE\s+ARTICLE$|^SAPDESCRIPTION$|^METODE\s+PEMBAYARAN$|^KATEGORI\s+PAYMENT$|^TRADEIN\s+ID$|^PLAN\s+ID$|^PROMO\s+ID$|^#(ERROR|REF|N\/A|VALUE|DIV|NAME)/i;
+
+export function isSpreadsheetHeaderText(text: string): boolean {
+  const s = String(text || '').trim();
+  if (!s || s === '0' || s.startsWith('#')) return true;
+  if (HEADER_JUNK_RE.test(s)) return true;
+  if (/^Update\s+\d{1,2}\s+\w+\s+\d{4}$/i.test(s)) return true;
+  return false;
+}
+
 function pickField(row: Record<string, any>, keys: string[]): string {
   for (const k of keys) {
     if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
@@ -179,7 +190,7 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
     if (!r || typeof r !== 'object') return;
     const sku = pickField(r, ['SAP_Article', 'SKU / Article Code', 'SAP Article', 'SKU', 'sku']);
     const model = pickField(r, ['Model_Varian', 'Nama Produk Lengkap', 'SAPDescription', 'SAP Description', 'Model', 'fullName']);
-    if (!sku || !model) return;
+    if (!sku || !model || isSpreadsheetHeaderText(sku) || isSpreadsheetHeaderText(model)) return;
 
     const normal = parseRupiahNumber(r.MSRP_Normal ?? r['Harga Normal (SRP)'] ?? r['Normal Price'] ?? r.SRP ?? r.srp);
     const promo = parseRupiahNumber(r.Harga_SRP_Promo ?? r['Harga Jual Aktif'] ?? r['Promotion Price'] ?? r.Promo ?? r.promoPrice) || normal;
@@ -229,7 +240,7 @@ export function normalizeAccessoryRows(rawRows: unknown): AccessoryItem[] {
     if (!r || typeof r !== 'object') return;
     const sku = pickField(r, ['SAP_Article', 'SKU / Article Code', 'SAP Article', 'SKU', 'sku']);
     const nama = pickField(r, ['Nama_Produk', 'Nama Produk Lengkap', 'SAPDescription', 'SAP Description', 'namaProduk', 'fullName']);
-    if (!sku || !nama) return;
+    if (!sku || !nama || isSpreadsheetHeaderText(sku) || isSpreadsheetHeaderText(nama)) return;
 
     const normal = parseRupiahNumber(r.Harga_Normal ?? r['Harga Normal (SRP)'] ?? r.MSRP ?? r['Reference SRP'] ?? r.hargaNormal ?? r.SRP ?? r.srp);
     const promo = parseRupiahNumber(r.Harga_Promo ?? r['Harga Jual Aktif'] ?? r['Harga Jual Promo'] ?? r['Repricing Cash'] ?? r.hargaAktif ?? r.Promo ?? r.promoPrice) || normal;
@@ -274,21 +285,25 @@ export function normalizeBankPromoRows(rawRows: unknown): BankPromo[] {
   const out: BankPromo[] = [];
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
-    const nama = pickField(r, ['Nama_Bank', 'Bank', 'Provider', 'Nama Bank / Provider']);
-    if (!nama) return;
-    const rawTenor = r.Tenor_Tersedia ?? r.Tenor ?? r.Tenor_Bulan;
+    const nama = pickField(r, ['Nama_Bank', 'Provider Partner', 'Bank', 'Provider', 'Nama Bank / Provider']);
+    if (!nama || isSpreadsheetHeaderText(nama) || /PARTNER FINANSIAL|KATEGORI PAYMENT/i.test(nama)) return;
+    const rawTenor = r.Tenor_Tersedia ?? r['Tenor Bulan'] ?? r.Tenor ?? r.Tenor_Bulan;
     const tenors = Array.isArray(rawTenor)
       ? rawTenor.map((n: unknown) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
       : (String(rawTenor || '3, 6, 12, 24').match(/\d+/g) || ['3', '6', '12', '24']).map(Number);
 
+    const cashback = parseRupiahNumber(r.Nominal_Diskon ?? r.Cashback ?? r['Diskon Cashback Nominal'] ?? 0);
+
     out.push({
-      Bank_ID: pickField(r, ['Bank_ID', 'Promo_ID', 'ID']) || `BNK-${idx + 1}`,
+      Bank_ID: pickField(r, ['Bank_ID', 'Promo_ID', 'Promo ID', 'ID']) || `BNK-${idx + 1}`,
       Nama_Bank: nama,
       Tenor_Tersedia: tenors.length > 0 ? tenors : [3, 6, 12, 24],
-      Bunga_Pct: Number(r.Bunga_Pct ?? 0) || 0,
-      Min_Transaksi: parseRupiahNumber(r.Min_Transaksi ?? r.Minimum_Transaksi) || 0,
+      Bunga_Pct: parseFloat(String(r.Bunga_Pct ?? r['Suku Bunga Pct'] ?? 0).replace(/[^0-9.]/g, '')) || 0,
+      Min_Transaksi: parseRupiahNumber(r.Min_Transaksi ?? r.Minimum_Transaksi ?? r['Min Transaksi']) || 0,
       Catatan_Promo: pickField(r, ['Catatan_Promo', 'Benefit', 'Promo', 'Syarat_Ketentuan']) || 'Cicilan 0%',
-    });
+      ...(cashback > 0 ? { Nominal_Diskon: cashback, Cashback: cashback } : {}),
+      ...(pickField(r, ['Kode_Voucher', 'Kode Voucher']) ? { Kode_Voucher: pickField(r, ['Kode_Voucher', 'Kode Voucher']) } : {}),
+    } as BankPromo);
   });
   return out;
 }
@@ -298,19 +313,19 @@ export function normalizeBnplRows(rawRows: unknown): BnplProvider[] {
   const out: BnplProvider[] = [];
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
-    const nama = pickField(r, ['Nama_Provider', 'Provider', 'Nama Bank / Provider']);
-    if (!nama) return;
-    const rawTenor = r.Tenor_Tersedia ?? r.Tenor ?? r.Tenor_Bulan;
+    const nama = pickField(r, ['Nama_Provider', 'Provider Partner', 'Provider', 'Nama Bank / Provider']);
+    if (!nama || isSpreadsheetHeaderText(nama) || /PARTNER FINANSIAL|KATEGORI PAYMENT/i.test(nama)) return;
+    const rawTenor = r.Tenor_Tersedia ?? r['Tenor Bulan'] ?? r.Tenor ?? r.Tenor_Bulan;
     const tenors = Array.isArray(rawTenor)
       ? rawTenor.map((n: unknown) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
       : (String(rawTenor || '3, 6, 12').match(/\d+/g) || ['3', '6', '12']).map(Number);
 
     out.push({
-      BNPL_ID: pickField(r, ['BNPL_ID', 'Provider_ID', 'Bnpl_ID', 'ID']) || `BNPL-${idx + 1}`,
+      BNPL_ID: pickField(r, ['BNPL_ID', 'Provider_ID', 'Promo ID', 'Bnpl_ID', 'ID']) || `BNPL-${idx + 1}`,
       Nama_Provider: nama,
       Tenor_Tersedia: tenors.length > 0 ? tenors : [3, 6, 12],
-      Bunga_Bulanan_Pct: Number(r.Bunga_Bulanan_Pct ?? r.Bunga_Persen ?? 1.99) || 0,
-      Biaya_Admin: parseRupiahNumber(r.Biaya_Admin ?? r.Admin_Fee) || 0,
+      Bunga_Bulanan_Pct: parseFloat(String(r.Bunga_Bulanan_Pct ?? r.Bunga_Persen ?? r['Suku Bunga Pct'] ?? 1.99).replace(/[^0-9.]/g, '')) || 0,
+      Biaya_Admin: parseRupiahNumber(r.Biaya_Admin ?? r.Admin_Fee ?? r['Biaya Layanan Admin']) || 0,
       Min_DP_Pct: Number(r.Min_DP_Pct ?? 0) || 0,
     });
   });
@@ -322,16 +337,16 @@ export function normalizeTradeInRows(rawRows: unknown): TradeInDevice[] {
   const out: TradeInDevice[] = [];
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
-    const model = pickField(r, ['Tipe_Device_Lama', 'Model_Varian', 'Model', 'Tipe Device / Model']);
-    if (!model) return;
-    const harga = parseRupiahNumber(r.Harga_Grade_A ?? r.Harga_TradeIn ?? r.Estimasi_Harga ?? r.Harga);
+    const model = pickField(r, ['Tipe_Device_Lama', 'Brand Tipe Lama', 'Model_Varian', 'Model', 'Tipe Device / Model']);
+    if (!model || isSpreadsheetHeaderText(model) || /TIPE SMARTPHONE POPULER/i.test(model)) return;
+    const harga = parseRupiahNumber(r.Harga_Grade_A ?? r['Estimasi Harga Grade A'] ?? r.Harga_TradeIn ?? r.Estimasi_Harga ?? r.Harga);
     if (harga <= 0) return;
 
     out.push({
-      TradeIn_ID: pickField(r, ['TradeIn_ID', 'Device_ID', 'ID']) || `TI-${idx + 1}`,
+      TradeIn_ID: pickField(r, ['TradeIn_ID', 'TradeIn ID', 'Device_ID', 'ID']) || `TI-${idx + 1}`,
       Tipe_Device_Lama: model,
       Harga_Grade_A: harga,
-      Bonus_TopUp: parseRupiahNumber(r.Bonus_TopUp ?? r.TopUp_Bonus) || 0,
+      Bonus_TopUp: parseRupiahNumber(r.Bonus_TopUp ?? r['TopUp Subsidi Store'] ?? r.TopUp_Bonus) || 0,
     });
   });
   return out;
