@@ -163,9 +163,20 @@ export function parseCurrency(raw: unknown): number {
 }
 
 export function normalizeLob(rawCat: string, desc = ""): AppleLobCategory {
+  const descUpper = String(desc || "").toUpperCase();
   const combined = `${rawCat} ${desc}`.toUpperCase();
-  if (combined.includes("IPHONE") || combined.includes("SMARTPHONE")) return "iPhone";
-  if (combined.includes("IPAD")) return "iPad";
+  if (descUpper.includes("IPHONE") || combined.includes("IPHONE") || combined.includes("SMARTPHONE")) {
+    return "iPhone";
+  }
+  if (descUpper.includes("IPAD") || combined.includes("IPAD")) {
+    return "iPad";
+  }
+  if (descUpper.includes("WATCH") || combined.includes("APPLE WATCH") || /\bAW\s*(SE|S\d+|SERIES|ULTRA)/i.test(descUpper)) {
+    return "Apple Watch";
+  }
+  if (descUpper.includes("AIRPODS") || combined.includes("AIRPODS")) {
+    return "AirPods";
+  }
   if (
     combined.includes("MACBOOK") ||
     combined.includes("MBA ") ||
@@ -174,7 +185,7 @@ export function normalizeLob(rawCat: string, desc = ""): AppleLobCategory {
     combined.includes("IMAC") ||
     combined.includes("MAC MINI") ||
     combined.includes("MAC STUDIO") ||
-    combined.includes("MAC ")
+    /\bMAC\b/.test(combined)
   ) {
     return "MacBook";
   }

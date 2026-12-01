@@ -79,6 +79,7 @@ import {
   loadAllAscgSheetData,
   parseCurrency,
 } from "@/utils/csvParser";
+import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
 
 type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 
@@ -105,14 +106,9 @@ function asNumber(val: unknown, fallback = 0): number {
   return fallback;
 }
 
-function detectLob(model: unknown): string {
-  const t = asText(model).toUpperCase();
-  if (/AIRPODS/.test(t)) return "AirPods";
-  if (/IPAD/.test(t)) return "iPad";
-  if (/WATCH/.test(t)) return "Apple Watch";
-  if (/MACBOOK|IMAC|\bMAC\b|\bMBA\b|\bMBP\b/.test(t)) return "MacBook";
-  if (/IPHONE/.test(t)) return "iPhone";
-  return "Lainnya";
+function detectLob(model: unknown, rawCat: unknown = ""): string {
+  const lob = normalizeAppleLob(asText(rawCat), asText(model));
+  return lob === "Other" ? "Lainnya" : lob;
 }
 
 function getInitialQoala(): LiveQoalaTier[] {
@@ -149,7 +145,7 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
       ) || normal;
     if (normal <= 0 && promo <= 0) return;
 
-    const lob = detectLob(`${asText(r.Kategori ?? r["Kategori / LOB"] ?? r.Category)} ${model}`) as any;
+    const lob = detectLob(model, r.Kategori ?? r["Kategori / LOB"] ?? r.Category) as any;
     out.push({
       Device_ID: asText(r.Device_ID, `UP-DEV-${i + 1}`),
       SAP_Article: sku,
@@ -1006,9 +1002,16 @@ export default function DigiChoiceHomePage() {
             customDevices={safeDevices.map((d: any) => ({
               id: asText(d.Device_ID),
               SKU: asText(d.SAP_Article),
-              LOB: detectLob(`${asText(d.Kategori)} ${asText(d.Model_Varian)}`),
+              LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
+              Series: asText(d.Seri_Keluarga),
               Storage: asText(d.Storage),
+              Segment: asText(d.Segmen_Target),
+              Chip: asText(d.Chipset_AI),
+              Display: asText(d.Layar_Refresh_Rate),
+              Camera: asText(d.Kamera_Utama),
+              Battery: asText(d.Baterai_Port),
+              Year: asText(d.Tahun_Rilis),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
             }))}
@@ -1074,7 +1077,7 @@ export default function DigiChoiceHomePage() {
           <MasterPricelistView
             customDevices={safeDevices.map((d: any) => ({
               SKU: asText(d.SAP_Article),
-              LOB: detectLob(`${asText(d.Kategori)} ${asText(d.Model_Varian)}`),
+              LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
               Storage: asText(d.Storage),
               Segmen: asText(d.Segmen_Target),

@@ -1,0 +1,93 @@
+﻿Catatan Revisi Pengembangan Fitur Aplikasi
+Dokumen ini berisi spesifikasi kebutuhan revisi dan logika bisnis baru untuk pembaruan fitur rekomendasi aksesoris, perbaikan antarmuka keranjang konsultasi, serta penyesuaian aturan baseline perangkat pada aplikasi.
+1. Fitur Suggestions & Essential Bundling per LOB
+Judul & Pengelompokan
+Bagian rekomendasi aksesoris dan Value-Added Services (VAS) diubah penamaannya menjadi Essential Bundling (atau Essential Bundles). Seluruh item rekomendasi wajib dikelompokkan berdasarkan kategori produk yang relevan pada masing-masing Line of Business (LOB).
+Ketentuan Opsi Rekomendasi
+* Proteksi Qoala
+   * Tetap menampilkan 1 pilihan utama.
+   * Diutamakan mengunggulkan tenor 24 bulan.
+   * Harga dan skema proteksi wajib menyesuaikan tier harga unit yang dipilih oleh pelanggan.
+* Aksesoris (Casing, Power Adapter, Screen Protector, dll.)
+   * Mengubah alur dari 1 produk tunggal menjadi beberapa pilihan rekomendasi per kategori.
+   * Setiap kategori wajib menampilkan penanda atau label Best Seller pada produk yang diunggulkan.
+* Aturan Khusus AirPods
+   * AirPods dikategorikan secara resmi sebagai aksesoris.
+   * AirPods wajib muncul dalam daftar rekomendasi Essential Bundling pada LOB iPhone, MacBook, iPad, dan Apple Watch.
+Cakupan Rekomendasi per LOB
+Setiap LOB menampilkan beberapa opsi pilihan item disertai penanda Best Seller:
+
+
+* iPhone
+   * Casing
+   * Power Adapter
+   * Screen Protector
+   * Lens protektor
+   * Powerbank
+   * Buds/earpods
+   * Aksesoris pendukung lainnya (Cek lagi di master pricelist accessories, yang cocok bisa dimasukkan)
+   * AirPods
+   * Vas= Proteksi Qoala
+* Apple Watch
+   * Strap
+   * Casing
+   * Aksesoris pendukung lainnya (Cek lagi di master pricelist accessories, yang cocok bisa dimasukkan)
+   * AirPods
+   * Vas= Proteksi Qoala
+* MacBook
+   * Sleeve
+   * Tas
+   * Screen ProtectorApple pencil
+   * Adapter
+   * Converter
+   * Memory eksternal
+   * Powerbank
+   * Buds/earpods
+   * Aksesoris pendukung lainnya (Cek lagi di master pricelist accessories, yang cocok bisa dimasukkan)
+   * AirPods
+   * Vas= Proteksi Qoala
+* iPad
+   * Casing / Cover
+   * Screen Protector
+   * Magic keyboard
+   * Apple pencil
+   * Adapter
+   * Converter
+   * Memory eksternal
+   * Powerbank
+   * Buds/earpods
+   * Aksesoris pendukung lainnya (Cek lagi di master pricelist accessories, yang cocok bisa dimasukkan)
+   * AirPods
+   * Vas= Proteksi Qoala
+2. Perbaikan Menu Keranjang Konsultasi
+Integrasi Otomatis
+Setelah unit perangkat utama dipilih di Keranjang Konsultasi, sistem harus secara otomatis memicu (trigger) dan menampilkan rekomendasi Essential Bundling / Essential Accessories yang sesuai dengan tipe unit tersebut tanpa memerlukan aksi manual dari pengguna.
+Filter Bertingkat (Cascading Dropdown) untuk Pencarian Manual
+Untuk efisiensi navigasi dan menggantikan daftar dropdown manual yang terlalu panjang, diterapkan alur cascading dropdown:
+
+
+1. Tahap 1: User memilih Kategori produk (misalnya: Casing).
+2. Tahap 2: Sistem secara dinamis memfilter dan menampilkan daftar Merek / Brand yang hanya tersedia dalam kategori tersebut.
+3. Tahap 3: User memilih produk akhir berdasarkan hasil filter merek.
+3. Penyesuaian Daftar Perangkat pada Menu 1 (Comparison & Upgrade LOB)
+Memisahkan secara tegas daftar perangkat antara kolom Perangkat Customer Saat Ini (Baseline / Seri Lama) dan kolom Rekomendasi Upgrade untuk memastikan penawaran sesuai dengan ketersediaan stok unit aktif yang dijual.
+
+
+LOB
+	Perangkat Customer Saat Ini (Baseline)
+	Rekomendasi Upgrade (Unit Aktif)
+	iPhone
+	Maksimal iPhone 14 Series (iPhone 14 ke bawah)
+	iPhone 15 Series ke atas(Hapus iPhone 14 ke bawah dari daftar upgrade)
+	iPad
+	Generasi lama di bawah model terbaru
+	* iPad: Gen 11 (A11) ke atas* iPad Pro: Chip M5 ke atas* iPad Air: Generasi terbaru ke atas* iPad mini: Generasi terbaru (rilis tahun lalu)
+	MacBook
+	MacBook chip M3 ke bawah
+	MacBook Air & Pro chip M4 ke atas, serta MacBook Neo
+	Apple Watch
+	Seri di bawah generasi aktif
+	Apple Watch SE 3, Series 11 & 12, Ultra 3 & Ultra 4
+	AirPods
+	Seri di bawah generasi aktif
+	AirPods 4 Series, AirPods 5 Series, AirPods Pro 3, AirPods Max (Gen 2)

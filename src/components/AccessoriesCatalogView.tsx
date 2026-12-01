@@ -253,14 +253,14 @@ export default function AccessoriesCatalogView({
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            Katalog Accessories &amp; Essential Bundles
+            Katalog Accessories &amp; Essential Bundling
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Total{' '}
             <span className="font-bold text-blue-600 dark:text-blue-400">
               {accessories.length.toLocaleString('id-ID')}
             </span>{' '}
-            SKU/Article tersinkronisasi dari Master Database &amp; Price List Accessories
+            SKU/Article (termasuk AirPods sebagai Aksesoris Audio) tersinkronisasi dari Master Database
           </p>
         </div>
 
@@ -288,7 +288,7 @@ export default function AccessoriesCatalogView({
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Essential Bundles ({essentialBundles.length})</span>
+            <span>Essential Bundling ({essentialBundles.length})</span>
           </button>
         </div>
       </div>

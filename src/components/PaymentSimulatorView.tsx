@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
+  Layers,
   Minus,
   PauseCircle,
   Phone,
@@ -16,6 +17,8 @@ import {
   ScanBarcode,
   ShieldCheck,
   ShoppingCart,
+  Sparkles,
+  Star,
   Trash2,
   UserCheck,
   Users,
@@ -31,6 +34,20 @@ import {
   buildEtpBatchSummary,
   validateMemberMapPhone,
 } from "@/lib/batchCart";
+import {
+  getCascadingDeviceLobs,
+  getCascadingDeviceTypes,
+  getCascadingDeviceVariants,
+  normalizeAppleLob,
+  normalizeDevicesForCascade,
+} from "@/lib/deviceCatalogRules";
+import {
+  buildEssentialBundlingPlan,
+  getCascadingBrands,
+  getCascadingCategories,
+  getCascadingProducts,
+  normalizeAccessoriesForCascade,
+} from "@/lib/essentialBundling";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -100,6 +117,13 @@ export default function PaymentSimulatorView({
 
   const [quickAddType, setQuickAddType] = useState<"DEVICE" | "ACC" | "QOALA">("DEVICE");
   const [quickAddId, setQuickAddId] = useState("");
+  const [quickQoalaDuration, setQuickQoalaDuration] = useState<12 | 24>(24);
+  const [cascadeDevLob, setCascadeDevLob] = useState("");
+  const [cascadeDevType, setCascadeDevType] = useState("");
+  const [cascadeCategory, setCascadeCategory] = useState("");
+  const [cascadeBrand, setCascadeBrand] = useState("");
+  const [autoBundleGroupKey, setAutoBundleGroupKey] = useState("ALL");
+  const [selectedAutoDeviceId, setSelectedAutoDeviceId] = useState("");
   const [manualName, setManualName] = useState("");
   const [manualSku, setManualSku] = useState("");
   const [manualPrice, setManualPrice] = useState(0);
@@ -130,7 +154,95 @@ export default function PaymentSimulatorView({
     [cart]
   );
 
-  const hasDevice = cart.some((i) => i.category === "Device");
+  const deviceItemsInCart = useMemo(
+    () => cart.filter((i) => i.category === "Device"),
+    [cart]
+  );
+  const primaryDeviceItem = useMemo(() => {
+    if (deviceItemsInCart.length === 0) return null;
+    if (selectedAutoDeviceId) {
+      const found = deviceItemsInCart.find((d) => d.id === selectedAutoDeviceId);
+      if (found) return found;
+    }
+    return deviceItemsInCart[0];
+  }, [deviceItemsInCart, selectedAutoDeviceId]);
+
+  const autoBundlingPlan = useMemo(() => {
+    if (!primaryDeviceItem) return null;
+    const matchedMaster = devices.find(
+      (d: any) =>
+        String(d.SAP_Article || "").toUpperCase() ===
+          String(primaryDeviceItem.sku || "").toUpperCase() ||
+        String(d.Device_ID || "") === String(primaryDeviceItem.id || "")
+    );
+    const detectedLob =
+      matchedMaster?.LOB_Kategori ||
+      normalizeAppleLob("", primaryDeviceItem.name);
+    const resolvedPrice =
+      Number(primaryDeviceItem.price || matchedMaster?.Harga_SRP_Promo || 0) || 0;
+
+    return buildEssentialBundlingPlan({
+      lob: detectedLob === "Other" ? "iPhone" : detectedLob,
+      deviceName: primaryDeviceItem.name,
+      devicePrice: resolvedPrice,
+      segment: matchedMaster?.Segmen_Target || primaryDeviceItem.segmen,
+      accessories,
+      qoalaTiers,
+    });
+  }, [primaryDeviceItem, devices, accessories, qoalaTiers]);
+
+  const visibleAutoGroups = useMemo(() => {
+    if (!autoBundlingPlan) return [];
+    if (autoBundleGroupKey === "ALL") return autoBundlingPlan.groups;
+    return autoBundlingPlan.groups.filter((g) => g.key === autoBundleGroupKey);
+  }, [autoBundlingPlan, autoBundleGroupKey]);
+
+  const cartSkuSet = useMemo(
+    () => new Set(cart.map((c) => String(c.sku || "").toUpperCase())),
+    [cart]
+  );
+
+  const cascadeDevPool = useMemo(
+    () => normalizeDevicesForCascade(devices),
+    [devices]
+  );
+  const cascadeDevLobs = useMemo(
+    () => getCascadingDeviceLobs(cascadeDevPool),
+    [cascadeDevPool]
+  );
+  const cascadeDevTypes = useMemo(
+    () => (cascadeDevLob ? getCascadingDeviceTypes(cascadeDevPool, cascadeDevLob) : []),
+    [cascadeDevPool, cascadeDevLob]
+  );
+  const cascadeDevVariants = useMemo(
+    () =>
+      cascadeDevLob && cascadeDevType
+        ? getCascadingDeviceVariants(cascadeDevPool, cascadeDevLob, cascadeDevType)
+        : [],
+    [cascadeDevPool, cascadeDevLob, cascadeDevType]
+  );
+
+  const cascadePool = useMemo(
+    () => normalizeAccessoriesForCascade(accessories),
+    [accessories]
+  );
+  const cascadeCategories = useMemo(
+    () => getCascadingCategories(cascadePool),
+    [cascadePool]
+  );
+  const cascadeBrands = useMemo(
+    () => (cascadeCategory ? getCascadingBrands(cascadePool, cascadeCategory) : []),
+    [cascadePool, cascadeCategory]
+  );
+  const cascadeProducts = useMemo(
+    () =>
+      cascadeCategory
+        ? getCascadingProducts(cascadePool, cascadeCategory, cascadeBrand)
+        : [],
+    [cascadePool, cascadeCategory, cascadeBrand]
+  );
+
+  const hasDevice = deviceItemsInCart.length > 0;
   const hasAcc = cart.some((i) => i.category === "Accessory");
   const hasQoala = cart.some((i) => i.category === "Qoala");
 
@@ -232,20 +344,74 @@ export default function PaymentSimulatorView({
 
   const handleQuickAdd = () => {
     if (quickAddType === "DEVICE") {
-      const target =
-        devices.find((d: any) => String(d.Device_ID) === quickAddId) || devices[0];
-      if (target) onAddDeviceToCart(target);
+      if (!cascadeDevLob || !cascadeDevType || cascadeDevVariants.length === 0) return;
+      const picked =
+        cascadeDevVariants.find(
+          (d) => d.sku === quickAddId || d.id === quickAddId
+        ) || cascadeDevVariants[0];
+      if (picked) {
+        onAddDeviceToCart(
+          picked.raw || {
+            Device_ID: picked.id,
+            SAP_Article: picked.sku,
+            Kategori: picked.lob,
+            Model_Varian: picked.deviceType,
+            Storage: picked.variantLabel,
+            Harga_SRP_Promo: picked.price,
+            MSRP_Normal: picked.normalPrice,
+          }
+        );
+      }
     } else if (quickAddType === "ACC") {
-      const target =
-        accessories.find((a: any) => String(a.Acc_ID) === quickAddId) ||
-        accessories[0];
-      if (target) onAddAccToCart(target);
+      if (!cascadeCategory || cascadeProducts.length === 0) return;
+      const picked =
+        cascadeProducts.find(
+          (p) => p.sku === quickAddId || p.id === quickAddId
+        ) || cascadeProducts[0];
+      if (picked) {
+        onAddAccToCart(
+          picked.raw || {
+            Acc_ID: picked.id,
+            SAP_Article: picked.sku,
+            Merek: picked.brand,
+            Nama_Produk: picked.name,
+            Harga_Promo: picked.price,
+            Harga_Normal: picked.normalPrice,
+            Label_Best_Seller: picked.isBestSeller ? "BEST SELLER" : "",
+          }
+        );
+      }
     } else {
       const target =
         qoalaTiers.find((q: any) => String(q.Tier_ID) === quickAddId) ||
         qoalaTiers[0];
-      if (target) onAddQoalaToCart(target, 12);
+      if (target) onAddQoalaToCart(target, quickQoalaDuration);
     }
+  };
+
+  const handleAddRecommendedQoala24 = () => {
+    if (!autoBundlingPlan) return;
+    const q = autoBundlingPlan.qoala24;
+    const matchedTier = qoalaTiers.find(
+      (t: any) =>
+        String(t.Kode_Tier || "").toUpperCase() === q.tierCode.toUpperCase() ||
+        String(t.SKU_24_Bln || "").toUpperCase() === q.sku.toUpperCase()
+    );
+    if (matchedTier) {
+      onAddQoalaToCart(matchedTier, 24);
+      return;
+    }
+    onAddQoalaToCart(
+      {
+        Tier_ID: q.tierCode,
+        Kode_Tier: q.tierCode,
+        SKU_24_Bln: q.sku,
+        Premi_24_Bln: q.price,
+        SKU_12_Bln: `${q.tierCode}-12M`,
+        Premi_12_Bln: Math.round(q.price * 0.65),
+      },
+      24
+    );
   };
 
   const handleCopySku = (sku: string) => {
@@ -682,61 +848,531 @@ export default function PaymentSimulatorView({
             )}
           </div>
 
-          {/* Tambah Cepat */}
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-            <div className="flex gap-1.5">
-              {(["DEVICE", "ACC", "QOALA"] as const).map((t) => (
+          {/* Integrasi Otomatis Essential Bundling berdasarkan Unit di Batch Aktif */}
+          {autoBundlingPlan && (
+            <section
+              aria-label="Essential Bundling Otomatis"
+              className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-br from-indigo-50/80 via-white to-blue-50/50 dark:from-indigo-950/30 dark:via-slate-900 dark:to-slate-900 p-3.5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-indigo-600/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                      <span>Essential Bundling Otomatis</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600/10 text-blue-600 dark:text-blue-400">
+                        {autoBundlingPlan.lob}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      Disesuaikan otomatis untuk {autoBundlingPlan.deviceName}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {deviceItemsInCart.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {deviceItemsInCart.map((dev) => (
+                    <button
+                      key={dev.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedAutoDeviceId(dev.id);
+                        setAutoBundleGroupKey("ALL");
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                        primaryDeviceItem?.id === dev.id
+                          ? "bg-blue-600 text-white border-blue-600"
+                          : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      {dev.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 1 Pilihan Utama Proteksi Qoala Prioritas 24 Bulan */}
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                      VAS Qoala 24 Bulan
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      {autoBundlingPlan.qoala24.sku}
+                    </span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
+                    {autoBundlingPlan.qoala24.name}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Tier harga {autoBundlingPlan.qoala24.rangeLabel} •{" "}
+                    <strong className="text-emerald-600 dark:text-emerald-400">
+                      {formatIDR(autoBundlingPlan.qoala24.price)}
+                    </strong>
+                  </div>
+                </div>
+
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => {
-                    setQuickAddType(t);
-                    setQuickAddId("");
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                    quickAddType === t
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-500"
+                  onClick={handleAddRecommendedQoala24}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 transition ${
+                    cartSkuSet.has(autoBundlingPlan.qoala24.sku.toUpperCase())
+                      ? "bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
+                      : "bg-emerald-600 hover:bg-emerald-500 text-white"
                   }`}
                 >
-                  {t === "DEVICE" ? "Unit" : t === "ACC" ? "Aksesoris" : "Qoala 12B"}
+                  {cartSkuSet.has(autoBundlingPlan.qoala24.sku.toUpperCase())
+                    ? "+ Tambah Lagi"
+                    : "+ Qoala 24B"}
                 </button>
-              ))}
+              </div>
+
+              {/* Filter Kategori Essential Bundling */}
+              <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setAutoBundleGroupKey("ALL")}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
+                    autoBundleGroupKey === "ALL"
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  Semua ({autoBundlingPlan.groups.length})
+                </button>
+                {autoBundlingPlan.groups.map((grp) => (
+                  <button
+                    key={grp.key}
+                    type="button"
+                    onClick={() => setAutoBundleGroupKey(grp.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
+                      autoBundleGroupKey === grp.key
+                        ? "bg-indigo-600 text-white border-indigo-600"
+                        : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    {grp.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Multi-opsi Aksesoris per Kategori */}
+              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                {visibleAutoGroups.map((grp) => (
+                  <div
+                    key={grp.key}
+                    className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+                        <Layers className="w-3 h-3 text-indigo-500" />
+                        {grp.label}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {grp.options.length} opsi
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {grp.options.map((opt) => {
+                        const inCart = cartSkuSet.has(opt.sku.toUpperCase());
+                        return (
+                          <div
+                            key={opt.sku}
+                            className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  {opt.brand}
+                                </span>
+                                {opt.isBestSeller && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-extrabold uppercase">
+                                    <Star className="w-2.5 h-2.5 fill-current" />
+                                    BEST SELLER
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                {opt.name}
+                              </div>
+                              <div className="text-[10px] font-extrabold text-blue-600 dark:text-blue-400">
+                                {formatIDR(opt.price)}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAddAccToCart({
+                                  SAP_Article: opt.sku,
+                                  Merek: opt.brand,
+                                  Nama_Produk: opt.name,
+                                  Harga_Promo: opt.price,
+                                  Harga_Normal: opt.normalPrice,
+                                  Label_Best_Seller: opt.isBestSeller
+                                    ? "BEST SELLER"
+                                    : "",
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 transition ${
+                                inCart
+                                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/30"
+                                  : "bg-blue-600 hover:bg-blue-500 text-white"
+                              }`}
+                            >
+                              {inCart ? "✓ +1" : "+ Tambah"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Tambah Cepat + Filter Bertingkat Unit Device & Aksesoris */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">
+                Tambah Cepat Item
+              </span>
+              <div className="flex gap-1.5">
+                {(["DEVICE", "ACC", "QOALA"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setQuickAddType(t);
+                      setQuickAddId("");
+                      if (t === "DEVICE") {
+                        setCascadeDevLob("");
+                        setCascadeDevType("");
+                      } else if (t === "ACC") {
+                        setCascadeCategory("");
+                        setCascadeBrand("");
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      quickAddType === t
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300"
+                    }`}
+                  >
+                    {t === "DEVICE"
+                      ? "Unit"
+                      : t === "ACC"
+                      ? "Aksesoris"
+                      : "Proteksi Qoala"}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex gap-2">
-              <select
-                value={quickAddId}
-                onChange={(e) => setQuickAddId(e.target.value)}
-                aria-label="Pilih item tambah cepat"
-                className="flex-1 min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
-              >
-                {quickAddType === "DEVICE" &&
-                  devices.map((d: any) => (
-                    <option key={d.Device_ID} value={d.Device_ID}>
-                      {d.Model_Varian} ({d.Storage})
+
+            {quickAddType === "DEVICE" ? (
+              <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
+                <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase">
+                  Filter Bertingkat Unit Device (Kategori LOB → Tipe Device → Warna &amp; Penyimpanan)
+                </div>
+
+                {/* Tahap 1: Kategori LOB */}
+                <div>
+                  <label
+                    htmlFor="cascade-dev-lob"
+                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    1. Pilih Kategori LOB
+                  </label>
+                  <select
+                    id="cascade-dev-lob"
+                    aria-label="Filter Tahap 1 Kategori LOB Unit"
+                    value={cascadeDevLob}
+                    onChange={(e) => {
+                      const nextLob = e.target.value;
+                      setCascadeDevLob(nextLob);
+                      setCascadeDevType("");
+                      setQuickAddId("");
+                    }}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="">
+                      -- Pilih Kategori LOB ({cascadeDevLobs.length} kategori) --
                     </option>
-                  ))}
-                {quickAddType === "ACC" &&
-                  accessories.map((a: any) => (
-                    <option key={a.Acc_ID} value={a.Acc_ID}>
-                      {a.Merek} - {a.Nama_Produk}
+                    {cascadeDevLobs.map((lob) => (
+                      <option key={lob} value={lob}>
+                        {lob}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Tahap 2: Tipe Device */}
+                <div>
+                  <label
+                    htmlFor="cascade-dev-type"
+                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    2. Pilih Tipe Device{" "}
+                    {cascadeDevLob
+                      ? `(${cascadeDevTypes.length} tipe tersedia)`
+                      : ""}
+                  </label>
+                  <select
+                    id="cascade-dev-type"
+                    aria-label="Filter Tahap 2 Tipe Device Unit"
+                    disabled={!cascadeDevLob}
+                    value={cascadeDevType}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setCascadeDevType(nextType);
+                      const variants = getCascadingDeviceVariants(
+                        cascadeDevPool,
+                        cascadeDevLob,
+                        nextType
+                      );
+                      setQuickAddId(variants[0]?.sku || "");
+                    }}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                  >
+                    {!cascadeDevLob ? (
+                      <option value="">-- Pilih Kategori LOB terlebih dahulu --</option>
+                    ) : (
+                      <>
+                        <option value="">
+                          -- Pilih Tipe Device ({cascadeDevTypes.length} tipe) --
+                        </option>
+                        {cascadeDevTypes.map((dtype) => (
+                          <option key={dtype} value={dtype}>
+                            {dtype}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                {/* Tahap 3: Warna & Penyimpanan */}
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1 min-w-0">
+                    <label
+                      htmlFor="cascade-dev-variant"
+                      className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                    >
+                      3. Pilih Warna &amp; Penyimpanan{" "}
+                      {cascadeDevType
+                        ? `(${cascadeDevVariants.length} varian)`
+                        : ""}
+                    </label>
+                    <select
+                      id="cascade-dev-variant"
+                      aria-label="Filter Tahap 3 Warna dan Penyimpanan Unit"
+                      disabled={!cascadeDevLob || !cascadeDevType || cascadeDevVariants.length === 0}
+                      value={quickAddId || cascadeDevVariants[0]?.sku || ""}
+                      onChange={(e) => setQuickAddId(e.target.value)}
+                      className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
+                    >
+                      {!cascadeDevLob ? (
+                        <option value="">-- Pilih Kategori LOB terlebih dahulu --</option>
+                      ) : !cascadeDevType ? (
+                        <option value="">-- Pilih Tipe Device terlebih dahulu --</option>
+                      ) : cascadeDevVariants.length === 0 ? (
+                        <option value="">Tidak ada varian cocok</option>
+                      ) : (
+                        cascadeDevVariants.map((v) => (
+                          <option key={v.sku} value={v.sku}>
+                            {v.variantLabel} — {formatIDR(v.price)}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!cascadeDevLob || !cascadeDevType || cascadeDevVariants.length === 0}
+                    onClick={handleQuickAdd}
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold shrink-0"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+              </div>
+            ) : quickAddType === "ACC" ? (
+              <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
+                <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase">
+                  Filter Bertingkat Aksesoris (Kategori → Merek → Produk)
+                </div>
+
+                {/* Tahap 1: Kategori */}
+                <div>
+                  <label
+                    htmlFor="cascade-acc-category"
+                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    1. Pilih Kategori Produk
+                  </label>
+                  <select
+                    id="cascade-acc-category"
+                    aria-label="Filter Tahap 1 Kategori Aksesoris"
+                    value={cascadeCategory}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setCascadeCategory(nextCat);
+                      setCascadeBrand("");
+                      setQuickAddId("");
+                    }}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="">
+                      -- Pilih Kategori ({cascadeCategories.length} kategori) --
                     </option>
+                    {cascadeCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Tahap 2: Merek (dinamis hanya merek di dalam kategori terpilih) */}
+                <div>
+                  <label
+                    htmlFor="cascade-acc-brand"
+                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    2. Pilih Merek / Brand{" "}
+                    {cascadeCategory
+                      ? `(${cascadeBrands.length} merek tersedia)`
+                      : ""}
+                  </label>
+                  <select
+                    id="cascade-acc-brand"
+                    aria-label="Filter Tahap 2 Merek Aksesoris"
+                    disabled={!cascadeCategory}
+                    value={cascadeBrand}
+                    onChange={(e) => {
+                      const nextBrand = e.target.value;
+                      setCascadeBrand(nextBrand);
+                      const prods = getCascadingProducts(
+                        cascadePool,
+                        cascadeCategory,
+                        nextBrand
+                      );
+                      setQuickAddId(prods[0]?.sku || "");
+                    }}
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                  >
+                    {!cascadeCategory ? (
+                      <option value="">-- Pilih Kategori terlebih dahulu --</option>
+                    ) : (
+                      <>
+                        <option value="">
+                          Semua Merek di {cascadeCategory} ({cascadeBrands.length} merek)
+                        </option>
+                        {cascadeBrands.map((brand) => (
+                          <option key={brand} value={brand}>
+                            {brand}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                {/* Tahap 3: Produk Akhir */}
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1 min-w-0">
+                    <label
+                      htmlFor="cascade-acc-product"
+                      className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                    >
+                      3. Pilih Produk Akhir{" "}
+                      {cascadeCategory ? `(${cascadeProducts.length} produk)` : ""}
+                    </label>
+                    <select
+                      id="cascade-acc-product"
+                      aria-label="Filter Tahap 3 Produk Aksesoris"
+                      disabled={!cascadeCategory || cascadeProducts.length === 0}
+                      value={quickAddId || cascadeProducts[0]?.sku || ""}
+                      onChange={(e) => setQuickAddId(e.target.value)}
+                      className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
+                    >
+                      {!cascadeCategory ? (
+                        <option value="">-- Pilih Kategori terlebih dahulu --</option>
+                      ) : cascadeProducts.length === 0 ? (
+                        <option value="">Tidak ada produk cocok</option>
+                      ) : (
+                        cascadeProducts.map((p) => (
+                          <option key={p.sku} value={p.sku}>
+                            {p.isBestSeller ? "★ BEST SELLER | " : ""}
+                            {p.brand} - {p.name} ({formatIDR(p.price)})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!cascadeCategory || cascadeProducts.length === 0}
+                    onClick={handleQuickAdd}
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold shrink-0"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-semibold">Durasi:</span>
+                  {([24, 12] as const).map((dur) => (
+                    <button
+                      key={dur}
+                      type="button"
+                      onClick={() => setQuickQoalaDuration(dur)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        quickQoalaDuration === dur
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      {dur} Bulan {dur === 24 ? "(Prioritas)" : ""}
+                    </button>
                   ))}
-                {quickAddType === "QOALA" &&
-                  qoalaTiers.map((q: any) => (
-                    <option key={q.Tier_ID} value={q.Tier_ID}>
-                      Qoala {q.Kode_Tier} ({formatIDR(q.Premi_12_Bln)})
-                    </option>
-                  ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleQuickAdd}
-                className="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
-              >
-                + Tambah
-              </button>
-            </div>
+                </div>
+                <div className="flex gap-2">
+                  <select
+                    value={quickAddId}
+                    onChange={(e) => setQuickAddId(e.target.value)}
+                    aria-label="Pilih item tambah cepat"
+                    className="flex-1 min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+                  >
+                    {qoalaTiers.map((q: any) => (
+                      <option key={q.Tier_ID} value={q.Tier_ID}>
+                        Qoala {q.Kode_Tier} (
+                        {formatIDR(
+                          quickQoalaDuration === 24 ? q.Premi_24_Bln : q.Premi_12_Bln
+                        )}
+                        )
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleQuickAdd}
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Manual Item */}
