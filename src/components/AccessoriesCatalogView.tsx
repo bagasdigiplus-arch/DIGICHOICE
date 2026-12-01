@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   X,
@@ -104,6 +105,7 @@ export default function AccessoriesCatalogView({
   const [selectedTierHarga, setSelectedTierHarga] = useState<string>('ALL');
   const [onlyBestSeller, setOnlyBestSeller] = useState<boolean>(false);
   const [visibleCount, setVisibleCount] = useState<number>(ITEMS_PER_PAGE);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
   // Essential Bundles Filter State
   const [selectedBundleCategory, setSelectedBundleCategory] = useState<string>('ALL');
@@ -171,12 +173,15 @@ export default function AccessoriesCatalogView({
     onlyBestSeller,
   ]);
 
+  const activeDropdownFilterCount =
+    (selectedBrand !== 'ALL' ? 1 : 0) +
+    (selectedCategory !== 'ALL' ? 1 : 0) +
+    (selectedCompatibility !== 'ALL' ? 1 : 0) +
+    (selectedTierHarga !== 'ALL' ? 1 : 0);
+
   const hasActiveFilter =
     searchQuery.trim() !== '' ||
-    selectedBrand !== 'ALL' ||
-    selectedCategory !== 'ALL' ||
-    selectedCompatibility !== 'ALL' ||
-    selectedTierHarga !== 'ALL' ||
+    activeDropdownFilterCount > 0 ||
     onlyBestSeller;
 
   const resetFilters = () => {
@@ -240,185 +245,207 @@ export default function AccessoriesCatalogView({
   }, [qoalaTiers, devicePriceHelper]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
       {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{toastMsg}</span>
+        <div className="fixed bottom-16 sm:bottom-5 right-3 sm:right-5 z-50 flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-lg max-w-[90vw]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span className="truncate">{toastMsg}</span>
         </div>
       )}
 
       {/* Header & Sub-tab Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <h2 className="text-sm sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             Katalog Accessories &amp; Essential Bundling
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Total{' '}
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             <span className="font-bold text-blue-600 dark:text-blue-400">
               {accessories.length.toLocaleString('id-ID')}
             </span>{' '}
-            SKU/Article (termasuk AirPods sebagai Aksesoris Audio) tersinkronisasi dari Master Database
+            SKU tersinkron <span className="hidden sm:inline">(termasuk AirPods Audio) dari Master Database</span>
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 sm:flex gap-1.5 sm:gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setActiveTab('all')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
               activeTab === 'all'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            <Package className="w-4 h-4" />
-            <span>Semua Article Accessories ({accessories.length.toLocaleString('id-ID')})</span>
+            <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">
+              <span className="sm:hidden">Article ({accessories.length.toLocaleString('id-ID')})</span>
+              <span className="hidden sm:inline">Semua Article Accessories ({accessories.length.toLocaleString('id-ID')})</span>
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('bundles')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
               activeTab === 'bundles'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            <Layers className="w-4 h-4" />
-            <span>Essential Bundling ({essentialBundles.length})</span>
+            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">Bundling ({essentialBundles.length})</span>
           </button>
         </div>
       </div>
 
       {activeTab === 'all' ? (
         <>
-          {/* Filter Bar Lengkap (Search, Brand, Kategori, Kompatibilitas Device, Tier Harga, Best Seller) */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              {/* Pencarian SKU / Nama */}
-              <div className="relative lg:col-span-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setVisibleCount(ITEMS_PER_PAGE);
-                  }}
-                  placeholder="Cari SKU, nama, tipe iPhone..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-9 pr-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+          {/* Filter Bar Lengkap (Search + Collapsible Mobile Dropdowns + Best Seller) */}
+          <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 sm:space-y-3 shadow-sm">
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-2 sm:gap-3">
+              {/* Pencarian SKU / Nama + Mobile Filter Button */}
+              <div className="flex gap-2 lg:col-span-1">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setVisibleCount(ITEMS_PER_PAGE);
+                    }}
+                    placeholder="Cari SKU, nama, iPhone..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-9 pr-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
+                  aria-expanded={mobileFiltersOpen}
+                  className={`md:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 transition ${
+                    mobileFiltersOpen || activeDropdownFilterCount > 0
+                      ? 'bg-blue-600/10 border-blue-500 text-blue-600 dark:text-blue-400'
+                      : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Filter{activeDropdownFilterCount > 0 ? ` (${activeDropdownFilterCount})` : ''}</span>
+                </button>
               </div>
 
-              {/* Filter Brand */}
-              <select
-                value={selectedBrand}
-                onChange={(e) => {
-                  setSelectedBrand(e.target.value);
-                  setVisibleCount(ITEMS_PER_PAGE);
-                }}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm"
+              <div
+                className={`${
+                  mobileFiltersOpen ? 'grid' : 'hidden md:grid'
+                } grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3 lg:col-span-4`}
               >
-                {brands.map((b) => (
-                  <option key={b} value={b}>
-                    {b === 'ALL' ? 'Semua Brand / Merek' : b}
-                  </option>
-                ))}
-              </select>
+                {/* Filter Brand */}
+                <select
+                  aria-label="Filter Brand Accessories"
+                  value={selectedBrand}
+                  onChange={(e) => {
+                    setSelectedBrand(e.target.value);
+                    setVisibleCount(ITEMS_PER_PAGE);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
+                >
+                  {brands.map((b) => (
+                    <option key={b} value={b}>
+                      {b === 'ALL' ? 'Semua Brand' : b}
+                    </option>
+                  ))}
+                </select>
 
-              {/* Filter Kategori */}
-              <select
-                value={selectedCategory}
-                onChange={(e) => {
-                  setSelectedCategory(e.target.value);
-                  setVisibleCount(ITEMS_PER_PAGE);
-                }}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm"
-              >
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c === 'ALL' ? 'Semua Kategori' : c}
-                  </option>
-                ))}
-              </select>
+                {/* Filter Kategori */}
+                <select
+                  aria-label="Filter Kategori Accessories"
+                  value={selectedCategory}
+                  onChange={(e) => {
+                    setSelectedCategory(e.target.value);
+                    setVisibleCount(ITEMS_PER_PAGE);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
+                >
+                  {categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c === 'ALL' ? 'Semua Kategori' : c}
+                    </option>
+                  ))}
+                </select>
 
-              {/* Filter Kompatibilitas Device */}
-              <select
-                value={selectedCompatibility}
-                onChange={(e) => {
-                  setSelectedCompatibility(e.target.value);
-                  setVisibleCount(ITEMS_PER_PAGE);
-                }}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm"
-              >
-                {compatibilities.map((comp) => (
-                  <option key={comp} value={comp}>
-                    {comp === 'ALL' ? 'Semua Kompatibilitas Device' : comp}
-                  </option>
-                ))}
-              </select>
+                {/* Filter Kompatibilitas Device */}
+                <select
+                  aria-label="Filter Kompatibilitas Device"
+                  value={selectedCompatibility}
+                  onChange={(e) => {
+                    setSelectedCompatibility(e.target.value);
+                    setVisibleCount(ITEMS_PER_PAGE);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
+                >
+                  {compatibilities.map((comp) => (
+                    <option key={comp} value={comp}>
+                      {comp === 'ALL' ? 'Semua Kompatibilitas' : comp}
+                    </option>
+                  ))}
+                </select>
 
-              {/* Filter Tier Harga */}
-              <select
-                value={selectedTierHarga}
-                onChange={(e) => {
-                  setSelectedTierHarga(e.target.value);
-                  setVisibleCount(ITEMS_PER_PAGE);
-                }}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm"
-              >
-                {priceTiers.map((tier) => (
-                  <option key={tier} value={tier}>
-                    {tier === 'ALL' ? 'Semua Tier Harga' : tier}
-                  </option>
-                ))}
-              </select>
+                {/* Filter Tier Harga */}
+                <select
+                  aria-label="Filter Tier Harga"
+                  value={selectedTierHarga}
+                  onChange={(e) => {
+                    setSelectedTierHarga(e.target.value);
+                    setVisibleCount(ITEMS_PER_PAGE);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
+                >
+                  {priceTiers.map((tier) => (
+                    <option key={tier} value={tier}>
+                      {tier === 'ALL' ? 'Semua Tier Harga' : tier}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Sub-bar: Quick Best Seller Toggle & Result Counter */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 pt-1.5 sm:pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setOnlyBestSeller((v) => !v);
                     setVisibleCount(ITEMS_PER_PAGE);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold border transition ${
                     onlyBestSeller
                       ? 'bg-amber-500 text-slate-950 border-amber-500'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  <Star className="w-3.5 h-3.5" />
-                  <span>Filter Best Seller</span>
+                  <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>Best Seller</span>
                 </button>
 
                 {hasActiveFilter && (
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] sm:text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Filter</span>
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
                   </button>
                 )}
               </div>
 
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Menampilkan{' '}
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 <span className="font-bold text-slate-900 dark:text-white">
                   {Math.min(visibleCount, filteredAccessories.length).toLocaleString('id-ID')}
                 </span>{' '}
-                dari{' '}
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {filteredAccessories.length.toLocaleString('id-ID')}
-                </span>{' '}
-                article cocok
+                / {filteredAccessories.length.toLocaleString('id-ID')} SKU
               </p>
             </div>
           </div>
@@ -521,7 +548,7 @@ export default function AccessoriesCatalogView({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
               {filteredAccessories.slice(0, visibleCount).map((acc, idx) => {
                 const isBest = isItemBestSeller(acc);
                 const isCompared = compareSkus.includes(acc.sku);
@@ -529,12 +556,12 @@ export default function AccessoriesCatalogView({
                 return (
                   <div
                     key={`${acc.sku}-${idx}`}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between shadow-sm hover:border-blue-400 transition"
+                    className="rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-4 flex flex-col justify-between shadow-sm hover:border-blue-400 transition"
                   >
-                    <div className="space-y-2">
+                    <div className="space-y-1.5 sm:space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          <span className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                             {acc.brand}
                           </span>
                           {isBest && (
@@ -544,36 +571,36 @@ export default function AccessoriesCatalogView({
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] font-mono text-slate-400">{acc.sku}</span>
+                        <span className="text-[10px] sm:text-[11px] font-mono text-slate-400">{acc.sku}</span>
                       </div>
 
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
                         {acc.namaProduk}
                       </h3>
 
-                      <div className="flex flex-wrap gap-1.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                      <div className="flex flex-wrap gap-1 text-[10px] sm:text-[11px]">
+                        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
                           {acc.kategori}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
                           {acc.kompatibilitas}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                    <div className="mt-2.5 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 sm:space-y-3">
                       <div className="flex items-end justify-between">
                         <div>
-                          <p className="text-base font-extrabold text-slate-900 dark:text-white">
+                          <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
                             {formatRupiah(acc.hargaAktif)}
                           </p>
                           {acc.nominalDiskon > 0 && (
-                            <p className="text-xs text-slate-400 line-through">
+                            <p className="text-[11px] sm:text-xs text-slate-400 line-through">
                               {formatRupiah(acc.hargaNormal)}
                             </p>
                           )}
                         </div>
-                        <span className="text-[11px] font-medium text-slate-500 text-right">
+                        <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 text-right">
                           {acc.tierHarga}
                         </span>
                       </div>
@@ -582,7 +609,7 @@ export default function AccessoriesCatalogView({
                         <button
                           type="button"
                           onClick={() => toggleCompare(acc.sku)}
-                          className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold border transition ${
+                          className={`flex-1 py-1.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-xs font-semibold border transition ${
                             isCompared
                               ? 'bg-blue-600/15 border-blue-500 text-blue-600 dark:text-blue-400'
                               : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500'
@@ -598,7 +625,7 @@ export default function AccessoriesCatalogView({
                               onAddAccToCart(acc);
                               triggerToast(`${acc.namaProduk} ditambahkan ke Cart`);
                             }}
-                            className="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center justify-center gap-1 transition"
+                            className="flex-1 py-1.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center justify-center gap-1 transition"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Keranjang</span>
@@ -730,45 +757,45 @@ export default function AccessoriesCatalogView({
 
       {/* Opsional: Matriks Tarif Qoala (hanya muncul jika parent mengirim qoalaTiers) */}
       {qoalaTiers.length > 0 && (
-        <section className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm space-y-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                <ShieldCheck className="w-6 h-6" />
+        <section className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-6 shadow-sm space-y-3.5 sm:space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-slate-800 pb-3 sm:pb-4">
+            <div className="flex items-start gap-2.5 sm:gap-3">
+              <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-white">
                   Tarif Resmi Proteksi Qoala (Prioritas 24 Bulan)
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Perlindungan layar pecah, cairan, dan kerusakan tidak terduga.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between sm:justify-start gap-2 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700">
               <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
-                Cek Tier Harga Unit:
+                Cek Tier Unit:
               </span>
               <input
                 type="number"
                 step={500000}
                 value={devicePriceHelper}
                 onChange={(e) => setDevicePriceHelper(Number(e.target.value))}
-                className="w-36 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-32 sm:w-36 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+            <table className="w-full text-xs sm:text-sm text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] sm:text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Kode Tier</th>
-                  <th className="px-4 py-3">Rentang Harga Perangkat</th>
-                  <th className="px-4 py-3 text-right">Premi 24 Bulan (Prioritas)</th>
-                  <th className="px-4 py-3 text-right">Premi 12 Bulan</th>
-                  {onAddQoalaToCart && <th className="px-4 py-3 text-center">Tambah</th>}
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3">Tier</th>
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3">Rentang Harga</th>
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">24 Bln</th>
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">12 Bln</th>
+                  {onAddQoalaToCart && <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-center">Tambah</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">

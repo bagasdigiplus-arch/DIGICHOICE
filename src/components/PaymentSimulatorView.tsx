@@ -6,6 +6,8 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   CreditCard,
   Layers,
@@ -111,6 +113,7 @@ export default function PaymentSimulatorView({
   onOpenBarcodeModal,
 }: PaymentSimulatorViewProps) {
   const [statusFilter, setStatusFilter] = useState<"ALL" | BatchStatus>("ALL");
+  const [mobileBatchPanelOpen, setMobileBatchPanelOpen] = useState(false);
   const [localConfig, setLocalConfig] = useState<BatchPaymentConfig>(
     DEFAULT_BATCH_PAYMENT_CONFIG
   );
@@ -448,32 +451,61 @@ export default function PaymentSimulatorView({
   const phoneValidation = validateMemberMapPhone(activeBatch?.memberMapPhone || "");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       {/* PANEL ANTREAN BATCH MULTI-STAF */}
       <section
         aria-label="Antrean Batch Keranjang Multi-Staf"
-        className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3"
+        className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
-              <Users className="w-4 h-4" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <div className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-base font-extrabold truncate">
+                  Batch Multi-Staf ({batches.length})
+                </h2>
+                <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">
+                  Pisahkan transaksi per staf &amp; nomor batch agar antrean kasir tidak tercampur.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold">
-                Manajemen Keranjang Batch Multi-Staf
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Pisahkan transaksi per staf &amp; nomor batch agar antrean kasir tidak tercampur.
-              </p>
+
+            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenNewBatchModal}
+                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" /> Baru
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileBatchPanelOpen((v) => !v)}
+                aria-expanded={mobileBatchPanelOpen}
+                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700"
+              >
+                <span>{mobileBatchPanelOpen ? "Tutup" : `Lihat (${holdCount}H/${finishCount}F)`}</span>
+                {mobileBatchPanelOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className={`${
+              mobileBatchPanelOpen ? "flex" : "hidden sm:flex"
+            } flex-wrap items-center gap-1.5`}
+          >
             <button
               type="button"
               onClick={() => setStatusFilter("ALL")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs font-bold border transition ${
                 statusFilter === "ALL"
                   ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-transparent"
                   : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
@@ -484,7 +516,7 @@ export default function PaymentSimulatorView({
             <button
               type="button"
               onClick={() => setStatusFilter("Hold")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs font-bold border transition ${
                 statusFilter === "Hold"
                   ? "bg-amber-500 text-slate-950 border-amber-500"
                   : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400"
@@ -495,7 +527,7 @@ export default function PaymentSimulatorView({
             <button
               type="button"
               onClick={() => setStatusFilter("Finish")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs font-bold border transition ${
                 statusFilter === "Finish"
                   ? "bg-emerald-500 text-slate-950 border-emerald-500"
                   : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400"
@@ -507,7 +539,7 @@ export default function PaymentSimulatorView({
             <button
               type="button"
               onClick={onOpenNewBatchModal}
-              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
+              className="hidden sm:inline-flex px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold items-center gap-1.5 shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Batch Baru
@@ -515,10 +547,11 @@ export default function PaymentSimulatorView({
           </div>
         </div>
 
+        <div className={`${mobileBatchPanelOpen ? "block" : "hidden sm:block"}`}>
         {batches.length === 0 ? (
-          <div className="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="p-3 sm:p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             <div className="text-xs text-slate-600 dark:text-slate-300">
-              <strong className="block text-sm text-slate-900 dark:text-white mb-0.5">
+              <strong className="block text-xs sm:text-sm text-slate-900 dark:text-white mb-0.5">
                 Belum ada Batch Transaksi aktif
               </strong>
               Pilih atau isi identitas staf terlebih dahulu sebelum memasukkan unit, aksesoris, atau Qoala ke keranjang.
@@ -526,14 +559,14 @@ export default function PaymentSimulatorView({
             <button
               type="button"
               onClick={onOpenNewBatchModal}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0"
             >
               <UserCheck className="w-4 h-4" />
               Pilih Staf &amp; Mulai Batch #1
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5">
             {filteredBatches.map((b) => {
               const isSelected = activeBatch?.id === b.id;
               const batchQty = b.items.reduce((s, i) => s + i.qty, 0);
@@ -628,16 +661,17 @@ export default function PaymentSimulatorView({
             })}
           </div>
         )}
+        </div>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start">
         {/* ZONA 1: KERANJANG KONSULTASI */}
-        <div className="xl:col-span-5 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+        <div className="xl:col-span-5 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <ShoppingCart className="w-5 h-5 text-blue-600 shrink-0" />
+              <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
               <div className="min-w-0">
-                <h2 className="text-base font-extrabold truncate">
+                <h2 className="text-sm sm:text-base font-extrabold truncate">
                   {activeBatch
                     ? `1. Batch #${activeBatch.batchNumber} (${activeBatch.staffName})`
                     : "1. Keranjang Konsultasi"}
@@ -1040,7 +1074,7 @@ export default function PaymentSimulatorView({
 
           {/* Tambah Cepat + Filter Bertingkat Unit Device & Aksesoris */}
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">
                 Tambah Cepat Item
               </span>
@@ -1060,33 +1094,38 @@ export default function PaymentSimulatorView({
                         setCascadeBrand("");
                       }
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
                       quickAddType === t
                         ? "bg-blue-600 text-white"
                         : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300"
                     }`}
                   >
-                    {t === "DEVICE"
-                      ? "Unit"
-                      : t === "ACC"
-                      ? "Aksesoris"
-                      : "Proteksi Qoala"}
+                    {t === "DEVICE" ? (
+                      "Unit"
+                    ) : t === "ACC" ? (
+                      "Aksesoris"
+                    ) : (
+                      <>
+                        <span className="sm:hidden">Qoala</span>
+                        <span className="hidden sm:inline">Proteksi Qoala</span>
+                      </>
+                    )}
                   </button>
                 ))}
               </div>
             </div>
 
             {quickAddType === "DEVICE" ? (
-              <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
+              <div className="space-y-1.5 sm:space-y-2 p-2.5 sm:p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
                 <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase">
-                  Filter Bertingkat Unit Device (Kategori LOB → Tipe Device → Warna &amp; Penyimpanan)
+                  Filter Unit (LOB → Tipe → Warna &amp; Memori)
                 </div>
 
                 {/* Tahap 1: Kategori LOB */}
                 <div>
                   <label
                     htmlFor="cascade-dev-lob"
-                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1"
+                    className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1"
                   >
                     1. Pilih Kategori LOB
                   </label>
@@ -1100,7 +1139,7 @@ export default function PaymentSimulatorView({
                       setCascadeDevType("");
                       setQuickAddId("");
                     }}
-                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold"
                   >
                     <option value="">
                       -- Pilih Kategori LOB ({cascadeDevLobs.length} kategori) --
@@ -1425,11 +1464,11 @@ export default function PaymentSimulatorView({
         </div>
 
         {/* ZONA 2: TRADE-IN LAKU6, PROMO & SKEMA CICILAN */}
-        <div className="xl:col-span-4 space-y-4">
-          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="xl:col-span-4 space-y-3 sm:space-y-4">
+          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
             <div className="flex items-center gap-2">
               <RefreshCw className="w-4 h-4 text-emerald-500" />
-              <h3 className="text-sm font-extrabold">2A. Trade-In Laku6</h3>
+              <h3 className="text-xs sm:text-sm font-extrabold">2A. Trade-In Laku6</h3>
             </div>
             <select
               value={cfg.selectedTradeInId}
@@ -1494,10 +1533,10 @@ export default function PaymentSimulatorView({
             )}
           </div>
 
-          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
             <div className="flex items-center gap-2">
               <Banknote className="w-4 h-4 text-blue-500" />
-              <h3 className="text-sm font-extrabold">
+              <h3 className="text-xs sm:text-sm font-extrabold">
                 2B. Promo Bank, Voucher &amp; MAPCLUB
               </h3>
             </div>
@@ -1555,10 +1594,10 @@ export default function PaymentSimulatorView({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-indigo-500" />
-              <h3 className="text-sm font-extrabold">
+              <h3 className="text-xs sm:text-sm font-extrabold">
                 2C. Skema Cicilan &amp; Split DP
               </h3>
             </div>
@@ -1632,7 +1671,7 @@ export default function PaymentSimulatorView({
         </div>
 
         {/* ZONA 3: LAYAR KASIR MINI-ETP */}
-        <div className="xl:col-span-3 bg-slate-900 text-white border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
+        <div className="xl:col-span-3 bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <Calculator className="w-5 h-5 text-blue-400" />

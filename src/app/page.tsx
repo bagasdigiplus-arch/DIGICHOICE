@@ -813,12 +813,12 @@ export default function DigiChoiceHomePage() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {/* Top Sticky Glass Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3">
+      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand Identity */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 shrink-0 rounded-lg sm:rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
+              <Sparkles className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -840,7 +840,7 @@ export default function DigiChoiceHomePage() {
             <button
               type="button"
               onClick={() => setIsBarcodeOpen(true)}
-              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
+              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
               title="Scan Barcode / Cari SAP Article"
             >
               <ScanBarcode className="w-4 h-4 text-blue-500" />
@@ -851,7 +851,7 @@ export default function DigiChoiceHomePage() {
               type="button"
               onClick={() => syncFromGoogleSheets(true)}
               disabled={isSyncingSheets}
-              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
               title="Tarik Ulang Seluruh Data dari Google Sheets"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
@@ -863,7 +863,7 @@ export default function DigiChoiceHomePage() {
             <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
+              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
               title="Upload Excel / CSV Pricelist Digimap"
             >
               <Upload className="w-4 h-4" />
@@ -873,10 +873,10 @@ export default function DigiChoiceHomePage() {
             <button
               type="button"
               onClick={() => setActiveTab("SIMULATOR")}
-              className="relative inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition whitespace-nowrap"
+              className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition whitespace-nowrap"
               title="Buka Keranjang ETP & Simulasi Cicilan"
             >
-              <ShoppingCart className="w-4 h-4 shrink-0" />
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="hidden md:inline">Keranjang ETP</span>
               <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold whitespace-nowrap leading-none">
                 {batchState.batches.length > 0
@@ -889,7 +889,7 @@ export default function DigiChoiceHomePage() {
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
               aria-label="Toggle Dark/Light Mode"
-              className="p-2 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 hover:border-blue-500 transition"
+              className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 hover:border-blue-500 transition"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -900,8 +900,8 @@ export default function DigiChoiceHomePage() {
           </div>
         </div>
 
-        {/* Navigation Pill Bar */}
-        <div className="border-t border-slate-200/60 dark:border-slate-800/60 bg-slate-100/50 dark:bg-slate-900/40">
+        {/* Navigation Pill Bar (Desktop & Tablet >= md) */}
+        <div className="hidden md:block border-t border-slate-200/60 dark:border-slate-800/60 bg-slate-100/50 dark:bg-slate-900/40">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button
               type="button"
@@ -980,23 +980,23 @@ export default function DigiChoiceHomePage() {
 
       {/* Main Content Container */}
       {notice && (
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
+        <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-4">
           <div
-            className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+            className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm ${
               notice.type === "ok"
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                 : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
             }`}
           >
             <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} className="font-semibold">
+            <button type="button" onClick={() => setNotice(null)} className="font-semibold shrink-0">
               ✕
             </button>
           </div>
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
             customDevices={safeDevices.map((d: any) => ({
@@ -1165,18 +1165,85 @@ export default function DigiChoiceHomePage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 py-5 px-4 sm:px-6 lg:px-8 text-xs text-slate-500 dark:text-slate-400">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 pt-4 pb-20 md:py-5 px-3 sm:px-6 lg:px-8 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-1.5 text-center sm:text-left">
           <div>
-            <strong>DIGI CHOICE — Apple Smart Choice Guide (ASCG)</strong> •
-            Digimap Retail Consultation System
+            <strong>DIGI CHOICE</strong> • Digimap Retail Consultation
           </div>
           <div>
-            Master Pricelist 23 November 2026 • Siap Deploy GitHub Codespaces
-            &amp; Vercel
+            Master Pricelist November 2026
           </div>
         </div>
       </footer>
+
+      {/* Mobile Fixed Bottom Navigation Bar (< md) */}
+      <nav
+        aria-label="Navigasi Utama Smartphone"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid grid-cols-4 px-1"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab("COMPARISON")}
+          aria-current={activeTab === "COMPARISON" ? "page" : undefined}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+            activeTab === "COMPARISON"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Komparasi</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("ACCESSORIES")}
+          aria-current={activeTab === "ACCESSORIES" ? "page" : undefined}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+            activeTab === "ACCESSORIES"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Aksesoris</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("SIMULATOR")}
+          aria-current={activeTab === "SIMULATOR" ? "page" : undefined}
+          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+            activeTab === "SIMULATOR"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <div className="relative">
+            <Calculator className="w-4 h-4" />
+            {totalCartQty > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[14px] h-3.5 rounded-full bg-blue-600 text-white text-[9px] font-extrabold flex items-center justify-center">
+                {totalCartQty}
+              </span>
+            )}
+          </div>
+          <span>Simulasi</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("PRICELIST")}
+          aria-current={activeTab === "PRICELIST" ? "page" : undefined}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+            activeTab === "PRICELIST"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          <span>Pricelist</span>
+        </button>
+      </nav>
 
       {/* Excel / CSV Upload Modal */}
       <DataUploadModal

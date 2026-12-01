@@ -81,27 +81,27 @@ export default function StaffBatchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="staff-batch-modal-title"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="bg-slate-950 text-white px-5 py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-500/20 text-blue-400">
-              <UserCheck className="w-5 h-5" />
+      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+        <div className="bg-slate-950 text-white px-4 py-3 sm:px-5 sm:py-4 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="p-1.5 sm:p-2 rounded-xl bg-blue-500/20 text-blue-400 shrink-0">
+              <UserCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 id="staff-batch-modal-title" className="text-sm font-extrabold">
+            <div className="min-w-0">
+              <h3 id="staff-batch-modal-title" className="text-xs sm:text-sm font-extrabold truncate">
                 {mode === "finished_guard"
                   ? `Batch #${activeBatch?.batchNumber ?? ""} Sudah Finish`
                   : `Identitas Staf & Batch #${nextBatchNumber}`}
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
                 {mode === "finished_guard"
-                  ? "Transaksi aktif sudah siap kasir ETP. Pisahkan item baru ke Batch baru atau buka kembali status Hold."
-                  : "Pilih atau isi nama staf sebelum memasukkan item agar keranjang antar-staf tidak tercampur."}
+                  ? "Pisahkan item baru ke Batch baru atau buka kembali status Hold."
+                  : "Isi nama staf agar keranjang antar-staf tidak tercampur."}
               </p>
             </div>
           </div>
@@ -110,13 +110,13 @@ export default function StaffBatchModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal identitas staf"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-3.5 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto">
           {pendingItems.length > 0 && (
             <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-blue-600 dark:text-blue-400">

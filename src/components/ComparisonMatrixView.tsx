@@ -762,10 +762,10 @@ export default function ComparisonMatrixView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5 sm:space-y-6">
       {/* Top Bar: LOB Filter & Mode Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 shadow-sm">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-4 bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm">
+        <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
           {(
             ["iPhone", "iPad", "MacBook", "Apple Watch", "AirPods"] as const
           ).map((lob) => (
@@ -780,7 +780,7 @@ export default function ComparisonMatrixView({
                 setActiveBundleGroupKey("ALL");
                 setSelectedBundleOptions({});
               }}
-              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-all ${
                 selectedLob === lob
                   ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow"
                   : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
@@ -791,20 +791,21 @@ export default function ComparisonMatrixView({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
+        <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => {
               setMode("UPGRADE");
               setLeftId("");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition ${
               mode === "UPGRADE"
                 ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm"
                 : "text-zinc-600 dark:text-zinc-400"
             }`}
           >
-            Upgrade dari Perangkat Lama
+            <span className="sm:hidden">Upgrade Seri Lama</span>
+            <span className="hidden sm:inline">Upgrade dari Perangkat Lama</span>
           </button>
           <button
             type="button"
@@ -812,34 +813,35 @@ export default function ComparisonMatrixView({
               setMode("HEAD_TO_HEAD");
               setLeftId("");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition ${
               mode === "HEAD_TO_HEAD"
                 ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm"
                 : "text-zinc-600 dark:text-zinc-400"
             }`}
           >
-            Bandingkan Seri Aktif
+            <span className="sm:hidden">Sesama Seri Aktif</span>
+            <span className="hidden sm:inline">Bandingkan Seri Aktif</span>
           </button>
         </div>
       </div>
 
       {/* Selector Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-11 gap-4 items-center">
+      <div className="grid grid-cols-1 lg:grid-cols-11 gap-2.5 sm:gap-4 items-center">
         {/* Left Device Selector (Baseline / Seri Lama) */}
-        <div className="lg:col-span-5 bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-sm">
+        <div className="lg:col-span-5 bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm">
           <label
             htmlFor="matrix-left-device"
-            className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2"
+            className="block text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5 sm:mb-2"
           >
             {mode === "UPGRADE"
-              ? "Perangkat Customer Saat Ini (Baseline / Seri Lama)"
+              ? "Perangkat Customer (Baseline)"
               : "Pilihan Model A (Unit Aktif)"}
           </label>
           <select
             id="matrix-left-device"
             value={leftDevice?.id || ""}
             onChange={(e) => setLeftId(e.target.value)}
-            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {baselineList.map((d) => (
               <option key={d.id} value={d.id}>
@@ -849,7 +851,7 @@ export default function ComparisonMatrixView({
             ))}
           </select>
           {leftDevice && (
-            <div className="mt-3 flex items-center justify-between text-xs text-zinc-500">
+            <div className="mt-2 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500">
               <span>Chip: {leftDevice.chip}</span>
               <span>Tahun: {leftDevice.year}</span>
             </div>
@@ -857,14 +859,14 @@ export default function ComparisonMatrixView({
         </div>
 
         {/* Arrow Divider */}
-        <div className="lg:col-span-1 flex justify-center">
+        <div className="hidden lg:flex lg:col-span-1 justify-center">
           <div className="w-10 h-10 rounded-full bg-blue-600/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-            <ArrowRight className="w-5 h-5 rotate-90 lg:rotate-0" />
+            <ArrowRight className="w-5 h-5" />
           </div>
         </div>
 
         {/* Right Device Selector (Rekomendasi Upgrade / Unit Aktif) */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-blue-50/80 to-indigo-50/50 dark:from-blue-950/30 dark:to-zinc-900 border border-blue-200 dark:border-blue-800/60 rounded-2xl p-5 shadow-sm">
+        <div className="lg:col-span-5 bg-gradient-to-br from-blue-50/80 to-indigo-50/50 dark:from-blue-950/30 dark:to-zinc-900 border border-blue-200 dark:border-blue-800/60 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm">
           <div className="flex items-center justify-between mb-2">
             <label
               htmlFor="matrix-right-model"
@@ -892,7 +894,7 @@ export default function ComparisonMatrixView({
               setRightId("");
               setSelectedBundleOptions({});
             }}
-            className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {uniqueActiveModels.map((modelName) => (
               <option key={modelName} value={modelName}>
@@ -902,13 +904,13 @@ export default function ComparisonMatrixView({
           </select>
 
           {variantsForSelectedModel.length > 1 && rightDevice && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+            <div className="mt-2 flex flex-wrap gap-1.5 max-h-20 sm:max-h-24 overflow-y-auto">
               {variantsForSelectedModel.slice(0, 12).map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   onClick={() => setRightId(v.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
                     v.id === rightDevice.id
                       ? "bg-blue-600 text-white"
                       : "bg-white/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700"
@@ -921,7 +923,7 @@ export default function ComparisonMatrixView({
           )}
 
           {rightDevice && (
-            <div className="mt-3 flex items-center justify-between text-xs">
+            <div className="mt-2.5 sm:mt-3 flex items-center justify-between text-xs">
               <span className="font-mono text-zinc-500">
                 SKU: {rightDevice.sku}
               </span>
@@ -935,33 +937,33 @@ export default function ComparisonMatrixView({
 
       {/* What You Gain If You Upgrade Banner */}
       {rightDevice && (
-        <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center gap-2.5 mb-4">
-            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-              <Sparkles className="w-5 h-5" />
+        <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-6 shadow-sm">
+          <div className="flex items-center gap-2.5 mb-3 sm:mb-4">
+            <div className="p-1.5 sm:p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="text-base font-bold">
-                What You Gain If You Upgrade ke {rightDevice.model}
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold truncate">
+                What You Gain: {rightDevice.model}
               </h3>
-              <p className="text-xs text-zinc-500">
+              <p className="text-[11px] sm:text-xs text-zinc-500 hidden sm:block">
                 Poin nilai tambah utama untuk disampaikan saat konsultasi customer
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
             {upgradeGains.map((gain, idx) => (
               <div
                 key={idx}
-                className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 flex flex-col justify-between"
+                className="p-3 sm:p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 flex flex-col justify-between"
               >
                 <div>
-                  <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-600/10 text-blue-600 dark:text-blue-400 mb-2">
+                  <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-600/10 text-blue-600 dark:text-blue-400 mb-1.5 sm:mb-2">
                     {gain.badge}
                   </span>
-                  <h4 className="text-sm font-bold mb-1">{gain.title}</h4>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  <h4 className="text-xs sm:text-sm font-bold mb-0.5 sm:mb-1">{gain.title}</h4>
+                  <p className="text-[11px] sm:text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     {gain.detail}
                   </p>
                 </div>
@@ -973,82 +975,82 @@ export default function ComparisonMatrixView({
 
       {/* Side-by-Side Spec Matrix */}
       {leftDevice && rightDevice && (
-        <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
-          <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-blue-600" />
-            <h3 className="text-sm font-bold">
+        <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-sm">
+          <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600 shrink-0" />
+            <h3 className="text-xs sm:text-sm font-bold">
               Matriks Perbandingan Spesifikasi Teknis
             </h3>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs uppercase text-zinc-500">
+            <table className="w-full text-xs sm:text-sm text-left">
+              <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-[11px] sm:text-xs uppercase text-zinc-500">
                 <tr>
-                  <th className="px-6 py-3.5 w-1/4">Parameter</th>
-                  <th className="px-6 py-3.5 w-[37.5%]">{leftDevice.model}</th>
-                  <th className="px-6 py-3.5 w-[37.5%] text-blue-600 dark:text-blue-400">
+                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-1/4">Parameter</th>
+                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%]">{leftDevice.model}</th>
+                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%] text-blue-600 dark:text-blue-400">
                     {rightDevice.model} ({rightDevice.variant})
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Chipset &amp; Performa
                   </td>
-                  <td className="px-6 py-3.5">{leftDevice.chip}</td>
-                  <td className="px-6 py-3.5 font-semibold text-zinc-900 dark:text-white">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.chip}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
                     {rightDevice.chip}
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Layar &amp; Refresh Rate
                   </td>
-                  <td className="px-6 py-3.5">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
                     {leftDevice.display} ({leftDevice.refreshRate})
                   </td>
-                  <td className="px-6 py-3.5 font-semibold text-zinc-900 dark:text-white">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
                     {rightDevice.display} ({rightDevice.refreshRate})
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
-                    Sistem Kamera / Sensor
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
+                    Kamera / Sensor
                   </td>
-                  <td className="px-6 py-3.5">{leftDevice.camera}</td>
-                  <td className="px-6 py-3.5 font-semibold text-zinc-900 dark:text-white">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.camera}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
                     {rightDevice.camera}
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
-                    Daya Tahan Baterai
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
+                    Baterai
                   </td>
-                  <td className="px-6 py-3.5">{leftDevice.battery}</td>
-                  <td className="px-6 py-3.5 font-semibold text-zinc-900 dark:text-white">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.battery}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
                     {rightDevice.battery}
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
-                    Konektivitas / Port
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
+                    Port &amp; Koneksi
                   </td>
-                  <td className="px-6 py-3.5">{leftDevice.port}</td>
-                  <td className="px-6 py-3.5 font-semibold text-zinc-900 dark:text-white">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.port}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
                     {rightDevice.port}
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-3.5 font-medium text-zinc-500">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Apple Intelligence
                   </td>
-                  <td className="px-6 py-3.5">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
                     {leftDevice.appleIntelligence
                       ? "Didukung"
                       : "Tidak Didukung"}
                   </td>
-                  <td className="px-6 py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
                     {rightDevice.appleIntelligence
                       ? "Didukung Penuh"
                       : "Standard Ecosystem"}
@@ -1064,7 +1066,7 @@ export default function ComparisonMatrixView({
       {rightDevice && bundlingPlan && (
         <section
           aria-label="Rekomendasi Essential Bundling"
-          className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white rounded-2xl p-5 sm:p-6 border border-zinc-700/80 shadow-lg space-y-5"
+          className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white rounded-xl sm:rounded-2xl p-3.5 sm:p-6 border border-zinc-700/80 shadow-lg space-y-3.5 sm:space-y-5"
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-zinc-700/80">
             <div>
@@ -1138,24 +1140,24 @@ export default function ComparisonMatrixView({
           </div>
 
           {/* Filter Tab Kategori Essential Bundling */}
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={() => setActiveBundleGroupKey("ALL")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
                 activeBundleGroupKey === "ALL"
                   ? "bg-blue-600 text-white"
                   : "bg-white/10 text-zinc-300 hover:bg-white/15"
               }`}
             >
-              Semua Kategori ({bundlingPlan.groups.length})
+              Semua ({bundlingPlan.groups.length})
             </button>
             {bundlingPlan.groups.map((grp) => (
               <button
                 key={grp.key}
                 type="button"
                 onClick={() => setActiveBundleGroupKey(grp.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
                   activeBundleGroupKey === grp.key
                     ? "bg-blue-600 text-white"
                     : grp.key === "airpods"
@@ -1170,11 +1172,11 @@ export default function ComparisonMatrixView({
           </div>
 
           {/* Grid Kategori Aksesoris Multi-Opsi + Badge BEST SELLER */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
             {visibleGroups.map((group) => (
               <div
                 key={group.key}
-                className="rounded-xl bg-white/5 border border-white/10 p-4 space-y-3"
+                className="rounded-xl bg-white/5 border border-white/10 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>

@@ -252,20 +252,20 @@ export default function BarcodeModal({
     matchedResults.matchedDevices.length + matchedResults.matchedAcc.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="bg-slate-950 text-white px-5 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-500/15 text-blue-400">
-              <ScanBarcode className="w-5 h-5" />
+        <div className="bg-slate-950 text-white px-4 py-3 sm:px-5 sm:py-4 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="p-1.5 sm:p-2 rounded-xl bg-blue-500/15 text-blue-400 shrink-0">
+              <ScanBarcode className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="text-sm font-extrabold">
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-extrabold truncate">
                 Scan Barcode EAN / UPC / Kode SKU
               </h3>
-              <p className="text-[11px] text-slate-400">
-                Pindai kamera, scanner Bluetooth, atau pilih produk bertingkat
+              <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
+                Kamera, scanner Bluetooth, atau pilih produk bertingkat
               </p>
             </div>
           </div>
@@ -275,14 +275,14 @@ export default function BarcodeModal({
               stopCamera();
               onClose();
             }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 max-h-[84vh] overflow-y-auto">
+        <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto">
           {cameraActive && (
             <div className="relative rounded-xl overflow-hidden bg-black aspect-video border-2 border-blue-500">
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
