@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Layers,
   ShieldCheck,
@@ -16,7 +16,7 @@ import {
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
 import PaymentSimulatorView from "@/components/PaymentSimulatorView";
-import MasterPricelistView from "@/components/MasterPricelistView";
+import MasterPricelistView, { MasterProviderRow } from "@/components/MasterPricelistView";
 import DataUploadModal from "@/components/DataUploadModal";
 import BarcodeModal from "@/components/BarcodeModal";
 import {
@@ -102,6 +102,27 @@ export default function DigiChoiceHomePage() {
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
   const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
 
+  // Ref atomik agar multi-sheet Excel upload tidak saling menimpa saat disimpan ke localStorage
+  const latestMasterRef = useRef({
+    devices: SEED_MASTER_DEVICES,
+    accessories: SEED_ACCESSORIES,
+    qoalaTiers: SEED_QOALA_TIERS as LiveQoalaTier[],
+    bankPromos: SEED_BANK_PROMOS,
+    bnplProviders: SEED_BNPL_PROVIDERS,
+    tradeInDevices: SEED_TRADEIN_DEVICES,
+  });
+
+  useEffect(() => {
+    latestMasterRef.current = {
+      devices,
+      accessories,
+      qoalaTiers,
+      bankPromos,
+      bnplProviders,
+      tradeInDevices,
+    };
+  }, [devices, accessories, qoalaTiers, bankPromos, bnplProviders, tradeInDevices]);
+
   // Unified ETP Consultation Cart
   const [cart, setCart] = useState<CartItem[]>([
     {
@@ -175,18 +196,13 @@ export default function DigiChoiceHomePage() {
     bnplProviders?: BnplProvider[];
     tradeInDevices?: TradeInDevice[];
   }) => {
+    const merged = {
+      ...latestMasterRef.current,
+      ...next,
+    };
+    latestMasterRef.current = merged;
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          devices: next.devices ?? devices,
-          accessories: next.accessories ?? accessories,
-          qoalaTiers: next.qoalaTiers ?? qoalaTiers,
-          bankPromos: next.bankPromos ?? bankPromos,
-          bnplProviders: next.bnplProviders ?? bnplProviders,
-          tradeInDevices: next.tradeInDevices ?? tradeInDevices,
-        })
-      );
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     } catch {
       // Ignore storage quota
     }
@@ -285,6 +301,40 @@ export default function DigiChoiceHomePage() {
   };
 
   const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
+
+  // Gabungan daftar Provider lengkap (Bank CC + BNPL) untuk tab Master Pricelist
+  const masterProviders: MasterProviderRow[] = [
+    ...bankPromos.map((b: any, i: number) => ({
+      ID: b.Promo_ID || b.Bank_ID || `BANK-${i + 1}`,
+      Jenis: "Bank CC" as const,
+      Nama_Provider: b.Nama_Bank || b.Bank || b.Provider || "-",
+      Program: b.Nama_Program || b.Program || b.Jenis_Kartu || "Cicilan 0% & Cashback Bank",
+      Tenor: Array.isArray(b.Tenor_Tersedia)
+        ? b.Tenor_Tersedia.map((t: any) => `${t} Bln`).join(", ")
+        : String(b.Tenor || b.Tenor_Bulan || "3, 6, 12, 24 Bln"),
+      Benefit:
+        b.Cashback && Number(b.Cashback) > 0
+          ? `Cashback Rp ${Number(b.Cashback).toLocaleString("id-ID")}`
+          : b.Benefit || b.Promo || "Cicilan 0%",
+      Min_Transaksi: Number(b.Min_Transaksi || b.Minimum_Transaksi || 0),
+      Keterangan: b.Syarat_Ketentuan || b.Catatan || "",
+    })),
+    ...bnplProviders.map((p: any, i: number) => ({
+      ID: p.Provider_ID || p.Bnpl_ID || `BNPL-${i + 1}`,
+      Jenis: "BNPL" as const,
+      Nama_Provider: p.Nama_Provider || p.Provider || "-",
+      Program: p.Nama_Program || p.Program || "PayLater / Cicilan Tanpa Kartu",
+      Tenor: Array.isArray(p.Tenor_Tersedia)
+        ? p.Tenor_Tersedia.map((t: any) => `${t} Bln`).join(", ")
+        : String(p.Tenor || p.Tenor_Bulan || "1 - 12 Bln"),
+      Benefit:
+        p.Bunga_Persen !== undefined
+          ? `Bunga ${p.Bunga_Persen}%${p.Admin_Fee ? ` • Admin Rp ${Number(p.Admin_Fee).toLocaleString("id-ID")}` : ""}`
+          : p.Benefit || p.Promo || "Instan Approval",
+      Min_Transaksi: Number(p.Min_Transaksi || p.Minimum_Transaksi || 0),
+      Keterangan: p.Syarat_Ketentuan || p.Catatan || "",
+    })),
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
@@ -499,38 +549,36 @@ export default function DigiChoiceHomePage() {
           <MasterPricelistView
             customDevices={devices.map((d) => ({
               SKU: d.SAP_Article,
-              "SAP Article": d.SAP_Article,
               LOB: detectLob(d.Model_Varian),
-              Category: detectLob(d.Model_Varian),
               Model: d.Model_Varian,
               Storage: d.Storage,
-              SAPDescription: `${d.Model_Varian} ${d.Storage || ""}`.trim(),
+              Segmen: d.Segmen_Target,
               SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              "Normal Price": (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
               Promo: d.Harga_SRP_Promo,
-              "Promotion Price": d.Harga_SRP_Promo,
             }))}
             customAccessories={accessories.map((a) => ({
               SKU: a.SAP_Article,
-              "SAP Article": a.SAP_Article,
               Tier: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
-              Category: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
               Merk: a.Merek,
               Nama_Produk: a.Nama_Produk,
-              SAPDescription: a.Nama_Produk,
               SRP: (a as any).Harga_Normal ?? a.Harga_Promo,
-              MSRP: (a as any).Harga_Normal ?? a.Harga_Promo,
               Promo: a.Harga_Promo,
-              "Harga Jual Promo": a.Harga_Promo,
               Badge: a.Label_Best_Seller,
             }))}
-            customQoala={qoalaTiers.flatMap((q) => {
+            customQoala={qoalaTiers.flatMap((q: any) => {
+              const rangeLabel =
+                q.Min_Harga !== undefined && q.Max_Harga !== undefined
+                  ? `Harga Device: Rp ${Number(q.Min_Harga).toLocaleString("id-ID")} – Rp ${Number(q.Max_Harga).toLocaleString("id-ID")}`
+                  : undefined;
+
               const items = [
                 {
                   SKU_ETP: q.SKU_12_Bln,
                   Durasi: "12 Bulan",
                   Tier: q.Kode_Tier,
+                  RangeHarga: rangeLabel,
                   Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
+                  SRP: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
                   Premi: q.Premi_12_Bln,
                 },
               ];
@@ -540,7 +588,9 @@ export default function DigiChoiceHomePage() {
                   SKU_ETP: q.SKU_18_Bln || `${q.Kode_Tier}-18M`,
                   Durasi: "18 Bulan",
                   Tier: q.Kode_Tier,
+                  RangeHarga: rangeLabel,
                   Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
+                  SRP: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
                   Premi: q.Premi_18_Bln,
                 });
               }
@@ -549,15 +599,27 @@ export default function DigiChoiceHomePage() {
                 SKU_ETP: q.SKU_24_Bln,
                 Durasi: "24 Bulan",
                 Tier: q.Kode_Tier,
+                RangeHarga: rangeLabel,
                 Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
+                SRP: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
                 Premi: q.Premi_24_Bln,
               });
 
               return items;
             })}
+            customProviders={masterProviders}
+            customTradeIn={tradeInDevices.map((t: any, i: number) => ({
+              ID: t.TradeIn_ID || t.Device_ID || `TI-${i + 1}`,
+              Brand: t.Brand || t.Merek || "Apple",
+              Model: t.Model || t.Model_Varian || "-",
+              Storage: t.Storage || "",
+              Estimasi_Harga: Number(t.Harga_TradeIn || t.Estimasi_Harga || t.Harga || 0),
+              Kondisi: t.Kondisi || t.Grade || "",
+            }))}
             onAddToCart={(item) =>
               handleAddManualItem(item.name, item.sku, item.price)
             }
+            onOpenUpload={() => setIsUploadOpen(true)}
           />
         )}
       </main>
