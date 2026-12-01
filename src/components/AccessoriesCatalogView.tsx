@@ -15,14 +15,15 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { AccessoryArticle, EssentialBundleItem } from '@/types/ascg';
+import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
+import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
 
 interface AccessoriesCatalogViewProps {
-  accessories: AccessoryArticle[];
+  accessories: Array<AccessoryArticle | AccessoryItem>;
   essentialBundles?: EssentialBundleItem[];
-  qoalaTiers?: Array<Record<string, unknown>>;
-  onAddAccToCart?: (acc: unknown) => void;
-  onAddQoalaToCart?: (tier: unknown, duration: 12 | 24) => void;
+  qoalaTiers?: any[];
+  onAddAccToCart?: (acc: any) => void;
+  onAddQoalaToCart?: (tier: any, duration: 12 | 24) => void;
 }
 
 const ITEMS_PER_PAGE = 90;
@@ -44,12 +45,56 @@ function isItemBestSeller(item: AccessoryArticle): boolean {
 }
 
 export default function AccessoriesCatalogView({
-  accessories = [],
-  essentialBundles = [],
+  accessories: rawAccessories = [],
+  essentialBundles: rawEssentialBundles,
   qoalaTiers = [],
   onAddAccToCart,
   onAddQoalaToCart,
 }: AccessoriesCatalogViewProps) {
+  const accessories = useMemo<AccessoryArticle[]>(() => {
+    return rawAccessories.map((raw) => {
+      const a = raw as any;
+      const sku = String(a.sku ?? a.SAP_Article ?? a.Acc_ID ?? '-');
+      const brand = String(a.brand ?? a.Merek ?? 'APPLE');
+      const namaProduk = String(a.namaProduk ?? a.Nama_Produk ?? sku);
+      const kategori = String(a.kategori ?? a.Kategori_Aksesoris ?? 'Aksesoris');
+      const kompatibilitas = String(a.kompatibilitas ?? a.Kompatibilitas_Segmen ?? 'Universal Apple');
+      const hargaNormal = Number(a.hargaNormal ?? a.Harga_Normal ?? a.Harga_Promo ?? a.hargaAktif ?? 0) || 0;
+      const hargaAktif = Number(a.hargaAktif ?? a.Harga_Promo ?? hargaNormal) || hargaNormal;
+      const nominalDiskon = Number(a.nominalDiskon ?? a.Nominal_Diskon ?? Math.max(0, hargaNormal - hargaAktif)) || 0;
+      const tierHarga = String(a.tierHarga ?? a.Tier_Casing ?? '');
+      const labelBest = String(a.Label_Best_Seller ?? a.labelBestSeller ?? '');
+      return {
+        sku,
+        brand,
+        namaProduk,
+        kategori,
+        kompatibilitas,
+        hargaNormal,
+        hargaAktif,
+        nominalDiskon,
+        tierHarga,
+        isBestSeller: typeof a.isBestSeller === 'boolean' ? a.isBestSeller : labelBest.toUpperCase().includes('BEST'),
+        Label_Best_Seller: labelBest,
+        labelBestSeller: labelBest,
+      };
+    });
+  }, [rawAccessories]);
+
+  const essentialBundles = useMemo(() => {
+    const source = rawEssentialBundles && rawEssentialBundles.length > 0 ? rawEssentialBundles : SEED_ESSENTIAL_BUNDLES;
+    return source.map((raw: any) => ({
+      bundleId: String(raw.bundleId ?? raw.Bundle_ID ?? ''),
+      bundleCategory: String(raw.bundleCategory ?? raw.Kategori_Blok ?? 'Bundle'),
+      namaPaket: String(raw.namaPaket ?? raw.Nama_Item ?? ''),
+      itemAksesoris: String(raw.itemAksesoris ?? raw.Nama_Item ?? ''),
+      targetDevice: String(raw.targetDevice ?? `${raw.LOB_Target ?? ''} ${raw.Segmen_Target ?? ''}`.trim()),
+      sapArticleAksesoris: String(raw.sapArticleAksesoris ?? raw.SAP_Article ?? ''),
+      hargaPaketPromo: Number(raw.hargaPaketPromo ?? raw.Harga_Cash ?? 0) || 0,
+      benefitPelanggan: String(raw.benefitPelanggan ?? raw.Alasan_Rekomendasi ?? ''),
+    }));
+  }, [rawEssentialBundles]);
+
   // Navigation & Search/Filter States
   const [activeTab, setActiveTab] = useState<'all' | 'bundles'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -90,7 +135,7 @@ export default function AccessoriesCatalogView({
   }, [accessories]);
 
   const priceTiers = useMemo(() => {
-    const set = new Set(accessories.map((a) => a.tierHarga).filter(Boolean));
+    const set = new Set(accessories.map((a) => a.tierHarga).filter((v): v is string => Boolean(v)));
     return ['ALL', ...Array.from(set).sort()];
   }, [accessories]);
 

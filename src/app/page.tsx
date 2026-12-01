@@ -415,15 +415,25 @@ export default function DigiChoiceHomePage() {
     });
   };
 
-  const handleAddAccToCart = (acc: AccessoryItem) => {
+  const handleAddAccToCart = (acc: AccessoryItem | Record<string, any>) => {
+    const raw = acc as Record<string, any>;
+    const sku = asText(raw.SAP_Article ?? raw.sku, "-");
+    const brand = asText(raw.Merek ?? raw.brand, "Apple");
+    const name = asText(raw.Nama_Produk ?? raw.namaProduk, sku);
+    const price = asNumber(raw.Harga_Promo ?? raw.hargaAktif ?? raw.Harga_Normal ?? raw.hargaNormal, 0);
+    const isBest =
+      raw.Label_Best_Seller === "BEST SELLER" ||
+      raw.isBestSeller === true ||
+      asText(raw.Label_Best_Seller ?? raw.labelBestSeller).toUpperCase().includes("BEST");
+
     upsertCartItem({
-      id: acc.Acc_ID,
-      sku: acc.SAP_Article,
-      name: `${acc.Merek} - ${acc.Nama_Produk}`,
+      id: asText(raw.Acc_ID, `ACC-${sku}`),
+      sku,
+      name: brand ? `${brand} - ${name}` : name,
       category: "Accessory",
-      brand: acc.Merek,
-      bestSeller: acc.Label_Best_Seller === "BEST SELLER",
-      price: acc.Harga_Promo,
+      brand,
+      bestSeller: isBest,
+      price,
     });
   };
 

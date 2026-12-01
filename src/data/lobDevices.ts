@@ -1,7 +1,7 @@
 export interface LobDeviceSpec {
   id: string;
   sku: string;
-  lob: "iPhone" | "iPad" | "MacBook" | "Apple Watch";
+  lob: "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
   model: string;
   variant: string;
   year: number;

@@ -3,11 +3,7 @@ import { QoalaTier } from "@/types/ascg";
 
 export interface LiveQoalaTier extends QoalaTier {
   Range_Harga?: string;
-  Min_Harga?: number;
-  Max_Harga?: number;
   SRP_12_Bln?: number;
-  SKU_18_Bln?: string;
-  Premi_18_Bln?: number;
   SRP_18_Bln?: number;
   SRP_24_Bln?: number;
 }

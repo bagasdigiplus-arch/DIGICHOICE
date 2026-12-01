@@ -120,6 +120,22 @@ export interface AccessoryItem {
   Prioritas_Bundling?: string;         // Kolom O
 }
 
+export interface AccessoryArticle {
+  sku: string;
+  brand: string;
+  namaProduk: string;
+  kategori: string;
+  kompatibilitas: string;
+  hargaNormal: number;
+  hargaAktif: number;
+  nominalDiskon: number;
+  tierHarga?: string;
+  isBestSeller?: boolean;
+  Label_Best_Seller?: string;
+  labelBestSeller?: string;
+  tagValue?: string;
+}
+
 export interface PricelistAccessoryRow {
   Brand: string;
   SAP_Article: string;

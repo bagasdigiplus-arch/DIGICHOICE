@@ -1130,6 +1130,22 @@ export const QOALA_SEED: QoalaTierItem[] = [
   },
 ];
 
+export const SEED_QOALA_TIERS: QoalaTier[] = QOALA_SEED.map((q, idx) => ({
+  Tier_ID: `QOA-${String(idx + 1).padStart(2, "0")}`,
+  Kode_Tier: q.kodePaket as QoalaTier["Kode_Tier"],
+  Nama_Paket: `Qoala ${q.namaTier}`,
+  Min_Harga: q.minHarga,
+  Max_Harga: q.maxHarga,
+  Premi_12_Bln: q.premi12Bulan,
+  Premi_18_Bln: q.premi18Bulan,
+  Premi_24_Bln: q.premi24Bulan,
+  SKU_12_Bln: `${q.kodePaket}-12M`,
+  SKU_18_Bln: `${q.kodePaket}-18M`,
+  SKU_24_Bln: `${q.kodePaket}-24M`,
+  Deductible: "10% dari nilai klaim",
+  Cakupan: "Full Protection: Layar pecah, cairan, & kehilangan akibat kekerasan",
+}));
+
 export const SEED_BANK_PROMOS: BankPromo[] = [
   {
     Bank_ID: "BNK-BCA",

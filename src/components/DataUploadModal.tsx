@@ -469,7 +469,7 @@ function parseQoalaObjects(rows: Record<string, unknown>[]): QoalaTier[] {
 
     parsed.push({
       Tier_ID: base?.Tier_ID || String(r["Tier_ID"] || `QOA-${String(idx + 1).padStart(2, "0")}`),
-      Kode_Tier: kodeTier,
+      Kode_Tier: kodeTier as QoalaTier["Kode_Tier"],
       Nama_Paket:
         String(r["Nama_Paket"] || "").trim() ||
         base?.Nama_Paket ||
