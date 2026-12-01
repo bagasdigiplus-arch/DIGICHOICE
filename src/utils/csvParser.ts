@@ -44,7 +44,7 @@ export const DEFAULT_QOALA_TIERS: QoalaTier[] = [
     Min_Harga: 3000001,
     Max_Harga: 5000000,
     Premi_12_Bln: 350000,
-    Premi_18_Bln: 440000,
+    Premi_18_Bln: 435000,
     Premi_24_Bln: 490000,
     SKU_12_Bln: "KLASILVER-12M",
     SKU_18_Bln: "KLASILVER-18M",
@@ -89,7 +89,7 @@ export const DEFAULT_QOALA_TIERS: QoalaTier[] = [
     Min_Harga: 20000001,
     Max_Harga: 25000000,
     Premi_12_Bln: 1410000,
-    Premi_18_Bln: 1765000,
+    Premi_18_Bln: 1760000,
     Premi_24_Bln: 1975000,
     SKU_12_Bln: "KLADIAMOND-12M",
     SKU_18_Bln: "KLADIAMOND-18M",
@@ -197,7 +197,6 @@ export function extractStorage(desc: string): string {
 }
 
 export function extractCleanModelName(desc: string): string {
-  // Menghilangkan storage & warna agar dropdown Comparison Matrix Model B bersih
   return desc
     .replace(/-IND25|-IND|-PAC|-SOA|-CIT/gi, "")
     .replace(/\b(32GB|64GB|128GB|256GB|512GB|1TB|2TB|4TB|8TB)\b/gi, "")
@@ -507,10 +506,18 @@ export function parseQoalaTiersRows(rows: string[][]): QoalaTier[] {
   const parsed: QoalaTier[] = [];
   for (const row of rows) {
     const joined = row.join(" ").toUpperCase();
-    const base = DEFAULT_QOALA_TIERS.find((d) => joined.includes(d.Kode_Tier));
+    const base = DEFAULT_QOALA_TIERS.find((d) => {
+      const shortName = d.Kode_Tier.replace(/^KLA/, "");
+      return joined.includes(d.Kode_Tier) || new RegExp(`\\b${shortName}\\b`).test(joined);
+    });
     if (!base) continue;
 
+    // Abaikan sel rentang harga unit (misal "Rp 5.000.001 - Rp 10.000.000") agar tidak terbaca sebagai premi
     const candidates = row
+      .filter((c) => {
+        const s = String(c || "").trim();
+        return s && !s.includes("-");
+      })
       .map((c) => parseCurrency(c))
       .filter((n) => n >= 100000 && n < 10000000)
       .sort((a, b) => a - b);
