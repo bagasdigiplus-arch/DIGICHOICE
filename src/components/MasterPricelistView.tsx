@@ -87,10 +87,82 @@ interface Row {
   canAddToCart?: boolean;
 }
 
-const rupiah = (n: number) => "Rp " + (Number.isFinite(n) ? n : 0).toLocaleString("id-ID");
+// Sanitasi anti-crash: mencegah objek/null/undefined dirender langsung oleh React
+const safeStr = (val: unknown, fallback = ""): string => {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (val instanceof Date) return val.toLocaleDateString("id-ID");
+  if (Array.isArray(val)) return val.map((v) => safeStr(v)).filter(Boolean).join(", ");
+  if (typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    if (obj.v !== undefined) return safeStr(obj.v, fallback);
+    if (obj.text !== undefined) return safeStr(obj.text, fallback);
+    if (obj.name !== undefined) return safeStr(obj.name, fallback);
+    return fallback;
+  }
+  return fallback;
+};
+
+const safeNum = (val: unknown, fallback = 0): number => {
+  if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[^0-9.-]/g, "");
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+};
+
+const rupiah = (n: unknown) => {
+  const num = safeNum(n, 0);
+  return "Rp " + num.toLocaleString("id-ID");
+};
+
 const PAGE = 200;
 
-export default function MasterPricelistView({
+class PricelistErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="space-y-3 rounded-2xl border border-red-500/40 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300">
+          <div className="text-base font-bold">Terjadi Error Saat Memuat Master Pricelist</div>
+          <p className="rounded-xl bg-black/10 p-3 font-mono text-xs break-all dark:bg-black/30">
+            {this.state.error.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.localStorage.removeItem("digi_choice_ascg_db_v1");
+                window.localStorage.removeItem("digi_choice_qoala_manual_v1");
+              } catch {}
+              window.location.reload();
+            }}
+            className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+          >
+            Reset Cache Data Lokal &amp; Muat Ulang
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function MasterPricelistContent({
   customDevices = [],
   customLegacyDevices = [],
   customAccessories = [],
@@ -106,65 +178,103 @@ export default function MasterPricelistView({
   const [limit, setLimit] = useState(PAGE);
 
   const toDevRows = (list: MasterDeviceRow[], prefix: string): Row[] =>
-    list.map((d, i) => ({
-      key: `${prefix}-${d.SKU}-${i}`,
-      sku: d.SKU,
-      name: d.Storage ? `${d.Model} (${d.Storage})` : d.Model,
-      subInfo: d.Segmen || undefined,
-      category: d.LOB || "Lainnya",
-      srp: d.SRP,
-      promo: d.Promo && d.Promo > 0 ? d.Promo : d.SRP,
-      canAddToCart: true,
-    }));
+    (Array.isArray(list) ? list : [])
+      .filter((d) => d && typeof d === "object")
+      .map((d, i) => {
+        const sku = safeStr(d.SKU);
+        const model = safeStr(d.Model, sku || "Produk Apple");
+        const storage = safeStr(d.Storage);
+        const srp = safeNum(d.SRP, 0);
+        const promo = safeNum(d.Promo, 0);
+        return {
+          key: `${prefix}-${sku}-${i}`,
+          sku,
+          name: storage && storage !== "-" ? `${model} (${storage})` : model,
+          subInfo: safeStr(d.Segmen) || undefined,
+          category: safeStr(d.LOB, "Lainnya"),
+          srp,
+          promo: promo > 0 ? promo : srp,
+          canAddToCart: true,
+        };
+      });
 
   const data = useMemo<Record<Tab, Row[]>>(
     () => ({
       DEVICES: toDevRows(customDevices, "dev"),
       LEGACY: toDevRows(customLegacyDevices, "leg"),
-      ACCESSORIES: customAccessories.map((a, i) => ({
-        key: `acc-${a.SKU}-${i}`,
-        sku: a.SKU,
-        brand: a.Merk || "-",
-        name: a.Nama_Produk,
-        category: a.Tier || "Aksesoris",
-        srp: a.SRP,
-        promo: a.Promo && a.Promo > 0 ? a.Promo : a.SRP,
-        badge: a.Badge || undefined,
-        canAddToCart: true,
-      })),
-      QOALA: customQoala.map((x, i) => ({
-        key: `qoa-${x.SKU_ETP}-${i}`,
-        sku: x.SKU_ETP,
-        name: x.Nama_Paket,
-        subInfo: x.RangeHarga || undefined,
-        category: x.Durasi,
-        srp: x.SRP && x.SRP > 0 ? x.SRP : x.Premi || 0,
-        premi: x.Premi,
-        badge: x.Tier || undefined,
-        canAddToCart: true,
-      })),
-      PROVIDERS: customProviders.map((p, i) => ({
-        key: `prv-${p.ID}-${i}`,
-        sku: p.ID,
-        brand: p.Nama_Provider,
-        name: p.Program,
-        subInfo: p.Keterangan || undefined,
-        category: p.Jenis,
-        srp: p.Min_Transaksi ?? 0,
-        tenor: p.Tenor,
-        benefit: p.Benefit,
-        canAddToCart: false,
-      })),
-      TRADEIN: customTradeIn.map((t, i) => ({
-        key: `ti-${t.ID}-${i}`,
-        sku: t.ID,
-        brand: t.Brand || "Apple",
-        name: t.Storage ? `${t.Model} (${t.Storage})` : t.Model,
-        subInfo: t.Kondisi || undefined,
-        category: t.Brand || "Trade-In",
-        srp: t.Estimasi_Harga,
-        canAddToCart: false,
-      })),
+      ACCESSORIES: (Array.isArray(customAccessories) ? customAccessories : [])
+        .filter((a) => a && typeof a === "object")
+        .map((a, i) => {
+          const sku = safeStr(a.SKU);
+          const srp = safeNum(a.SRP, 0);
+          const promo = safeNum(a.Promo, 0);
+          const badge = safeStr(a.Badge);
+          return {
+            key: `acc-${sku}-${i}`,
+            sku,
+            brand: safeStr(a.Merk, "-"),
+            name: safeStr(a.Nama_Produk, sku || "Aksesoris"),
+            category: safeStr(a.Tier, "Aksesoris"),
+            srp,
+            promo: promo > 0 ? promo : srp,
+            badge: badge && badge !== "Regular" ? badge : undefined,
+            canAddToCart: true,
+          };
+        }),
+      QOALA: (Array.isArray(customQoala) ? customQoala : [])
+        .filter((x) => x && typeof x === "object")
+        .map((x, i) => {
+          const sku = safeStr(x.SKU_ETP);
+          const srp = safeNum(x.SRP, 0);
+          const premi = safeNum(x.Premi, 0);
+          return {
+            key: `qoa-${sku}-${i}`,
+            sku,
+            name: safeStr(x.Nama_Paket, sku || "Proteksi Qoala"),
+            subInfo: safeStr(x.RangeHarga) || undefined,
+            category: safeStr(x.Durasi, "24 Bulan"),
+            srp: srp > 0 ? srp : premi,
+            premi,
+            badge: safeStr(x.Tier) || undefined,
+            canAddToCart: true,
+          };
+        }),
+      PROVIDERS: (Array.isArray(customProviders) ? customProviders : [])
+        .filter((p) => p && typeof p === "object")
+        .map((p, i) => {
+          const id = safeStr(p.ID, `PRV-${i + 1}`);
+          const jenis = safeStr(p.Jenis) === "BNPL" ? "BNPL" : "Bank CC";
+          return {
+            key: `prv-${id}-${i}`,
+            sku: id,
+            brand: safeStr(p.Nama_Provider, "-"),
+            name: safeStr(p.Program, "-"),
+            subInfo: safeStr(p.Keterangan) || undefined,
+            category: jenis,
+            srp: safeNum(p.Min_Transaksi, 0),
+            tenor: safeStr(p.Tenor, "—"),
+            benefit: safeStr(p.Benefit, "—"),
+            canAddToCart: false,
+          };
+        }),
+      TRADEIN: (Array.isArray(customTradeIn) ? customTradeIn : [])
+        .filter((t) => t && typeof t === "object")
+        .map((t, i) => {
+          const id = safeStr(t.ID, `TI-${i + 1}`);
+          const model = safeStr(t.Model, "-");
+          const storage = safeStr(t.Storage);
+          const brand = safeStr(t.Brand, "Apple");
+          return {
+            key: `ti-${id}-${i}`,
+            sku: id,
+            brand,
+            name: storage && storage !== "-" ? `${model} (${storage})` : model,
+            subInfo: safeStr(t.Kondisi) || undefined,
+            category: brand,
+            srp: safeNum(t.Estimasi_Harga, 0),
+            canAddToCart: false,
+          };
+        }),
     }),
     [customDevices, customLegacyDevices, customAccessories, customQoala, customProviders, customTradeIn]
   );
@@ -178,9 +288,9 @@ export default function MasterPricelistView({
     { id: "TRADEIN", label: "Trade-In", hide: data.TRADEIN.length === 0 },
   ];
 
-  const list = data[tab];
+  const list = data[tab] || [];
   const categories = useMemo(
-    () => ["Semua", ...Array.from(new Set(list.map((r) => r.category))).sort()],
+    () => ["Semua", ...Array.from(new Set(list.map((r) => r.category).filter(Boolean))).sort()],
     [list]
   );
 
@@ -189,13 +299,15 @@ export default function MasterPricelistView({
     return list.filter(
       (r) =>
         (cat === "Semua" || r.category === cat) &&
-        (!s || `${r.sku} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""}`.toLowerCase().includes(s))
+        (!s ||
+          `${r.sku} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""}`
+            .toLowerCase()
+            .includes(s))
     );
   }, [list, q, cat]);
 
   useEffect(() => setLimit(PAGE), [tab, q, cat]);
 
-  // Cek kualitas data: harga 0, SKU kosong, SKU ganda
   const quality = useMemo(() => {
     const seen = new Set<string>();
     let dup = 0;
@@ -233,7 +345,6 @@ export default function MasterPricelistView({
 
   return (
     <div className="space-y-4">
-      {/* Header Bar & Sync Shortcut */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/60 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -254,7 +365,6 @@ export default function MasterPricelistView({
         )}
       </div>
 
-      {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2">
         {tabs
           .filter((t) => !t.hide)
@@ -274,7 +384,6 @@ export default function MasterPricelistView({
           ))}
       </div>
 
-      {/* Search & Filter */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
           value={q}
@@ -292,12 +401,13 @@ export default function MasterPricelistView({
           className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         >
           {categories.map((c) => (
-            <option key={c}>{c}</option>
+            <option key={c} value={c}>
+              {c}
+            </option>
           ))}
         </select>
       </div>
 
-      {/* Data Quality & Counter */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <span>
           Menampilkan {shown.length} dari {filtered.length} item (Total tab: {list.length})
@@ -313,7 +423,6 @@ export default function MasterPricelistView({
         )}
       </div>
 
-      {/* Table Content */}
       {list.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
           Belum ada data untuk tab ini. Gunakan tombol “Upload Excel” untuk sinkronisasi data.
@@ -352,17 +461,18 @@ export default function MasterPricelistView({
             <tbody>
               {shown.map((r) => {
                 const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
-                const hasDiscount = (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+                const hasDiscount =
+                  (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
 
                 return (
                   <tr
                     key={r.key}
                     className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-900/40"
                   >
-                    <td className="p-2.5 font-mono text-xs whitespace-nowrap">{r.sku || "—"}</td>
+                    <td className="whitespace-nowrap p-2.5 font-mono text-xs">{r.sku || "—"}</td>
 
                     {(isAccessory || isProvider || isTradeIn) && (
-                      <td className="p-2.5 font-semibold whitespace-nowrap">{r.brand || "—"}</td>
+                      <td className="whitespace-nowrap p-2.5 font-semibold">{r.brand || "—"}</td>
                     )}
 
                     <td className="p-2.5">
@@ -379,12 +489,12 @@ export default function MasterPricelistView({
                       )}
                     </td>
 
-                    <td className="p-2.5 whitespace-nowrap">{r.category}</td>
+                    <td className="whitespace-nowrap p-2.5">{r.category}</td>
 
-                    {isProvider && <td className="p-2.5 whitespace-nowrap">{r.tenor || "—"}</td>}
+                    {isProvider && <td className="whitespace-nowrap p-2.5">{r.tenor || "—"}</td>}
                     {isProvider && <td className="p-2.5">{r.benefit || "—"}</td>}
 
-                    <td className="p-2.5 text-right whitespace-nowrap">
+                    <td className="whitespace-nowrap p-2.5 text-right">
                       {isProvider && (!r.srp || r.srp <= 0) ? (
                         "Tanpa Min."
                       ) : hasDiscount ? (
@@ -395,19 +505,19 @@ export default function MasterPricelistView({
                     </td>
 
                     {(isDevice || isAccessory) && (
-                      <td className="p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                      <td className="whitespace-nowrap p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400">
                         {rupiah(activePrice)}
                       </td>
                     )}
 
                     {isQoala && (
-                      <td className="p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                      <td className="whitespace-nowrap p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
                         {r.premi ? rupiah(r.premi) : "—"}
                       </td>
                     )}
 
                     {onAddToCart && !isProvider && !isTradeIn && (
-                      <td className="p-2.5 text-right whitespace-nowrap">
+                      <td className="whitespace-nowrap p-2.5 text-right">
                         {r.canAddToCart && (
                           <button
                             type="button"
@@ -433,7 +543,6 @@ export default function MasterPricelistView({
         </div>
       )}
 
-      {/* Pagination Controls */}
       {filtered.length > shown.length && (
         <div className="flex flex-col gap-2 sm:flex-row">
           <button
@@ -441,7 +550,8 @@ export default function MasterPricelistView({
             onClick={() => setLimit((l) => l + PAGE)}
             className="flex-1 rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi ({filtered.length - shown.length} tersisa)
+            Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi (
+            {filtered.length - shown.length} tersisa)
           </button>
           <button
             type="button"
@@ -453,5 +563,13 @@ export default function MasterPricelistView({
         </div>
       )}
     </div>
+  );
+}
+
+export default function MasterPricelistView(props: MasterPricelistViewProps) {
+  return (
+    <PricelistErrorBoundary>
+      <MasterPricelistContent {...props} />
+    </PricelistErrorBoundary>
   );
 }
