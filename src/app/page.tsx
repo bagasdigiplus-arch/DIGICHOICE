@@ -51,8 +51,26 @@ type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const QOALA_MANUAL_KEY = "digi_choice_qoala_manual_v1";
 
-function detectLob(model: string): string {
-  const t = model.toUpperCase();
+function asText(val: unknown, fallback = ""): string {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) return val.map((v) => asText(v)).filter(Boolean).join(", ");
+  return fallback;
+}
+
+function asNumber(val: unknown, fallback = 0): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[^0-9.-]/g, "");
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : fallback;
+  }
+  return fallback;
+}
+
+function detectLob(model: unknown): string {
+  const t = asText(model).toUpperCase();
   if (/AIRPODS/.test(t)) return "AirPods";
   if (/IPAD/.test(t)) return "iPad";
   if (/WATCH/.test(t)) return "Apple Watch";
@@ -74,7 +92,6 @@ export default function DigiChoiceHomePage() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  // true = boleh diterapkan; false = batalkan (data lama dipertahankan)
   const report = (label: string, input: number, output: number): boolean => {
     if (output === 0) {
       setNotice({
@@ -102,7 +119,6 @@ export default function DigiChoiceHomePage() {
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
   const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
 
-  // Ref atomik agar multi-sheet Excel upload tidak saling menimpa saat disimpan ke localStorage
   const latestMasterRef = useRef({
     devices: SEED_MASTER_DEVICES,
     accessories: SEED_ACCESSORIES,
@@ -137,7 +153,6 @@ export default function DigiChoiceHomePage() {
     },
   ]);
 
-  // Apply Dark/Light theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
@@ -147,7 +162,6 @@ export default function DigiChoiceHomePage() {
     }
   }, [darkMode]);
 
-  // Load & normalize persisted Master Data updates from localStorage
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -171,7 +185,6 @@ export default function DigiChoiceHomePage() {
     }
   }, []);
 
-  // Sinkronisasi otomatis harga Qoala dari tab "3 Proteksi Qoala" Google Sheets
   useEffect(() => {
     let active = true;
     fetchLiveQoalaTiers().then((liveTiers) => {
@@ -302,37 +315,47 @@ export default function DigiChoiceHomePage() {
 
   const totalCartQty = cart.reduce((acc, item) => acc + item.qty, 0);
 
-  // Gabungan daftar Provider lengkap (Bank CC + BNPL) untuk tab Master Pricelist
+  const safeDevices = Array.isArray(devices) ? devices.filter(Boolean) : [];
+  const safeAccessories = Array.isArray(accessories) ? accessories.filter(Boolean) : [];
+  const safeQoala = Array.isArray(qoalaTiers) ? qoalaTiers.filter(Boolean) : [];
+  const safeBanks = Array.isArray(bankPromos) ? bankPromos.filter(Boolean) : [];
+  const safeBnpl = Array.isArray(bnplProviders) ? bnplProviders.filter(Boolean) : [];
+  const safeTradeIn = Array.isArray(tradeInDevices) ? tradeInDevices.filter(Boolean) : [];
+
   const masterProviders: MasterProviderRow[] = [
-    ...bankPromos.map((b: any, i: number) => ({
-      ID: b.Promo_ID || b.Bank_ID || `BANK-${i + 1}`,
+    ...safeBanks.map((b: any, i: number) => ({
+      ID: asText(b.Promo_ID || b.Bank_ID, `BANK-${i + 1}`),
       Jenis: "Bank CC" as const,
-      Nama_Provider: b.Nama_Bank || b.Bank || b.Provider || "-",
-      Program: b.Nama_Program || b.Program || b.Jenis_Kartu || "Cicilan 0% & Cashback Bank",
+      Nama_Provider: asText(b.Nama_Bank || b.Bank || b.Provider, "-"),
+      Program: asText(b.Nama_Program || b.Program || b.Jenis_Kartu, "Cicilan 0% & Cashback Bank"),
       Tenor: Array.isArray(b.Tenor_Tersedia)
-        ? b.Tenor_Tersedia.map((t: any) => `${t} Bln`).join(", ")
-        : String(b.Tenor || b.Tenor_Bulan || "3, 6, 12, 24 Bln"),
+        ? b.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
+        : asText(b.Tenor || b.Tenor_Bulan, "3, 6, 12, 24 Bln"),
       Benefit:
-        b.Cashback && Number(b.Cashback) > 0
-          ? `Cashback Rp ${Number(b.Cashback).toLocaleString("id-ID")}`
-          : b.Benefit || b.Promo || "Cicilan 0%",
-      Min_Transaksi: Number(b.Min_Transaksi || b.Minimum_Transaksi || 0),
-      Keterangan: b.Syarat_Ketentuan || b.Catatan || "",
+        asNumber(b.Cashback) > 0
+          ? `Cashback Rp ${asNumber(b.Cashback).toLocaleString("id-ID")}`
+          : asText(b.Benefit || b.Catatan_Promo || b.Promo, "Cicilan 0%"),
+      Min_Transaksi: asNumber(b.Min_Transaksi || b.Minimum_Transaksi, 0),
+      Keterangan: asText(b.Syarat_Ketentuan || b.Catatan),
     })),
-    ...bnplProviders.map((p: any, i: number) => ({
-      ID: p.Provider_ID || p.Bnpl_ID || `BNPL-${i + 1}`,
+    ...safeBnpl.map((p: any, i: number) => ({
+      ID: asText(p.Provider_ID || p.BNPL_ID || p.Bnpl_ID, `BNPL-${i + 1}`),
       Jenis: "BNPL" as const,
-      Nama_Provider: p.Nama_Provider || p.Provider || "-",
-      Program: p.Nama_Program || p.Program || "PayLater / Cicilan Tanpa Kartu",
+      Nama_Provider: asText(p.Nama_Provider || p.Provider, "-"),
+      Program: asText(p.Nama_Program || p.Program, "PayLater / Cicilan Tanpa Kartu"),
       Tenor: Array.isArray(p.Tenor_Tersedia)
-        ? p.Tenor_Tersedia.map((t: any) => `${t} Bln`).join(", ")
-        : String(p.Tenor || p.Tenor_Bulan || "1 - 12 Bln"),
+        ? p.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
+        : asText(p.Tenor || p.Tenor_Bulan, "1 - 12 Bln"),
       Benefit:
-        p.Bunga_Persen !== undefined
-          ? `Bunga ${p.Bunga_Persen}%${p.Admin_Fee ? ` • Admin Rp ${Number(p.Admin_Fee).toLocaleString("id-ID")}` : ""}`
-          : p.Benefit || p.Promo || "Instan Approval",
-      Min_Transaksi: Number(p.Min_Transaksi || p.Minimum_Transaksi || 0),
-      Keterangan: p.Syarat_Ketentuan || p.Catatan || "",
+        p.Bunga_Bulanan_Pct !== undefined || p.Bunga_Persen !== undefined
+          ? `Bunga ${asNumber(p.Bunga_Bulanan_Pct ?? p.Bunga_Persen)}%${
+              asNumber(p.Biaya_Admin ?? p.Admin_Fee) > 0
+                ? ` • Admin Rp ${asNumber(p.Biaya_Admin ?? p.Admin_Fee).toLocaleString("id-ID")}`
+                : ""
+            }`
+          : asText(p.Benefit || p.Promo, "Instan Approval"),
+      Min_Transaksi: asNumber(p.Min_Transaksi || p.Minimum_Transaksi, 0),
+      Keterangan: asText(p.Syarat_Ketentuan || p.Catatan),
     })),
   ];
 
@@ -490,16 +513,16 @@ export default function DigiChoiceHomePage() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
-            customDevices={devices.map((d) => ({
-              id: d.Device_ID,
-              SKU: d.SAP_Article,
+            customDevices={safeDevices.map((d: any) => ({
+              id: asText(d.Device_ID),
+              SKU: asText(d.SAP_Article),
               LOB: detectLob(d.Model_Varian),
-              Model: d.Model_Varian,
-              Storage: d.Storage,
-              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              Promo: d.Harga_SRP_Promo,
+              Model: asText(d.Model_Varian),
+              Storage: asText(d.Storage),
+              SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
+              Promo: asNumber(d.Harga_SRP_Promo),
             }))}
-            qoalaTiers={qoalaTiers}
+            qoalaTiers={safeQoala}
             onAddToCart={(item) =>
               upsertCartItem({
                 id: `${item.sku}-${Date.now()}`,
@@ -518,8 +541,8 @@ export default function DigiChoiceHomePage() {
 
         {activeTab === "ACCESSORIES" && (
           <AccessoriesCatalogView
-            accessories={accessories}
-            qoalaTiers={qoalaTiers}
+            accessories={safeAccessories}
+            qoalaTiers={safeQoala}
             onAddAccToCart={handleAddAccToCart}
             onAddQoalaToCart={handleAddQoalaToCart}
           />
@@ -528,12 +551,12 @@ export default function DigiChoiceHomePage() {
         {activeTab === "SIMULATOR" && (
           <PaymentSimulatorView
             cart={cart}
-            devices={devices}
-            accessories={accessories}
-            qoalaTiers={qoalaTiers}
-            bankPromos={bankPromos}
-            bnplProviders={bnplProviders}
-            tradeInDevices={tradeInDevices}
+            devices={safeDevices}
+            accessories={safeAccessories}
+            qoalaTiers={safeQoala}
+            bankPromos={safeBanks}
+            bnplProviders={safeBnpl}
+            tradeInDevices={safeTradeIn}
             onUpdateQty={handleUpdateQty}
             onRemoveItem={handleRemoveItem}
             onClearCart={handleClearCart}
@@ -547,74 +570,84 @@ export default function DigiChoiceHomePage() {
 
         {activeTab === "PRICELIST" && (
           <MasterPricelistView
-            customDevices={devices.map((d) => ({
-              SKU: d.SAP_Article,
+            customDevices={safeDevices.map((d: any) => ({
+              SKU: asText(d.SAP_Article),
               LOB: detectLob(d.Model_Varian),
-              Model: d.Model_Varian,
-              Storage: d.Storage,
-              Segmen: d.Segmen_Target,
-              SRP: (d as any).Harga_Normal ?? d.Harga_SRP_Promo,
-              Promo: d.Harga_SRP_Promo,
+              Model: asText(d.Model_Varian),
+              Storage: asText(d.Storage),
+              Segmen: asText(d.Segmen_Target),
+              SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
+              Promo: asNumber(d.Harga_SRP_Promo),
             }))}
-            customAccessories={accessories.map((a) => ({
-              SKU: a.SAP_Article,
-              Tier: (a as any).Kategori || (a as any).Segmen || "Aksesoris",
-              Merk: a.Merek,
-              Nama_Produk: a.Nama_Produk,
-              SRP: (a as any).Harga_Normal ?? a.Harga_Promo,
-              Promo: a.Harga_Promo,
-              Badge: a.Label_Best_Seller,
+            customAccessories={safeAccessories.map((a: any) => ({
+              SKU: asText(a.SAP_Article),
+              Tier: asText(a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen, "Aksesoris"),
+              Merk: asText(a.Merek, "-"),
+              Nama_Produk: asText(a.Nama_Produk),
+              SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
+              Promo: asNumber(a.Harga_Promo),
+              Badge: asText(a.Label_Best_Seller),
             }))}
-            customQoala={qoalaTiers.flatMap((q: any) => {
+            customQoala={safeQoala.flatMap((q: any) => {
+              const kodeTier = asText(q.Kode_Tier, "QOALA");
+              const minH = asNumber(q.Min_Harga, -1);
+              const maxH = asNumber(q.Max_Harga, -1);
               const rangeLabel =
-                q.Min_Harga !== undefined && q.Max_Harga !== undefined
-                  ? `Harga Device: Rp ${Number(q.Min_Harga).toLocaleString("id-ID")} – Rp ${Number(q.Max_Harga).toLocaleString("id-ID")}`
+                minH >= 0 && maxH > 0
+                  ? `Harga Device: Rp ${minH.toLocaleString("id-ID")} – Rp ${maxH.toLocaleString("id-ID")}`
                   : undefined;
+
+              const premi12 = asNumber(q.Premi_12_Bln);
+              const premi18 = asNumber(q.Premi_18_Bln);
+              const premi24 = asNumber(q.Premi_24_Bln);
 
               const items = [
                 {
-                  SKU_ETP: q.SKU_12_Bln,
+                  SKU_ETP: asText(q.SKU_12_Bln, `${kodeTier}-12M`),
                   Durasi: "12 Bulan",
-                  Tier: q.Kode_Tier,
+                  Tier: kodeTier,
                   RangeHarga: rangeLabel,
-                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
-                  SRP: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
-                  Premi: q.Premi_12_Bln,
+                  Nama_Paket: `Proteksi Qoala ${kodeTier} (12 Bulan)`,
+                  SRP: asNumber(q.SRP_12_Bln, Math.round(premi12 * 1.25)),
+                  Premi: premi12,
                 },
               ];
 
-              if (q.Premi_18_Bln && q.Premi_18_Bln > 0) {
+              if (premi18 > 0) {
                 items.push({
-                  SKU_ETP: q.SKU_18_Bln || `${q.Kode_Tier}-18M`,
+                  SKU_ETP: asText(q.SKU_18_Bln, `${kodeTier}-18M`),
                   Durasi: "18 Bulan",
-                  Tier: q.Kode_Tier,
+                  Tier: kodeTier,
                   RangeHarga: rangeLabel,
-                  Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
-                  SRP: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
-                  Premi: q.Premi_18_Bln,
+                  Nama_Paket: `Proteksi Qoala ${kodeTier} (18 Bulan)`,
+                  SRP: asNumber(q.SRP_18_Bln, Math.round(premi18 * 1.25)),
+                  Premi: premi18,
                 });
               }
 
               items.push({
-                SKU_ETP: q.SKU_24_Bln,
+                SKU_ETP: asText(q.SKU_24_Bln, `${kodeTier}-24M`),
                 Durasi: "24 Bulan",
-                Tier: q.Kode_Tier,
+                Tier: kodeTier,
                 RangeHarga: rangeLabel,
-                Nama_Paket: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
-                SRP: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
-                Premi: q.Premi_24_Bln,
+                Nama_Paket: `Proteksi Qoala ${kodeTier} (24 Bulan)`,
+                SRP: asNumber(q.SRP_24_Bln, Math.round(premi24 * 1.25)),
+                Premi: premi24,
               });
 
               return items;
             })}
             customProviders={masterProviders}
-            customTradeIn={tradeInDevices.map((t: any, i: number) => ({
-              ID: t.TradeIn_ID || t.Device_ID || `TI-${i + 1}`,
-              Brand: t.Brand || t.Merek || "Apple",
-              Model: t.Model || t.Model_Varian || "-",
-              Storage: t.Storage || "",
-              Estimasi_Harga: Number(t.Harga_TradeIn || t.Estimasi_Harga || t.Harga || 0),
-              Kondisi: t.Kondisi || t.Grade || "",
+            customTradeIn={safeTradeIn.map((t: any, i: number) => ({
+              ID: asText(t.TradeIn_ID || t.Device_ID, `TI-${i + 1}`),
+              Brand: asText(t.Brand || t.Merek, "Apple"),
+              Model: asText(t.Tipe_Device_Lama || t.Model || t.Model_Varian, "-"),
+              Storage: asText(t.Storage),
+              Estimasi_Harga: asNumber(t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga),
+              Kondisi:
+                asNumber(t.Bonus_TopUp) > 0
+                  ? `Bonus Top-Up: Rp ${asNumber(t.Bonus_TopUp).toLocaleString("id-ID")}`
+                  : asText(t.Kondisi || t.Grade),
             }))}
             onAddToCart={(item) =>
               handleAddManualItem(item.name, item.sku, item.price)
@@ -642,12 +675,12 @@ export default function DigiChoiceHomePage() {
       <DataUploadModal
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
-        devices={devices}
-        accessories={accessories}
-        bankPromos={bankPromos}
-        bnplProviders={bnplProviders}
-        tradeInDevices={tradeInDevices}
-        qoalaTiers={qoalaTiers}
+        devices={safeDevices}
+        accessories={safeAccessories}
+        bankPromos={safeBanks}
+        bnplProviders={safeBnpl}
+        tradeInDevices={safeTradeIn}
+        qoalaTiers={safeQoala}
         onApplyDevices={(updated) => {
           const normalized = normalizeDeviceRows(updated) as MasterDevice[];
           if (!report("Devices", updated.length, normalized.length)) return;
@@ -682,9 +715,9 @@ export default function DigiChoiceHomePage() {
           if (!report("Qoala", updated.length, updated.length)) return;
           const enriched = updated.map((q: any) => ({
             ...q,
-            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((q.Premi_12_Bln || 0) * 1.25),
-            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((q.Premi_18_Bln || 0) * 1.25),
-            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((q.Premi_24_Bln || 0) * 1.25),
+            SRP_12_Bln: q.SRP_12_Bln ?? Math.round((asNumber(q.Premi_12_Bln) || 0) * 1.25),
+            SRP_18_Bln: q.SRP_18_Bln ?? Math.round((asNumber(q.Premi_18_Bln) || 0) * 1.25),
+            SRP_24_Bln: q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
           }));
           try {
             window.localStorage.setItem(QOALA_MANUAL_KEY, "1");
@@ -699,8 +732,8 @@ export default function DigiChoiceHomePage() {
       <BarcodeModal
         isOpen={isBarcodeOpen}
         onClose={() => setIsBarcodeOpen(false)}
-        devices={devices}
-        accessories={accessories}
+        devices={safeDevices}
+        accessories={safeAccessories}
         onAddDeviceToCart={handleAddDeviceToCart}
         onAddAccToCart={handleAddAccToCart}
       />
