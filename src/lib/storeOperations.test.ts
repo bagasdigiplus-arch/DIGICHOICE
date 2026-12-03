@@ -1,0 +1,241 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  INITIAL_DAILY_OPS,
+  augmentAccessoriesFromSoh,
+  augmentDevicesFromSoh,
+  buildSeedSohItems,
+  computeEffectiveSohList,
+  executeBod,
+  executeEodArchiveAndReset,
+  filterAccessoriesBySoh,
+  filterDevicesBySoh,
+  getOperationalDateParts,
+  isCartLockedByBod,
+  reconcileSohWithBatchTransitions,
+  shouldTriggerAutoEod,
+} from "./storeOperations";
+import { EMPTY_BATCH_CART_STATE, addItemsToBatch, createBatch, setBatchStatus } from "./batchCart";
+import type { AccessoryItem, MasterDevice, SohItem } from "@/types/ascg";
+
+test("BOD lock prevents cart operations until BOD is executed for current Jakarta operational date", () => {
+  const fixedMorning = new Date("2026-12-03T02:00:00.000Z"); // 09:00 WIB on 2026-12-03
+  assert.equal(isCartLockedByBod(INITIAL_DAILY_OPS, fixedMorning), true);
+
+  const afterBod = executeBod(INITIAL_DAILY_OPS, "WIJAYA", fixedMorning);
+  assert.equal(afterBod.bodCompletedDate, "2026-12-03");
+  assert.equal(afterBod.bodStartedBy, "WIJAYA");
+  assert.equal(isCartLockedByBod(afterBod, fixedMorning), false);
+
+  // Next day morning should be locked again until new BOD
+  const nextMorning = new Date("2026-12-04T02:00:00.000Z");
+  assert.equal(isCartLockedByBod(afterBod, nextMorning), true);
+});
+
+test("Auto-EOD triggers at 23:59 WIB and on date rollover, archiving Hold/Finish counts and resetting active batches", () => {
+  const bodTime = new Date("2026-12-03T03:00:00.000Z"); // 10:00 WIB
+  const dailyOps = executeBod(INITIAL_DAILY_OPS, "RUSLI SIREGAR", bodTime);
+
+  const b1 = createBatch(EMPTY_BATCH_CART_STATE, {
+    staffName: "WIJAYA",
+    nowIso: bodTime.toISOString(),
+  });
+  let state = addItemsToBatch(b1.state, b1.batch.id, [
+    { id: "D1", sku: "SKU-IP17", name: "iPhone 17 Pro", category: "Device", price: 23499000 },
+  ]);
+  const b2 = createBatch(state, {
+    staffName: "RUSLI SIREGAR",
+    nowIso: bodTime.toISOString(),
+  });
+  state = addItemsToBatch(b2.state, b2.batch.id, [
+    { id: "A1", sku: "SKU-ADP20", name: "Adapter 20W", category: "Accessory", price: 449000 },
+  ]);
+  state = setBatchStatus(state, b1.batch.id, "Finish");
+
+  // At 23:58 WIB -> should NOT trigger yet
+  const at2358 = new Date("2026-12-03T16:58:00.000Z");
+  assert.equal(getOperationalDateParts(at2358).hour, 23);
+  assert.equal(getOperationalDateParts(at2358).minute, 58);
+  assert.equal(shouldTriggerAutoEod(dailyOps, state.batches, at2358), false);
+
+  // At 23:59 WIB -> MUST trigger Auto-EOD
+  const at2359 = new Date("2026-12-03T16:59:00.000Z");
+  assert.equal(shouldTriggerAutoEod(dailyOps, state.batches, at2359), true);
+
+  const eodRes = executeEodArchiveAndReset({
+    dailyOps,
+    batches: state.batches,
+    activityHistory: [],
+    now: at2359,
+  });
+
+  assert.equal(eodRes.batches.length, 0);
+  assert.equal(eodRes.nextBatchNumber, 1);
+  assert.equal(eodRes.archivedEntry.dateKey, "2026-12-03");
+  assert.equal(eodRes.archivedEntry.dayName, "Kamis");
+  assert.equal(eodRes.archivedEntry.dateLabel, "03 Desember 2026");
+  assert.equal(eodRes.archivedEntry.recordedTime, "23:59 WIB");
+  assert.equal(eodRes.archivedEntry.totalBatches, 2);
+  assert.equal(eodRes.archivedEntry.finishCount, 1);
+  assert.equal(eodRes.archivedEntry.holdCount, 1);
+  assert.equal(eodRes.archivedEntry.totalItemQty, 2);
+
+  // Should not trigger again on same day once archived
+  assert.equal(shouldTriggerAutoEod(eodRes.dailyOps, eodRes.batches, at2359), false);
+
+  // Date rollover catch-up (e.g., server restarted next morning after missing 23:59)
+  const nextDayCatchup = new Date("2026-12-04T01:00:00.000Z");
+  assert.equal(shouldTriggerAutoEod(dailyOps, state.batches, nextDayCatchup), true);
+  const catchupRes = executeEodArchiveAndReset({
+    dailyOps,
+    batches: state.batches,
+    activityHistory: [],
+    now: nextDayCatchup,
+  });
+  assert.equal(catchupRes.archivedEntry.dateKey, "2026-12-03");
+  assert.equal(catchupRes.archivedEntry.recordedTime, "23:59 WIB");
+  assert.equal(catchupRes.dailyOps.bodCompletedDate, null);
+});
+
+test("SOH Hold reservation, Finish permanent deduction, restore, and cross-feature availability filtering", () => {
+  const sohItems: SohItem[] = [
+    {
+      sku: "SKU-DEV-1",
+      productName: "iPhone 17 Pro 256GB",
+      category: "iPhone",
+      itemType: "Device",
+      brand: "Apple",
+      lob: "iPhone",
+      onHandQty: 2,
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    },
+    {
+      sku: "SKU-DEV-ZERO",
+      productName: "iPhone 17 Air 512GB",
+      category: "iPhone",
+      itemType: "Device",
+      brand: "Apple",
+      lob: "iPhone",
+      onHandQty: 0,
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    },
+    {
+      sku: "SKU-ACC-1",
+      productName: "Adapter 20W",
+      category: "Adapter",
+      itemType: "Accessory",
+      brand: "Apple",
+      lob: "iPhone",
+      onHandQty: 1,
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    },
+  ];
+
+  // Hold batch consumes 1 unit of SKU-ACC-1 -> availableQty becomes 0 (filtered out!)
+  const b1 = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "WIJAYA" });
+  const holdState = addItemsToBatch(b1.state, b1.batch.id, [
+    { id: "D1", sku: "SKU-DEV-1", name: "iPhone 17 Pro 256GB", category: "Device", price: 23499000, qty: 1 },
+    { id: "A1", sku: "SKU-ACC-1", name: "Adapter 20W", category: "Accessory", price: 449000, qty: 1 },
+  ]);
+
+  const effectiveHold = computeEffectiveSohList(sohItems, holdState.batches);
+  assert.equal(effectiveHold[0].heldQty, 1);
+  assert.equal(effectiveHold[0].availableQty, 1);
+  assert.equal(effectiveHold[2].heldQty, 1);
+  assert.equal(effectiveHold[2].availableQty, 0);
+
+  const devices = [
+    { Device_ID: "D1", SAP_Article: "SKU-DEV-1", Model_Varian: "iPhone 17 Pro" } as MasterDevice,
+    { Device_ID: "D2", SAP_Article: "SKU-DEV-ZERO", Model_Varian: "iPhone 17 Air" } as MasterDevice,
+  ];
+  const accessories = [
+    { Acc_ID: "A1", SAP_Article: "SKU-ACC-1", Nama_Produk: "Adapter 20W" } as AccessoryItem,
+  ];
+
+  assert.deepEqual(
+    filterDevicesBySoh(devices, sohItems, holdState.batches).map((d) => d.SAP_Article),
+    ["SKU-DEV-1"]
+  );
+  // SKU-ACC-1 is held to 0 available -> removed from accessory catalog
+  assert.equal(filterAccessoriesBySoh(accessories, sohItems, holdState.batches).length, 0);
+
+  // Transition Hold -> Finish permanently deducts onHandQty and records DEDUCT log
+  const finishState = setBatchStatus(holdState, b1.batch.id, "Finish");
+  const deducted = reconcileSohWithBatchTransitions({
+    prevBatches: holdState.batches,
+    nextBatches: finishState.batches,
+    sohItems,
+    sohDeductionLogs: [],
+  });
+
+  assert.equal(deducted.sohItems[0].onHandQty, 1);
+  assert.equal(deducted.sohItems[2].onHandQty, 0);
+  assert.equal(deducted.sohDeductionLogs.length, 2);
+  assert.equal(deducted.sohDeductionLogs[0].action, "DEDUCT");
+
+  // Effective available after Finish stays 1 & 0 (no double deduction from Hold)
+  const effectiveAfterFinish = computeEffectiveSohList(deducted.sohItems, finishState.batches);
+  assert.equal(effectiveAfterFinish[0].heldQty, 0);
+  assert.equal(effectiveAfterFinish[0].availableQty, 1);
+  assert.equal(effectiveAfterFinish[2].availableQty, 0);
+
+  // Reopen Finish -> Hold restores onHandQty and logs RESTORE
+  const reopenedState = setBatchStatus(finishState, b1.batch.id, "Hold");
+  const restored = reconcileSohWithBatchTransitions({
+    prevBatches: finishState.batches,
+    nextBatches: reopenedState.batches,
+    sohItems: deducted.sohItems,
+    sohDeductionLogs: deducted.sohDeductionLogs,
+  });
+  assert.equal(restored.sohItems[0].onHandQty, 2);
+  assert.equal(restored.sohItems[2].onHandQty, 1);
+  assert.equal(restored.sohDeductionLogs[0].action, "RESTORE");
+
+  // Seed builder deduplicates SKUs cleanly
+  const seeds = buildSeedSohItems(devices, accessories);
+  assert.equal(seeds.length, 3);
+});
+
+test("augmentDevicesFromSoh & augmentAccessoriesFromSoh surface priced SOH-only SKUs and skip unpriced SKUs", () => {
+  const sohItems: SohItem[] = [
+    {
+      sku: "APPMGNT3ID/A",
+      productName: "APPLE MAC MINI M2 256GB SSD",
+      category: "DESKTOP",
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 3,
+      unitPrice: 11499000,
+    },
+    {
+      sku: "IBSIP2026017",
+      productName: "IBOX TEMPERED GLASS IPHONE 17 PRO",
+      category: "Screen Protector",
+      itemType: "Accessory",
+      brand: "IBOX",
+      onHandQty: 5,
+      unitPrice: 149000,
+    },
+    {
+      sku: "FREE-NO-PRICE",
+      productName: "UNPRICED PROMO ITEM",
+      category: "ACCESSORIES",
+      itemType: "Accessory",
+      brand: "APPLE",
+      onHandQty: 10,
+      unitPrice: 0,
+    },
+  ];
+
+  const augDevs = augmentDevicesFromSoh([], sohItems, []);
+  assert.equal(augDevs.length, 1);
+  assert.equal(augDevs[0].SAP_Article, "APPMGNT3ID/A");
+  assert.equal(augDevs[0].Kategori, "MacBook");
+  assert.equal(augDevs[0].Harga_SRP_Promo, 11499000);
+
+  const augAcc = augmentAccessoriesFromSoh([], sohItems, []);
+  assert.equal(augAcc.length, 1);
+  assert.equal(augAcc[0].SAP_Article, "IBSIP2026017");
+  assert.equal(augAcc[0].Harga_Promo, 149000);
+});
+

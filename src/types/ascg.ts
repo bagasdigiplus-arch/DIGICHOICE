@@ -257,3 +257,124 @@ export interface BatchCartState {
   activeBatchId: string | null;
   nextBatchNumber: number;
 }
+
+export type SohItemType = "Device" | "Accessory";
+
+export interface SohItem {
+  sku: string;
+  productName: string;
+  category: string;
+  itemType: SohItemType;
+  brand?: string;
+  lob?: string;
+  onHandQty: number;
+  unitPrice?: number;
+  barcode?: string;
+  locations?: string[];
+  updatedAt?: string;
+}
+
+export interface EffectiveSohItem extends SohItem {
+  heldQty: number;
+  heldByBatches: Array<{
+    batchId: string;
+    batchNumber: number;
+    staffName: string;
+    qty: number;
+  }>;
+  availableQty: number;
+}
+
+export interface SohDeductionLog {
+  id: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  action: "DEDUCT" | "RESTORE";
+  batchId: string;
+  batchNumber: number;
+  staffName: string;
+  memberMapPhone?: string;
+  timestamp: string;
+}
+
+export type PromoScope = "Device" | "Accessory" | "Provider";
+
+export type PromoKind = "PWP" | "DISCOUNT" | "CASHBACK" | "CICILAN_0" | "BUNDLE";
+
+export interface ActivePromoRule {
+  id: string;
+  code: string;
+  title: string;
+  scope: PromoScope;
+  promoType: PromoKind;
+  targetLob?: string;
+  targetSkus: string[];
+  targetKeywords: string[];
+  requiredWithDevice?: boolean;
+  discountType: "FIXED" | "PERCENT" | "PROMO_PRICE";
+  discountValue: number;
+  minTransaction: number;
+  providerName?: string;
+  periodLabel: string;
+  notes?: string;
+  isActive: boolean;
+}
+
+export interface DetectedPromoMatch {
+  promo: ActivePromoRule;
+  matchedSku?: string;
+  matchedItemName?: string;
+  discountAmount: number;
+  reason: string;
+}
+
+export interface DailyOpsState {
+  bodCompletedDate: string | null;
+  bodStartedAt: string | null;
+  bodStartedBy?: string;
+  lastEodDate: string | null;
+  lastEodAt: string | null;
+}
+
+export interface ActivityHistoryBatchSnapshot {
+  batchNumber: number;
+  staffName: string;
+  status: BatchStatus;
+  itemCount: number;
+  subtotal: number;
+  memberMapPhone: string;
+}
+
+export interface ActivityHistoryEntry {
+  id: string;
+  dateKey: string;
+  dayName: string;
+  dateLabel: string;
+  recordedAt: string;
+  recordedTime: string;
+  totalBatches: number;
+  holdCount: number;
+  finishCount: number;
+  totalItemQty: number;
+  totalRevenue: number;
+  batchSnapshots: ActivityHistoryBatchSnapshot[];
+}
+
+export interface SharedStoreOpsPayload {
+  version: number;
+  batches: CartBatch[];
+  nextBatchNumber: number;
+  dailyOps: DailyOpsState;
+  activityHistory: ActivityHistoryEntry[];
+  sohItems: SohItem[];
+  sohDeductionLogs: SohDeductionLog[];
+  activePromos: ActivePromoRule[];
+  staffPresets: string[];
+  sohExplicitlyCleared?: boolean;
+  promoExplicitlyCleared?: boolean;
+  masterRevision?: number;
+  updatedAt: string;
+}
+
+

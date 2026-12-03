@@ -20,6 +20,9 @@ interface ActiveStaffBatchBarProps {
   activeBatch: CartBatch | null;
   nextBatchNumber: number;
   knownStaffNames: string[];
+  staffPresets?: string[];
+  isCartLocked?: boolean;
+  onExecuteBod?: () => void;
   onSelectBatch: (batchId: string) => void;
   onStartQuickBatch: (staffName: string, memberMapPhone: string) => void;
   onOpenNewBatchModal: () => void;
@@ -33,6 +36,9 @@ export default function ActiveStaffBatchBar({
   activeBatch,
   nextBatchNumber,
   knownStaffNames,
+  staffPresets,
+  isCartLocked = false,
+  onExecuteBod,
   onSelectBatch,
   onStartQuickBatch,
   onOpenNewBatchModal,
@@ -45,10 +51,16 @@ export default function ActiveStaffBatchBar({
   const [quickError, setQuickError] = useState<string | null>(null);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
-  const staffOptions = Array.from(new Set([...STAFF_PRESETS, ...knownStaffNames])).slice(0, 6);
+  const basePresets =
+    Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
+  const staffOptions = Array.from(new Set([...basePresets, ...knownStaffNames]));
 
   const handleQuickStart = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCartLocked) {
+      setQuickError("Jalankan Begin of Day (BOD) terlebih dahulu sebelum membuat batch.");
+      return;
+    }
     const clean = quickStaff.trim();
     if (!clean) {
       setQuickError("Pilih atau isi nama staf terlebih dahulu.");
@@ -65,6 +77,33 @@ export default function ActiveStaffBatchBar({
     setQuickError(null);
     setMobileExpanded(false);
   };
+
+  if (isCartLocked && (batches.length === 0 || !activeBatch)) {
+    return (
+      <section
+        aria-label="Status Begin of Day"
+        className="border-b border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+      >
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold min-w-0">
+            <UserCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate sm:whitespace-normal">
+              Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.
+            </span>
+          </div>
+          {onExecuteBod && (
+            <button
+              type="button"
+              onClick={onExecuteBod}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
+            >
+              Mulai Hari (BOD)
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   if (batches.length === 0 || !activeBatch) {
     return (
@@ -83,8 +122,7 @@ export default function ActiveStaffBatchBar({
             >
               <UserCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                Batch #{nextBatchNumber} •{" "}
-                {quickStaff ? quickStaff : "Pilih Staf Transaksi"}
+                Batch #{nextBatchNumber} • {quickStaff ? quickStaff : "Pilih Staf Transaksi"}
               </span>
               {mobileExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -108,21 +146,22 @@ export default function ActiveStaffBatchBar({
               mobileExpanded ? "flex mt-2 pt-2 border-t border-blue-200/60 dark:border-slate-800" : "hidden lg:flex"
             } flex-col lg:flex-row lg:items-center justify-between gap-2`}
           >
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 shrink-0">
                 <UserCheck className="w-4 h-4" />
-                <span>Identitas Staf (Batch #{nextBatchNumber}):</span>
+                <span>Staf ({staffOptions.length}):</span>
               </span>
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1 max-h-24 overflow-y-auto pr-1 py-0.5">
                 {staffOptions.map((staf) => (
                   <button
                     key={staf}
                     type="button"
+                    disabled={isCartLocked}
                     onClick={() => {
                       setQuickStaff(staf);
                       setQuickError(null);
                     }}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-bold border transition disabled:opacity-50 ${
                       quickStaff === staf
                         ? "bg-blue-600 text-white border-blue-600"
                         : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
@@ -134,36 +173,39 @@ export default function ActiveStaffBatchBar({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               <input
                 type="text"
                 aria-label="Nama Staf Aktif"
+                disabled={isCartLocked}
                 value={quickStaff}
                 onChange={(e) => {
                   setQuickStaff(e.target.value);
                   setQuickError(null);
                 }}
-                placeholder="Nama Staf (cth: Staf A)"
-                className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                placeholder="Nama Staf (cth: WIJAYA)"
+                className="w-full sm:w-40 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
               />
               <input
                 type="tel"
                 inputMode="numeric"
                 aria-label="Member MAP Nomor Telepon Awal"
+                disabled={isCartLocked}
                 value={quickPhone}
                 onChange={(e) => {
                   setQuickPhone(e.target.value);
                   setQuickError(null);
                 }}
                 placeholder="Member MAP (No. HP)"
-                className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none"
+                className="w-full sm:w-40 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none disabled:opacity-60"
               />
               <button
                 type="submit"
-                className="col-span-2 sm:col-span-1 px-3.5 py-1.5 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 shadow-sm"
+                disabled={isCartLocked}
+                className="col-span-2 sm:col-span-1 px-3.5 py-1.5 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Mulai Batch #{nextBatchNumber}
+                {isCartLocked ? "Terkunci (BOD)" : `Mulai Batch #${nextBatchNumber}`}
               </button>
             </div>
           </form>

@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cleanUploadNum,
   matrixToObjects,
   detectSheetDatasetType,
+  parseActivePromoObjects,
   parseDeviceObjects,
+  parseSohObjects,
   parseWorkbookSheetsBundle,
   syncCartWithMasterData,
 } from "./uploadParser";
@@ -217,3 +220,131 @@ test("syncCartWithMasterData updates Device, Accessory, and Qoala prices in exis
   assert.equal(synced[1].price, 499000);
   assert.equal(synced[2].price, 310000);
 });
+
+test("parseSohObjects and parseActivePromoObjects handle SOH and Promo Berjalan sheets", () => {
+  assert.equal(
+    detectSheetDatasetType("SOH Toko Hari Ini", [
+      { "SKU / Article Code": "APPMG8G4ID/A", "Nama Produk": "iPhone 17 Pro 256GB", "On Hand": "4" },
+    ]),
+    "SOH"
+  );
+  assert.equal(
+    detectSheetDatasetType("Sheet1", [
+      { "Kode Promo": "PWP-20W", "Scope": "Accessory", "Promo Type": "PWP", "Nama Promo": "PWP Adapter", "Nominal Diskon": "150000" },
+    ]),
+    "PROMO"
+  );
+
+  const sohRes = parseSohObjects(
+    [
+      { "SKU / Article Code": "APPMG8G4ID/A", "Nama Produk": "iPhone 17 Pro 256GB", "On Hand": "3" },
+      { "SKU / Article Code": "APPMHJE3ZA/A", "Nama Produk": "Apple 20W Adapter", "On Hand": "0" },
+    ],
+    [],
+    "replace"
+  );
+  assert.equal(sohRes.list.length, 2);
+  assert.equal(sohRes.list[0].itemType, "Device");
+  assert.equal(sohRes.list[0].onHandQty, 3);
+  assert.equal(sohRes.list[1].itemType, "Accessory");
+  assert.equal(sohRes.list[1].onHandQty, 0);
+
+  const promoRes = parseActivePromoObjects(
+    [
+      {
+        "Kode Promo": "PWP-CASE",
+        "Nama Promo": "PWP Casing 25%",
+        Scope: "Accessory",
+        "Promo Type": "PWP",
+        "Target Keyword": "CASE,CASING",
+        "Tipe Diskon": "PERCENT",
+        "Nominal Diskon": "25%",
+        "Required With Device": "YA",
+      },
+    ],
+    [],
+    "replace"
+  );
+  assert.equal(promoRes.list.length, 1);
+  assert.equal(promoRes.list[0].scope, "Accessory");
+  assert.equal(promoRes.list[0].promoType, "PWP");
+  assert.equal(promoRes.list[0].discountType, "PERCENT");
+  assert.equal(promoRes.list[0].discountValue, 25);
+  assert.equal(promoRes.list[0].requiredWithDevice, true);
+});
+
+test("cleanUploadNum handles decimal strings and Indonesian thousands separators accurately", () => {
+  assert.equal(cleanUploadNum("1.0"), 1);
+  assert.equal(cleanUploadNum("1,0"), 1);
+  assert.equal(cleanUploadNum("2.50"), 3);
+  assert.equal(cleanUploadNum("24.999.000"), 24999000);
+  assert.equal(cleanUploadNum("Rp 24.999.000,00"), 24999000);
+});
+
+test("raw headerless stockpositionreportdetail matrix sums serialized/multi-location SKUs and excludes DEMO & SUPPORTING", () => {
+  const rawMatrix = [
+    ["Store :", "Digimap AAR Pondok Indah Mall 2", "User :", "Date :", 46359, "Time :", 0.37, "Report Title :", "Stock Position Report For 03-12-2026 For The Period "],
+    [],
+    ["APPLE", "HEALTH EQUIPMENT", "DEVICES", "LAPTOPS", "APPMD4E4PA/A / MACBOOK PRO 14", "195950039993", 36999000, 1, 36999000, "L001"],
+    ["APPLE", "HEALTH EQUIPMENT", "DEVICES", "LAPTOPS", "APPMD4E4PA/A / MACBOOK PRO 14", "195950039993", 36999000, 1, 36999000, "L001"],
+    ["APPLE", "HEALTH EQUIPMENT", "DEVICES", "LAPTOPS", "APPMD4E4PA/A / MACBOOK PRO 14", "195950039993", 36999000, 1, 36999000, "L001"],
+    ["APPLE", "HEALTH EQUIPMENT", "DEVICES", "PHONE", "APPMFYP4ID/A / IPHONE 17 PRO MAX 256GB DEEP BLUE", "195950639179", 24999000, 3, 74997000, "L001"],
+    ["APPLE", "HEALTH EQUIPMENT", "DEVICES", "PHONE", "APPMFYP4ID/A / IPHONE 17 PRO MAX 256GB DEEP BLUE", "195950639179", 24999000, 1, 24999000, "L002"],
+    ["APPLE", "HEALTH EQUIPMENT", "ACCESSORIES", "EARPHONES", "APPMFHP4ID/A / AIRPODS PRO 3", "195950543742", 4499000, 15, 67485000, "L001"],
+    ["KOA", "HEALTH EQUIPMENT", "ACCESSORIES", "Screen Protector", "KOASP-MBP13 / Screen Macbook Pro / Air 13 M1", "100018000001", 349000, 2, 698000, "L001"],
+    ["APPLE", "HEALTH EQUIPMENT", "DEMO", "PHONE", "DEMOIP17 / DEMO IPHONE 17", "100000000001", 0, 1, 0, "L001"],
+    ["NON MD DIGIMAP", "NON-MD", "SUPPORTING", "PRINTING MATERIAL", "ZMZPRDIGIMAP / Warranty Card Apple", "100013798355", 0, 9, 0, "L002"],
+    ["Grand Total For Stock Quantity & Value", 33, "Average Selling Price", 10000000],
+    [1],
+  ];
+
+  const rows = matrixToObjects(rawMatrix);
+  assert.equal(rows.length, 9);
+  assert.equal(detectSheetDatasetType("Sheet1", rows), "SOH");
+
+  const bundleRes = parseWorkbookSheetsBundle(
+    [{ name: "Sheet1", rows }],
+    "ALL_SHEETS",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+      sohItems: [
+        { sku: "STALE-OLD", productName: "Old", category: "iPhone", itemType: "Device", onHandQty: 9 },
+      ],
+    },
+    "replace"
+  );
+
+  assert.ok(bundleRes.bundle?.sohItems);
+  const soh = bundleRes.bundle.sohItems;
+  // 4 unique sellable SKUs (DEMO & SUPPORTING excluded)
+  assert.equal(soh.length, 4);
+
+  const mbp = soh.find((s) => s.sku === "APPMD4E4PA/A");
+  assert.equal(mbp?.onHandQty, 3);
+  assert.equal(mbp?.itemType, "Device");
+  assert.equal(mbp?.unitPrice, 36999000);
+  assert.deepEqual(mbp?.locations, ["L001"]);
+
+  const ip17pm = soh.find((s) => s.sku === "APPMFYP4ID/A");
+  assert.equal(ip17pm?.onHandQty, 4);
+  assert.deepEqual(ip17pm?.locations, ["L001", "L002"]);
+
+  const airpods = soh.find((s) => s.sku === "APPMFHP4ID/A");
+  assert.equal(airpods?.itemType, "Accessory");
+  assert.equal(airpods?.onHandQty, 15);
+
+  const internalSlash = soh.find((s) => s.sku === "KOASP-MBP13");
+  assert.equal(internalSlash?.productName, "Screen Macbook Pro / Air 13 M1");
+  assert.equal(internalSlash?.onHandQty, 2);
+
+  // Merge mode keeps untouched SKUs but does not double-sum existing uploaded SKU qty
+  const merged = parseSohObjects(rows, soh, "merge");
+  assert.equal(merged.list.find((s) => s.sku === "APPMD4E4PA/A")?.onHandQty, 3);
+});
+
+

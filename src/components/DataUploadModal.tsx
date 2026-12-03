@@ -14,17 +14,22 @@ import {
   Database,
   Layers,
   Sparkles,
+  Trash2,
+  Info,
 } from "lucide-react";
 import {
   MasterDevice,
   AccessoryItem,
+  ActivePromoRule,
   BankPromo,
   BnplProvider,
   TradeInDevice,
   QoalaTier,
+  SohItem,
 } from "@/types/ascg";
 import { formatRupiah } from "@/utils/formatters";
 import {
+  detectSheetDatasetType,
   matrixToObjects,
   parseWorkbookSheetsBundle,
   type ParsedWorkbookBundle,
@@ -38,12 +43,15 @@ export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 interface DataUploadModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialDataset?: UploadDatasetType;
   devices: MasterDevice[];
   accessories: AccessoryItem[];
   bankPromos: BankPromo[];
   bnplProviders: BnplProvider[];
   tradeInDevices: TradeInDevice[];
   qoalaTiers: QoalaTier[];
+  sohItems?: SohItem[];
+  activePromos?: ActivePromoRule[];
   onApplyBundle?: (bundle: ParsedWorkbookBundle) => void;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
@@ -51,6 +59,8 @@ interface DataUploadModalProps {
   onApplyBnpl: (updated: BnplProvider[]) => void;
   onApplyTradeIn: (updated: TradeInDevice[]) => void;
   onApplyQoala: (updated: QoalaTier[]) => void;
+  onClearSoh?: () => void;
+  onClearPromos?: () => void;
   onResetAllToDefault: () => void;
 }
 
@@ -64,9 +74,21 @@ const DATASET_META: Record<
 > = {
   ALL_SHEETS: {
     label: "Auto-Detect / Full Master Workbook (Excel & CSV)",
-    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal. Sistem otomatis mendeteksi tab Devices, Accessories, Qoala, Promo CC/BNPL, atau Trade-In dari nama tab maupun header kolom.",
+    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal. Sistem otomatis mendeteksi Master Devices, Accessories, SOH, Promo Berjalan, Qoala, Promo CC/BNPL, atau Trade-In.",
     acceptedCols:
-      "1. Master Devices, PRICE LIST APPLE DEVICE, 3. Master Accessories, PRICE LIST ACCESSORIES, PRICE LIST QOALA, 5 Promo CC BNPL, 6 TradeIn Laku6, atau file CSV satuan",
+      "Master Devices, Master Accessories, SOH Toko, Promo Berjalan, PRICE LIST QOALA, Promo CC BNPL, TradeIn Laku6",
+  },
+  SOH: {
+    label: "Stock On Hand (SOH) Ready Toko",
+    desc: "Mendukung langsung raw export ETP 'stockpositionreportdetail.xls' (.xls/.xlsx) maupun template SOH Excel/CSV. Otomatis menggabungkan unit serial & lokasi (L001/L002) serta menyaring unit Demo/Supporting.",
+    acceptedCols:
+      "Raw stockpositionreportdetail.xls (Stock Position Report), atau SKU / Article Code, Nama Produk Lengkap, On Hand / Stock / SOH",
+  },
+  PROMO: {
+    label: "Promo Berjalan (Device, Aksesoris PWP, Provider)",
+    desc: "Upload aturan promo berjalan yang otomatis diterapkan pada Essential Bundling (PWP) dan Simulasi Pembayaran (ETP).",
+    acceptedCols:
+      "Kode Promo, Nama Promo, Scope (Device/Accessory/Provider), Promo Type (PWP/DISCOUNT/CASHBACK), Target SKU, Target Keyword, Tipe Diskon, Nominal Diskon, Required With Device",
   },
   DEVICES: {
     label: "Master Devices (SKU Apple Devices)",
@@ -104,19 +126,41 @@ const DATASET_META: Record<
 };
 
 function sheetToObjects(worksheet: XLSX.WorkSheet): Record<string, unknown>[] {
-  const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1 });
+  const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: "" });
   return matrixToObjects(rawMatrix);
+}
+
+function decodeSpreadsheetTextBuffer(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes);
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes);
+  }
+  let nullOdd = 0;
+  const sampleLen = Math.min(200, bytes.length);
+  for (let i = 1; i < sampleLen; i += 2) {
+    if (bytes[i] === 0) nullOdd++;
+  }
+  if (sampleLen >= 20 && nullOdd > sampleLen / 4) {
+    return new TextDecoder("utf-16le").decode(bytes);
+  }
+  return new TextDecoder("utf-8").decode(bytes);
 }
 
 export default function DataUploadModal({
   isOpen,
   onClose,
+  initialDataset = "ALL_SHEETS",
   devices,
   accessories,
   bankPromos,
   bnplProviders,
   tradeInDevices,
   qoalaTiers,
+  sohItems = [],
+  activePromos = [],
   onApplyBundle,
   onApplyDevices,
   onApplyAccessories,
@@ -124,10 +168,14 @@ export default function DataUploadModal({
   onApplyBnpl,
   onApplyTradeIn,
   onApplyQoala,
+  onClearSoh,
+  onClearPromos,
   onResetAllToDefault,
 }: DataUploadModalProps) {
-  const [selectedType, setSelectedType] = useState<UploadDatasetType>("ALL_SHEETS");
-  const [updateMode, setUpdateMode] = useState<UploadUpdateMode>("merge");
+  const [selectedType, setSelectedType] = useState<UploadDatasetType>(initialDataset);
+  const [updateMode, setUpdateMode] = useState<UploadUpdateMode>(
+    initialDataset === "SOH" || initialDataset === "PROMO" ? "replace" : "merge"
+  );
   const [fileName, setFileName] = useState<string>("");
   const [rawSheets, setRawSheets] = useState<
     { name: string; rows: Record<string, unknown>[] }[] | null
@@ -135,7 +183,16 @@ export default function DataUploadModal({
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [previewSummary, setPreviewSummary] = useState<ParseResultSummary | null>(null);
   const [pendingBundle, setPendingBundle] = useState<ParsedWorkbookBundle | null>(null);
+  const [confirmClearTarget, setConfirmClearTarget] = useState<"SOH" | "PROMO" | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen && initialDataset) {
+      setSelectedType(initialDataset);
+      setUpdateMode(initialDataset === "SOH" || initialDataset === "PROMO" ? "replace" : "merge");
+      setConfirmClearTarget(null);
+    }
+  }, [isOpen, initialDataset]);
 
   if (!isOpen) return null;
 
@@ -154,6 +211,8 @@ export default function DataUploadModal({
         bankPromos,
         bnplProviders,
         tradeInDevices,
+        sohItems,
+        activePromos,
       },
       mode
     );
@@ -172,21 +231,36 @@ export default function DataUploadModal({
     file: File
   ): Promise<{ name: string; rows: Record<string, unknown>[] }[]> => {
     const ext = file.name.split(".").pop()?.toLowerCase();
-    if (ext === "csv") {
-      const text = await file.text();
+    const buffer = await file.arrayBuffer();
+
+    const parseDelimitedFallback = () => {
+      const text = decodeSpreadsheetTextBuffer(buffer);
       const parsed = Papa.parse<unknown[]>(text, {
         header: false,
         skipEmptyLines: true,
+        delimiter: text.includes("\t") ? "\t" : undefined,
       });
       return [{ name: file.name, rows: matrixToObjects(parsed.data || []) }];
+    };
+
+    if (ext === "csv" || ext === "tsv" || ext === "txt") {
+      return parseDelimitedFallback();
     }
 
-    const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(buffer, { type: "array" });
-    return workbook.SheetNames.map((sheetName) => ({
-      name: sheetName,
-      rows: sheetToObjects(workbook.Sheets[sheetName]),
-    }));
+    try {
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const parsedSheets = workbook.SheetNames.map((sheetName) => ({
+        name: sheetName,
+        rows: sheetToObjects(workbook.Sheets[sheetName]),
+      }));
+      if (parsedSheets.some((s) => s.rows.length > 0)) {
+        return parsedSheets;
+      }
+    } catch {
+      // Fallback ke parser TSV/CSV apabila .xls adalah ekspor teks/UTF-16LE
+    }
+
+    return parseDelimitedFallback();
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -203,7 +277,19 @@ export default function DataUploadModal({
     try {
       const sheets = await readWorkbookSheets(file);
       setRawSheets(sheets);
-      evaluateSheets(sheets, selectedType, updateMode);
+      const detectedTypes = sheets
+        .map((s) => detectSheetDatasetType(s.name, s.rows))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t));
+      let nextMode = updateMode;
+      if (
+        selectedType === "ALL_SHEETS" &&
+        detectedTypes.length > 0 &&
+        detectedTypes.every((t) => t === "SOH" || t === "PROMO")
+      ) {
+        nextMode = "replace";
+        setUpdateMode("replace");
+      }
+      evaluateSheets(sheets, selectedType, nextMode);
     } catch (err) {
       setRawSheets(null);
       setErrorMsg(
@@ -213,9 +299,12 @@ export default function DataUploadModal({
   };
 
   const handleSelectDatasetType = (nextType: UploadDatasetType) => {
+    const nextMode: UploadUpdateMode =
+      nextType === "SOH" || nextType === "PROMO" ? "replace" : "merge";
     setSelectedType(nextType);
+    setUpdateMode(nextMode);
     if (rawSheets) {
-      evaluateSheets(rawSheets, nextType, updateMode);
+      evaluateSheets(rawSheets, nextType, nextMode);
     } else {
       setPreviewSummary(null);
       setPendingBundle(null);
@@ -267,6 +356,49 @@ export default function DataUploadModal({
     let dataRows: Record<string, unknown>[] = [];
     if (selectedType === "DEVICES" || selectedType === "ALL_SHEETS") {
       dataRows = devices as unknown as Record<string, unknown>[];
+    } else if (selectedType === "SOH") {
+      dataRows = (
+        sohItems.length > 0
+          ? sohItems.slice(0, 100).map((s) => ({
+              "SKU / Article Code": s.sku,
+              "Nama Produk Lengkap": s.productName,
+              "Item Type": s.itemType,
+              "Kategori / LOB": s.lob || s.category,
+              "Brand / Merek": s.brand || "Apple",
+              "On Hand": s.onHandQty,
+            }))
+          : [
+              {
+                "SKU / Article Code": "APPMG8G4ID/A",
+                "Nama Produk Lengkap": "iPhone 17 Pro 256GB Cosmic Orange",
+                "Item Type": "Device",
+                "Kategori / LOB": "iPhone",
+                "Brand / Merek": "Apple",
+                "On Hand": 3,
+              },
+            ]
+      ) as Record<string, unknown>[];
+    } else if (selectedType === "PROMO") {
+      dataRows = (
+        activePromos.length > 0
+          ? activePromos.map((p) => ({
+              "Kode Promo": p.code,
+              "Nama Promo": p.title,
+              Scope: p.scope,
+              "Promo Type": p.promoType,
+              "Target LOB": p.targetLob || "",
+              "Target SKU": p.targetSkus.join(", "),
+              "Target Keyword": p.targetKeywords.join(", "),
+              "Required With Device": p.requiredWithDevice ? "YA" : "TIDAK",
+              "Tipe Diskon": p.discountType,
+              "Nominal Diskon": p.discountValue,
+              "Min Transaksi": p.minTransaction,
+              Periode: p.periodLabel,
+              Keterangan: p.notes || "",
+              Status: p.isActive ? "AKTIF" : "NONAKTIF",
+            }))
+          : []
+      ) as Record<string, unknown>[];
     } else if (selectedType === "ACCESSORIES") {
       dataRows = accessories as unknown as Record<string, unknown>[];
     } else if (selectedType === "PROMO_CC") {
@@ -284,7 +416,7 @@ export default function DataUploadModal({
     XLSX.utils.book_append_sheet(wb, ws, selectedType);
     XLSX.writeFile(
       wb,
-      `ASCG_Master_${selectedType}_${new Date().toISOString().slice(0, 10)}.xlsx`
+      `DIGI_CHOICE_${selectedType}_${new Date().toISOString().slice(0, 10)}.xlsx`
     );
   };
 
@@ -318,12 +450,101 @@ export default function DataUploadModal({
 
         {/* Body */}
         <div className="p-3.5 sm:p-6 overflow-y-auto space-y-3.5 sm:space-y-5">
+          {/* Panduan Prosedur Update & Clear Data */}
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
+            <div className="flex items-start gap-2 text-xs text-blue-900">
+              <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">
+                  Prosedur Pembaruan Data (SOH, Promo Berjalan &amp; Master Pricelist):
+                </p>
+                <p className="text-[11px] leading-relaxed text-blue-800">
+                  • Gunakan <strong>Ganti Total Modul (Replace)</strong> atau tekan tombol{" "}
+                  <strong>Clear Data</strong> di bawah sebelum mengunggah file SOH / Promo terbaru agar data lama yang sudah habis atau berakhir tidak menumpuk.
+                  <br />• Gunakan <strong>Gabung &amp; Update SKU (Merge)</strong> jika hanya memperbarui sebagian harga atau menambah SKU baru.
+                </p>
+              </div>
+            </div>
+
+            {(onClearSoh || onClearPromos) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-blue-200/70">
+                {onClearSoh &&
+                  (confirmClearTarget === "SOH" ? (
+                    <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
+                      <span className="text-[11px] font-bold text-rose-700">Hapus semua SOH?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearSoh();
+                          setConfirmClearTarget(null);
+                        }}
+                        className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        Ya, Clear SOH
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearTarget(null)}
+                        className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={sohItems.length === 0}
+                      onClick={() => setConfirmClearTarget("SOH")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear Data SOH ({sohItems.length})
+                    </button>
+                  ))}
+
+                {onClearPromos &&
+                  (confirmClearTarget === "PROMO" ? (
+                    <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
+                      <span className="text-[11px] font-bold text-rose-700">Hapus semua Promo?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearPromos();
+                          setConfirmClearTarget(null);
+                        }}
+                        className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        Ya, Clear Promo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearTarget(null)}
+                        className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={activePromos.length === 0}
+                      onClick={() => setConfirmClearTarget("PROMO")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear Data Promo ({activePromos.length})
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+
           {/* Dataset Selector */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               1. Pilih Mode Sinkronisasi Excel / CSV
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(Object.keys(DATASET_META) as UploadDatasetType[]).map((key) => {
                 const active = selectedType === key;
                 return (
@@ -331,11 +552,11 @@ export default function DataUploadModal({
                     key={key}
                     type="button"
                     onClick={() => handleSelectDatasetType(key)}
-                    className={`px-3 py-2.5 rounded-xl border text-left transition text-xs font-semibold flex items-center gap-2 ${
+                    className={`px-3 py-2 rounded-xl border text-left transition text-xs font-semibold flex items-center gap-2 ${
                       active
                         ? "bg-blue-50 border-blue-600 text-blue-700 shadow-sm"
                         : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                    } ${key === "ALL_SHEETS" ? "col-span-2 sm:col-span-3" : ""}`}
+                    } ${key === "ALL_SHEETS" ? "col-span-2 sm:col-span-4" : ""}`}
                   >
                     {key === "ALL_SHEETS" ? (
                       <Sparkles className="w-4 h-4 shrink-0 text-blue-600" />
@@ -345,6 +566,10 @@ export default function DataUploadModal({
                     <span className="truncate">
                       {key === "ALL_SHEETS"
                         ? "FULL WORKBOOK / AUTO-DETECT (Semua Tab & CSV)"
+                        : key === "SOH"
+                        ? "Upload SOH"
+                        : key === "PROMO"
+                        ? "Upload Promo"
                         : key.replace("_", " ")}
                     </span>
                   </button>
@@ -500,10 +725,16 @@ export default function DataUploadModal({
                       <div className="shrink-0 font-semibold text-emerald-700">
                         {chg.oldPrice !== undefined && (
                           <span className="line-through text-slate-400 mr-2">
-                            {formatRupiah(chg.oldPrice)}
+                            {chg.name.includes("(SOH Qty)")
+                              ? `${chg.oldPrice} unit`
+                              : formatRupiah(chg.oldPrice)}
                           </span>
                         )}
-                        {formatRupiah(chg.newPrice)}
+                        {chg.name.includes("(SOH Qty)")
+                          ? `${chg.newPrice} unit`
+                          : selectedType === "PROMO" && chg.newPrice <= 100
+                          ? `${chg.newPrice}%`
+                          : formatRupiah(chg.newPrice)}
                       </div>
                     </div>
                   ))}

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { AccessoryItem, MasterDevice } from "@/types/ascg";
+import { normalizeSkuKey } from "@/lib/storeOperations";
 
 interface BarcodeModalProps {
   isOpen: boolean;
@@ -22,6 +23,8 @@ interface BarcodeModalProps {
   accessories: AccessoryItem[];
   onAddDeviceToCart: (device: MasterDevice) => void;
   onAddAccToCart: (acc: AccessoryItem) => void;
+  isCartLocked?: boolean;
+  sohQtyBySku?: Map<string, number>;
 }
 
 const formatIDR = (val: number) =>
@@ -61,6 +64,8 @@ export default function BarcodeModal({
   accessories = [],
   onAddDeviceToCart,
   onAddAccToCart,
+  isCartLocked = false,
+  sohQtyBySku,
 }: BarcodeModalProps) {
   const [query, setQuery] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
@@ -352,71 +357,89 @@ export default function BarcodeModal({
               </div>
               {totalFound === 0 ? (
                 <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                  Kode <strong>{query}</strong> tidak ditemukan.
+                  Kode <strong>{query}</strong> tidak ditemukan pada stok SOH tersedia ({`> 0`}).
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {matchedResults.matchedDevices.map((d: any) => (
-                    <div
-                      key={d.Device_ID}
-                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
-                          <Smartphone className="w-3 h-3" />
-                          <span>SKU: {d.SAP_Article}</span>
-                          {d.Barcode_EAN && <span>• UPC/EAN: {d.Barcode_EAN}</span>}
-                        </div>
-                        <div className="text-xs font-bold truncate mt-0.5">
-                          {d.Model_Varian} ({d.Storage})
-                        </div>
-                        <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {formatIDR(d.Harga_SRP_Promo)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddDeviceToCart(d);
-                          handleFeedback(`${d.Model_Varian} (${d.Storage})`);
-                        }}
-                        className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                  {matchedResults.matchedDevices.map((d: any) => {
+                    const readyQty = sohQtyBySku?.get(normalizeSkuKey(d.SAP_Article));
+                    return (
+                      <div
+                        key={d.Device_ID}
+                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
                       >
-                        <Plus className="w-3.5 h-3.5" /> Cart
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
+                            <Smartphone className="w-3 h-3" />
+                            <span>SKU: {d.SAP_Article}</span>
+                            {d.Barcode_EAN && <span>• UPC/EAN: {d.Barcode_EAN}</span>}
+                            {readyQty !== undefined && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                                SOH: {readyQty}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold truncate mt-0.5">
+                            {d.Model_Varian} ({d.Storage})
+                          </div>
+                          <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                            {formatIDR(d.Harga_SRP_Promo)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isCartLocked}
+                          onClick={() => {
+                            onAddDeviceToCart(d);
+                            handleFeedback(`${d.Model_Varian} (${d.Storage})`);
+                          }}
+                          className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Cart"}
+                        </button>
+                      </div>
+                    );
+                  })}
 
-                  {matchedResults.matchedAcc.map((a: any) => (
-                    <div
-                      key={a.Acc_ID}
-                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
-                          <Shield className="w-3 h-3" />
-                          <span>SKU: {a.SAP_Article}</span>
-                          {a.Barcode_EAN && <span>• UPC/EAN: {a.Barcode_EAN}</span>}
-                        </div>
-                        <div className="text-xs font-bold truncate mt-0.5">
-                          {a.Merek} - {a.Nama_Produk}
-                        </div>
-                        <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {formatIDR(a.Harga_Promo)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddAccToCart(a);
-                          handleFeedback(a.Nama_Produk);
-                        }}
-                        className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                  {matchedResults.matchedAcc.map((a: any) => {
+                    const readyQty = sohQtyBySku?.get(normalizeSkuKey(a.SAP_Article));
+                    return (
+                      <div
+                        key={a.Acc_ID}
+                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
                       >
-                        <Plus className="w-3.5 h-3.5" /> Cart
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                            <Shield className="w-3 h-3" />
+                            <span>SKU: {a.SAP_Article}</span>
+                            {a.Barcode_EAN && <span>• UPC/EAN: {a.Barcode_EAN}</span>}
+                            {readyQty !== undefined && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                                SOH: {readyQty}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold truncate mt-0.5">
+                            {a.Merek} - {a.Nama_Produk}
+                          </div>
+                          <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                            {formatIDR(a.Harga_Promo)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isCartLocked}
+                          onClick={() => {
+                            onAddAccToCart(a);
+                            handleFeedback(a.Nama_Produk);
+                          }}
+                          className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Cart"}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -424,9 +447,14 @@ export default function BarcodeModal({
 
           {/* FITUR PILIHAN BERTINGKAT (PENGGANTI SIMULASI CEPAT SCAN KOTAK PRODUK) */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              <Filter className="w-3.5 h-3.5" />
-              <span>Pilihan Produk Bertingkat (Device &amp; Acc)</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                <Filter className="w-3.5 h-3.5" />
+                <span>Pilihan Produk Bertingkat (SOH Ready)</span>
+              </div>
+              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                Hanya stok &gt; 0
+              </span>
             </div>
 
             {/* 1. Kategori Produk: Device / Acc */}
@@ -526,11 +554,18 @@ export default function BarcodeModal({
             {selectedDropdownObject && (
               <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-500/30 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-mono text-slate-400">
-                    SKU: {selectedDropdownObject.SAP_Article}
-                    {(selectedDropdownObject as any).Barcode_EAN
-                      ? ` • UPC/EAN: ${(selectedDropdownObject as any).Barcode_EAN}`
-                      : ""}
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                    <span>
+                      SKU: {selectedDropdownObject.SAP_Article}
+                      {(selectedDropdownObject as any).Barcode_EAN
+                        ? ` • UPC/EAN: ${(selectedDropdownObject as any).Barcode_EAN}`
+                        : ""}
+                    </span>
+                    {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(selectedDropdownObject.SAP_Article)) && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                        SOH Ready: {sohQtyBySku.get(normalizeSkuKey(selectedDropdownObject.SAP_Article))}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs font-bold truncate mt-0.5">
                     {productGroup === "DEVICE"
@@ -548,6 +583,7 @@ export default function BarcodeModal({
 
                 <button
                   type="button"
+                  disabled={isCartLocked}
                   onClick={() => {
                     if (productGroup === "DEVICE") {
                       onAddDeviceToCart(selectedDropdownObject as MasterDevice);
@@ -559,9 +595,9 @@ export default function BarcodeModal({
                       handleFeedback((selectedDropdownObject as any).Nama_Produk);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Tambah
+                  <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Tambah"}
                 </button>
               </div>
             )}

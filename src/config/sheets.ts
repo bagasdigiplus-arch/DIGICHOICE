@@ -23,6 +23,7 @@ export const SHEET_TAB_GIDS = {
   TRADEIN_LAKU6: process.env.NEXT_PUBLIC_GID_TRADEIN_LAKU6 || "105",                   // Tab: 6 TradeIn Laku6
   SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_GID_SIMULASI_ETP_TESTER || "106",       // Tab: 7 Simulasi ETP Tester
   LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "1471052982",     // Tab: 8. Legacy Apple Devices
+  STAFF_SALES: process.env.NEXT_PUBLIC_GID_STAFF_SALES || "1602587998",                       // Tab: Daftar Nama Sales Aktif
 };
 
 export interface SheetTabRegistryItem {
@@ -149,6 +150,9 @@ export const GOOGLE_SHEET_CSV_URLS = {
   LEGACY_APPLE_DEVICES:
     process.env.NEXT_PUBLIC_CSV_LEGACY_APPLE_DEVICES ||
     sheetCsvUrl(SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES),
+  STAFF_SALES:
+    process.env.NEXT_PUBLIC_CSV_STAFF_SALES ||
+    sheetCsvUrl(SHEET_TAB_GIDS.STAFF_SALES),
   // Alias backward-compatible
   LOB_APPLE_DEVICES:
     process.env.NEXT_PUBLIC_CSV_LOB_DEVICES ||

@@ -21,6 +21,8 @@ interface StaffBatchModalProps {
   mode: StaffModalMode;
   nextBatchNumber: number;
   knownStaffNames: string[];
+  staffPresets?: string[];
+  isCartLocked?: boolean;
   activeBatch: CartBatch | null;
   pendingItems: AddableCartItem[];
   onClose: () => void;
@@ -38,6 +40,8 @@ export default function StaffBatchModal({
   mode,
   nextBatchNumber,
   knownStaffNames,
+  staffPresets,
+  isCartLocked = false,
   activeBatch,
   pendingItems,
   onClose,
@@ -57,11 +61,17 @@ export default function StaffBatchModal({
 
   if (!isOpen) return null;
 
-  const staffChoices = Array.from(new Set([...STAFF_PRESETS, ...knownStaffNames])).slice(0, 8);
+  const basePresets =
+    Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
+  const staffChoices = Array.from(new Set([...basePresets, ...knownStaffNames]));
   const phoneCheck = validateMemberMapPhone(memberMapPhone);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCartLocked) {
+      setFormError("Keranjang terkunci! Jalankan Begin of Day (BOD) terlebih dahulu.");
+      return;
+    }
     const cleanStaff = staffName.trim();
     if (!cleanStaff) {
       setFormError("Pilih atau isi nama staf yang menangani transaksi terlebih dahulu.");
@@ -143,8 +153,9 @@ export default function StaffBatchModal({
               </div>
               <button
                 type="button"
+                disabled={isCartLocked}
                 onClick={onReopenActiveBatchAndAdd}
-                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
               >
                 <PauseCircle className="w-4 h-4" />
                 Ubah Batch #{activeBatch.batchNumber} ke Hold &amp; Tambahkan Item Ini
@@ -161,10 +172,10 @@ export default function StaffBatchModal({
               htmlFor="modal-staff-name"
               className="block text-xs font-extrabold text-slate-700 dark:text-slate-200"
             >
-              Nama Staf Penanggung Jawab <span className="text-red-500">*</span>
+              Nama Staf Penanggung Jawab ({staffChoices.length} staf) <span className="text-red-500">*</span>
             </label>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1">
               {staffChoices.map((preset) => (
                 <button
                   key={preset}
@@ -173,7 +184,7 @@ export default function StaffBatchModal({
                     setStaffName(preset);
                     setFormError(null);
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
                     staffName === preset
                       ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                       : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
@@ -193,7 +204,7 @@ export default function StaffBatchModal({
                 setStaffName(e.target.value);
                 setFormError(null);
               }}
-              placeholder="Pilih tombol di atas atau ketik nama staf (cth: Staf A / Rina)"
+              placeholder="Pilih nama staf di atas atau ketik manual (cth: WIJAYA)"
               className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm focus:border-blue-500 focus:outline-none"
             />
           </div>
@@ -235,6 +246,12 @@ export default function StaffBatchModal({
             )}
           </div>
 
+          {isCartLocked && (
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-bold text-amber-800 dark:text-amber-300">
+              Keranjang terkunci! Klik tombol &quot;Mulai Hari (BOD)&quot; terlebih dahulu sebelum membuat batch.
+            </div>
+          )}
+
           {formError && (
             <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs font-semibold text-red-600 dark:text-red-400">
               {formError}
@@ -251,7 +268,8 @@ export default function StaffBatchModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl text-xs font-extrabold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5 shadow-sm"
+              disabled={isCartLocked}
+              className="px-4 py-2 rounded-xl text-xs font-extrabold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white inline-flex items-center gap-1.5 shadow-sm"
             >
               <Plus className="w-4 h-4" />
               {pendingItems.length > 0

@@ -18,13 +18,16 @@ import {
 } from 'lucide-react';
 import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
 import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
+import { normalizeSkuKey } from '@/lib/storeOperations';
 
 interface AccessoriesCatalogViewProps {
   accessories: Array<AccessoryArticle | AccessoryItem>;
   essentialBundles?: EssentialBundleItem[];
   qoalaTiers?: any[];
   onAddAccToCart?: (acc: any) => void;
-  onAddQoalaToCart?: (tier: any, duration: 12 | 24) => void;
+  onAddQoalaToCart?: (tier: any, duration: 12 | 18 | 24) => void;
+  isCartLocked?: boolean;
+  sohQtyBySku?: Map<string, number>;
 }
 
 const ITEMS_PER_PAGE = 90;
@@ -51,6 +54,8 @@ export default function AccessoriesCatalogView({
   qoalaTiers = [],
   onAddAccToCart,
   onAddQoalaToCart,
+  isCartLocked = false,
+  sohQtyBySku,
 }: AccessoriesCatalogViewProps) {
   const accessories = useMemo<AccessoryArticle[]>(() => {
     return rawAccessories.map((raw) => {
@@ -517,13 +522,14 @@ export default function AccessoriesCatalogView({
                       {onAddAccToCart && (
                         <button
                           type="button"
+                          disabled={isCartLocked}
                           onClick={() => {
                             onAddAccToCart(item);
                             triggerToast(`${item.namaProduk} masuk ke Keranjang`);
                           }}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700"
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:bg-slate-400"
                         >
-                          + Cart
+                          {isCartLocked ? 'BOD Lock' : '+ Cart'}
                         </button>
                       )}
                     </div>
@@ -537,15 +543,19 @@ export default function AccessoriesCatalogView({
           {filteredAccessories.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center space-y-2">
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                Tidak ada article aksesoris yang cocok dengan filter saat ini.
+                {accessories.length === 0
+                  ? 'Tidak ada aksesoris yang memiliki stok siap jual (SOH Available > 0). Silakan upload SOH di menu Master Pricelist > Stock On Hand.'
+                  : 'Tidak ada article aksesoris yang cocok dengan filter saat ini.'}
               </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
-              >
-                Reset Semua Filter
-              </button>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                >
+                  Reset Semua Filter
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
@@ -585,6 +595,11 @@ export default function AccessoriesCatalogView({
                         <span className="px-1.5 sm:px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
                           {acc.kompatibilitas}
                         </span>
+                        {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)) && (
+                          <span className="px-1.5 sm:px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
+                            SOH Ready: {sohQtyBySku.get(normalizeSkuKey(acc.sku))}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -621,14 +636,15 @@ export default function AccessoriesCatalogView({
                         {onAddAccToCart && (
                           <button
                             type="button"
+                            disabled={isCartLocked}
                             onClick={() => {
                               onAddAccToCart(acc);
                               triggerToast(`${acc.namaProduk} ditambahkan ke Cart`);
                             }}
-                            className="flex-1 py-1.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center justify-center gap-1 transition"
+                            className="flex-1 py-1.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white inline-flex items-center justify-center gap-1 transition"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Keranjang</span>
+                            <span>{isCartLocked ? 'BOD Lock' : 'Keranjang'}</span>
                           </button>
                         )}
                       </div>
@@ -728,6 +744,7 @@ export default function AccessoriesCatalogView({
                   {onAddAccToCart && (
                     <button
                       type="button"
+                      disabled={isCartLocked}
                       onClick={() => {
                         onAddAccToCart({
                           sku: b.sapArticleAksesoris || b.bundleId,
@@ -742,10 +759,10 @@ export default function AccessoriesCatalogView({
                         });
                         triggerToast(`${b.namaPaket} ditambahkan ke Cart`);
                       }}
-                      className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                      className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Masukkan Paket Bundle ke Keranjang</span>
+                      <span>{isCartLocked ? 'Terkunci (Jalankan BOD)' : 'Masukkan Paket Bundle ke Keranjang'}</span>
                     </button>
                   )}
                 </div>
@@ -845,21 +862,23 @@ export default function AccessoriesCatalogView({
                           <div className="inline-flex gap-1.5">
                             <button
                               type="button"
+                              disabled={isCartLocked}
                               onClick={() => {
                                 onAddQoalaToCart(tier, 24);
                                 triggerToast('Qoala 24 Bulan masuk ke Cart');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-400 transition"
                             >
                               + 24 Bln
                             </button>
                             <button
                               type="button"
+                              disabled={isCartLocked}
                               onClick={() => {
                                 onAddQoalaToCart(tier, 12);
                                 triggerToast('Qoala 12 Bulan masuk ke Cart');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white transition"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
                             >
                               + 12 Bln
                             </button>

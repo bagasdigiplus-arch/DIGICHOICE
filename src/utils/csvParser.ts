@@ -910,6 +910,84 @@ export function parseTradeInRows(rows: string[][]): TradeInDevice[] {
   return list;
 }
 
+export function parseActiveStaffRows(rows: string[][]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let nameColIdx = -1;
+  let statusColIdx = -1;
+
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const joined = row.map((c) => String(c || "").trim());
+    if (!joined.some(Boolean)) continue;
+
+    const lowerCells = joined.map((c) => c.toLowerCase());
+    const lowerJoined = lowerCells.join(" ");
+
+    // Detect header row to pinpoint exact name & status column indices
+    const headerNameIdx = lowerCells.findIndex(
+      (c) =>
+        c === "salesperson name" ||
+        c === "nama sales" ||
+        c === "nama staff" ||
+        c === "nama staf" ||
+        c === "staff name" ||
+        c === "nama lengkap" ||
+        (c.includes("nama") && !c.includes("no"))
+    );
+    if (headerNameIdx >= 0) {
+      nameColIdx = headerNameIdx;
+      statusColIdx = lowerCells.findIndex((c) => c === "status" || c.includes("status"));
+      continue;
+    }
+
+    if (
+      /\b(nama|salesperson|staff|staf|employee)\b/i.test(lowerJoined) &&
+      (/\bstatus\b/i.test(lowerJoined) || /\bno\.?\b/i.test(lowerJoined))
+    ) {
+      continue;
+    }
+
+    // Check if row is marked inactive
+    const statusCell = statusColIdx >= 0 ? joined[statusColIdx] || "" : "";
+    const inactive =
+      /^(inactive|non[\s-]?aktif|resign|off)$/i.test(statusCell) ||
+      joined.some((cell) => /^(inactive|non[\s-]?aktif|resign|off)$/i.test(cell));
+    if (inactive) continue;
+
+    let candidate = nameColIdx >= 0 ? joined[nameColIdx] || "" : "";
+    if (!candidate) {
+      // Pick first non-numeric cell containing letters that is not a status token
+      candidate =
+        joined.find(
+          (cell) =>
+            cell !== "" &&
+            !/^\d+$/.test(cell) &&
+            !/^(EMP|SLS|ID)[-\d]*$/i.test(cell) &&
+            !/^(active|inactive|non[\s-]?aktif|resign|off)$/i.test(cell) &&
+            /[A-Za-z]/.test(cell)
+        ) || "";
+    }
+
+    const clean = candidate.replace(/\s+/g, " ").trim();
+    if (
+      !clean ||
+      /^\d+$/.test(clean) ||
+      !/[A-Za-z]/.test(clean) ||
+      /^(active|inactive|status|no)$/i.test(clean) ||
+      isSpreadsheetHeaderOrJunk(clean)
+    ) {
+      continue;
+    }
+    const key = clean.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 // ============================================================================
 // 4. LOADER TERPADU SELURUH MASTER DATABASE
 // ============================================================================
@@ -926,6 +1004,7 @@ export async function loadAllAscgSheetData() {
     promoRows,
     tradeInRows,
     legacyRows,
+    staffRows,
   ] = await Promise.all([
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_APPLE_DEVICE),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_ACCESSORIES),
@@ -938,6 +1017,7 @@ export async function loadAllAscgSheetData() {
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PROMO_CC_BNPL),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.TRADEIN_LAKU6),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.LEGACY_APPLE_DEVICES),
+    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.STAFF_SALES),
   ]);
 
   const qoalaRows = proteksiQoalaRows.length > 0 ? proteksiQoalaRows : plQoalaRows;
@@ -955,5 +1035,6 @@ export async function loadAllAscgSheetData() {
     bankPromos,
     bnplProviders,
     tradeInDevices: parseTradeInRows(tradeInRows),
+    staffNames: parseActiveStaffRows(staffRows),
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Layers,
   ShieldCheck,
@@ -13,12 +13,14 @@ import {
   ShoppingCart,
   Sparkles,
   RefreshCw,
+  History,
 } from "lucide-react";
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
 import PaymentSimulatorView from "@/components/PaymentSimulatorView";
 import MasterPricelistView, { MasterProviderRow } from "@/components/MasterPricelistView";
-import DataUploadModal from "@/components/DataUploadModal";
+import ActivityHistoryView from "@/components/ActivityHistoryView";
+import DataUploadModal, { type UploadDatasetType } from "@/components/DataUploadModal";
 import BarcodeModal from "@/components/BarcodeModal";
 import StaffBatchModal, { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
@@ -33,6 +35,8 @@ import {
 import {
   MasterDevice,
   AccessoryItem,
+  ActivePromoRule,
+  ActivityHistoryEntry,
   QoalaTier,
   BankPromo,
   BnplProvider,
@@ -40,6 +44,10 @@ import {
   BatchCartState,
   BatchPaymentConfig,
   BatchStatus,
+  DailyOpsState,
+  SharedStoreOpsPayload,
+  SohDeductionLog,
+  SohItem,
 } from "@/types/ascg";
 import {
   normalizeAccessoryRows,
@@ -59,6 +67,7 @@ import { type ParsedWorkbookBundle } from "@/lib/uploadParser";
 import {
   AddableCartItem,
   EMPTY_BATCH_CART_STATE,
+  STAFF_PRESETS,
   addItemsToBatch,
   clearBatchItems,
   collectKnownStaffNames,
@@ -80,14 +89,30 @@ import {
   parseCurrency,
 } from "@/utils/csvParser";
 import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import {
+  fetchSyncedMasterBundle,
+  publishSyncedMasterBundle,
+  storeOpsApi,
+  subscribeStoreOpsRealtime,
+} from "@/lib/realtimeSyncClient";
+import {
+  INITIAL_DAILY_OPS,
+  augmentAccessoriesFromSoh,
+  augmentDevicesFromSoh,
+  buildSeedSohItems,
+  computeEffectiveSohList,
+  getOperationalDateParts,
+  isCartLockedByBod,
+  normalizeSkuKey,
+  shouldTriggerAutoEod,
+} from "@/lib/storeOperations";
 
-type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST";
+type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST" | "HISTORY";
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
 const BATCH_STORAGE_KEY = "digi_choice_batches_v1";
 const ACTIVE_BATCH_SESSION_KEY = "digi_choice_active_batch_tab_v1";
-const BATCH_CHANNEL_NAME = "digi_choice_batches_channel_v1";
 
 function asText(val: unknown, fallback = ""): string {
   if (val === null || val === undefined) return fallback;
@@ -112,9 +137,10 @@ function detectLob(model: unknown, rawCat: unknown = ""): string {
 }
 
 function getInitialQoala(): LiveQoalaTier[] {
-  const seed = Array.isArray(SEED_QOALA_TIERS) && SEED_QOALA_TIERS.length > 0
-    ? SEED_QOALA_TIERS
-    : DEFAULT_QOALA_TIERS;
+  const seed =
+    Array.isArray(SEED_QOALA_TIERS) && SEED_QOALA_TIERS.length > 0
+      ? SEED_QOALA_TIERS
+      : DEFAULT_QOALA_TIERS;
   return seed as LiveQoalaTier[];
 }
 
@@ -132,16 +158,27 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
       r.SAP_Article ?? r["SKU / Article Code"] ?? r["SAP Article"] ?? r.SKU ?? r.sku
     ).trim();
     const model = asText(
-      r.Model_Varian ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.Model ?? r.fullName
+      r.Model_Varian ??
+        r["Nama Produk Lengkap"] ??
+        r.SAPDescription ??
+        r["SAP Description"] ??
+        r.Model ??
+        r.fullName
     ).trim();
-    if (!sku || !model || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(model)) return;
+    if (!sku || !model || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(model)) {
+      return;
+    }
 
     const normal = asNumber(
       r.MSRP_Normal ?? r["Harga Normal (SRP)"] ?? r["Normal Price"] ?? r.SRP ?? r.srp
     );
     const promo =
       asNumber(
-        r.Harga_SRP_Promo ?? r["Harga Jual Aktif"] ?? r["Promotion Price"] ?? r.Promo ?? r.promoPrice
+        r.Harga_SRP_Promo ??
+          r["Harga Jual Aktif"] ??
+          r["Promotion Price"] ??
+          r.Promo ??
+          r.promoPrice
       ) || normal;
     if (normal <= 0 && promo <= 0) return;
 
@@ -153,9 +190,10 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
       Kategori: lob,
       Seri_Keluarga: asText(r.Seri_Keluarga ?? r["Model Series"], model),
       Model_Varian: model,
-      Segmen_Target: model.toUpperCase().includes("PRO") || model.toUpperCase().includes("MAX")
-        ? "Pro/Flagship"
-        : "Base/Entry",
+      Segmen_Target:
+        model.toUpperCase().includes("PRO") || model.toUpperCase().includes("MAX")
+          ? "Pro/Flagship"
+          : "Base/Entry",
       Storage: asText(r.Storage ?? r["Kapasitas / Ukuran"], "-"),
       Warna: asText(r.Warna ?? r["Warna / Finish"]),
       MSRP_Normal: normal || promo,
@@ -187,21 +225,40 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
       r.SAP_Article ?? r["SKU / Article Code"] ?? r["SAP Article"] ?? r.SKU ?? r.sku
     ).trim();
     const nama = asText(
-      r.Nama_Produk ?? r["Nama Produk Lengkap"] ?? r.SAPDescription ?? r["SAP Description"] ?? r.fullName
+      r.Nama_Produk ??
+        r["Nama Produk Lengkap"] ??
+        r.SAPDescription ??
+        r["SAP Description"] ??
+        r.fullName
     ).trim();
-    if (!sku || !nama || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(nama)) return;
+    if (!sku || !nama || isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(nama)) {
+      return;
+    }
 
     const normal = asNumber(
-      r.Harga_Normal ?? r["Harga Normal (SRP)"] ?? r.MSRP ?? r["Reference SRP"] ?? r.SRP ?? r.srp
+      r.Harga_Normal ??
+        r["Harga Normal (SRP)"] ??
+        r.MSRP ??
+        r["Reference SRP"] ??
+        r.SRP ??
+        r.srp
     );
     const promo =
       asNumber(
-        r.Harga_Promo ?? r["Harga Jual Aktif"] ?? r["Harga Jual Promo"] ?? r["Repricing Cash"] ?? r.Promo ?? r.promoPrice
+        r.Harga_Promo ??
+          r["Harga Jual Aktif"] ??
+          r["Harga Jual Promo"] ??
+          r["Repricing Cash"] ??
+          r.Promo ??
+          r.promoPrice
       ) || normal;
     if (normal <= 0 && promo <= 0) return;
 
     const merk = asText(r.Merek ?? r["Brand / Merek"] ?? r.Brand ?? r.brand, "APPLE");
-    const kat = asText(r.Kategori_Aksesoris ?? r["Kategori Aksesoris"] ?? r.Category ?? r.category, "Aksesoris");
+    const kat = asText(
+      r.Kategori_Aksesoris ?? r["Kategori Aksesoris"] ?? r.Category ?? r.category,
+      "Aksesoris"
+    );
 
     out.push({
       Acc_ID: asText(r.Acc_ID, `UP-ACC-${i + 1}`),
@@ -213,9 +270,13 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
       Merek: merk,
       Nama_Produk: nama,
       Varian: asText(r.Varian ?? r["Varian / Spesifikasi"]),
-      Label_Best_Seller: asText(r.Label_Best_Seller ?? r.Badge) === "BEST SELLER" ? "BEST SELLER" : "Regular",
+      Label_Best_Seller:
+        asText(r.Label_Best_Seller ?? r.Badge) === "BEST SELLER" ? "BEST SELLER" : "Regular",
       Tag_Value_Utama: [kat, merk].filter(Boolean),
-      Kompatibilitas_Segmen: asText(r.Kompatibilitas_Segmen ?? r["Kompatibilitas Device"], "Universal Apple"),
+      Kompatibilitas_Segmen: asText(
+        r.Kompatibilitas_Segmen ?? r["Kompatibilitas Device"],
+        "Universal Apple"
+      ),
       Harga_Normal: normal || promo,
       Harga_Promo: promo,
       Nominal_Diskon: Math.max(0, (normal || promo) - promo),
@@ -231,6 +292,8 @@ export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
+  const [uploadInitialDataset, setUploadInitialDataset] =
+    useState<UploadDatasetType>("ALL_SHEETS");
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
@@ -286,10 +349,28 @@ export default function DigiChoiceHomePage() {
     };
   }, [devices, accessories, qoalaTiers, bankPromos, bnplProviders, tradeInDevices]);
 
-  // Multi-Staff Batch Cart State + Cross-Tab Broadcast Sync
+  // Shared Store Operational States (Real-time synced across devices via /ws/sync + /api/store-ops)
+  const [dailyOps, setDailyOps] = useState<DailyOpsState>(INITIAL_DAILY_OPS);
+  const [sohItems, setSohItems] = useState<SohItem[]>([]);
+  const [sohExplicitlyCleared, setSohExplicitlyCleared] = useState<boolean>(false);
+  const [sohDeductionLogs, setSohDeductionLogs] = useState<SohDeductionLog[]>([]);
+  const [activePromos, setActivePromos] = useState<ActivePromoRule[]>([]);
+  const [activityHistory, setActivityHistory] = useState<ActivityHistoryEntry[]>([]);
+  const [staffPresets, setStaffPresets] = useState<string[]>([...STAFF_PRESETS]);
+  const [wibMinuteTick, setWibMinuteTick] = useState<number>(() => Date.now());
+
+  const dailyOpsRef = useRef<DailyOpsState>(INITIAL_DAILY_OPS);
+  const sohStateRef = useRef<{ items: SohItem[]; explicitlyCleared: boolean }>({
+    items: [],
+    explicitlyCleared: false,
+  });
+  const hasHydratedStoreOpsRef = useRef<boolean>(false);
+  const hasAttemptedSeedSohRef = useRef<boolean>(false);
+  const lastMasterRevisionRef = useRef<number>(0);
+
+  // Multi-Staff Batch Cart State
   const [batchState, setBatchState] = useState<BatchCartState>(EMPTY_BATCH_CART_STATE);
   const batchStateRef = useRef<BatchCartState>(EMPTY_BATCH_CART_STATE);
-  const broadcastRef = useRef<BroadcastChannel | null>(null);
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -298,8 +379,108 @@ export default function DigiChoiceHomePage() {
   const pendingItemsRef = useRef<AddableCartItem[]>([]);
   const [pendingQueue, setPendingQueue] = useState<AddableCartItem[]>([]);
 
+  const applyServerStoreOpsState = useCallback((state: SharedStoreOpsPayload) => {
+    hasHydratedStoreOpsRef.current = true;
+    dailyOpsRef.current = state.dailyOps || INITIAL_DAILY_OPS;
+    sohStateRef.current = {
+      items: Array.isArray(state.sohItems) ? state.sohItems : [],
+      explicitlyCleared: Boolean(state.sohExplicitlyCleared),
+    };
+
+    setDailyOps(dailyOpsRef.current);
+    setSohItems(sohStateRef.current.items);
+    setSohExplicitlyCleared(sohStateRef.current.explicitlyCleared);
+    setSohDeductionLogs(Array.isArray(state.sohDeductionLogs) ? state.sohDeductionLogs : []);
+    setActivePromos(Array.isArray(state.activePromos) ? state.activePromos : []);
+    setActivityHistory(Array.isArray(state.activityHistory) ? state.activityHistory : []);
+    if (Array.isArray(state.staffPresets) && state.staffPresets.length > 0) {
+      setStaffPresets(state.staffPresets);
+    }
+
+    let sessionActive: string | null = null;
+    try {
+      sessionActive =
+        batchStateRef.current.activeBatchId ||
+        window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+    } catch {}
+
+    const normalized = normalizeStoredBatchState({
+      batches: state.batches || [],
+      nextBatchNumber: state.nextBatchNumber || 1,
+      activeBatchId: sessionActive,
+    });
+    batchStateRef.current = normalized;
+    setBatchState(normalized);
+
+    try {
+      window.localStorage.setItem(
+        BATCH_STORAGE_KEY,
+        JSON.stringify({
+          batches: normalized.batches,
+          nextBatchNumber: normalized.nextBatchNumber,
+        })
+      );
+      if (normalized.activeBatchId) {
+        window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, normalized.activeBatchId);
+      } else {
+        window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
+      }
+    } catch {}
+  }, []);
+
+  const persistMaster = useCallback(
+    (
+      next: {
+        devices?: MasterDevice[];
+        accessories?: AccessoryItem[];
+        qoalaTiers?: LiveQoalaTier[];
+        bankPromos?: BankPromo[];
+        bnplProviders?: BnplProvider[];
+        tradeInDevices?: TradeInDevice[];
+      },
+      publishToServer = true
+    ) => {
+      const merged = {
+        ...latestMasterRef.current,
+        ...next,
+      };
+      latestMasterRef.current = merged;
+      void saveMasterBundleIdb(merged);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // IndexedDB holds full large master bundle when localStorage exceeds 5MB quota
+      }
+      if (publishToServer) {
+        lastMasterRevisionRef.current += 1;
+        void publishSyncedMasterBundle(merged);
+      }
+    },
+    []
+  );
+
+  const maybeSeedDefaultSoh = useCallback(() => {
+    if (!hasHydratedStoreOpsRef.current || hasAttemptedSeedSohRef.current) return;
+    if (sohStateRef.current.items.length > 0 || sohStateRef.current.explicitlyCleared) {
+      hasAttemptedSeedSohRef.current = true;
+      return;
+    }
+    const { devices: curDevs, accessories: curAccs } = latestMasterRef.current;
+    if (!curDevs.length && !curAccs.length) return;
+
+    hasAttemptedSeedSohRef.current = true;
+    const seeded = buildSeedSohItems(curDevs, curAccs);
+    if (seeded.length > 0) {
+      void storeOpsApi.seedDefaultSoh(seeded).then((res) => {
+        if (res.ok && res.state) {
+          applyServerStoreOpsState(res.state);
+        }
+      });
+    }
+  }, [applyServerStoreOpsState]);
+
   const updateBatchState = useCallback(
-    (updater: (prev: BatchCartState) => BatchCartState, broadcastChange = true) => {
+    (updater: (prev: BatchCartState) => BatchCartState, syncToServer = true) => {
       const next = updater(batchStateRef.current);
       batchStateRef.current = next;
       setBatchState(next);
@@ -316,79 +497,79 @@ export default function DigiChoiceHomePage() {
         } else {
           window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
         }
-        if (broadcastChange && broadcastRef.current) {
-          broadcastRef.current.postMessage({
-            type: "SYNC_BATCHES",
-            batches: next.batches,
-            nextBatchNumber: next.nextBatchNumber,
+      } catch {}
+
+      if (syncToServer) {
+        void storeOpsApi
+          .replaceBatches(next.batches, next.nextBatchNumber)
+          .then((res) => {
+            if (res.state) {
+              applyServerStoreOpsState(res.state);
+            }
+            if (!res.ok && res.error) {
+              setNotice({ type: "warn", text: res.error });
+            }
           });
-        }
-      } catch {
-        // Ignore storage / channel errors
       }
     },
-    []
+    [applyServerStoreOpsState]
   );
 
+  // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback)
   useEffect(() => {
-    try {
-      const rawBatches = window.localStorage.getItem(BATCH_STORAGE_KEY);
-      const sessionActive = window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
-      if (rawBatches) {
-        const parsed = normalizeStoredBatchState({
-          ...JSON.parse(rawBatches),
-          activeBatchId: sessionActive,
-        });
-        batchStateRef.current = parsed;
-        setBatchState(parsed);
-      }
-    } catch {
-      // Ignore hydration storage errors
-    }
+    const unsubscribe = subscribeStoreOpsRealtime({
+      onState: (serverState) => {
+        const incomingRevision = Number(serverState.masterRevision || 0);
+        const shouldPullBundle = incomingRevision > lastMasterRevisionRef.current;
+        if (shouldPullBundle) {
+          lastMasterRevisionRef.current = incomingRevision;
+        }
+        applyServerStoreOpsState(serverState);
 
-    let channel: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel !== "undefined") {
-        channel = new BroadcastChannel(BATCH_CHANNEL_NAME);
-        broadcastRef.current = channel;
-        channel.onmessage = (ev) => {
-          if (!ev?.data || ev.data.type !== "SYNC_BATCHES") return;
-          const currentActive =
-            batchStateRef.current.activeBatchId ||
-            window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
-          const merged = normalizeStoredBatchState({
-            batches: ev.data.batches,
-            nextBatchNumber: ev.data.nextBatchNumber,
-            activeBatchId: currentActive,
+        if (shouldPullBundle) {
+          void fetchSyncedMasterBundle().then((remoteBundle) => {
+            if (!remoteBundle) return;
+            const parsed = normalizeMasterBundle(remoteBundle);
+            if (Array.isArray(parsed.devices) && parsed.devices.length > 0) {
+              setDevices(parsed.devices);
+            }
+            if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0) {
+              setAccessories(parsed.accessories);
+            }
+            if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
+              setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
+            }
+            if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0) {
+              setBankPromos(parsed.bankPromos);
+            }
+            if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0) {
+              setBnplProviders(parsed.bnplProviders);
+            }
+            if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0) {
+              setTradeInDevices(parsed.tradeInDevices);
+            }
+            persistMaster(parsed, false);
           });
-          batchStateRef.current = merged;
-          setBatchState(merged);
-        };
-      }
-    } catch {}
+        }
+      },
+    });
 
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key !== BATCH_STORAGE_KEY || !e.newValue) return;
-      try {
-        const currentActive =
-          batchStateRef.current.activeBatchId ||
-          window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
-        const merged = normalizeStoredBatchState({
-          ...JSON.parse(e.newValue),
-          activeBatchId: currentActive,
+    const timer = setInterval(() => {
+      setWibMinuteTick(Date.now());
+      if (shouldTriggerAutoEod(dailyOpsRef.current, batchStateRef.current.batches)) {
+        void storeOpsApi.runEod(false).then((res) => {
+          if (res.ok && res.state) {
+            applyServerStoreOpsState(res.state);
+          }
         });
-        batchStateRef.current = merged;
-        setBatchState(merged);
-      } catch {}
-    };
-    window.addEventListener("storage", handleStorage);
+      }
+    }, 30_000);
 
     return () => {
-      window.removeEventListener("storage", handleStorage);
-      if (channel) channel.close();
-      broadcastRef.current = null;
+      unsubscribe();
+      clearInterval(timer);
     };
-  }, []);
+  }, [applyServerStoreOpsState, persistMaster]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -399,99 +580,96 @@ export default function DigiChoiceHomePage() {
     }
   }, [darkMode]);
 
-  const persistMaster = (next: {
-    devices?: MasterDevice[];
-    accessories?: AccessoryItem[];
-    qoalaTiers?: LiveQoalaTier[];
-    bankPromos?: BankPromo[];
-    bnplProviders?: BnplProvider[];
-    tradeInDevices?: TradeInDevice[];
-  }) => {
-    const merged = {
-      ...latestMasterRef.current,
-      ...next,
-    };
-    latestMasterRef.current = merged;
-    void saveMasterBundleIdb(merged);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-    } catch {
-      // Jika melebihi kuota localStorage 5MB, data tetap tersimpan penuh di IndexedDB
-    }
-  };
-
-  // Fungsi tarik seluruh data lengkap dari Google Sheets (1.127+ Devices, 4.204+ Accessories, Qoala, Promo, Trade-In)
-  const syncFromGoogleSheets = useCallback(async (showFeedback = false) => {
-    setIsSyncingSheets(true);
-    try {
-      const sheetData = await loadAllAscgSheetData();
-
-      if (Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0) {
-        setDevices(sheetData.masterDevices);
-      }
-      if (Array.isArray(sheetData.masterAccessories) && sheetData.masterAccessories.length > 0) {
-        setAccessories(sheetData.masterAccessories);
-      }
-      if (Array.isArray(sheetData.bankPromos) && sheetData.bankPromos.length > 0) {
-        setBankPromos(sheetData.bankPromos);
-      }
-      if (Array.isArray(sheetData.bnplProviders) && sheetData.bnplProviders.length > 0) {
-        setBnplProviders(sheetData.bnplProviders);
-      }
-      if (Array.isArray(sheetData.tradeInDevices) && sheetData.tradeInDevices.length > 0) {
-        setTradeInDevices(sheetData.tradeInDevices);
-      }
-
-      // Qoala: coba fetchLiveQoalaTiers dulu, jika kosong gunakan hasil loadAllAscgSheetData / DEFAULT_QOALA_TIERS
-      let resolvedQoala: LiveQoalaTier[] = [];
+  // Fungsi tarik seluruh data lengkap dari Google Sheets (Devices, Accessories, Qoala, Promo, Trade-In, & Nama Staff Aktif)
+  const syncFromGoogleSheets = useCallback(
+    async (showFeedback = false) => {
+      setIsSyncingSheets(true);
       try {
-        const liveTiers = await fetchLiveQoalaTiers();
-        if (Array.isArray(liveTiers) && liveTiers.length > 0) {
-          resolvedQoala = liveTiers;
+        const sheetData = await loadAllAscgSheetData();
+        const masterUpdates: Parameters<typeof persistMaster>[0] = {};
+
+        if (Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0) {
+          setDevices(sheetData.masterDevices);
+          masterUpdates.devices = sheetData.masterDevices;
         }
-      } catch {}
+        if (
+          Array.isArray(sheetData.masterAccessories) &&
+          sheetData.masterAccessories.length > 0
+        ) {
+          setAccessories(sheetData.masterAccessories);
+          masterUpdates.accessories = sheetData.masterAccessories;
+        }
+        if (Array.isArray(sheetData.bankPromos) && sheetData.bankPromos.length > 0) {
+          setBankPromos(sheetData.bankPromos);
+          masterUpdates.bankPromos = sheetData.bankPromos;
+        }
+        if (Array.isArray(sheetData.bnplProviders) && sheetData.bnplProviders.length > 0) {
+          setBnplProviders(sheetData.bnplProviders);
+          masterUpdates.bnplProviders = sheetData.bnplProviders;
+        }
+        if (Array.isArray(sheetData.tradeInDevices) && sheetData.tradeInDevices.length > 0) {
+          setTradeInDevices(sheetData.tradeInDevices);
+          masterUpdates.tradeInDevices = sheetData.tradeInDevices;
+        }
+        if (Array.isArray(sheetData.staffNames) && sheetData.staffNames.length > 0) {
+          setStaffPresets(sheetData.staffNames);
+          void storeOpsApi.updateStaffPresets(sheetData.staffNames);
+        }
 
-      if (resolvedQoala.length === 0) {
-        const tiersSource =
-          Array.isArray(sheetData.qoalaTiers) && sheetData.qoalaTiers.length > 0
-            ? sheetData.qoalaTiers
-            : DEFAULT_QOALA_TIERS;
-        resolvedQoala = tiersSource as LiveQoalaTier[];
-      }
-      setQoalaTiers(resolvedQoala);
+        let resolvedQoala: LiveQoalaTier[] = [];
+        try {
+          const liveTiers = await fetchLiveQoalaTiers();
+          if (Array.isArray(liveTiers) && liveTiers.length > 0) {
+            resolvedQoala = liveTiers;
+          }
+        } catch {}
 
-      updateBatchState((prev) => ({
-        ...prev,
-        batches: syncBatchesWithMasterData(prev.batches, {
-          devices:
-            Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0
-              ? sheetData.masterDevices
-              : latestMasterRef.current.devices,
-          accessories:
-            Array.isArray(sheetData.masterAccessories) && sheetData.masterAccessories.length > 0
-              ? sheetData.masterAccessories
-              : latestMasterRef.current.accessories,
-          qoalaTiers: resolvedQoala,
-        }),
-      }));
+        if (resolvedQoala.length === 0) {
+          const tiersSource =
+            Array.isArray(sheetData.qoalaTiers) && sheetData.qoalaTiers.length > 0
+              ? sheetData.qoalaTiers
+              : DEFAULT_QOALA_TIERS;
+          resolvedQoala = tiersSource as LiveQoalaTier[];
+        }
+        setQoalaTiers(resolvedQoala);
+        masterUpdates.qoalaTiers = resolvedQoala;
 
-      if (showFeedback) {
-        setNotice({
-          type: "ok",
-          text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala diterapkan.`,
-        });
+        if (Object.keys(masterUpdates).length > 0) {
+          persistMaster(masterUpdates, showFeedback);
+        }
+
+        updateBatchState(
+          (prev) => ({
+            ...prev,
+            batches: syncBatchesWithMasterData(prev.batches, {
+              devices: masterUpdates.devices ?? latestMasterRef.current.devices,
+              accessories: masterUpdates.accessories ?? latestMasterRef.current.accessories,
+              qoalaTiers: resolvedQoala,
+            }),
+          }),
+          false
+        );
+
+        if (showFeedback) {
+          setNotice({
+            type: "ok",
+            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala diterapkan.`,
+          });
+        }
+      } catch {
+        if (showFeedback) {
+          setNotice({
+            type: "warn",
+            text: "Gagal memuat Google Sheets secara langsung. Pastikan koneksi internet aktif atau gunakan Upload Excel.",
+          });
+        }
+      } finally {
+        setIsSyncingSheets(false);
+        maybeSeedDefaultSoh();
       }
-    } catch {
-      if (showFeedback) {
-        setNotice({
-          type: "warn",
-          text: "Gagal memuat Google Sheets secara langsung. Pastikan koneksi internet aktif atau gunakan Upload Excel.",
-        });
-      }
-    } finally {
-      setIsSyncingSheets(false);
-    }
-  }, []);
+    },
+    [maybeSeedDefaultSoh, persistMaster, updateBatchState]
+  );
 
   // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
   useEffect(() => {
@@ -532,50 +710,187 @@ export default function DigiChoiceHomePage() {
       };
 
       try {
-        const idbData = await loadMasterBundleIdb();
-        if (idbData) {
-          const parsed = normalizeMasterBundle(idbData);
+        const remoteBundle = await fetchSyncedMasterBundle();
+        if (remoteBundle) {
+          const parsed = normalizeMasterBundle(remoteBundle);
           applyParsedBundle(parsed);
-          if (!cancelled) {
-            updateBatchState(
-              (prev) => ({
-                ...prev,
-                batches: syncBatchesWithMasterData(prev.batches, parsed),
-              }),
-              false
-            );
-          }
         } else {
-          const raw = window.localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = normalizeMasterBundle(JSON.parse(raw));
+          const idbData = await loadMasterBundleIdb();
+          if (idbData) {
+            const parsed = normalizeMasterBundle(idbData);
             applyParsedBundle(parsed);
-            if (!cancelled) {
-              updateBatchState(
-                (prev) => ({
-                  ...prev,
-                  batches: syncBatchesWithMasterData(prev.batches, parsed),
-                }),
-                false
-              );
+          } else {
+            const raw = window.localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+              const parsed = normalizeMasterBundle(JSON.parse(raw));
+              applyParsedBundle(parsed);
             }
           }
         }
       } catch {
-        // Ignore storage error
+        // Ignore storage errors
       }
 
-      if (!cancelled && (!hasManualUpload || !loadedAny)) {
-        syncFromGoogleSheets(false);
+      if (!cancelled) {
+        if (!hasManualUpload || !loadedAny) {
+          syncFromGoogleSheets(false);
+        } else {
+          maybeSeedDefaultSoh();
+        }
       }
     })();
+
+    const seedFallbackTimer = setTimeout(() => {
+      maybeSeedDefaultSoh();
+    }, 2500);
+
     return () => {
       cancelled = true;
+      clearTimeout(seedFallbackTimer);
     };
-  }, [syncFromGoogleSheets, updateBatchState]);
+  }, [maybeSeedDefaultSoh, syncFromGoogleSheets]);
+
+  // Derived BOD Lock & SOH Inventory Availability (Enforced simultaneously on all 5 store features)
+  const isCartLocked = useMemo(
+    () => isCartLockedByBod(dailyOps, new Date(wibMinuteTick)),
+    [dailyOps, wibMinuteTick]
+  );
+
+  const effectiveSohList = useMemo(
+    () => computeEffectiveSohList(sohItems, batchState.batches),
+    [sohItems, batchState.batches]
+  );
+
+  const sohQtyBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    effectiveSohList.forEach((entry) => {
+      const key = normalizeSkuKey(entry.sku);
+      if (key) {
+        map.set(key, entry.availableQty);
+      }
+    });
+    return map;
+  }, [effectiveSohList]);
+
+  const safeDevices = useMemo(
+    () =>
+      Array.isArray(devices) && devices.length > 0
+        ? devices.filter(Boolean)
+        : SEED_MASTER_DEVICES,
+    [devices]
+  );
+  const safeAccessories = useMemo(
+    () =>
+      Array.isArray(accessories) && accessories.length > 0
+        ? accessories.filter(Boolean)
+        : SEED_ACCESSORIES,
+    [accessories]
+  );
+  const safeQoala = useMemo(
+    () =>
+      Array.isArray(qoalaTiers) && qoalaTiers.length > 0
+        ? qoalaTiers.filter(Boolean)
+        : getInitialQoala(),
+    [qoalaTiers]
+  );
+  const safeBanks = useMemo(
+    () => (Array.isArray(bankPromos) ? bankPromos.filter(Boolean) : []),
+    [bankPromos]
+  );
+  const safeBnpl = useMemo(
+    () => (Array.isArray(bnplProviders) ? bnplProviders.filter(Boolean) : []),
+    [bnplProviders]
+  );
+  const safeTradeIn = useMemo(
+    () => (Array.isArray(tradeInDevices) ? tradeInDevices.filter(Boolean) : []),
+    [tradeInDevices]
+  );
+
+  const sohAvailableDevices = useMemo(
+    () => augmentDevicesFromSoh(safeDevices, sohItems, batchState.batches),
+    [safeDevices, sohItems, batchState.batches]
+  );
+  const sohAvailableAccessories = useMemo(
+    () => augmentAccessoriesFromSoh(safeAccessories, sohItems, batchState.batches),
+    [safeAccessories, sohItems, batchState.batches]
+  );
+
+  // Operational Handlers (BOD, EOD, Clear SOH / Promo)
+  const handleExecuteBod = useCallback(() => {
+    const active = getActiveBatch(batchStateRef.current);
+    const starter = active?.staffName || staffPresets[0] || "Supervisor / Staf Toko";
+    void storeOpsApi.startBod(starter).then((res) => {
+      if (res.ok && res.state) {
+        applyServerStoreOpsState(res.state);
+        setNotice({
+          type: "ok",
+          text: `Begin of Day (BOD) berhasil dijalankan (${starter}). Fitur Keranjang siap digunakan.`,
+        });
+      }
+    });
+  }, [applyServerStoreOpsState, staffPresets]);
+
+  const handleRunManualEod = useCallback(() => {
+    void storeOpsApi.runEod(true).then((res) => {
+      if (res.ok && res.state) {
+        applyServerStoreOpsState(res.state);
+        setNotice({
+          type: "ok",
+          text: "End of Day (EOD) selesai: Batch hari ini diarsipkan ke Riwayat Aktivitas dan keranjang direset kembali ke 0.",
+        });
+      }
+    });
+  }, [applyServerStoreOpsState]);
+
+  const handleClearSoh = useCallback(() => {
+    void storeOpsApi.clearSoh().then((res) => {
+      if (res.ok && res.state) {
+        applyServerStoreOpsState(res.state);
+        setNotice({
+          type: "warn",
+          text: "Data SOH dikosongkan. Seluruh katalog jual aktif (Komparasi, Aksesoris, Barcode, Bundling, Simulasi) disaring menjadi 0 hingga file SOH baru diunggah.",
+        });
+      }
+    });
+  }, [applyServerStoreOpsState]);
+
+  const handleSeedDefaultSoh = useCallback(() => {
+    const seeded = buildSeedSohItems(safeDevices, safeAccessories);
+    void storeOpsApi.uploadSoh(seeded).then((res) => {
+      if (res.ok && res.state) {
+        applyServerStoreOpsState(res.state);
+        setNotice({
+          type: "ok",
+          text: `SOH awal diisi ulang dari Master Catalog (${seeded.length.toLocaleString("id-ID")} SKU).`,
+        });
+      }
+    });
+  }, [applyServerStoreOpsState, safeAccessories, safeDevices]);
+
+  const handleClearPromos = useCallback(() => {
+    void storeOpsApi.clearPromo().then((res) => {
+      if (res.ok && res.state) {
+        applyServerStoreOpsState(res.state);
+        setNotice({
+          type: "warn",
+          text: "Semua data Promo Berjalan dikosongkan.",
+        });
+      }
+    });
+  }, [applyServerStoreOpsState]);
+
+  const guardCartLock = useCallback((): boolean => {
+    if (!isCartLocked) return false;
+    setNotice({
+      type: "warn",
+      text: "Keranjang terkunci sebelum Begin of Day (BOD). Tekan 'Mulai Hari (BOD)' pada bar atas untuk membuka input keranjang.",
+    });
+    return true;
+  }, [isCartLocked]);
 
   // Batch & Cart Actions
   const enqueueCartItem = (newItem: AddableCartItem) => {
+    if (guardCartLock()) return;
     const active = getActiveBatch(batchStateRef.current);
     if (!active) {
       pendingItemsRef.current = [...pendingItemsRef.current, newItem];
@@ -598,6 +913,7 @@ export default function DigiChoiceHomePage() {
     status: BatchStatus;
     includePending: boolean;
   }) => {
+    if (guardCartLock()) return;
     const itemsToInsert = input.includePending ? [...pendingItemsRef.current] : [];
     pendingItemsRef.current = [];
     setPendingQueue([]);
@@ -616,12 +932,14 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleStartQuickBatch = (staffName: string, memberMapPhone: string) => {
+    if (guardCartLock()) return;
     updateBatchState((prev) =>
       createBatch(prev, { staffName, memberMapPhone, status: "Hold" }).state
     );
   };
 
   const handleReopenFinishedAndAddPending = () => {
+    if (guardCartLock()) return;
     const active = getActiveBatch(batchStateRef.current);
     const itemsToInsert = [...pendingItemsRef.current];
     pendingItemsRef.current = [];
@@ -642,6 +960,7 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleSetBatchStatus = (batchId: string, status: BatchStatus) => {
+    if (guardCartLock()) return;
     updateBatchState((prev) => setBatchStatus(prev, batchId, status));
   };
 
@@ -677,7 +996,10 @@ export default function DigiChoiceHomePage() {
     const sku = asText(raw.SAP_Article ?? raw.sku, "-");
     const brand = asText(raw.Merek ?? raw.brand, "Apple");
     const name = asText(raw.Nama_Produk ?? raw.namaProduk, sku);
-    const price = asNumber(raw.Harga_Promo ?? raw.hargaAktif ?? raw.Harga_Normal ?? raw.hargaNormal, 0);
+    const price = asNumber(
+      raw.Harga_Promo ?? raw.hargaAktif ?? raw.Harga_Normal ?? raw.hargaNormal,
+      0
+    );
     const isBest =
       raw.Label_Best_Seller === "BEST SELLER" ||
       raw.isBestSeller === true ||
@@ -694,9 +1016,19 @@ export default function DigiChoiceHomePage() {
     });
   };
 
-  const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 24) => {
-    const sku = duration === 12 ? tier.SKU_12_Bln : tier.SKU_24_Bln;
-    const price = duration === 12 ? tier.Premi_12_Bln : tier.Premi_24_Bln;
+  const handleAddQoalaToCart = (tier: QoalaTier, duration: 12 | 18 | 24) => {
+    const sku =
+      duration === 12
+        ? tier.SKU_12_Bln
+        : duration === 18
+        ? tier.SKU_18_Bln || `${tier.Kode_Tier}-18M`
+        : tier.SKU_24_Bln;
+    const price =
+      duration === 12
+        ? tier.Premi_12_Bln
+        : duration === 18
+        ? tier.Premi_18_Bln || Math.round((tier.Premi_24_Bln || 0) * 0.89)
+        : tier.Premi_24_Bln;
     enqueueCartItem({
       id: `${tier.Tier_ID}-${duration}M`,
       sku,
@@ -753,13 +1085,7 @@ export default function DigiChoiceHomePage() {
   const activeBatch = getActiveBatch(batchState);
   const totalCartQty = countTotalBatchItems(batchState.batches);
   const knownStaffNames = collectKnownStaffNames(batchState.batches);
-
-  const safeDevices = Array.isArray(devices) && devices.length > 0 ? devices.filter(Boolean) : SEED_MASTER_DEVICES;
-  const safeAccessories = Array.isArray(accessories) && accessories.length > 0 ? accessories.filter(Boolean) : SEED_ACCESSORIES;
-  const safeQoala = Array.isArray(qoalaTiers) && qoalaTiers.length > 0 ? qoalaTiers.filter(Boolean) : getInitialQoala();
-  const safeBanks = Array.isArray(bankPromos) ? bankPromos.filter(Boolean) : [];
-  const safeBnpl = Array.isArray(bnplProviders) ? bnplProviders.filter(Boolean) : [];
-  const safeTradeIn = Array.isArray(tradeInDevices) ? tradeInDevices.filter(Boolean) : [];
+  const todayWib = getOperationalDateParts(new Date(wibMinuteTick));
 
   const masterProviders: MasterProviderRow[] = [
     ...safeBanks.map((b: any, i: number) => ({
@@ -776,7 +1102,8 @@ export default function DigiChoiceHomePage() {
         ? b.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
         : asText(b.Tenor || b.Tenor_Bulan, "3, 6, 12, 24 Bln"),
       Benefit:
-        asNumber(b.Nominal_Diskon ?? b.Cashback) > 0 && !asText(b.Catatan_Promo).includes("Cashback")
+        asNumber(b.Nominal_Diskon ?? b.Cashback) > 0 &&
+        !asText(b.Catatan_Promo).includes("Cashback")
           ? `Cashback Rp ${asNumber(b.Nominal_Diskon ?? b.Cashback).toLocaleString("id-ID")}`
           : asText(b.Benefit || b.Catatan_Promo || b.Promo, "Cicilan 0%"),
       Min_Transaksi: asNumber(b.Min_Transaksi || b.Minimum_Transaksi, 0),
@@ -830,7 +1157,7 @@ export default function DigiChoiceHomePage() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
-                Compare Smart, Bundle Right, Checkout Fast
+                Compare Smart, Bundle Right, Checkout Fast • {todayWib.dayName}, {todayWib.dateLabel}
               </p>
             </div>
           </div>
@@ -862,9 +1189,12 @@ export default function DigiChoiceHomePage() {
 
             <button
               type="button"
-              onClick={() => setIsUploadOpen(true)}
+              onClick={() => {
+                setUploadInitialDataset("ALL_SHEETS");
+                setIsUploadOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
-              title="Upload Excel / CSV Pricelist Digimap"
+              title="Upload Excel / CSV Pricelist, SOH, & Promo"
             >
               <Upload className="w-4 h-4" />
               <span className="hidden sm:inline">Upload Excel</span>
@@ -902,71 +1232,88 @@ export default function DigiChoiceHomePage() {
 
         {/* Navigation Pill Bar (Desktop & Tablet >= md) */}
         <div className="hidden md:block border-t border-slate-200/60 dark:border-slate-800/60 bg-slate-100/50 dark:bg-slate-900/40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveTab("COMPARISON")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "COMPARISON"
                   ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
               }`}
             >
-              <Layers className="w-4 h-4" />
-              1. Komparasi &amp; Upgrade LOB
+              <Layers className="w-3.5 h-3.5" />
+              1. Komparasi &amp; Upgrade
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("ACCESSORIES")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "ACCESSORIES"
                   ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
-              2. Aksesoris &amp; Proteksi Qoala
+              <ShieldCheck className="w-3.5 h-3.5" />
+              2. Aksesoris &amp; Qoala
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("SIMULATOR")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "SIMULATOR"
                   ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
               }`}
             >
-              <Calculator className="w-4 h-4" />
-              3. Simulasi Trade-In, Cicilan &amp; ETP
+              <Calculator className="w-3.5 h-3.5" />
+              3. Simulasi Trade-In &amp; ETP
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("PRICELIST")}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "PRICELIST"
                   ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
               }`}
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              4. Master Pricelist SAP ({safeDevices.length + safeAccessories.length})
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              4. Price List, SOH &amp; Promo ({(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("HISTORY")}
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                activeTab === "HISTORY"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              5. Riwayat Aktivitas
             </button>
           </div>
         </div>
       </header>
 
-      {/* Active Staff & Batch Bar */}
+      {/* Active Staff & Batch Bar (includes crisp single-row BOD Lock banner when locked) */}
       <ActiveStaffBatchBar
         batches={batchState.batches}
         activeBatch={activeBatch}
         nextBatchNumber={batchState.nextBatchNumber}
         knownStaffNames={knownStaffNames}
+        staffPresets={staffPresets}
+        isCartLocked={isCartLocked}
+        onExecuteBod={handleExecuteBod}
         onSelectBatch={handleSelectBatch}
         onStartQuickBatch={handleStartQuickBatch}
         onOpenNewBatchModal={() => {
+          if (guardCartLock()) return;
           pendingItemsRef.current = [];
           setPendingQueue([]);
           setStaffModal({ open: true, mode: "new_batch" });
@@ -1006,6 +1353,7 @@ export default function DigiChoiceHomePage() {
               Model: asText(d.Model_Varian),
               Series: asText(d.Seri_Keluarga),
               Storage: asText(d.Storage),
+              Color: asText(d.Warna),
               Segment: asText(d.Segmen_Target),
               Chip: asText(d.Chipset_AI),
               Display: asText(d.Layar_Refresh_Rate),
@@ -1015,8 +1363,11 @@ export default function DigiChoiceHomePage() {
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
             }))}
-            accessories={safeAccessories}
+            accessories={sohAvailableAccessories}
             qoalaTiers={safeQoala}
+            activePromos={activePromos}
+            isCartLocked={isCartLocked}
+            sohQtyBySku={sohQtyBySku}
             onAddToCart={(item) =>
               enqueueCartItem({
                 id: `${item.sku}-${item.category}`,
@@ -1036,8 +1387,10 @@ export default function DigiChoiceHomePage() {
 
         {activeTab === "ACCESSORIES" && (
           <AccessoriesCatalogView
-            accessories={safeAccessories}
+            accessories={sohAvailableAccessories}
             qoalaTiers={safeQoala}
+            isCartLocked={isCartLocked}
+            sohQtyBySku={sohQtyBySku}
             onAddAccToCart={handleAddAccToCart}
             onAddQoalaToCart={handleAddQoalaToCart}
           />
@@ -1047,14 +1400,19 @@ export default function DigiChoiceHomePage() {
           <PaymentSimulatorView
             batches={batchState.batches}
             activeBatch={activeBatch}
-            devices={safeDevices}
-            accessories={safeAccessories}
+            devices={sohAvailableDevices}
+            accessories={sohAvailableAccessories}
             qoalaTiers={safeQoala}
             bankPromos={safeBanks}
             bnplProviders={safeBnpl}
             tradeInDevices={safeTradeIn}
+            activePromos={activePromos}
+            staffPresets={staffPresets}
+            isCartLocked={isCartLocked}
+            sohQtyBySku={sohQtyBySku}
             onSelectBatch={handleSelectBatch}
             onOpenNewBatchModal={() => {
+              if (guardCartLock()) return;
               pendingItemsRef.current = [];
               setPendingQueue([]);
               setStaffModal({ open: true, mode: "new_batch" });
@@ -1086,7 +1444,10 @@ export default function DigiChoiceHomePage() {
             }))}
             customAccessories={safeAccessories.map((a: any) => ({
               SKU: asText(a.SAP_Article),
-              Tier: asText(a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen, "Aksesoris"),
+              Tier: asText(
+                a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
+                "Aksesoris"
+              ),
               Merk: asText(a.Merek, "-"),
               Nama_Produk: asText(a.Nama_Produk),
               SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
@@ -1148,18 +1509,53 @@ export default function DigiChoiceHomePage() {
               Brand: asText(t.Brand || t.Merek, "Apple"),
               Model: asText(t.Tipe_Device_Lama || t.Model || t.Model_Varian, "-"),
               Storage: asText(t.Storage),
-              Estimasi_Harga: asNumber(t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga),
+              Estimasi_Harga: asNumber(
+                t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga
+              ),
               Kondisi:
                 asNumber(t.Bonus_TopUp) > 0
                   ? `Bonus Top-Up: Rp ${asNumber(t.Bonus_TopUp).toLocaleString("id-ID")}`
                   : asText(t.Kondisi || t.Grade),
             }))}
+            isCartLocked={isCartLocked}
+            sohItems={sohItems}
+            batches={batchState.batches}
+            sohDeductionLogs={sohDeductionLogs}
+            activePromos={activePromos}
+            onClearSoh={handleClearSoh}
+            onSeedDefaultSoh={handleSeedDefaultSoh}
+            onTogglePromo={(id) => {
+              void storeOpsApi.togglePromo(id).then((res) => {
+                if (res.ok && res.state) applyServerStoreOpsState(res.state);
+              });
+            }}
+            onClearPromos={handleClearPromos}
             onAddToCart={(item) =>
-              handleAddManualItem(item.name, item.sku, item.price)
+              enqueueCartItem({
+                id: `${item.sku}-${item.category || "Master"}`,
+                sku: item.sku,
+                name: item.name,
+                category: item.category || "Device",
+                price: item.price,
+              })
             }
-            onOpenUpload={() => setIsUploadOpen(true)}
+            onOpenUpload={(preset = "ALL_SHEETS") => {
+              setUploadInitialDataset(preset);
+              setIsUploadOpen(true);
+            }}
             onSyncSheets={() => syncFromGoogleSheets(true)}
             isSyncing={isSyncingSheets}
+          />
+        )}
+
+        {activeTab === "HISTORY" && (
+          <ActivityHistoryView
+            activityHistory={activityHistory}
+            dailyOps={dailyOps}
+            activeBatches={batchState.batches}
+            isCartLocked={isCartLocked}
+            onExecuteBod={handleExecuteBod}
+            onRunManualEod={handleRunManualEod}
           />
         )}
       </main>
@@ -1170,22 +1566,20 @@ export default function DigiChoiceHomePage() {
           <div>
             <strong>DIGI CHOICE</strong> • Digimap Retail Consultation
           </div>
-          <div>
-            Master Pricelist November 2026
-          </div>
+          <div>Auto-EOD Aktif 23:59 WIB • Master Pricelist November 2026</div>
         </div>
       </footer>
 
       {/* Mobile Fixed Bottom Navigation Bar (< md) */}
       <nav
         aria-label="Navigasi Utama Smartphone"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid grid-cols-4 px-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid grid-cols-5 px-0.5"
       >
         <button
           type="button"
           onClick={() => setActiveTab("COMPARISON")}
           aria-current={activeTab === "COMPARISON" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
             activeTab === "COMPARISON"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
@@ -1199,7 +1593,7 @@ export default function DigiChoiceHomePage() {
           type="button"
           onClick={() => setActiveTab("ACCESSORIES")}
           aria-current={activeTab === "ACCESSORIES" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
             activeTab === "ACCESSORIES"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
@@ -1213,7 +1607,7 @@ export default function DigiChoiceHomePage() {
           type="button"
           onClick={() => setActiveTab("SIMULATOR")}
           aria-current={activeTab === "SIMULATOR" ? "page" : undefined}
-          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
             activeTab === "SIMULATOR"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
@@ -1234,7 +1628,7 @@ export default function DigiChoiceHomePage() {
           type="button"
           onClick={() => setActiveTab("PRICELIST")}
           aria-current={activeTab === "PRICELIST" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition ${
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
             activeTab === "PRICELIST"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
@@ -1243,18 +1637,37 @@ export default function DigiChoiceHomePage() {
           <FileSpreadsheet className="w-4 h-4" />
           <span>Pricelist</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("HISTORY")}
+          aria-current={activeTab === "HISTORY" ? "page" : undefined}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
+            activeTab === "HISTORY"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <History className="w-4 h-4" />
+          <span>Riwayat</span>
+        </button>
       </nav>
 
       {/* Excel / CSV Upload Modal */}
       <DataUploadModal
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
+        initialDataset={uploadInitialDataset}
         devices={safeDevices}
         accessories={safeAccessories}
         bankPromos={safeBanks}
         bnplProviders={safeBnpl}
         tradeInDevices={safeTradeIn}
         qoalaTiers={safeQoala}
+        sohItems={sohItems}
+        activePromos={activePromos}
+        onClearSoh={handleClearSoh}
+        onClearPromos={handleClearPromos}
         onApplyBundle={(bundle: ParsedWorkbookBundle) => {
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];
@@ -1278,9 +1691,12 @@ export default function DigiChoiceHomePage() {
           if (bundle.qoala && bundle.qoala.length > 0) {
             const enriched = bundle.qoala.map((q: any) => ({
               ...q,
-              SRP_12_Bln: q.SRP_12_Bln ?? Math.round((asNumber(q.Premi_12_Bln) || 0) * 1.25),
-              SRP_18_Bln: q.SRP_18_Bln ?? Math.round((asNumber(q.Premi_18_Bln) || 0) * 1.25),
-              SRP_24_Bln: q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
+              SRP_12_Bln:
+                q.SRP_12_Bln ?? Math.round((asNumber(q.Premi_12_Bln) || 0) * 1.25),
+              SRP_18_Bln:
+                q.SRP_18_Bln ?? Math.round((asNumber(q.Premi_18_Bln) || 0) * 1.25),
+              SRP_24_Bln:
+                q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
             }));
             setQoalaTiers(enriched);
             nextPersist.qoalaTiers = enriched;
@@ -1311,6 +1727,34 @@ export default function DigiChoiceHomePage() {
             }
           }
 
+          if (bundle.sohItems !== undefined) {
+            void storeOpsApi.uploadSoh(bundle.sohItems).then((res) => {
+              if (res.ok && res.state) {
+                applyServerStoreOpsState(res.state);
+              } else if (!res.ok) {
+                setNotice({
+                  type: "warn",
+                  text: `Gagal menyimpan SOH ke server: ${res.error || "Terjadi kesalahan"}`,
+                });
+              }
+            });
+            summaryParts.push(`${bundle.sohItems.length.toLocaleString("id-ID")} SKU SOH`);
+          }
+
+          if (bundle.activePromos !== undefined) {
+            void storeOpsApi.uploadPromo(bundle.activePromos).then((res) => {
+              if (res.ok && res.state) {
+                applyServerStoreOpsState(res.state);
+              } else if (!res.ok) {
+                setNotice({
+                  type: "warn",
+                  text: `Gagal menyimpan Promo ke server: ${res.error || "Terjadi kesalahan"}`,
+                });
+              }
+            });
+            summaryParts.push(`${bundle.activePromos.length} Promo Berjalan`);
+          }
+
           if (summaryParts.length === 0) {
             setNotice({
               type: "warn",
@@ -1319,21 +1763,26 @@ export default function DigiChoiceHomePage() {
             return;
           }
 
-          try {
-            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
-          } catch {}
-          persistMaster(nextPersist);
-          updateBatchState((prev) => ({
-            ...prev,
-            batches: syncBatchesWithMasterData(prev.batches, {
-              devices: nextPersist.devices ?? latestMasterRef.current.devices,
-              accessories: nextPersist.accessories ?? latestMasterRef.current.accessories,
-              qoalaTiers: nextPersist.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
-            }),
-          }));
+          if (Object.keys(nextPersist).length > 0) {
+            try {
+              window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+            } catch {}
+            persistMaster(nextPersist, true);
+            updateBatchState((prev) => ({
+              ...prev,
+              batches: syncBatchesWithMasterData(prev.batches, {
+                devices: nextPersist.devices ?? latestMasterRef.current.devices,
+                accessories:
+                  nextPersist.accessories ?? latestMasterRef.current.accessories,
+                qoalaTiers:
+                  nextPersist.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
+              }),
+            }));
+          }
+
           setNotice({
             type: "ok",
-            text: `Pembaruan Excel/CSV diterapkan ke seluruh website: ${summaryParts.join(", ")}.`,
+            text: `Pembaruan Excel/CSV diterapkan & disinkronkan real-time: ${summaryParts.join(", ")}.`,
           });
         }}
         onApplyDevices={(updated) => {
@@ -1343,7 +1792,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setDevices(normalized);
-          persistMaster({ devices: normalized });
+          persistMaster({ devices: normalized }, true);
           updateBatchState((prev) => ({
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { devices: normalized }),
@@ -1356,7 +1805,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setAccessories(normalized);
-          persistMaster({ accessories: normalized });
+          persistMaster({ accessories: normalized }, true);
           updateBatchState((prev) => ({
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { accessories: normalized }),
@@ -1369,7 +1818,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setBankPromos(normalized);
-          persistMaster({ bankPromos: normalized });
+          persistMaster({ bankPromos: normalized }, true);
         }}
         onApplyBnpl={(updated) => {
           const normalized = normalizeBnplRows(updated) as BnplProvider[];
@@ -1378,7 +1827,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setBnplProviders(normalized);
-          persistMaster({ bnplProviders: normalized });
+          persistMaster({ bnplProviders: normalized }, true);
         }}
         onApplyTradeIn={(updated) => {
           const normalized = normalizeTradeInRows(updated) as TradeInDevice[];
@@ -1387,7 +1836,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setTradeInDevices(normalized);
-          persistMaster({ tradeInDevices: normalized });
+          persistMaster({ tradeInDevices: normalized }, true);
         }}
         onApplyQoala={(updated) => {
           if (!report("Qoala", updated.length, updated.length)) return;
@@ -1401,7 +1850,7 @@ export default function DigiChoiceHomePage() {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
           setQoalaTiers(enriched);
-          persistMaster({ qoalaTiers: enriched });
+          persistMaster({ qoalaTiers: enriched }, true);
           updateBatchState((prev) => ({
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { qoalaTiers: enriched }),
@@ -1410,12 +1859,14 @@ export default function DigiChoiceHomePage() {
         onResetAllToDefault={handleResetAllToDefault}
       />
 
-      {/* Barcode / SAP Lookup Modal */}
+      {/* Barcode / SAP Lookup Modal (SOH-filtered Ready Stock) */}
       <BarcodeModal
         isOpen={isBarcodeOpen}
         onClose={() => setIsBarcodeOpen(false)}
-        devices={safeDevices}
-        accessories={safeAccessories}
+        devices={sohAvailableDevices}
+        accessories={sohAvailableAccessories}
+        isCartLocked={isCartLocked}
+        sohQtyBySku={sohQtyBySku}
         onAddDeviceToCart={handleAddDeviceToCart}
         onAddAccToCart={handleAddAccToCart}
       />
@@ -1426,6 +1877,8 @@ export default function DigiChoiceHomePage() {
         mode={staffModal.mode}
         nextBatchNumber={batchState.nextBatchNumber}
         knownStaffNames={knownStaffNames}
+        staffPresets={staffPresets}
+        isCartLocked={isCartLocked}
         activeBatch={activeBatch}
         pendingItems={pendingQueue}
         onClose={() => {

@@ -10,7 +10,20 @@ import type {
 } from "@/types/ascg";
 import { syncCartWithMasterData } from "./uploadParser";
 
-export const STAFF_PRESETS = ["Staf A", "Staf B", "Staf C", "Staf D"] as const;
+export const STAFF_PRESETS = [
+  "WIJAYA",
+  "RUSLI SIREGAR",
+  "NADIVA AULIA AZZAHRA",
+  "ASRI ANNISA",
+  "RIFO ARVIAN ARIO",
+  "ANDHEA FITRI",
+  "APRILIA NUR RACHMAWATI",
+  "ASTRI RAMADHANY",
+  "MUHAMMAD HAYKAL MUFLIH",
+  "BAGAS TEGAR SAPUTRA",
+  "MUHAMMAD FARABI RAHARJA HAKIM",
+  "SEKAR AYU PRAMUDITHA",
+] as const;
 
 export const DEFAULT_BATCH_PAYMENT_CONFIG: BatchPaymentConfig = {
   selectedTradeInId: "",
@@ -305,8 +318,15 @@ export function countTotalBatchItems(batches: CartBatch[]): number {
   );
 }
 
-export function collectKnownStaffNames(batches: CartBatch[]): string[] {
-  const seen = new Set<string>(STAFF_PRESETS);
+export function collectKnownStaffNames(
+  batches: CartBatch[],
+  livePresets: string[] = []
+): string[] {
+  const base =
+    Array.isArray(livePresets) && livePresets.length > 0
+      ? livePresets
+      : [...STAFF_PRESETS];
+  const seen = new Set<string>(base);
   batches.forEach((b) => {
     const clean = String(b.staffName || "").trim();
     if (clean) seen.add(clean);
@@ -396,6 +416,8 @@ export function buildEtpBatchSummary(
   calc: {
     items: CartItem[];
     subtotal: number;
+    promoDiscount?: number;
+    promoLabels?: string[];
     tradeInValue: number;
     tradeInLabel?: string;
     tradeInGrade?: string;
@@ -417,12 +439,20 @@ export function buildEtpBatchSummary(
       ]
     : ["=== RINGKASAN KASIR ETP — DIGI CHOICE ==="];
 
+  const promoNames =
+    calc.promoLabels && calc.promoLabels.length > 0
+      ? ` (${calc.promoLabels.join(", ")})`
+      : "";
+
   const lines = [
     ...headerLines,
     ...calc.items.map(
       (i) => `• [${i.sku}] ${i.name} x${i.qty} = ${formatIdrPlain(i.price * i.qty)}`
     ),
     `Subtotal: ${formatIdrPlain(calc.subtotal)}`,
+    calc.promoDiscount && calc.promoDiscount > 0
+      ? `Promo Berjalan${promoNames}: -${formatIdrPlain(calc.promoDiscount)}`
+      : "",
     calc.tradeInValue > 0
       ? `Trade-In (${calc.tradeInLabel || "Device Lama"} - Grade ${calc.tradeInGrade || "A"}): -${formatIdrPlain(calc.tradeInValue)}`
       : "",

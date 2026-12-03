@@ -1,0 +1,404 @@
+import type {
+  ActivePromoRule,
+  BankPromo,
+  BnplProvider,
+  CartItem,
+  DetectedPromoMatch,
+} from "@/types/ascg";
+
+export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
+  {
+    id: "PRM-ACC-PWP-ADP20",
+    code: "PWP-ADP20",
+    title: "PWP Adapter Apple 20W USB-C",
+    scope: "Accessory",
+    promoType: "PWP",
+    targetLob: "iPhone",
+    targetSkus: ["APPMHJE3ZA/A"],
+    targetKeywords: ["20W USB-C", "ADAPTER 20W", "POWER ADAPTER"],
+    requiredWithDevice: true,
+    discountType: "FIXED",
+    discountValue: 150000,
+    minTransaction: 0,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Hemat Rp 150.000 beli Apple 20W Adapter bersama pembelian iPhone/iPad.",
+    isActive: true,
+  },
+  {
+    id: "PRM-ACC-PWP-GLASS",
+    code: "PWP-PROTECTOR",
+    title: "PWP Screen / Lens Protector Bundling",
+    scope: "Accessory",
+    promoType: "PWP",
+    targetLob: "iPhone",
+    targetSkus: ["PANZ-UWP-IP17", "ZAGG-XTR4-IP18P", "UNIQ-OPTIX-IP18P", "PANZ-HOOPS-IP18PM"],
+    targetKeywords: ["PANZERGLASS", "TEMPERED GLASS", "SCREEN PROTECTOR", "LENS"],
+    requiredWithDevice: true,
+    discountType: "PERCENT",
+    discountValue: 20,
+    minTransaction: 0,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Diskon PWP 20% Screen & Lens Protector setiap pembelian unit iPhone.",
+    isActive: true,
+  },
+  {
+    id: "PRM-ACC-PWP-AIRPODS",
+    code: "PWP-AIRPODS4",
+    title: "PWP Ekosistem AirPods 4 ANC",
+    scope: "Accessory",
+    promoType: "PWP",
+    targetLob: "Universal",
+    targetSkus: ["APPMXP93ZA/A", "APPMFHP4ZA/A"],
+    targetKeywords: ["AIRPODS 4", "AIRPODS PRO"],
+    requiredWithDevice: true,
+    discountType: "FIXED",
+    discountValue: 250000,
+    minTransaction: 0,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Potongan langsung Rp 250.000 AirPods bila dibundling dengan Device Apple.",
+    isActive: true,
+  },
+  {
+    id: "PRM-DEV-IP17PRO",
+    code: "DEV-PRO-UPGRADE",
+    title: "Promo Cashback Upgrade iPhone Pro Series",
+    scope: "Device",
+    promoType: "DISCOUNT",
+    targetLob: "iPhone",
+    targetSkus: ["APPMG8G4ID/A", "APPMJRP4ID/A", "APPMJXN4ID/A"],
+    targetKeywords: ["IPHONE 17 PRO", "IPHONE 18 PRO"],
+    requiredWithDevice: false,
+    discountType: "FIXED",
+    discountValue: 750000,
+    minTransaction: 20000000,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Ekstra potongan Rp 750.000 untuk transaksi seri iPhone Pro / Pro Max.",
+    isActive: true,
+  },
+  {
+    id: "PRM-DEV-MAC-EDU",
+    code: "DEV-MAC-BUNDLE",
+    title: "Promo Produktivitas MacBook Neo & M5",
+    scope: "Device",
+    promoType: "DISCOUNT",
+    targetLob: "MacBook",
+    targetSkus: ["APPMHFA4ID/A", "APPMDH74ID/A", "APPMDE04ID/A"],
+    targetKeywords: ["MACBOOK NEO", "MACBOOK AIR", "MACBOOK PRO"],
+    requiredWithDevice: false,
+    discountType: "FIXED",
+    discountValue: 500000,
+    minTransaction: 12000000,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Tambahan potongan Rp 500.000 untuk seri MacBook aktif.",
+    isActive: true,
+  },
+  {
+    id: "PRM-PRV-BANK0",
+    code: "PRV-CC-CASHBACK",
+    title: "Promo Bank CC 0% Cashback Rp 500.000",
+    scope: "Provider",
+    promoType: "CASHBACK",
+    targetSkus: [],
+    targetKeywords: ["BCA", "MANDIRI", "BRI", "BNI", "CIMB"],
+    providerName: "Bank Partner CC 0%",
+    requiredWithDevice: false,
+    discountType: "FIXED",
+    discountValue: 500000,
+    minTransaction: 10000000,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Berlaku otomatis untuk pembayaran Cicilan 0% Bank Partner min. Rp 10 Juta.",
+    isActive: true,
+  },
+  {
+    id: "PRM-PRV-BNPL",
+    code: "PRV-BNPL-HEMAT",
+    title: "Promo BNPL PayLater Potongan Admin Rp 200.000",
+    scope: "Provider",
+    promoType: "CASHBACK",
+    targetSkus: [],
+    targetKeywords: ["KREDIVO", "INDODANA", "HOME CREDIT", "SPAYLATER"],
+    providerName: "BNPL Partner",
+    requiredWithDevice: false,
+    discountType: "FIXED",
+    discountValue: 200000,
+    minTransaction: 5000000,
+    periodLabel: "Promo Berjalan Toko",
+    notes: "Berlaku otomatis untuk pembayaran skema BNPL min. transaksi Rp 5 Juta.",
+    isActive: true,
+  },
+];
+
+function computeRuleDiscount(basePrice: number, rule: ActivePromoRule): number {
+  if (basePrice <= 0 || !rule.isActive) return 0;
+  if (rule.discountType === "PERCENT") {
+    return Math.min(basePrice, Math.round((basePrice * rule.discountValue) / 100));
+  }
+  if (rule.discountType === "PROMO_PRICE") {
+    return Math.max(0, basePrice - rule.discountValue);
+  }
+  return Math.min(basePrice, Math.max(0, Math.round(rule.discountValue)));
+}
+
+function matchesPromoRule(
+  sku: string,
+  name: string,
+  lobOrCat: string,
+  rule: ActivePromoRule
+): boolean {
+  const upperSku = String(sku || "").trim().toUpperCase();
+  const upperName = String(name || "").trim().toUpperCase();
+  const upperLob = String(lobOrCat || "").trim().toUpperCase();
+
+  if (
+    rule.targetSkus.length > 0 &&
+    upperSku &&
+    rule.targetSkus.some((s) => s.trim().toUpperCase() === upperSku)
+  ) {
+    return true;
+  }
+
+  if (
+    rule.targetKeywords.length > 0 &&
+    rule.targetKeywords.some((kw) => kw && upperName.includes(kw.trim().toUpperCase()))
+  ) {
+    if (
+      rule.targetLob &&
+      rule.targetLob.toUpperCase() !== "UNIVERSAL" &&
+      upperLob &&
+      !upperLob.includes(rule.targetLob.toUpperCase()) &&
+      !upperName.includes(rule.targetLob.toUpperCase())
+    ) {
+      // Allow keyword match for iPhone accessories even if item LOB isn't tagged identically
+      if (rule.scope !== "Accessory") return false;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export interface PwpOptionPromo {
+  promo: ActivePromoRule;
+  discountAmount: number;
+  promoPrice: number;
+  badgeText: string;
+}
+
+/**
+ * Deteksi otomatis apakah sebuah item Aksesoris di Essential Bundling / Suggestions
+ * memiliki Promo PWP (Purchase with Purchase) aktif untuk device terpilih.
+ */
+export function detectPwpPromoForAccessory(params: {
+  sku: string;
+  name: string;
+  price: number;
+  deviceLob?: string;
+  activePromos: ActivePromoRule[];
+}): PwpOptionPromo | null {
+  const { sku, name, price, deviceLob = "", activePromos } = params;
+  if (!Array.isArray(activePromos) || price <= 0) return null;
+
+  let best: PwpOptionPromo | null = null;
+  for (const rule of activePromos) {
+    if (!rule.isActive || rule.scope !== "Accessory") continue;
+    if (
+      rule.targetLob &&
+      rule.targetLob.toUpperCase() !== "UNIVERSAL" &&
+      deviceLob &&
+      !deviceLob.toUpperCase().includes(rule.targetLob.toUpperCase()) &&
+      rule.promoType !== "PWP"
+    ) {
+      continue;
+    }
+    if (!matchesPromoRule(sku, name, deviceLob, rule)) continue;
+
+    const disc = computeRuleDiscount(price, rule);
+    if (disc <= 0) continue;
+    if (!best || disc > best.discountAmount) {
+      best = {
+        promo: rule,
+        discountAmount: disc,
+        promoPrice: Math.max(0, price - disc),
+        badgeText:
+          rule.discountType === "PERCENT"
+            ? `${rule.promoType} -${rule.discountValue}%`
+            : `${rule.promoType} -Rp ${Math.round(disc / 1000)}rb`,
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Deteksi otomatis seluruh Promo Berjalan yang berlaku pada keranjang & metode bayar di Simulator.
+ */
+export function detectApplicableCartPromos(params: {
+  items: CartItem[];
+  activePromos: ActivePromoRule[];
+  paymentMethod: "FULL" | "CC_0" | "BNPL";
+  selectedBank?: BankPromo | Record<string, any> | null;
+  selectedBnpl?: BnplProvider | Record<string, any> | null;
+}): {
+  matches: DetectedPromoMatch[];
+  devicePromoTotal: number;
+  accessoryPromoTotal: number;
+  providerPromoTotal: number;
+  totalPromoDiscount: number;
+} {
+  const { items = [], activePromos = [], paymentMethod, selectedBank, selectedBnpl } =
+    params;
+
+  if (!Array.isArray(items) || items.length === 0 || !Array.isArray(activePromos)) {
+    return {
+      matches: [],
+      devicePromoTotal: 0,
+      accessoryPromoTotal: 0,
+      providerPromoTotal: 0,
+      totalPromoDiscount: 0,
+    };
+  }
+
+  const matches: DetectedPromoMatch[] = [];
+  const hasDeviceInCart = items.some((i) => i.category === "Device");
+  const cartSubtotal = items.reduce(
+    (s, i) => s + Number(i.price || 0) * Number(i.qty || 1),
+    0
+  );
+
+  // 1. Auto-detect Device promos (best matching promo per device line item)
+  for (const item of items) {
+    if (item.category !== "Device") continue;
+    const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
+    let bestRule: ActivePromoRule | null = null;
+    let bestDisc = 0;
+
+    for (const rule of activePromos) {
+      if (!rule.isActive || rule.scope !== "Device") continue;
+      if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
+      if (!matchesPromoRule(item.sku, item.name, "", rule)) continue;
+
+      const unitDisc = computeRuleDiscount(Number(item.price || 0), rule);
+      const totalDisc = Math.min(lineTotal, unitDisc * Number(item.qty || 1));
+      if (totalDisc > bestDisc) {
+        bestDisc = totalDisc;
+        bestRule = rule;
+      }
+    }
+
+    if (bestRule && bestDisc > 0) {
+      matches.push({
+        promo: bestRule,
+        matchedSku: item.sku,
+        matchedItemName: item.name,
+        discountAmount: bestDisc,
+        reason: `${bestRule.title} (${item.name})`,
+      });
+    }
+  }
+
+  // 2. Auto-detect Accessory / PWP promos
+  for (const item of items) {
+    if (item.category !== "Accessory") continue;
+    const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
+    let bestRule: ActivePromoRule | null = null;
+    let bestDisc = 0;
+
+    for (const rule of activePromos) {
+      if (!rule.isActive || rule.scope !== "Accessory") continue;
+      if (rule.requiredWithDevice && !hasDeviceInCart) continue;
+      if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
+      if (!matchesPromoRule(item.sku, item.name, "", rule)) continue;
+
+      const unitDisc = computeRuleDiscount(Number(item.price || 0), rule);
+      const totalDisc = Math.min(lineTotal, unitDisc * Number(item.qty || 1));
+      if (totalDisc > bestDisc) {
+        bestDisc = totalDisc;
+        bestRule = rule;
+      }
+    }
+
+    if (bestRule && bestDisc > 0) {
+      matches.push({
+        promo: bestRule,
+        matchedSku: item.sku,
+        matchedItemName: item.name,
+        discountAmount: bestDisc,
+        reason: `${bestRule.title} (${item.name})`,
+      });
+    }
+  }
+
+  // 3. Auto-detect Provider promos (Bank CC 0% or BNPL)
+  if (paymentMethod !== "FULL") {
+    const providerLabel =
+      paymentMethod === "CC_0"
+        ? String(
+            (selectedBank as any)?.Nama_Bank ||
+              (selectedBank as any)?.Provider ||
+              (selectedBank ? "BCA MANDIRI BRI BNI CIMB" : "")
+          ).toUpperCase()
+        : String(
+            (selectedBnpl as any)?.Nama_Provider ||
+              (selectedBnpl as any)?.Provider ||
+              "KREDIVO INDODANA"
+          ).toUpperCase();
+
+    if (providerLabel) {
+      let bestRule: ActivePromoRule | null = null;
+      let bestDisc = 0;
+
+      for (const rule of activePromos) {
+        if (!rule.isActive || rule.scope !== "Provider") continue;
+        if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
+        const keywords = [
+          ...(rule.targetKeywords || []),
+          ...(rule.providerName ? [rule.providerName] : []),
+        ].filter(Boolean);
+        const matchesProvider =
+          keywords.length === 0 ||
+          keywords.some(
+            (kw) =>
+              providerLabel.includes(kw.toUpperCase()) ||
+              kw.toUpperCase().includes(providerLabel)
+          );
+        if (!matchesProvider) continue;
+
+        const disc = computeRuleDiscount(cartSubtotal, rule);
+        if (disc > bestDisc) {
+          bestDisc = disc;
+          bestRule = rule;
+        }
+      }
+
+      if (bestRule && bestDisc > 0) {
+        matches.push({
+          promo: bestRule,
+          matchedItemName:
+            paymentMethod === "CC_0"
+              ? (selectedBank as any)?.Nama_Bank || "Kartu Kredit 0%"
+              : (selectedBnpl as any)?.Nama_Provider || "BNPL",
+          discountAmount: bestDisc,
+          reason: bestRule.title,
+        });
+      }
+    }
+  }
+
+  const devicePromoTotal = matches
+    .filter((m) => m.promo.scope === "Device")
+    .reduce((s, m) => s + m.discountAmount, 0);
+  const accessoryPromoTotal = matches
+    .filter((m) => m.promo.scope === "Accessory")
+    .reduce((s, m) => s + m.discountAmount, 0);
+  const providerPromoTotal = matches
+    .filter((m) => m.promo.scope === "Provider")
+    .reduce((s, m) => s + m.discountAmount, 0);
+
+  return {
+    matches,
+    devicePromoTotal,
+    accessoryPromoTotal,
+    providerPromoTotal,
+    totalPromoDiscount: devicePromoTotal + accessoryPromoTotal + providerPromoTotal,
+  };
+}

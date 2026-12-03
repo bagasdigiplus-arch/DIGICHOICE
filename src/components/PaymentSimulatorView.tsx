@@ -26,6 +26,7 @@ import {
   Users,
 } from "lucide-react";
 import type {
+  ActivePromoRule,
   BatchPaymentConfig,
   BatchStatus,
   CartBatch,
@@ -50,6 +51,11 @@ import {
   getCascadingProducts,
   normalizeAccessoriesForCascade,
 } from "@/lib/essentialBundling";
+import {
+  detectApplicableCartPromos,
+  detectPwpPromoForAccessory,
+} from "@/lib/promoEngine";
+import { normalizeSkuKey } from "@/lib/storeOperations";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -60,6 +66,10 @@ interface PaymentSimulatorViewProps {
   bankPromos?: any[];
   bnplProviders?: any[];
   tradeInDevices?: any[];
+  activePromos?: ActivePromoRule[];
+  staffPresets?: string[];
+  isCartLocked?: boolean;
+  sohQtyBySku?: Map<string, number>;
   onSelectBatch: (batchId: string) => void;
   onOpenNewBatchModal: () => void;
   onDeleteBatch: (batchId: string) => void;
@@ -77,7 +87,7 @@ interface PaymentSimulatorViewProps {
   onClearCart: () => void;
   onAddDeviceToCart: (device: any) => void;
   onAddAccToCart: (acc: any) => void;
-  onAddQoalaToCart: (tier: any, duration: 12 | 24) => void;
+  onAddQoalaToCart: (tier: any, duration: 12 | 18 | 24) => void;
   onAddManualItem: (name: string, sku: string, price: number) => void;
   onOpenBarcodeModal: () => void;
 }
@@ -98,6 +108,10 @@ export default function PaymentSimulatorView({
   bankPromos = [],
   bnplProviders = [],
   tradeInDevices = [],
+  activePromos = [],
+  staffPresets,
+  isCartLocked = false,
+  sohQtyBySku,
   onSelectBatch,
   onOpenNewBatchModal,
   onDeleteBatch,
@@ -120,7 +134,8 @@ export default function PaymentSimulatorView({
 
   const [quickAddType, setQuickAddType] = useState<"DEVICE" | "ACC" | "QOALA">("DEVICE");
   const [quickAddId, setQuickAddId] = useState("");
-  const [quickQoalaDuration, setQuickQoalaDuration] = useState<12 | 24>(24);
+  const [quickQoalaDuration, setQuickQoalaDuration] = useState<12 | 18 | 24>(24);
+  const [selectedAutoQoalaDuration, setSelectedAutoQoalaDuration] = useState<12 | 18 | 24>(24);
   const [cascadeDevLob, setCascadeDevLob] = useState("");
   const [cascadeDevType, setCascadeDevType] = useState("");
   const [cascadeCategory, setCascadeCategory] = useState("");
@@ -179,6 +194,7 @@ export default function PaymentSimulatorView({
         String(d.Device_ID || "") === String(primaryDeviceItem.id || "")
     );
     const detectedLob =
+      matchedMaster?.Kategori ||
       matchedMaster?.LOB_Kategori ||
       normalizeAppleLob("", primaryDeviceItem.name);
     const resolvedPrice =
@@ -191,13 +207,23 @@ export default function PaymentSimulatorView({
       segment: matchedMaster?.Segmen_Target || primaryDeviceItem.segmen,
       accessories,
       qoalaTiers,
+      sohQtyBySku,
     });
-  }, [primaryDeviceItem, devices, accessories, qoalaTiers]);
+  }, [primaryDeviceItem, devices, accessories, qoalaTiers, sohQtyBySku]);
+
+  const activeAutoQoala = useMemo(() => {
+    if (!autoBundlingPlan) return null;
+    return (
+      autoBundlingPlan.qoalaOptions.find((q) => q.duration === selectedAutoQoalaDuration) ||
+      autoBundlingPlan.qoala24
+    );
+  }, [autoBundlingPlan, selectedAutoQoalaDuration]);
 
   const visibleAutoGroups = useMemo(() => {
     if (!autoBundlingPlan) return [];
     if (autoBundleGroupKey === "ALL") return autoBundlingPlan.groups;
-    return autoBundlingPlan.groups.filter((g) => g.key === autoBundleGroupKey);
+    const filtered = autoBundlingPlan.groups.filter((g) => g.key === autoBundleGroupKey);
+    return filtered.length > 0 ? filtered : autoBundlingPlan.groups;
   }, [autoBundlingPlan, autoBundleGroupKey]);
 
   const cartSkuSet = useMemo(
@@ -311,21 +337,6 @@ export default function PaymentSimulatorView({
     });
   };
 
-  const bankDiscount =
-    selectedBank && subtotal >= Number(selectedBank.Min_Transaksi || 0)
-      ? Number(cfg.manualBankDiscount || 0)
-      : 0;
-
-  const netPayable = Math.max(
-    0,
-    subtotal -
-      (tradeInValue +
-        bankDiscount +
-        Number(cfg.voucherAmount || 0) +
-        Number(cfg.mapclubPoints || 0))
-  );
-  const financedAmount = Math.max(0, netPayable - Number(cfg.splitDpCash || 0));
-
   const selectedBnpl = useMemo(
     () =>
       bnplProviders.find(
@@ -334,6 +345,36 @@ export default function PaymentSimulatorView({
       ) || bnplProviders[0],
     [bnplProviders, cfg.selectedBnplId]
   );
+
+  const promoEval = useMemo(
+    () =>
+      detectApplicableCartPromos({
+        items: cart,
+        activePromos,
+        paymentMethod: cfg.paymentMethod,
+        selectedBank: cfg.paymentMethod === "CC_0" ? selectedBank : null,
+        selectedBnpl: cfg.paymentMethod === "BNPL" ? selectedBnpl : null,
+      }),
+    [cart, activePromos, cfg.paymentMethod, selectedBank, selectedBnpl]
+  );
+
+  const bankDiscount =
+    selectedBank && subtotal >= Number(selectedBank.Min_Transaksi || 0)
+      ? Number(cfg.manualBankDiscount || 0)
+      : 0;
+
+  const promoDiscount = promoEval.totalPromoDiscount;
+
+  const netPayable = Math.max(
+    0,
+    subtotal -
+      (promoDiscount +
+        tradeInValue +
+        bankDiscount +
+        Number(cfg.voucherAmount || 0) +
+        Number(cfg.mapclubPoints || 0))
+  );
+  const financedAmount = Math.max(0, netPayable - Number(cfg.splitDpCash || 0));
 
   const monthlyInstallment = useMemo(() => {
     if (cfg.paymentMethod === "FULL" || cfg.tenor <= 0) return financedAmount;
@@ -392,28 +433,35 @@ export default function PaymentSimulatorView({
     }
   };
 
-  const handleAddRecommendedQoala24 = () => {
-    if (!autoBundlingPlan) return;
-    const q = autoBundlingPlan.qoala24;
+  const handleAddRecommendedQoala = () => {
+    if (!autoBundlingPlan || !activeAutoQoala) return;
+    const q = activeAutoQoala;
     const matchedTier = qoalaTiers.find(
       (t: any) =>
         String(t.Kode_Tier || "").toUpperCase() === q.tierCode.toUpperCase() ||
-        String(t.SKU_24_Bln || "").toUpperCase() === q.sku.toUpperCase()
+        String(t.SKU_24_Bln || "").toUpperCase() === q.sku.toUpperCase() ||
+        String(t.SKU_18_Bln || "").toUpperCase() === q.sku.toUpperCase() ||
+        String(t.SKU_12_Bln || "").toUpperCase() === q.sku.toUpperCase()
     );
     if (matchedTier) {
-      onAddQoalaToCart(matchedTier, 24);
+      onAddQoalaToCart(matchedTier, q.duration);
       return;
     }
+    const q12 = autoBundlingPlan.qoalaOptions.find((o) => o.duration === 12);
+    const q18 = autoBundlingPlan.qoalaOptions.find((o) => o.duration === 18);
+    const q24 = autoBundlingPlan.qoala24;
     onAddQoalaToCart(
       {
         Tier_ID: q.tierCode,
         Kode_Tier: q.tierCode,
-        SKU_24_Bln: q.sku,
-        Premi_24_Bln: q.price,
-        SKU_12_Bln: `${q.tierCode}-12M`,
-        Premi_12_Bln: Math.round(q.price * 0.65),
+        SKU_12_Bln: q12?.sku || `${q.tierCode}-12M`,
+        Premi_12_Bln: q12?.price || Math.round(q24.price * 0.71),
+        SKU_18_Bln: q18?.sku || `${q.tierCode}-18M`,
+        Premi_18_Bln: q18?.price || Math.round(q24.price * 0.89),
+        SKU_24_Bln: q24.sku,
+        Premi_24_Bln: q24.price,
       },
-      24
+      q.duration
     );
   };
 
@@ -431,6 +479,8 @@ export default function PaymentSimulatorView({
     const summaryText = buildEtpBatchSummary(activeBatch, {
       items: cart,
       subtotal,
+      promoDiscount,
+      promoLabels: promoEval.matches.map((m) => m.promo.title),
       tradeInValue,
       tradeInLabel: devName,
       tradeInGrade: cfg.tradeInGrade,
@@ -552,17 +602,20 @@ export default function PaymentSimulatorView({
           <div className="p-3 sm:p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             <div className="text-xs text-slate-600 dark:text-slate-300">
               <strong className="block text-xs sm:text-sm text-slate-900 dark:text-white mb-0.5">
-                Belum ada Batch Transaksi aktif
+                {isCartLocked ? "Keranjang Terkunci (Menunggu BOD)" : "Belum ada Batch Transaksi aktif"}
               </strong>
-              Pilih atau isi identitas staf terlebih dahulu sebelum memasukkan unit, aksesoris, atau Qoala ke keranjang.
+              {isCartLocked
+                ? "Jalankan Begin of Day (BOD) terlebih dahulu sebelum membuat Batch atau menambahkan item ke keranjang."
+                : "Pilih atau isi identitas staf terlebih dahulu sebelum memasukkan unit, aksesoris, atau Qoala ke keranjang."}
             </div>
             <button
               type="button"
+              disabled={isCartLocked}
               onClick={onOpenNewBatchModal}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0"
+              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0"
             >
               <UserCheck className="w-4 h-4" />
-              Pilih Staf &amp; Mulai Batch #1
+              {isCartLocked ? "Terkunci (BOD)" : "Pilih Staf & Mulai Batch #1"}
             </button>
           </div>
         ) : (
@@ -721,7 +774,10 @@ export default function PaymentSimulatorView({
                     className="w-full rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold focus:border-blue-500 focus:outline-none"
                   />
                   <datalist id="digi-staff-presets">
-                    {STAFF_PRESETS.map((s) => (
+                    {(Array.isArray(staffPresets) && staffPresets.length > 0
+                      ? staffPresets
+                      : STAFF_PRESETS
+                    ).map((s) => (
                       <option key={s} value={s} />
                     ))}
                   </datalist>
@@ -883,7 +939,7 @@ export default function PaymentSimulatorView({
           </div>
 
           {/* Integrasi Otomatis Essential Bundling berdasarkan Unit di Batch Aktif */}
-          {autoBundlingPlan && (
+          {autoBundlingPlan && activeAutoQoala && (
             <section
               aria-label="Essential Bundling Otomatis"
               className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-br from-indigo-50/80 via-white to-blue-50/50 dark:from-indigo-950/30 dark:via-slate-900 dark:to-slate-900 p-3.5 space-y-3"
@@ -916,6 +972,7 @@ export default function PaymentSimulatorView({
                       onClick={() => {
                         setSelectedAutoDeviceId(dev.id);
                         setAutoBundleGroupKey("ALL");
+                        setSelectedAutoQoalaDuration(24);
                       }}
                       className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
                         primaryDeviceItem?.id === dev.id
@@ -929,119 +986,192 @@ export default function PaymentSimulatorView({
                 </div>
               )}
 
-              {/* 1 Pilihan Utama Proteksi Qoala Prioritas 24 Bulan */}
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
-                      VAS Qoala 24 Bulan
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                      {autoBundlingPlan.qoala24.sku}
-                    </span>
+              {/* Pilihan Proteksi Qoala: 12B, 18B & Rekomendasi 24 Bulan */}
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                        {activeAutoQoala.duration === 24
+                          ? "VAS Qoala 24 Bulan (Rekomendasi)"
+                          : `VAS Qoala ${activeAutoQoala.duration} Bulan`}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        {activeAutoQoala.sku}
+                      </span>
+                    </div>
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
+                      {activeAutoQoala.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Tier harga {activeAutoQoala.rangeLabel} •{" "}
+                      <strong className="text-emerald-600 dark:text-emerald-400">
+                        {formatIDR(activeAutoQoala.price)}
+                      </strong>
+                    </div>
                   </div>
-                  <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
-                    {autoBundlingPlan.qoala24.name}
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Tier harga {autoBundlingPlan.qoala24.rangeLabel} •{" "}
-                    <strong className="text-emerald-600 dark:text-emerald-400">
-                      {formatIDR(autoBundlingPlan.qoala24.price)}
-                    </strong>
-                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isCartLocked}
+                    onClick={handleAddRecommendedQoala}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 transition disabled:opacity-40 ${
+                      cartSkuSet.has(activeAutoQoala.sku.toUpperCase())
+                        ? "bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
+                        : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                    }`}
+                  >
+                    {isCartLocked
+                      ? "BOD Lock"
+                      : cartSkuSet.has(activeAutoQoala.sku.toUpperCase())
+                      ? "+ Tambah Lagi"
+                      : `+ Qoala ${activeAutoQoala.duration}B`}
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleAddRecommendedQoala24}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 transition ${
-                    cartSkuSet.has(autoBundlingPlan.qoala24.sku.toUpperCase())
-                      ? "bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
-                      : "bg-emerald-600 hover:bg-emerald-500 text-white"
-                  }`}
-                >
-                  {cartSkuSet.has(autoBundlingPlan.qoala24.sku.toUpperCase())
-                    ? "+ Tambah Lagi"
-                    : "+ Qoala 24B"}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-500/20">
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    Tenor:
+                  </span>
+                  {autoBundlingPlan.qoalaOptions.map((qOpt) => {
+                    const isSelected = qOpt.duration === activeAutoQoala.duration;
+                    return (
+                      <button
+                        key={qOpt.duration}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedAutoQoalaDuration(qOpt.duration)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 border transition ${
+                          isSelected
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                            : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        }`}
+                      >
+                        <span>{qOpt.duration} Bln</span>
+                        {qOpt.isRecommended && (
+                          <span
+                            className={`px-1 py-0.5 rounded text-[8px] font-black uppercase ${
+                              isSelected
+                                ? "bg-white/20 text-white"
+                                : "bg-amber-400 text-slate-950"
+                            }`}
+                          >
+                            Rekomendasi
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Filter Kategori Essential Bundling */}
-              <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setAutoBundleGroupKey("ALL")}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
-                    autoBundleGroupKey === "ALL"
-                      ? "bg-indigo-600 text-white border-indigo-600"
-                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                  }`}
-                >
-                  Semua ({autoBundlingPlan.groups.length})
-                </button>
-                {autoBundlingPlan.groups.map((grp) => (
-                  <button
-                    key={grp.key}
-                    type="button"
-                    onClick={() => setAutoBundleGroupKey(grp.key)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
-                      autoBundleGroupKey === grp.key
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    {grp.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Multi-opsi Aksesoris per Kategori */}
-              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                {visibleAutoGroups.map((grp) => (
-                  <div
-                    key={grp.key}
-                    className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1">
-                        <Layers className="w-3 h-3 text-indigo-500" />
+              {autoBundlingPlan.groups.length === 0 ? (
+                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400">
+                  Belum ada aksesoris ber-SOH &gt; 0 yang sesuai dengan tipe{" "}
+                  <strong>{autoBundlingPlan.deviceName}</strong>.
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => setAutoBundleGroupKey("ALL")}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
+                        autoBundleGroupKey === "ALL"
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
+                      Semua ({autoBundlingPlan.groups.length})
+                    </button>
+                    {autoBundlingPlan.groups.map((grp) => (
+                      <button
+                        key={grp.key}
+                        type="button"
+                        onClick={() => setAutoBundleGroupKey(grp.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
+                          autoBundleGroupKey === grp.key
+                            ? "bg-indigo-600 text-white border-indigo-600"
+                            : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        }`}
+                      >
                         {grp.label}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {grp.options.length} opsi
-                      </span>
-                    </div>
+                      </button>
+                    ))}
+                  </div>
 
-                    <div className="space-y-1.5">
-                      {grp.options.map((opt) => {
-                        const inCart = cartSkuSet.has(opt.sku.toUpperCase());
-                        return (
-                          <div
-                            key={opt.sku}
-                            className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                  {opt.brand}
-                                </span>
-                                {opt.isBestSeller && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-extrabold uppercase">
-                                    <Star className="w-2.5 h-2.5 fill-current" />
-                                    BEST SELLER
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
-                                {opt.name}
-                              </div>
-                              <div className="text-[10px] font-extrabold text-blue-600 dark:text-blue-400">
-                                {formatIDR(opt.price)}
-                              </div>
-                            </div>
+                  {/* Multi-opsi Aksesoris per Kategori */}
+                  <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                    {visibleAutoGroups.map((grp) => (
+                      <div
+                        key={grp.key}
+                        className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+                            <Layers className="w-3 h-3 text-indigo-500" />
+                            {grp.label}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {grp.options.length} opsi
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {grp.options.map((opt) => {
+                            const inCart = cartSkuSet.has(opt.sku.toUpperCase());
+                            const sohCount = sohQtyBySku?.get(normalizeSkuKey(opt.sku));
+                            const pwp = detectPwpPromoForAccessory({
+                              sku: opt.sku,
+                              name: `${opt.brand} ${opt.name}`,
+                              price: opt.price,
+                              deviceLob: autoBundlingPlan.lob,
+                              activePromos,
+                            });
+                            return (
+                              <div
+                                key={opt.sku}
+                                className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                      {opt.brand}
+                                    </span>
+                                    {opt.isBestSeller && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-extrabold uppercase">
+                                        <Star className="w-2.5 h-2.5 fill-current" />
+                                        BEST SELLER
+                                      </span>
+                                    )}
+                                    {pwp && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold uppercase">
+                                        {pwp.badgeText}
+                                      </span>
+                                    )}
+                                    {sohCount !== undefined && (
+                                      <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400">
+                                        SOH: {sohCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                    {opt.name}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-blue-600 dark:text-blue-400">
+                                    <span>{formatIDR(pwp ? pwp.promoPrice : opt.price)}</span>
+                                    {pwp && (
+                                      <span className="text-[9px] text-slate-400 line-through font-normal">
+                                        {formatIDR(opt.price)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
 
                             <button
                               type="button"
+                              disabled={isCartLocked}
                               onClick={() =>
                                 onAddAccToCart({
                                   SAP_Article: opt.sku,
@@ -1054,13 +1184,13 @@ export default function PaymentSimulatorView({
                                     : "",
                                 })
                               }
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 transition ${
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 transition disabled:opacity-40 ${
                                 inCart
                                   ? "bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/30"
                                   : "bg-blue-600 hover:bg-blue-500 text-white"
                               }`}
                             >
-                              {inCart ? "✓ +1" : "+ Tambah"}
+                              {isCartLocked ? "BOD Lock" : inCart ? "✓ +1" : "+ Tambah"}
                             </button>
                           </div>
                         );
@@ -1069,6 +1199,8 @@ export default function PaymentSimulatorView({
                   </div>
                 ))}
               </div>
+                </>
+              )}
             </section>
           )}
 
@@ -1222,23 +1354,27 @@ export default function PaymentSimulatorView({
                       ) : !cascadeDevType ? (
                         <option value="">-- Pilih Tipe Device terlebih dahulu --</option>
                       ) : cascadeDevVariants.length === 0 ? (
-                        <option value="">Tidak ada varian cocok</option>
+                        <option value="">Tidak ada varian ber-SOH &gt; 0</option>
                       ) : (
-                        cascadeDevVariants.map((v) => (
-                          <option key={v.sku} value={v.sku}>
-                            {v.variantLabel} — {formatIDR(v.price)}
-                          </option>
-                        ))
+                        cascadeDevVariants.map((v) => {
+                          const sQty = sohQtyBySku?.get(normalizeSkuKey(v.sku));
+                          return (
+                            <option key={v.sku} value={v.sku}>
+                              {v.variantLabel} — {formatIDR(v.price)}
+                              {sQty !== undefined ? ` (SOH: ${sQty})` : ""}
+                            </option>
+                          );
+                        })
                       )}
                     </select>
                   </div>
                   <button
                     type="button"
-                    disabled={!cascadeDevLob || !cascadeDevType || cascadeDevVariants.length === 0}
+                    disabled={isCartLocked || !cascadeDevLob || !cascadeDevType || cascadeDevVariants.length === 0}
                     onClick={handleQuickAdd}
                     className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold shrink-0"
                   >
-                    + Tambah
+                    {isCartLocked ? "BOD Lock" : "+ Tambah"}
                   </button>
                 </div>
               </div>
@@ -1345,32 +1481,36 @@ export default function PaymentSimulatorView({
                       {!cascadeCategory ? (
                         <option value="">-- Pilih Kategori terlebih dahulu --</option>
                       ) : cascadeProducts.length === 0 ? (
-                        <option value="">Tidak ada produk cocok</option>
+                        <option value="">Tidak ada produk ber-SOH &gt; 0</option>
                       ) : (
-                        cascadeProducts.map((p) => (
-                          <option key={p.sku} value={p.sku}>
-                            {p.isBestSeller ? "★ BEST SELLER | " : ""}
-                            {p.brand} - {p.name} ({formatIDR(p.price)})
-                          </option>
-                        ))
+                        cascadeProducts.map((p) => {
+                          const sQty = sohQtyBySku?.get(normalizeSkuKey(p.sku));
+                          return (
+                            <option key={p.sku} value={p.sku}>
+                              {p.isBestSeller ? "★ BEST SELLER | " : ""}
+                              {p.brand} - {p.name} ({formatIDR(p.price)})
+                              {sQty !== undefined ? ` [SOH: ${sQty}]` : ""}
+                            </option>
+                          );
+                        })
                       )}
                     </select>
                   </div>
                   <button
                     type="button"
-                    disabled={!cascadeCategory || cascadeProducts.length === 0}
+                    disabled={isCartLocked || !cascadeCategory || cascadeProducts.length === 0}
                     onClick={handleQuickAdd}
                     className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold shrink-0"
                   >
-                    + Tambah
+                    {isCartLocked ? "BOD Lock" : "+ Tambah"}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span className="text-slate-500 font-semibold">Durasi:</span>
-                  {([24, 12] as const).map((dur) => (
+                  {([12, 18, 24] as const).map((dur) => (
                     <button
                       key={dur}
                       type="button"
@@ -1381,7 +1521,7 @@ export default function PaymentSimulatorView({
                           : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                       }`}
                     >
-                      {dur} Bulan {dur === 24 ? "(Prioritas)" : ""}
+                      {dur} Bulan {dur === 24 ? "(Rekomendasi)" : ""}
                     </button>
                   ))}
                 </div>
@@ -1396,7 +1536,11 @@ export default function PaymentSimulatorView({
                       <option key={q.Tier_ID} value={q.Tier_ID}>
                         Qoala {q.Kode_Tier} (
                         {formatIDR(
-                          quickQoalaDuration === 24 ? q.Premi_24_Bln : q.Premi_12_Bln
+                          quickQoalaDuration === 24
+                            ? q.Premi_24_Bln
+                            : quickQoalaDuration === 18
+                            ? q.Premi_18_Bln || Math.round((q.Premi_24_Bln || 0) * 0.89)
+                            : q.Premi_12_Bln
                         )}
                         )
                       </option>
@@ -1404,10 +1548,11 @@ export default function PaymentSimulatorView({
                   </select>
                   <button
                     type="button"
+                    disabled={isCartLocked}
                     onClick={handleQuickAdd}
-                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0"
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold shrink-0"
                   >
-                    + Tambah
+                    {isCartLocked ? "BOD Lock" : "+ Tambah"}
                   </button>
                 </div>
               </div>
@@ -1443,6 +1588,7 @@ export default function PaymentSimulatorView({
               />
               <button
                 type="button"
+                disabled={isCartLocked}
                 onClick={() => {
                   if (manualName && manualPrice > 0) {
                     onAddManualItem(
@@ -1455,9 +1601,9 @@ export default function PaymentSimulatorView({
                     setManualPrice(0);
                   }
                 }}
-                className="col-span-2 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold"
+                className="col-span-2 py-1.5 rounded-lg bg-blue-600 disabled:bg-slate-400 text-white text-xs font-bold"
               >
-                Simpan Item
+                {isCartLocked ? "Terkunci (BOD)" : "Simpan Item"}
               </button>
             </div>
           </details>
@@ -1709,11 +1855,35 @@ export default function PaymentSimulatorView({
             </div>
           )}
 
+          {/* Promo Berjalan Otomatis Terdeteksi */}
+          {promoEval.matches.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-1">
+              <div className="text-[11px] font-extrabold text-emerald-300 flex items-center justify-between">
+                <span>Promo Berjalan Aktif ({promoEval.matches.length})</span>
+                <span>-{formatIDR(promoDiscount)}</span>
+              </div>
+              <div className="space-y-0.5 text-[10px] text-emerald-100">
+                {promoEval.matches.map((m, i) => (
+                  <div key={`${m.promo.id}-${i}`} className="flex justify-between gap-2">
+                    <span className="truncate">• {m.promo.title}</span>
+                    <span className="font-mono shrink-0">-{formatIDR(m.discountAmount)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between text-slate-400">
               <span>Subtotal</span>
               <span>{formatIDR(subtotal)}</span>
             </div>
+            {promoDiscount > 0 && (
+              <div className="flex justify-between text-emerald-300 font-semibold">
+                <span>Promo Berjalan ({promoEval.matches.length})</span>
+                <span>-{formatIDR(promoDiscount)}</span>
+              </div>
+            )}
             {tradeInValue > 0 && (
               <div className="flex justify-between text-emerald-400">
                 <span>Trade-In ({cfg.tradeInGrade})</span>

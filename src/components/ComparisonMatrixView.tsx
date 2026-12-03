@@ -16,14 +16,21 @@ import { LOB_APPLE_DEVICES, LobDeviceSpec } from "../data/lobDevices";
 import {
   classifyDeviceEligibility,
   cleanUpgradeModelGroupName,
+  formatSimplifiedVariantLabel,
   normalizeAppleLob,
 } from "@/lib/deviceCatalogRules";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
+import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
+import { normalizeSkuKey } from "@/lib/storeOperations";
+import type { ActivePromoRule } from "@/types/ascg";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
   accessories?: any[];
   qoalaTiers?: any[];
+  activePromos?: ActivePromoRule[];
+  isCartLocked?: boolean;
+  sohQtyBySku?: Map<string, number>;
   onAddToCart?: (item: {
     sku: string;
     name: string;
@@ -259,6 +266,9 @@ export default function ComparisonMatrixView({
   customDevices = [],
   accessories = [],
   qoalaTiers = [],
+  activePromos = [],
+  isCartLocked = false,
+  sohQtyBySku,
   onAddToCart,
 }: ComparisonMatrixViewProps) {
   const [selectedLob, setSelectedLob] = useState<LobCategory>("iPhone");
@@ -266,6 +276,7 @@ export default function ComparisonMatrixView({
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [activeBundleGroupKey, setActiveBundleGroupKey] = useState<string>("ALL");
   const [selectedBundleOptions, setSelectedBundleOptions] = useState<Record<string, boolean>>({});
+  const [selectedQoalaDuration, setSelectedQoalaDuration] = useState<12 | 18 | 24>(24);
 
   // Gabungkan data bawaan + Legacy + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
   const allDevices: LobDeviceSpec[] = useMemo(() => {
@@ -361,17 +372,26 @@ export default function ComparisonMatrixView({
                   ? matchedRef.appleIntelligence
                   : detectedLob !== "AirPods" && detectedLob !== "Apple Watch";
 
+              const simplifiedVariant = isUpgrade
+                ? formatSimplifiedVariantLabel({
+                    rawModelName,
+                    groupModelName,
+                    storage: String(d.Storage || d.Variant || d.variant || ""),
+                    color: String(d.Color || d.Warna || ""),
+                    lob: detectedLob,
+                  })
+                : variantRaw !== "-" && variantRaw !== "Standard"
+                ? variantRaw
+                : rawModelName !== groupModelName
+                ? rawModelName
+                : variantRaw;
+
               return {
                 id: String(d.id || `custom-dev-${idx}`),
                 sku,
                 lob: detectedLob,
                 model: groupModelName,
-                variant:
-                  variantRaw !== "-" && variantRaw !== "Standard"
-                    ? `${variantRaw}${rawModelName !== groupModelName ? ` • ${rawModelName.slice(0, 26)}` : ""}`
-                    : rawModelName !== groupModelName
-                    ? rawModelName
-                    : variantRaw,
+                variant: simplifiedVariant,
                 year: Number(String(d.Year || matchedRef?.year || (isUpgrade ? 2026 : 2022)).match(/\d{4}/)?.[0] || 2025),
                 isActive: isUpgrade,
                 segment: isPro ? "Pro/Flagship" : "Base/Entry",
@@ -429,7 +449,11 @@ export default function ComparisonMatrixView({
           sku,
           lob: "AirPods",
           model: groupName,
-          variant: rawName,
+          variant: formatSimplifiedVariantLabel({
+            rawModelName: rawName,
+            groupModelName: groupName,
+            lob: "AirPods",
+          }),
           year: matchedRef?.year || 2025,
           isActive: true,
           segment: /pro|max/i.test(groupName) ? "Pro/Flagship" : "Base/Entry",
@@ -506,17 +530,23 @@ export default function ComparisonMatrixView({
     return basePool;
   }, [customDevices, accessories]);
 
+  // Filter Rekomendasi Upgrade Unit (Model B & HEAD_TO_HEAD Model A) agar hanya unit ber-SOH Available > 0 yang muncul
   const activeList = useMemo(
     () =>
-      (Array.isArray(allDevices) ? allDevices : []).filter(
-        (d) =>
-          d &&
-          d.lob === selectedLob &&
-          classifyDeviceEligibility(d) === "upgrade"
-      ),
-    [allDevices, selectedLob]
+      (Array.isArray(allDevices) ? allDevices : []).filter((d) => {
+        if (!d || d.lob !== selectedLob || classifyDeviceEligibility(d) !== "upgrade") {
+          return false;
+        }
+        if (sohQtyBySku) {
+          const avail = sohQtyBySku.get(normalizeSkuKey(d.sku)) ?? 0;
+          return avail > 0;
+        }
+        return true;
+      }),
+    [allDevices, selectedLob, sohQtyBySku]
   );
 
+  // Baseline Customer (Seri Lama) TIDAK terkena filter SOH agar tetap lengkap untuk konsultasi trade-in/upgrade
   const baselineList = useMemo(() => {
     if (mode === "HEAD_TO_HEAD") return activeList;
     const seenNames = new Set<string>();
@@ -530,7 +560,7 @@ export default function ComparisonMatrixView({
     });
   }, [allDevices, selectedLob, mode, activeList]);
 
-  // Daftar nama model unik untuk dropdown Model B (TANPA storage & harga)
+  // Daftar nama model unik untuk dropdown Model A (HEAD_TO_HEAD) & Model B (TANPA storage & harga)
   const uniqueActiveModels = useMemo(() => {
     const safeActive = Array.isArray(activeList) ? activeList : [];
     return Array.from(
@@ -538,14 +568,33 @@ export default function ComparisonMatrixView({
     ).filter(Boolean);
   }, [activeList]);
 
+  const [leftModel, setLeftModel] = useState<string>("");
   const [leftId, setLeftId] = useState<string>("");
   const [rightModel, setRightModel] = useState<string>("");
   const [rightId, setRightId] = useState<string>("");
 
+  const selectedLeftModelName = useMemo(() => {
+    if (leftModel && uniqueActiveModels.includes(leftModel)) {
+      return leftModel;
+    }
+    return uniqueActiveModels[1] || uniqueActiveModels[0] || "";
+  }, [leftModel, uniqueActiveModels]);
+
+  const variantsForLeftModel = useMemo(
+    () =>
+      (Array.isArray(activeList) ? activeList : []).filter(
+        (d) => d && String(d.model || "").trim() === selectedLeftModelName
+      ),
+    [activeList, selectedLeftModelName]
+  );
+
   const leftDevice = useMemo(() => {
+    if (mode === "HEAD_TO_HEAD") {
+      return variantsForLeftModel.find((d) => d.id === leftId) || variantsForLeftModel[0];
+    }
     const safeBaseline = Array.isArray(baselineList) ? baselineList : [];
     return safeBaseline.find((d) => d.id === leftId) || safeBaseline[0];
-  }, [baselineList, leftId]);
+  }, [mode, variantsForLeftModel, baselineList, leftId]);
 
   const selectedRightModelName = useMemo(() => {
     if (rightModel && uniqueActiveModels.includes(rightModel)) {
@@ -643,23 +692,36 @@ export default function ComparisonMatrixView({
   }, [leftDevice, rightDevice]);
 
   // Essential Bundling Engine:
-  // - Proteksi Qoala: 1 opsi utama prioritas 24 Bulan menyesuaikan tier harga unit
-  // - Multi-opsi per kategori lengkap dengan label BEST SELLER
+  // - Proteksi Qoala: Pilihan 12, 18, dan 24 Bulan (prioritas rekomendasi 24 Bulan)
+  // - Multi-opsi per kategori strictly compatible dengan model device & ready SOH (tanpa fallback palsu)
   // - AirPods otomatis muncul sebagai Aksesoris di iPhone, MacBook, iPad, Apple Watch
   const bundlingPlan = useMemo(() => {
     if (!rightDevice) return null;
     const devPrice = Number(rightDevice.promoPrice || rightDevice.price || 0);
+    const fullDeviceLabel =
+      rightDevice.variant && rightDevice.variant !== "Standar"
+        ? `${rightDevice.model} ${rightDevice.variant}`
+        : rightDevice.model;
     return buildEssentialBundlingPlan({
       lob: selectedLob,
-      deviceName: rightDevice.model,
+      deviceName: fullDeviceLabel,
       devicePrice: devPrice,
       segment: rightDevice.segment,
       accessories,
       qoalaTiers,
+      sohQtyBySku,
     });
-  }, [rightDevice, selectedLob, accessories, qoalaTiers]);
+  }, [rightDevice, selectedLob, accessories, qoalaTiers, sohQtyBySku]);
 
-  // Default item terpilih di Essential Bundling = Best Seller #1 tiap kategori inti + Qoala 24 Bln
+  const activeQoalaOption = useMemo(() => {
+    if (!bundlingPlan) return null;
+    return (
+      bundlingPlan.qoalaOptions.find((q) => q.duration === selectedQoalaDuration) ||
+      bundlingPlan.qoala24
+    );
+  }, [bundlingPlan, selectedQoalaDuration]);
+
+  // Default item terpilih di Essential Bundling = Best Seller #1 tiap kategori inti + Qoala terpilih
   const effectiveSelectedSkus = useMemo(() => {
     if (!bundlingPlan) return new Set<string>();
     const set = new Set<string>();
@@ -717,13 +779,14 @@ export default function ComparisonMatrixView({
   }, [bundlingPlan, effectiveSelectedSkus]);
 
   const bundleTotal =
-    (bundlingPlan?.qoala24.price || 0) +
+    (activeQoalaOption?.price || 0) +
     selectedAccessoryItems.reduce((acc, item) => acc + item.price, 0);
 
   const visibleGroups = useMemo(() => {
     if (!bundlingPlan) return [];
     if (activeBundleGroupKey === "ALL") return bundlingPlan.groups;
-    return bundlingPlan.groups.filter((g) => g.key === activeBundleGroupKey);
+    const filtered = bundlingPlan.groups.filter((g) => g.key === activeBundleGroupKey);
+    return filtered.length > 0 ? filtered : bundlingPlan.groups;
   }, [bundlingPlan, activeBundleGroupKey]);
 
   const handlePushToCart = (includeBundle: boolean) => {
@@ -735,12 +798,12 @@ export default function ComparisonMatrixView({
       price: Number(rightDevice.promoPrice || rightDevice.price || 0),
       qty: 1,
     });
-    if (includeBundle && bundlingPlan) {
+    if (includeBundle && bundlingPlan && activeQoalaOption) {
       onAddToCart({
-        sku: bundlingPlan.qoala24.sku,
-        name: bundlingPlan.qoala24.name,
+        sku: activeQoalaOption.sku,
+        name: activeQoalaOption.name,
         category: "Qoala",
-        price: Number(bundlingPlan.qoala24.price || 0),
+        price: Number(activeQoalaOption.price || 0),
         qty: 1,
       });
       selectedAccessoryItems.forEach((item) =>
@@ -753,9 +816,10 @@ export default function ComparisonMatrixView({
         })
       );
     }
+    const qDur = activeQoalaOption?.duration || 24;
     setAddedFeedback(
       includeBundle
-        ? `Unit + Qoala 24 Bln + ${selectedAccessoryItems.length} Aksesoris Essential Bundling masuk ke Batch Cart!`
+        ? `Unit + Qoala ${qDur} Bln + ${selectedAccessoryItems.length} Aksesoris Essential Bundling masuk ke Batch Cart!`
         : "Perangkat masuk ke Batch Cart!"
     );
     setTimeout(() => setAddedFeedback(null), 3500);
@@ -774,11 +838,13 @@ export default function ComparisonMatrixView({
               type="button"
               onClick={() => {
                 setSelectedLob(lob);
+                setLeftModel("");
                 setLeftId("");
                 setRightModel("");
                 setRightId("");
                 setActiveBundleGroupKey("ALL");
                 setSelectedBundleOptions({});
+                setSelectedQoalaDuration(24);
               }}
               className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-all ${
                 selectedLob === lob
@@ -796,6 +862,7 @@ export default function ComparisonMatrixView({
             type="button"
             onClick={() => {
               setMode("UPGRADE");
+              setLeftModel("");
               setLeftId("");
             }}
             className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition ${
@@ -811,6 +878,7 @@ export default function ComparisonMatrixView({
             type="button"
             onClick={() => {
               setMode("HEAD_TO_HEAD");
+              setLeftModel("");
               setLeftId("");
             }}
             className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap transition ${
@@ -827,34 +895,107 @@ export default function ComparisonMatrixView({
 
       {/* Selector Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-11 gap-2.5 sm:gap-4 items-center">
-        {/* Left Device Selector (Baseline / Seri Lama) */}
+        {/* Left Device Selector: Legacy Baseline (UPGRADE) vs Unified Model+Variant (HEAD_TO_HEAD) */}
         <div className="lg:col-span-5 bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm">
-          <label
-            htmlFor="matrix-left-device"
-            className="block text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5 sm:mb-2"
-          >
-            {mode === "UPGRADE"
-              ? "Perangkat Customer (Baseline)"
-              : "Pilihan Model A (Unit Aktif)"}
-          </label>
-          <select
-            id="matrix-left-device"
-            value={leftDevice?.id || ""}
-            onChange={(e) => setLeftId(e.target.value)}
-            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {baselineList.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.model}{" "}
-                {d.variant !== "Legacy" ? `(${d.variant})` : `• Rilis ${d.year}`}
-              </option>
-            ))}
-          </select>
-          {leftDevice && (
-            <div className="mt-2 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500">
-              <span>Chip: {leftDevice.chip}</span>
-              <span>Tahun: {leftDevice.year}</span>
-            </div>
+          <div className="flex items-center justify-between mb-2">
+            <label
+              htmlFor={mode === "HEAD_TO_HEAD" ? "matrix-left-model" : "matrix-left-device"}
+              className="block text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500"
+            >
+              {mode === "UPGRADE"
+                ? "Perangkat Customer (Baseline)"
+                : "Pilihan Model A (Unit Aktif • SOH Ready)"}
+            </label>
+            {mode === "HEAD_TO_HEAD" && leftDevice && (
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                  leftDevice.segment === "Pro/Flagship"
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {leftDevice.segment}
+              </span>
+            )}
+          </div>
+
+          {mode === "HEAD_TO_HEAD" ? (
+            <>
+              <select
+                id="matrix-left-model"
+                value={selectedLeftModelName}
+                onChange={(e) => {
+                  setLeftModel(e.target.value);
+                  setLeftId("");
+                }}
+                className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {uniqueActiveModels.length === 0 ? (
+                  <option value="">Belum ada stok SOH tersedia di LOB {selectedLob}</option>
+                ) : (
+                  uniqueActiveModels.map((modelName) => (
+                    <option key={modelName} value={modelName}>
+                      {modelName}
+                    </option>
+                  ))
+                )}
+              </select>
+
+              {variantsForLeftModel.length > 0 && leftDevice && (
+                <div className="mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {variantsForLeftModel.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setLeftId(v.id)}
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        v.id === leftDevice.id
+                          ? "bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
+                          : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700"
+                      }`}
+                    >
+                      {v.variant}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {leftDevice && (
+                <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
+                  <span className="font-mono text-zinc-500">
+                    SKU: {leftDevice.sku}
+                    {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(leftDevice.sku))
+                      ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(leftDevice.sku))}`
+                      : ""}
+                  </span>
+                  <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                    {formatIDR(leftDevice.promoPrice || leftDevice.price)}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <select
+                id="matrix-left-device"
+                value={leftDevice?.id || ""}
+                onChange={(e) => setLeftId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {baselineList.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.model}{" "}
+                    {d.variant !== "Legacy" ? `(${d.variant})` : `• Rilis ${d.year}`}
+                  </option>
+                ))}
+              </select>
+              {leftDevice && (
+                <div className="mt-2 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500">
+                  <span>Chip: {leftDevice.chip}</span>
+                  <span>Tahun: {leftDevice.year}</span>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -872,7 +1013,7 @@ export default function ComparisonMatrixView({
               htmlFor="matrix-right-model"
               className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400"
             >
-              Rekomendasi Upgrade (Unit Aktif)
+              Rekomendasi Upgrade (Unit Aktif • SOH Ready)
             </label>
             {rightDevice && (
               <span
@@ -892,24 +1033,33 @@ export default function ComparisonMatrixView({
             onChange={(e) => {
               setRightModel(e.target.value);
               setRightId("");
+              setActiveBundleGroupKey("ALL");
               setSelectedBundleOptions({});
+              setSelectedQoalaDuration(24);
             }}
             className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            {uniqueActiveModels.map((modelName) => (
-              <option key={modelName} value={modelName}>
-                {modelName}
-              </option>
-            ))}
+            {uniqueActiveModels.length === 0 ? (
+              <option value="">Belum ada unit SOH tersedia di LOB {selectedLob}</option>
+            ) : (
+              uniqueActiveModels.map((modelName) => (
+                <option key={modelName} value={modelName}>
+                  {modelName}
+                </option>
+              ))
+            )}
           </select>
 
-          {variantsForSelectedModel.length > 1 && rightDevice && (
-            <div className="mt-2 flex flex-wrap gap-1.5 max-h-20 sm:max-h-24 overflow-y-auto">
-              {variantsForSelectedModel.slice(0, 12).map((v) => (
+          {variantsForSelectedModel.length > 0 && rightDevice && (
+            <div className="mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+              {variantsForSelectedModel.map((v) => (
                 <button
                   key={v.id}
                   type="button"
-                  onClick={() => setRightId(v.id)}
+                  onClick={() => {
+                    setRightId(v.id);
+                    setSelectedBundleOptions({});
+                  }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
                     v.id === rightDevice.id
                       ? "bg-blue-600 text-white"
@@ -922,14 +1072,21 @@ export default function ComparisonMatrixView({
             </div>
           )}
 
-          {rightDevice && (
-            <div className="mt-2.5 sm:mt-3 flex items-center justify-between text-xs">
+          {rightDevice ? (
+            <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-mono text-zinc-500">
                 SKU: {rightDevice.sku}
+                {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(rightDevice.sku))
+                  ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(rightDevice.sku))}`
+                  : ""}
               </span>
               <span className="font-bold text-blue-600 dark:text-blue-400">
                 {formatIDR(rightDevice.promoPrice || rightDevice.price)}
               </span>
+            </div>
+          ) : (
+            <div className="mt-2.5 text-xs text-amber-600 dark:text-amber-400 font-semibold">
+              Stok SOH untuk LOB {selectedLob} kosong (0). Upload SOH di Master Pricelist &gt; Stock On Hand.
             </div>
           )}
         </div>
@@ -1062,8 +1219,8 @@ export default function ComparisonMatrixView({
         </div>
       )}
 
-      {/* Essential Bundling per LOB (Qoala 24 Bulan + Multi-Option Categorized Accessories + AirPods) */}
-      {rightDevice && bundlingPlan && (
+      {/* Essential Bundling per LOB (Qoala 12B / 18B / Rekomendasi 24B + Stock-Only Compatible Accessories + AirPods) */}
+      {rightDevice && bundlingPlan && activeQoalaOption && (
         <section
           aria-label="Rekomendasi Essential Bundling"
           className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white rounded-xl sm:rounded-2xl p-3.5 sm:p-6 border border-zinc-700/80 shadow-lg space-y-3.5 sm:space-y-5"
@@ -1080,13 +1237,12 @@ export default function ComparisonMatrixView({
                 Rekomendasi Essential Bundling untuk {rightDevice.model}
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Proteksi Qoala 24 Bulan sesuai tier harga unit + pilihan aksesoris per kategori bertanda{" "}
-                <strong className="text-amber-300">BEST SELLER</strong>.
+                Proteksi Qoala (Rekomendasi 24 Bulan, tersedia juga opsi 12 &amp; 18 Bulan) + aksesoris khusus yang sesuai tipe unit &amp; tersedia di stok.
               </p>
             </div>
             <div className="text-left md:text-right shrink-0">
               <div className="text-xs text-zinc-400">
-                Estimasi Qoala 24 Bln + {selectedAccessoryItems.length} Aksesoris Terpilih
+                Estimasi Qoala {activeQoalaOption.duration} Bln + {selectedAccessoryItems.length} Aksesoris Terpilih
               </div>
               <div className="text-xl font-extrabold text-emerald-400">
                 {formatIDR(bundleTotal)}
@@ -1094,90 +1250,141 @@ export default function ComparisonMatrixView({
             </div>
           </div>
 
-          {/* 1 Pilihan Utama VAS = Proteksi Qoala (Prioritas 24 Bulan) */}
-          <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-zinc-950">
-                  VAS • Proteksi Qoala (Prioritas 24 Bulan)
-                </span>
-                <span className="text-[11px] font-mono text-emerald-300">
-                  Tier Harga: {bundlingPlan.qoala24.rangeLabel}
-                </span>
+          {/* Pilihan VAS Proteksi Qoala: 12 Bulan, 18 Bulan, 24 Bulan (Rekomendasi) */}
+          <div className="p-3.5 sm:p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-zinc-950">
+                    {activeQoalaOption.duration === 24
+                      ? "VAS • Proteksi Qoala (Rekomendasi 24 Bulan)"
+                      : `VAS • Proteksi Qoala (${activeQoalaOption.duration} Bulan)`}
+                  </span>
+                  <span className="text-[11px] font-mono text-emerald-300">
+                    Tier Harga: {activeQoalaOption.rangeLabel}
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-white">
+                  {activeQoalaOption.name}
+                </div>
+                <p className="text-xs text-zinc-300">
+                  {activeQoalaOption.coverage} • SKU:{" "}
+                  <span className="font-mono text-emerald-300">{activeQoalaOption.sku}</span>
+                </p>
               </div>
-              <div className="text-sm font-bold text-white">
-                {bundlingPlan.qoala24.name}
+              <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                <div className="text-lg font-extrabold text-emerald-300">
+                  {formatIDR(activeQoalaOption.price)}
+                </div>
+                {onAddToCart && (
+                  <button
+                    type="button"
+                    disabled={isCartLocked}
+                    onClick={() => {
+                      onAddToCart({
+                        sku: activeQoalaOption.sku,
+                        name: activeQoalaOption.name,
+                        category: "Qoala",
+                        price: activeQoalaOption.price,
+                        qty: 1,
+                      });
+                      setAddedFeedback(`${activeQoalaOption.name} ditambahkan ke Batch Cart!`);
+                      setTimeout(() => setAddedFeedback(null), 2500);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />{" "}
+                    {isCartLocked ? "Terkunci (BOD)" : `Tambah Qoala ${activeQoalaOption.duration}B`}
+                  </button>
+                )}
               </div>
-              <p className="text-xs text-zinc-300">
-                {bundlingPlan.qoala24.coverage} • SKU:{" "}
-                <span className="font-mono text-emerald-300">{bundlingPlan.qoala24.sku}</span>
-              </p>
             </div>
-            <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-              <div className="text-lg font-extrabold text-emerald-300">
-                {formatIDR(bundlingPlan.qoala24.price)}
-              </div>
-              {onAddToCart && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddToCart({
-                      sku: bundlingPlan.qoala24.sku,
-                      name: bundlingPlan.qoala24.name,
-                      category: "Qoala",
-                      price: bundlingPlan.qoala24.price,
-                      qty: 1,
-                    });
-                    setAddedFeedback(`${bundlingPlan.qoala24.name} ditambahkan ke Batch Cart!`);
-                    setTimeout(() => setAddedFeedback(null), 2500);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1 transition"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah Qoala 24B
-                </button>
-              )}
+
+            <div className="pt-2.5 border-t border-emerald-500/25 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-zinc-300 mr-1">
+                Pilih Tenor Qoala:
+              </span>
+              {bundlingPlan.qoalaOptions.map((qOpt) => {
+                const isSelected = qOpt.duration === activeQoalaOption.duration;
+                return (
+                  <button
+                    key={qOpt.duration}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedQoalaDuration(qOpt.duration)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition ${
+                      isSelected
+                        ? "bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm"
+                        : "bg-black/25 text-zinc-200 border-white/15 hover:bg-white/10"
+                    }`}
+                  >
+                    <span>{qOpt.duration} Bulan</span>
+                    {qOpt.isRecommended && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                          isSelected
+                            ? "bg-zinc-950 text-emerald-300"
+                            : "bg-amber-400 text-zinc-950"
+                        }`}
+                      >
+                        ★ Rekomendasi
+                      </span>
+                    )}
+                    <span className="font-mono opacity-85">
+                      ({formatIDR(qOpt.price)})
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Filter Tab Kategori Essential Bundling */}
-          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-            <button
-              type="button"
-              onClick={() => setActiveBundleGroupKey("ALL")}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
-                activeBundleGroupKey === "ALL"
-                  ? "bg-blue-600 text-white"
-                  : "bg-white/10 text-zinc-300 hover:bg-white/15"
-              }`}
-            >
-              Semua ({bundlingPlan.groups.length})
-            </button>
-            {bundlingPlan.groups.map((grp) => (
-              <button
-                key={grp.key}
-                type="button"
-                onClick={() => setActiveBundleGroupKey(grp.key)}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
-                  activeBundleGroupKey === grp.key
-                    ? "bg-blue-600 text-white"
-                    : grp.key === "airpods"
-                    ? "bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/30"
-                    : "bg-white/10 text-zinc-300 hover:bg-white/15"
-                }`}
-              >
-                {grp.key === "airpods" && <Headphones className="w-3 h-3" />}
-                <span>{grp.label}</span>
-              </button>
-            ))}
-          </div>
+          {bundlingPlan.groups.length === 0 ? (
+            <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-300">
+              Belum ada aksesoris ber-SOH &gt; 0 yang sesuai dengan tipe{" "}
+              <strong className="text-white">{rightDevice.model}</strong>.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveBundleGroupKey("ALL")}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                    activeBundleGroupKey === "ALL"
+                      ? "bg-blue-600 text-white"
+                      : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                  }`}
+                >
+                  Semua ({bundlingPlan.groups.length})
+                </button>
+                {bundlingPlan.groups.map((grp) => (
+                  <button
+                    key={grp.key}
+                    type="button"
+                    onClick={() => setActiveBundleGroupKey(grp.key)}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
+                      activeBundleGroupKey === grp.key
+                        ? "bg-blue-600 text-white"
+                        : grp.key === "airpods"
+                        ? "bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/30"
+                        : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                    }`}
+                  >
+                    {grp.key === "airpods" && <Headphones className="w-3 h-3" />}
+                    <span>{grp.label}</span>
+                  </button>
+                ))}
+              </div>
 
-          {/* Grid Kategori Aksesoris Multi-Opsi + Badge BEST SELLER */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
-            {visibleGroups.map((group) => (
-              <div
-                key={group.key}
-                className="rounded-xl bg-white/5 border border-white/10 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
-              >
+              {/* Grid Kategori Aksesoris Multi-Opsi + Badge BEST SELLER */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+                {visibleGroups.map((group) => (
+                  <div
+                    key={group.key}
+                    className="rounded-xl bg-white/5 border border-white/10 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
+                  >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
@@ -1200,6 +1407,13 @@ export default function ComparisonMatrixView({
                 <div className="space-y-2">
                   {group.options.map((opt) => {
                     const isChecked = effectiveSelectedSkus.has(opt.sku);
+                    const pwp = detectPwpPromoForAccessory({
+                      sku: opt.sku,
+                      name: `${opt.brand} ${opt.name}`,
+                      price: opt.price,
+                      deviceLob: selectedLob,
+                      activePromos,
+                    });
                     return (
                       <div
                         key={opt.sku}
@@ -1234,23 +1448,43 @@ export default function ComparisonMatrixView({
                                   ★ BEST SELLER
                                 </span>
                               )}
+                              {pwp && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
+                                  {pwp.badgeText}
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs font-semibold text-white mt-1 truncate">
                               {opt.name}
                             </div>
                             <div className="text-[10px] font-mono text-zinc-400">
                               SKU: {opt.sku}
+                              {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(opt.sku))
+                                ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(opt.sku))}`
+                                : ""}
                             </div>
                           </div>
                         </button>
 
                         <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
-                            {formatIDR(opt.price)}
-                          </span>
+                          {pwp ? (
+                            <div className="text-right">
+                              <div className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                                {formatIDR(pwp.promoPrice)}
+                              </div>
+                              <div className="text-[10px] text-zinc-400 line-through whitespace-nowrap">
+                                {formatIDR(opt.price)}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                              {formatIDR(opt.price)}
+                            </span>
+                          )}
                           {onAddToCart && (
                             <button
                               type="button"
+                              disabled={isCartLocked}
                               onClick={() => {
                                 onAddToCart({
                                   sku: opt.sku,
@@ -1263,9 +1497,9 @@ export default function ComparisonMatrixView({
                                 setTimeout(() => setAddedFeedback(null), 2500);
                               }}
                               aria-label={`Tambah ${opt.name} ke keranjang`}
-                              className="px-2 py-1 rounded bg-white/10 hover:bg-blue-600 text-[10px] font-bold text-white transition"
+                              className="px-2 py-1 rounded bg-white/10 hover:bg-blue-600 disabled:opacity-40 text-[10px] font-bold text-white transition"
                             >
-                              + Cart
+                              {isCartLocked ? "BOD Lock" : "+ Cart"}
                             </button>
                           )}
                         </div>
@@ -1276,6 +1510,8 @@ export default function ComparisonMatrixView({
               </div>
             ))}
           </div>
+            </>
+          )}
 
           {onAddToCart && (
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-700/80">
@@ -1293,18 +1529,20 @@ export default function ComparisonMatrixView({
               <div className="flex flex-wrap gap-2.5 ml-auto">
                 <button
                   type="button"
+                  disabled={isCartLocked}
                   onClick={() => handlePushToCart(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 transition"
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
                 >
-                  + Unit Saja
+                  {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
                 </button>
                 <button
                   type="button"
+                  disabled={isCartLocked}
                   onClick={() => handlePushToCart(true)}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-zinc-950 flex items-center gap-2 shadow transition"
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 flex items-center gap-2 shadow transition"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  + Unit &amp; Essential Bundling
+                  {isCartLocked ? "Jalankan BOD untuk Cart" : "+ Unit & Essential Bundling"}
                 </button>
               </div>
             </div>

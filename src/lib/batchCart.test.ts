@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   EMPTY_BATCH_CART_STATE,
+  STAFF_PRESETS,
   addItemsToBatch,
   buildEtpBatchSummary,
   clearBatchItems,
@@ -18,6 +19,12 @@ import {
   validateMemberMapPhone,
 } from "./batchCart";
 import type { MasterDevice } from "@/types/ascg";
+
+test("STAFF_PRESETS loads the 12 store salesperson names", () => {
+  assert.equal(STAFF_PRESETS.length, 12);
+  assert.equal(STAFF_PRESETS[0], "WIJAYA");
+  assert.equal(STAFF_PRESETS[11], "SEKAR AYU PRAMUDITHA");
+});
 
 test("normalizeMemberMapPhone and validateMemberMapPhone handle Indonesian phone formats", () => {
   assert.equal(normalizeMemberMapPhone(" 0812-3456-7890 "), "081234567890");

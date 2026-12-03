@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   classifyDeviceEligibility,
   cleanUpgradeModelGroupName,
+  formatSimplifiedVariantLabel,
   getCascadingDeviceLobs,
   getCascadingDeviceTypes,
   getCascadingDeviceVariants,
@@ -228,4 +229,26 @@ test("3-stage Cascading Device Filter resolves LOB -> Tipe Device -> Warna & Pen
   const ipadVariants = getCascadingDeviceVariants(pool, "iPad", 'iPad Pro 11" (M5)');
   assert.equal(ipadVariants[0].variantLabel, "Space Black • 256GB • Wi-Fi");
 });
+
+test("formatSimplifiedVariantLabel outputs only Color and Storage without repeating model name", () => {
+  assert.equal(
+    formatSimplifiedVariantLabel({
+      rawModelName: "IPHONE 17 128GB PINK",
+      groupModelName: "iPhone 17",
+      storage: "128GB",
+      color: "Pink",
+      lob: "iPhone",
+    }),
+    "Pink — 128 GB"
+  );
+  assert.equal(
+    formatSimplifiedVariantLabel({
+      rawModelName: "iPhone 17 Pro 256GB Cosmic Orange",
+      groupModelName: "iPhone 17 Pro",
+      lob: "iPhone",
+    }),
+    "Cosmic Orange — 256 GB"
+  );
+});
+
 

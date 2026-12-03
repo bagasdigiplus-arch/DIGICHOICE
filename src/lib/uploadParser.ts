@@ -1,14 +1,19 @@
 import type {
   AccessoryItem,
+  ActivePromoRule,
   AppleLobCategory,
   BankPromo,
   BnplProvider,
   CartItem,
   MasterDevice,
+  PromoKind,
+  PromoScope,
   QoalaTier,
   SegmenTarget,
+  SohItem,
   TradeInDevice,
 } from "@/types/ascg";
+import { normalizeSkuKey } from "./storeOperations";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
 
@@ -19,7 +24,9 @@ export type UploadDatasetType =
   | "QOALA"
   | "PROMO_CC"
   | "BNPL"
-  | "TRADE_IN";
+  | "TRADE_IN"
+  | "SOH"
+  | "PROMO";
 
 export type UploadUpdateMode = "merge" | "replace";
 
@@ -38,6 +45,8 @@ export interface ParsedWorkbookBundle {
   bankPromos?: BankPromo[];
   bnpl?: BnplProvider[];
   tradeIn?: TradeInDevice[];
+  sohItems?: SohItem[];
+  activePromos?: ActivePromoRule[];
 }
 
 export interface ParseResultSummary {
@@ -59,6 +68,12 @@ export function cleanUploadNum(val: unknown): number {
     return Number.isFinite(n) ? Math.round(n) : 0;
   }
   s = s.replace(/rp|idr/gi, "").replace(/\s+/g, "").replace(/,-$/, "");
+  if (/^-?\d+(\.\d{1,2})?$/.test(s)) {
+    return Math.round(Number(s)) || 0;
+  }
+  if (/^-?\d+(,\d{1,2})?$/.test(s)) {
+    return Math.round(Number(s.replace(",", "."))) || 0;
+  }
   s = s.replace(/[.,]00$/, "");
   if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
     return Number(s.replace(/\./g, "")) || 0;
@@ -190,7 +205,173 @@ const HEADER_DETECT_KEYWORDS = [
   "harga jual",
   "normal price",
   "promotion price",
+  "stock on hand",
+  "on hand",
+  "on_hand",
+  "available qty",
+  "qty soh",
+  "kode promo",
+  "nama promo",
+  "promo type",
+  "target sku",
+  "target keyword",
+  "tipe diskon",
 ];
+
+const STOCK_POSITION_GROUP_RE = /^(DEVICES|ACCESSORIES|DEMO|SUPPORTING)$/i;
+const SKU_DESC_SLASH_RE = /^([A-Za-z0-9][A-Za-z0-9./_\- ]{1,38}?)\s+\/\s+(.+)$/;
+
+function isStockPositionReportMatrix(rawMatrix: unknown[][], bestKeywordScore: number): boolean {
+  let hasReportBanner = false;
+  let stockDataRowHits = 0;
+
+  for (let i = 0; i < Math.min(30, rawMatrix.length); i++) {
+    const row = rawMatrix[i] || [];
+    const textCells = row.map((c) => String(c ?? "").trim()).filter(Boolean);
+    if (textCells.length === 0) continue;
+
+    const joined = textCells.join(" ");
+    if (/stock\s*position\s*report/i.test(joined) || /^store\s*:?$/i.test(textCells[0] || "")) {
+      hasReportBanner = true;
+    }
+
+    const slashCell = row.find((c) => SKU_DESC_SLASH_RE.test(String(c ?? "").trim()));
+    const hasGroupCell = row.some((c) => STOCK_POSITION_GROUP_RE.test(String(c ?? "").trim()));
+    if (slashCell && hasGroupCell) {
+      stockDataRowHits += 1;
+    }
+  }
+
+  if (hasReportBanner && stockDataRowHits >= 1) return true;
+  if (bestKeywordScore < 2 && stockDataRowHits >= 2) return true;
+  return false;
+}
+
+function stockPositionMatrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+
+  for (let r = 0; r < rawMatrix.length; r++) {
+    const rowArr = rawMatrix[r] || [];
+    if (
+      rowArr.every(
+        (cell) => cell === null || cell === undefined || String(cell).trim() === ""
+      )
+    ) {
+      continue;
+    }
+
+    const firstCell = String(rowArr[0] ?? "").trim();
+    const rowJoined = rowArr.map((c) => String(c ?? "").trim()).filter(Boolean).join(" ");
+
+    if (
+      /^(store|user|date|time|report\s*title)\s*:?$/i.test(firstCell) ||
+      /stock\s*position\s*report/i.test(rowJoined) ||
+      /grand\s*total\s*for\s*stock/i.test(rowJoined) ||
+      /average\s*selling\s*price/i.test(rowJoined)
+    ) {
+      continue;
+    }
+
+    // Locate "<SKU> / <Product Name>" cell (col 4 in standard ETP export; fallback scan if spacer columns exist)
+    const c4Raw = String(rowArr[4] ?? "").trim();
+    let slashIdx = SKU_DESC_SLASH_RE.test(c4Raw) ? 4 : -1;
+    if (slashIdx === -1) {
+      slashIdx = rowArr.findIndex((c) => SKU_DESC_SLASH_RE.test(String(c ?? "").trim()));
+    }
+    if (slashIdx === -1) continue;
+
+    const skuDescRaw = String(rowArr[slashIdx] ?? "").trim();
+    const match = skuDescRaw.match(SKU_DESC_SLASH_RE);
+    if (!match) continue;
+
+    const sku = match[1].trim();
+    const productName = match[2].trim();
+    if (!sku || !productName) continue;
+
+    let brand = "";
+    let division = "";
+    let stockGroup = "";
+    let subCategory = "";
+    let barcode = "";
+    let unitPrice = 0;
+    let onHandQty = 0;
+    let location = "";
+
+    if (slashIdx === 4 && rowArr.length >= 8) {
+      brand = String(rowArr[0] ?? "").trim();
+      division = String(rowArr[1] ?? "").trim();
+      stockGroup = String(rowArr[2] ?? "").trim();
+      subCategory = String(rowArr[3] ?? "").trim();
+      barcode = String(rowArr[5] ?? "").trim();
+      unitPrice = cleanUploadNum(rowArr[6]);
+      onHandQty = Math.max(0, cleanUploadNum(rowArr[7]));
+      location = String(rowArr[9] ?? "").trim();
+    } else {
+      const leftCells = rowArr
+        .slice(0, slashIdx)
+        .map((c) => String(c ?? "").trim())
+        .filter(Boolean);
+      const rightCells = rowArr
+        .slice(slashIdx + 1)
+        .map((c) => String(c ?? "").trim())
+        .filter(Boolean);
+
+      brand = leftCells[0] || "";
+      division = leftCells[1] || "";
+      stockGroup =
+        leftCells.find((c) => STOCK_POSITION_GROUP_RE.test(c)) ||
+        leftCells[2] ||
+        "";
+      subCategory = leftCells[leftCells.length - 1] || "";
+      if (subCategory === stockGroup) subCategory = "";
+
+      if (rightCells.length >= 3) {
+        const lastCell = rightCells[rightCells.length - 1] || "";
+        const hasLocSuffix = /^L\d{2,4}$/i.test(lastCell) || /^[A-Z]\d{2,4}$/i.test(lastCell);
+        if (hasLocSuffix) {
+          location = lastCell;
+        }
+        const numericPool = (hasLocSuffix ? rightCells.slice(0, -1) : rightCells);
+        if (numericPool.length >= 4) {
+          barcode = numericPool[0] || "";
+          unitPrice = cleanUploadNum(numericPool[1]);
+          onHandQty = Math.max(0, cleanUploadNum(numericPool[2]));
+        } else if (numericPool.length === 3) {
+          unitPrice = cleanUploadNum(numericPool[0]);
+          onHandQty = Math.max(0, cleanUploadNum(numericPool[1]));
+        } else if (numericPool.length >= 2) {
+          unitPrice = cleanUploadNum(numericPool[0]);
+          onHandQty = Math.max(0, cleanUploadNum(numericPool[1]));
+        }
+      }
+    }
+
+    const groupUpper = stockGroup.toUpperCase();
+    const itemTypeHint =
+      groupUpper === "DEVICES"
+        ? "Device"
+        : groupUpper === "ACCESSORIES"
+        ? "Accessory"
+        : stockGroup;
+
+    rows.push({
+      "SKU / Article Code": sku,
+      "Nama Produk Lengkap": productName,
+      "On Hand": onHandQty,
+      "Brand / Merek": brand,
+      "Kategori / LOB": subCategory || stockGroup,
+      "Item Type": itemTypeHint,
+      "Unit Price": unitPrice,
+      Barcode: barcode,
+      Location: location,
+      _StockGroup: stockGroup,
+      _Division: division,
+      _ReportSource: "STOCK_POSITION_REPORT",
+    });
+  }
+
+  return rows;
+}
 
 export function matrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>[] {
   if (!Array.isArray(rawMatrix) || rawMatrix.length === 0) return [];
@@ -218,6 +399,11 @@ export function matrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>
       bestScore = score;
       headerIdx = i;
     }
+  }
+
+  if (isStockPositionReportMatrix(rawMatrix, bestScore)) {
+    const stockRows = stockPositionMatrixToObjects(rawMatrix);
+    if (stockRows.length > 0) return stockRows;
   }
 
   const headers = (rawMatrix[headerIdx] || []).map((h, idx) =>
@@ -250,6 +436,10 @@ export function detectSheetDatasetType(
   const n = sheetName.toLowerCase();
 
   // 1. Cek berdasarkan nama sheet terlebih dahulu jika eksplisit
+  if (/\bsoh\b|stock\s*on\s*hand|stock\s*position|stok\s*toko|ready\s*stock/i.test(n)) return "SOH";
+  if (/promo\s*berjalan|promo\s*toko|promo\s*pwp|promo\s*unit|promo\s*aksesoris/i.test(n)) {
+    return "PROMO";
+  }
   if (/qoala|proteksi/i.test(n)) return "QOALA";
   if (/trade[\s_-]?in|laku6/i.test(n)) return "TRADE_IN";
   if (/promo\s*cc|bnpl|paylater|bank/i.test(n)) return "PROMO_CC_BNPL";
@@ -263,9 +453,47 @@ export function detectSheetDatasetType(
   // 2. Fallback cerdas: cek header kolom dari isi sheet/CSV (penting untuk single CSV atau Excel "Sheet1")
   const sampleRow = rows[0];
   if (!sampleRow) return null;
+  if (sampleRow._ReportSource === "STOCK_POSITION_REPORT") {
+    return "SOH";
+  }
   const headerKeys = Object.keys(sampleRow).map((k) => normalizeHeaderKey(k));
   const hasAny = (...candidates: string[]) =>
     candidates.some((c) => headerKeys.includes(normalizeHeaderKey(c)));
+
+  if (
+    hasAny(
+      "Scope",
+      "Promo Scope",
+      "Target SKU",
+      "Target Keyword",
+      "Promo Type",
+      "Tipe Promo",
+      "Kode Promo",
+      "Nama Promo",
+      "Required With Device",
+      "Wajib Device",
+      "Tipe Diskon"
+    )
+  ) {
+    return "PROMO";
+  }
+
+  if (
+    hasAny(
+      "On Hand",
+      "OnHand",
+      "On_Hand",
+      "Stock On Hand",
+      "SOH",
+      "Qty SOH",
+      "Available Qty",
+      "Stok Toko",
+      "Stock"
+    ) &&
+    !hasAny("Harga Normal (SRP)", "Harga Jual Aktif", "Reference SRP", "Normal Price")
+  ) {
+    return "SOH";
+  }
 
   if (
     hasAny(
@@ -1236,6 +1464,356 @@ export function parseTradeInObjects(
   };
 }
 
+export function parseSohObjects(
+  rows: Record<string, unknown>[],
+  existingSoh: SohItem[] = [],
+  updateMode: UploadUpdateMode = "replace"
+): {
+  list: SohItem[];
+  matchedCount: number;
+  newCount: number;
+  totalQty: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, SohItem>();
+  (Array.isArray(existingSoh) ? existingSoh : []).forEach((s) => {
+    const key = normalizeSkuKey(s?.sku);
+    if (!key || isSpreadsheetHeaderOrJunk(s.sku)) return;
+    existingMap.set(key, { ...s });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, SohItem>() : new Map(existingMap);
+
+  const uploadAccum = new Map<string, SohItem>();
+  const nowIso = new Date().toISOString();
+
+  rows.forEach((r) => {
+    // Abaikan baris non-sellable dari Stock Position Report (Demo unit & Supporting/NON-MD)
+    const stockGroup = String(r._StockGroup ?? "").trim().toUpperCase();
+    const division = String(r._Division ?? "").trim().toUpperCase();
+    if (
+      stockGroup === "DEMO" ||
+      stockGroup === "SUPPORTING" ||
+      stockGroup === "NON-MD" ||
+      division === "NON-MD"
+    ) {
+      return;
+    }
+
+    const ni = buildNormalizedRowIndex(r);
+    const sku = pickColStr(
+      r,
+      ni,
+      "SKU / Article Code",
+      "SAP Article",
+      "SAP_Article",
+      "Article Code",
+      "Kode SKU",
+      "SKU",
+      "Infinite Article"
+    );
+    const productName = pickColStr(
+      r,
+      ni,
+      "Nama Produk Lengkap",
+      "Nama Produk",
+      "Product Name",
+      "SAP Description",
+      "SAPDescription",
+      "Model_Varian",
+      "Model",
+      "Description"
+    );
+
+    if (!sku || isSpreadsheetHeaderOrJunk(sku)) return;
+    if (productName && isSpreadsheetHeaderOrJunk(productName)) return;
+
+    const rawQty = pickCol(
+      r,
+      ni,
+      "On Hand",
+      "OnHand",
+      "On_Hand",
+      "Stock On Hand",
+      "SOH",
+      "Qty SOH",
+      "Available Qty",
+      "Stok Toko",
+      "Stock",
+      "Qty",
+      "Jumlah"
+    );
+    const parsedQty = Math.max(0, cleanUploadNum(rawQty));
+    const parsedPrice = Math.max(
+      0,
+      cleanUploadNum(pickCol(r, ni, "Unit Price", "Harga Jual", "Harga", "Price"))
+    );
+    const parsedBarcode = pickColStr(r, ni, "Barcode", "Barcode_EAN", "EAN", "UPC");
+    const parsedLocation = pickColStr(r, ni, "Location", "Lokasi", "Bin");
+
+    const key = normalizeSkuKey(sku);
+    const prevExisting = existingMap.get(key);
+    const existingUpload = uploadAccum.get(key);
+
+    if (existingUpload) {
+      existingUpload.onHandQty += parsedQty;
+      if (!existingUpload.unitPrice && parsedPrice > 0) {
+        existingUpload.unitPrice = parsedPrice;
+      }
+      if (!existingUpload.barcode && parsedBarcode) {
+        existingUpload.barcode = parsedBarcode;
+      }
+      if (parsedLocation) {
+        const locs = new Set(existingUpload.locations || []);
+        locs.add(parsedLocation);
+        existingUpload.locations = Array.from(locs);
+      }
+      return;
+    }
+
+    const rawType = pickColStr(r, ni, "Item Type", "Tipe Item", "Jenis", "Tipe");
+    const rawCat = pickColStr(r, ni, "Kategori / LOB", "Kategori", "Category", "LOB");
+    const resolvedName = productName || prevExisting?.productName || sku;
+    const upperCombo = `${rawType} ${rawCat} ${resolvedName}`.toUpperCase();
+
+    let itemType: "Device" | "Accessory";
+    if (stockGroup === "DEVICES") {
+      itemType = "Device";
+    } else if (stockGroup === "ACCESSORIES") {
+      itemType = "Accessory";
+    } else if (
+      /ACCESSOR|AKSESORIS|CASING|CASE|GLASS|ADAPTER|CHARGER|CABLE|STRAP|SLEEVE|PROTECTOR/i.test(
+        upperCombo
+      )
+    ) {
+      itemType = "Accessory";
+    } else if (/DEVICE|IPHONE|IPAD|MACBOOK|WATCH|AIRPODS|MBN/i.test(upperCombo)) {
+      itemType = "Device";
+    } else {
+      itemType = prevExisting?.itemType || "Device";
+    }
+
+    const rawBrand = pickColStr(r, ni, "Brand / Merek", "Brand", "Merek");
+    const normalizedBrand = rawBrand
+      ? rawBrand.toUpperCase() === "APPLE"
+        ? "Apple"
+        : rawBrand
+      : prevExisting?.brand || "Apple";
+
+    const record: SohItem = {
+      sku: sku.trim(),
+      productName: resolvedName,
+      category:
+        rawCat ||
+        prevExisting?.category ||
+        (itemType === "Device" ? "Apple Device" : "Aksesoris"),
+      itemType,
+      brand: normalizedBrand,
+      lob:
+        itemType === "Device"
+          ? detectLob(rawCat, resolvedName)
+          : pickColStr(r, ni, "LOB") || prevExisting?.lob || "Universal",
+      onHandQty: parsedQty,
+      ...(parsedPrice > 0 ? { unitPrice: parsedPrice } : {}),
+      ...(parsedBarcode ? { barcode: parsedBarcode } : {}),
+      ...(parsedLocation ? { locations: [parsedLocation] } : {}),
+      updatedAt: nowIso,
+    };
+
+    uploadAccum.set(key, record);
+  });
+
+  let matchedCount = 0;
+  let newCount = 0;
+  const changes: UploadChangeSample[] = [];
+
+  uploadAccum.forEach((record, key) => {
+    const prev = existingMap.get(key);
+    if (prev) {
+      matchedCount++;
+      if (prev.onHandQty !== record.onHandQty) {
+        changes.push({
+          id: record.sku,
+          name: `${record.productName} (SOH Qty)`,
+          oldPrice: prev.onHandQty,
+          newPrice: record.onHandQty,
+          kind: "updated",
+        });
+      }
+    } else {
+      newCount++;
+      changes.push({
+        id: record.sku,
+        name: `${record.productName} (SOH Qty)`,
+        newPrice: record.onHandQty,
+        kind: "new",
+      });
+    }
+    targetMap.set(key, record);
+  });
+
+  const list = Array.from(targetMap.values());
+  const totalQty = list.reduce((s, item) => s + Math.max(0, Number(item.onHandQty || 0)), 0);
+  return {
+    list,
+    matchedCount,
+    newCount,
+    totalQty,
+    changes: changes.slice(0, 8),
+  };
+}
+
+export function parseActivePromoObjects(
+  rows: Record<string, unknown>[],
+  existingPromos: ActivePromoRule[] = [],
+  updateMode: UploadUpdateMode = "replace"
+): {
+  list: ActivePromoRule[];
+  matchedCount: number;
+  newCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, ActivePromoRule>();
+  (Array.isArray(existingPromos) ? existingPromos : []).forEach((p) => {
+    if (!p?.id && !p?.code) return;
+    existingMap.set((p.code || p.id).trim().toUpperCase(), { ...p });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, ActivePromoRule>() : new Map(existingMap);
+
+  let matchedCount = 0;
+  let newCount = 0;
+  const changes: UploadChangeSample[] = [];
+
+  rows.forEach((r, idx) => {
+    const ni = buildNormalizedRowIndex(r);
+    const code = pickColStr(r, ni, "Kode Promo", "Promo Code", "Code", "Promo ID", "ID");
+    const title = pickColStr(r, ni, "Nama Promo", "Promo Title", "Title", "Judul", "Deskripsi Promo");
+    if ((!code && !title) || isSpreadsheetHeaderOrJunk(code) || isSpreadsheetHeaderOrJunk(title)) {
+      return;
+    }
+
+    const rawScope = pickColStr(r, ni, "Scope", "Promo Scope", "Kategori Promo", "Lingkup");
+    const rawKind = pickColStr(r, ni, "Promo Type", "Tipe Promo", "Jenis Promo");
+    const scopeUpper = `${rawScope} ${rawKind} ${title}`.toUpperCase();
+    const scope: PromoScope =
+      /PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT/i.test(scopeUpper)
+        ? "Provider"
+        : /ACC|AKSESORIS|PWP|CASING|ADAPTER|TEMPERED|GLASS/i.test(scopeUpper)
+        ? "Accessory"
+        : "Device";
+
+    const promoType: PromoKind = /PWP/i.test(rawKind || title)
+      ? "PWP"
+      : /CASHBACK/i.test(rawKind || title)
+      ? "CASHBACK"
+      : /BUNDLE/i.test(rawKind || title)
+      ? "BUNDLE"
+      : "DISCOUNT";
+
+    const rawDiscountStr = pickColStr(
+      r,
+      ni,
+      "Nominal Diskon",
+      "Discount Value",
+      "Diskon",
+      "Nominal",
+      "Potongan",
+      "Cashback"
+    );
+    const rawDiscType = pickColStr(r, ni, "Tipe Diskon", "Discount Type").toUpperCase();
+    let discountType: ActivePromoRule["discountType"] = "FIXED";
+    let discountValue = cleanUploadNum(rawDiscountStr);
+
+    if (rawDiscType.includes("PERCENT") || rawDiscType.includes("PERSEN") || rawDiscountStr.includes("%")) {
+      discountType = "PERCENT";
+      discountValue = parseFloat(rawDiscountStr.replace(/[^0-9.]/g, "")) || discountValue;
+    } else if (rawDiscType.includes("PROMO_PRICE") || rawDiscType.includes("HARGA")) {
+      discountType = "PROMO_PRICE";
+    }
+
+    if (discountValue <= 0) return;
+
+    const skuRaw = pickColStr(r, ni, "Target SKU", "Target_SKU", "SKU / Article Code", "SKU");
+    const kwRaw = pickColStr(r, ni, "Target Keyword", "Keyword", "Produk Target", "Target Produk");
+    const splitList = (s: string) =>
+      s
+        .split(/[,;|]/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+
+    const reqDeviceRaw = pickColStr(
+      r,
+      ni,
+      "Required With Device",
+      "Wajib Device",
+      "Wajib Dengan Device"
+    ).toUpperCase();
+    const requiredWithDevice =
+      promoType === "PWP" ||
+      reqDeviceRaw === "YES" ||
+      reqDeviceRaw === "YA" ||
+      reqDeviceRaw === "TRUE" ||
+      reqDeviceRaw === "1";
+
+    const statusRaw = pickColStr(r, ni, "Status", "Aktif", "Active").toUpperCase();
+    const isActive =
+      statusRaw === "NONAKTIF" ||
+      statusRaw === "INACTIVE" ||
+      statusRaw === "FALSE" ||
+      statusRaw === "NO" ||
+      statusRaw === "0"
+        ? false
+        : true;
+
+    const resolvedCode = code || `PRM-${idx + 1}`;
+    const key = resolvedCode.trim().toUpperCase();
+    const prev = existingMap.get(key) || targetMap.get(key);
+
+    const rule: ActivePromoRule = {
+      id: prev?.id || `PRM-${resolvedCode}-${idx + 1}`,
+      code: resolvedCode,
+      title: title || resolvedCode,
+      scope,
+      promoType,
+      targetLob: pickColStr(r, ni, "Target LOB", "LOB", "Kategori / LOB") || undefined,
+      targetSkus: splitList(skuRaw),
+      targetKeywords: splitList(kwRaw || (!skuRaw ? title : "")),
+      providerName: pickColStr(r, ni, "Provider", "Nama Bank", "Partner") || undefined,
+      requiredWithDevice,
+      discountType,
+      discountValue,
+      minTransaction: cleanUploadNum(
+        pickCol(r, ni, "Min Transaksi", "Min Transaction", "Minimal Belanja")
+      ),
+      periodLabel: pickColStr(r, ni, "Periode", "Period", "Masa Berlaku") || "Promo Berjalan",
+      notes: pickColStr(r, ni, "Keterangan", "Notes", "Syarat & Ketentuan") || undefined,
+      isActive,
+    };
+
+    if (prev) matchedCount++;
+    else newCount++;
+
+    changes.push({
+      id: rule.code,
+      name: `${rule.scope}: ${rule.title}`,
+      newPrice: rule.discountValue,
+      kind: prev ? "updated" : "new",
+    });
+
+    targetMap.set(key, rule);
+  });
+
+  return {
+    list: Array.from(targetMap.values()),
+    matchedCount,
+    newCount,
+    changes: changes.slice(0, 8),
+  };
+}
+
 export function parseWorkbookSheetsBundle(
   sheets: { name: string; rows: Record<string, unknown>[] }[],
   selectedType: UploadDatasetType,
@@ -1246,6 +1824,8 @@ export function parseWorkbookSheetsBundle(
     bankPromos: BankPromo[];
     bnplProviders: BnplProvider[];
     tradeInDevices: TradeInDevice[];
+    sohItems?: SohItem[];
+    activePromos?: ActivePromoRule[];
   },
   updateMode: UploadUpdateMode = "merge"
 ): {
@@ -1295,6 +1875,45 @@ export function parseWorkbookSheetsBundle(
     const tiSheets = classified
       .filter((c) => c.detected === "TRADE_IN")
       .map((c) => c.sheet);
+    const sohSheets = classified
+      .filter((c) => c.detected === "SOH")
+      .map((c) => c.sheet);
+    const activePromoSheets = classified
+      .filter((c) => c.detected === "PROMO")
+      .map((c) => c.sheet);
+
+    if (sohSheets.length > 0) {
+      let currSoh = updateMode === "replace" ? [] : [...(currentData.sohItems || [])];
+      sohSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseSohObjects(sh.rows, currSoh, updateMode);
+        currSoh = res.list;
+        totalMatched += res.matchedCount;
+        totalNew += res.newCount;
+        samples.push(...res.changes.slice(0, 3));
+      });
+      if (currSoh.length > 0) {
+        bundle.sohItems = currSoh;
+        details.push(`Stock On Hand (SOH): ${currSoh.length.toLocaleString("id-ID")} SKU`);
+      }
+    }
+
+    if (activePromoSheets.length > 0) {
+      let currPromos =
+        updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
+      activePromoSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseActivePromoObjects(sh.rows, currPromos, updateMode);
+        currPromos = res.list;
+        totalMatched += res.matchedCount;
+        totalNew += res.newCount;
+        samples.push(...res.changes.slice(0, 3));
+      });
+      if (currPromos.length > 0) {
+        bundle.activePromos = currPromos;
+        details.push(`Promo Berjalan: ${currPromos.length} aturan promo`);
+      }
+    }
 
     if (devSheets.length > 0) {
       let currDevices = updateMode === "replace" ? [] : [...currentData.devices];
@@ -1636,6 +2255,91 @@ export function parseWorkbookSheetsBundle(
           name: `${p.Nama_Provider} (${p.Bunga_Bulanan_Pct}%/bln)`,
           newPrice: p.Biaya_Admin,
         })),
+      },
+    };
+  }
+
+  if (selectedType === "SOH") {
+    const targetSheets = sheets.filter(
+      (s) =>
+        ["soh", "stock", "stok"].some((kw) => s.name.toLowerCase().includes(kw)) ||
+        detectSheetDatasetType(s.name, s.rows) === "SOH"
+    );
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let currSoh = updateMode === "replace" ? [] : [...(currentData.sohItems || [])];
+    let matchedCount = 0;
+    let newCount = 0;
+    let totalRows = 0;
+    let sampleChanges: UploadChangeSample[] = [];
+
+    sheetsToUse.forEach((sh) => {
+      totalRows += sh.rows.length;
+      const res = parseSohObjects(sh.rows, currSoh, updateMode);
+      currSoh = res.list;
+      matchedCount += res.matchedCount;
+      newCount += res.newCount;
+      sampleChanges = [...res.changes, ...sampleChanges];
+    });
+
+    if (currSoh.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan baris Stock On Hand (SOH) dengan SKU yang valid.",
+      };
+    }
+
+    const totalUnits = currSoh.reduce((s, x) => s + Math.max(0, x.onHandQty), 0);
+    return {
+      bundle: { sohItems: currSoh },
+      summary: {
+        matchedCount,
+        priceChangedCount: 0,
+        newCount,
+        totalParsed: totalRows,
+        details: [
+          `${currSoh.length.toLocaleString("id-ID")} SKU SOH (${totalUnits.toLocaleString("id-ID")} total unit on-hand)`,
+        ],
+        sampleChanges: sampleChanges.slice(0, 8),
+      },
+    };
+  }
+
+  if (selectedType === "PROMO") {
+    const targetSheets = findSheetsByName(["promo berjalan", "promo toko", "promo"]);
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let currPromos = updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
+    let matchedCount = 0;
+    let newCount = 0;
+    let totalRows = 0;
+    let sampleChanges: UploadChangeSample[] = [];
+
+    sheetsToUse.forEach((sh) => {
+      totalRows += sh.rows.length;
+      const res = parseActivePromoObjects(sh.rows, currPromos, updateMode);
+      currPromos = res.list;
+      matchedCount += res.matchedCount;
+      newCount += res.newCount;
+      sampleChanges = [...res.changes, ...sampleChanges];
+    });
+
+    if (currPromos.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan baris Promo Berjalan yang valid.",
+      };
+    }
+
+    return {
+      bundle: { activePromos: currPromos },
+      summary: {
+        matchedCount,
+        priceChangedCount: 0,
+        newCount,
+        totalParsed: totalRows,
+        details: [`${currPromos.length} aturan Promo Berjalan siap diterapkan`],
+        sampleChanges: sampleChanges.slice(0, 8),
       },
     };
   }

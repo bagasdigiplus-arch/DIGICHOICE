@@ -2,19 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildEssentialBundlingPlan,
+  doesAccessoryMatchDevice,
+  extractIphoneVariantKeys,
   getCascadingBrands,
   getCascadingCategories,
   getCascadingProducts,
   normalizeAccessoriesForCascade,
   resolveQoala24TierOption,
+  resolveQoalaOptionsForPrice,
 } from "./essentialBundling";
 import { SEED_ACCESSORIES, SEED_QOALA_TIERS } from "../data/seedData";
 
-test("resolveQoala24TierOption selects 1 tier prioritizing 24 months matched to device price", () => {
+test("resolveQoala24TierOption and resolveQoalaOptionsForPrice return 12, 18, and recommended 24 months", () => {
   const tier19M = resolveQoala24TierOption(19999000, SEED_QOALA_TIERS);
   assert.equal(tier19M.duration, 24);
   assert.equal(tier19M.tierCode, "KLAEMERALD");
   assert.equal(tier19M.price, 1315000);
+  assert.equal(tier19M.isRecommended, true);
+
+  const opts19M = resolveQoalaOptionsForPrice(19999000, SEED_QOALA_TIERS);
+  assert.deepEqual(
+    opts19M.options.map((o) => o.duration),
+    [12, 18, 24]
+  );
+  assert.equal(opts19M.option12.tierCode, "KLAEMERALD");
+  assert.equal(opts19M.option18.tierCode, "KLAEMERALD");
+  assert.equal(opts19M.recommended24.tierCode, "KLAEMERALD");
+  assert.equal(opts19M.option12.isRecommended, false);
+  assert.equal(opts19M.option18.isRecommended, false);
+  assert.equal(opts19M.recommended24.isRecommended, true);
+  assert.ok(opts19M.option12.price > 0);
+  assert.ok(opts19M.option18.price > opts19M.option12.price);
+  assert.ok(opts19M.recommended24.price > opts19M.option18.price);
 
   const tier28M = resolveQoala24TierOption(28999000, SEED_QOALA_TIERS);
   assert.equal(tier28M.duration, 24);
@@ -22,75 +41,266 @@ test("resolveQoala24TierOption selects 1 tier prioritizing 24 months matched to 
   assert.equal(tier28M.price, 2645000);
 });
 
-test("buildEssentialBundlingPlan outputs multi-option categories, BEST SELLER badges, and includes AirPods for iPhone, MacBook, iPad, Watch", () => {
-  for (const lob of ["iPhone", "MacBook", "iPad", "Apple Watch"] as const) {
-    const plan = buildEssentialBundlingPlan({
-      lob,
-      deviceName: `${lob} Flagship Test`,
-      devicePrice: 22999000,
-      accessories: SEED_ACCESSORIES,
-      qoalaTiers: SEED_QOALA_TIERS,
-    });
-
-    assert.equal(plan.qoala24.duration, 24);
-    assert.ok(plan.groups.some((g) => g.key === "airpods"), `${lob} must include AirPods group`);
-    for (const grp of plan.groups) {
-      assert.ok(grp.options.length >= 2, `${lob} group ${grp.label} should have multiple options`);
-      assert.ok(
-        grp.options.some((o) => o.isBestSeller),
-        `${lob} group ${grp.label} should expose BEST SELLER badge`
-      );
-    }
-  }
+test("extractIphoneVariantKeys parses multi-gen slash notation and distinguishes Pro vs Pro Max vs Air vs e", () => {
+  assert.deepEqual(extractIphoneVariantKeys("iPhone 17 Pro Max"), ["17pm"]);
+  assert.deepEqual(extractIphoneVariantKeys("MICROPACK SNAP IP18/17 PRO MAX CLEAR"), ["18pm", "17pm"]);
+  assert.deepEqual(extractIphoneVariantKeys("IP18/17 PRO ZAGG CRYSTAL PALACE"), ["18p", "17p"]);
+  assert.deepEqual(extractIphoneVariantKeys("IPHONE AIR BUMPER TAN-FAE"), ["17air"]);
+  assert.deepEqual(extractIphoneVariantKeys("UNIQ BS IP18 PRO PM LENS ALUGUARD SLV"), ["18p", "18pm"]);
 });
 
-test("iPad and MacBook Essential Bundling cover all required categories from revision spec", () => {
+test("iPhone 17 Pro Max Essential Bundling strictly excludes other iPhone models and never pads stock", () => {
+  const sampleSohAccessories = [
+    // Matching 17 Pro Max Casing (2 items)
+    {
+      SAP_Article: "CASE-17PM-1",
+      Merek: "Apple",
+      Nama_Produk: "IPHONE 17 PRO MAX SI CASE - BLACK",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 949000,
+      Harga_Normal: 949000,
+    },
+    {
+      SAP_Article: "CASE-17PM-2",
+      Merek: "ZAGG",
+      Nama_Produk: "IP18PM/17PM ZAGG CRYSTAL PALACE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 699000,
+      Harga_Normal: 699000,
+    },
+    // Non-17PM Cases that MUST NOT appear
+    {
+      SAP_Article: "CASE-17P-ONLY",
+      Merek: "ZAGG",
+      Nama_Produk: "IP18/17 PRO ZAGG CRYSTAL PALACE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 699000,
+      Harga_Normal: 699000,
+    },
+    {
+      SAP_Article: "CASE-17-BASE",
+      Merek: "UNIQ",
+      Nama_Produk: "UNIQ COMBAT CASE IPHONE 17 CLEAR",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 499000,
+      Harga_Normal: 499000,
+    },
+    {
+      SAP_Article: "CASE-17AIR",
+      Merek: "UNIQ",
+      Nama_Produk: "IPHONE 17 AIR BUMPER CASE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 499000,
+      Harga_Normal: 499000,
+    },
+    {
+      SAP_Article: "CASE-16PM",
+      Merek: "Apple",
+      Nama_Produk: "IPHONE 16 PRO MAX SILICONE CASE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 799000,
+      Harga_Normal: 799000,
+    },
+    {
+      SAP_Article: "WALLET-NOT-CASE",
+      Merek: "Apple",
+      Nama_Produk: "IPHONE FINEWOVEN WALLET MAGSAFE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 999000,
+      Harga_Normal: 999000,
+    },
+    // Only 1 matching Screen Protector -> must show ONLY 1 option, never backfill to 3!
+    {
+      SAP_Article: "KOATGF-IP17PM",
+      Merek: "KORA",
+      Nama_Produk: "TEMPERED GLASS 2.5D FOR IP17 PROMAX",
+      Kategori_Aksesoris: "Frontscreen Protector",
+      Harga_Promo: 299000,
+      Harga_Normal: 299000,
+    },
+    {
+      SAP_Article: "SP-17P",
+      Merek: "KORA",
+      Nama_Produk: "TEMPERED GLASS FOR IP17 PRO",
+      Kategori_Aksesoris: "Frontscreen Protector",
+      Harga_Promo: 299000,
+      Harga_Normal: 299000,
+    },
+    // Lens protector for wrong generation (18 Pro / 18 PM) -> lens category must be omitted cleanly!
+    {
+      SAP_Article: "LENS-18",
+      Merek: "UNIQ",
+      Nama_Produk: "UNIQ BS IP18 PRO PM LENS ALUGUARD SLV",
+      Kategori_Aksesoris: "Backscreen Protector",
+      Harga_Promo: 249000,
+      Harga_Normal: 249000,
+    },
+    // Zero-stock item that must be filtered out when sohQtyBySku has 0
+    {
+      SAP_Article: "CASE-17PM-ZERO",
+      Merek: "UNIQ",
+      Nama_Produk: "UNIQ HYBRID IPHONE 17 PRO MAX ZERO STOCK",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 399000,
+      Harga_Normal: 399000,
+    },
+    // Demo item that must always be excluded
+    {
+      SAP_Article: "CASE-17PM-D",
+      Merek: "Apple",
+      Nama_Produk: "IPHONE 17 PRO MAX DEMO CASE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 100000,
+      Harga_Normal: 100000,
+    },
+  ];
+
+  const sohMap = new Map<string, number>([
+    ["CASE-17PM-1", 4],
+    ["CASE-17PM-2", 2],
+    ["CASE-17P-ONLY", 10],
+    ["CASE-17-BASE", 10],
+    ["CASE-17AIR", 5],
+    ["CASE-16PM", 5],
+    ["WALLET-NOT-CASE", 5],
+    ["KOATGF-IP17PM", 3],
+    ["SP-17P", 8],
+    ["LENS-18", 9],
+    ["CASE-17PM-ZERO", 0],
+    ["CASE-17PM-D", 2],
+  ]);
+
+  const plan = buildEssentialBundlingPlan({
+    lob: "iPhone",
+    deviceName: "iPhone 17 Pro Max",
+    devicePrice: 25749000,
+    accessories: sampleSohAccessories,
+    qoalaTiers: SEED_QOALA_TIERS,
+    sohQtyBySku: sohMap,
+  });
+
+  const casingGroup = plan.groups.find((g) => g.key === "casing");
+  assert.ok(casingGroup, "Casing group should exist with 2 matching in-stock items");
+  assert.equal(casingGroup.options.length, 2, "Must show ONLY the 2 in-stock 17PM cases without padding to 3");
+  assert.deepEqual(
+    casingGroup.options.map((o) => o.sku).sort(),
+    ["CASE-17PM-1", "CASE-17PM-2"]
+  );
+
+  const spGroup = plan.groups.find((g) => g.key === "screen_protector");
+  assert.ok(spGroup, "Screen Protector group should exist");
+  assert.equal(spGroup.options.length, 1, "Must show ONLY 1 option when only 1 compatible screen protector is in stock");
+  assert.equal(spGroup.options[0].sku, "KOATGF-IP17PM");
+
+  const lensGroup = plan.groups.find((g) => g.key === "lens_protector");
+  assert.equal(lensGroup, undefined, "Lens Protector group with 0 compatible stock must be omitted cleanly");
+});
+
+test("buildEssentialBundlingPlan returns empty groups when accessory stock pool is empty (no fake hardcoded fallbacks)", () => {
+  const plan = buildEssentialBundlingPlan({
+    lob: "iPhone",
+    deviceName: "iPhone 17 Pro Max",
+    devicePrice: 25749000,
+    accessories: [],
+    qoalaTiers: SEED_QOALA_TIERS,
+  });
+
+  assert.equal(plan.groups.length, 0);
+  assert.equal(plan.qoala24.duration, 24);
+  assert.equal(plan.qoalaOptions.length, 3);
+});
+
+test("Apple Watch, iPad, and MacBook strict device matchers prevent cross-size and cross-model mismatches", () => {
+  // Apple Watch SAP naming ("APPLE WATCH 12 42 ..." vs "46mm" / "49mm")
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "UNIQ STROVA APPLE WATCH 40/41/42MM STRAP" },
+      "Apple Watch",
+      "APPLE WATCH 12 42 SG AL NB SB SM GPS-IND",
+      "strap"
+    ),
+    true
+  );
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "UNIQ ASPEN APPLE WATCH 44/45/46/49MM BAND" },
+      "Apple Watch",
+      "APPLE WATCH 12 42 SG AL NB SB SM GPS-IND",
+      "strap"
+    ),
+    false
+  );
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "APPLE WATCH ULTRA 49MM ALPINE LOOP" },
+      "Apple Watch",
+      "APPLE WATCH ULTRA3 49 BK TI BK ALP M-IND",
+      "strap"
+    ),
+    true
+  );
+
+  // iPad 11th Gen vs iPad Pro 13"
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "APPLE SMART FOLIO IPAD PRO 13 INCH" },
+      "iPad",
+      'iPad Pro 13" (M5)',
+      "casing_cover"
+    ),
+    true
+  );
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "APPLE SMART FOLIO IPAD AIR 11 INCH" },
+      "iPad",
+      'iPad Pro 13" (M5)',
+      "casing_cover"
+    ),
+    false
+  );
+
+  // MacBook Neo 13" vs MacBook Pro 16"
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "UNIQ VERO MACBOOK NEO 13 SLEEVE" },
+      "MacBook",
+      "MBN 13 CIT/8GB/256GB-IND",
+      "sleeve"
+    ),
+    true
+  );
+  assert.equal(
+    doesAccessoryMatchDevice(
+      { name: "UNIQ VERO MACBOOK NEO 13 SLEEVE" },
+      "MacBook",
+      'MacBook Pro 16" (M5 Pro)',
+      "sleeve"
+    ),
+    false
+  );
+});
+
+test("buildEssentialBundlingPlan builds compatible groups from SEED_ACCESSORIES across LOBs", () => {
   const ipadPlan = buildEssentialBundlingPlan({
     lob: "iPad",
-    deviceName: 'iPad Pro 13" M5',
+    deviceName: 'iPad Pro 13" (M5)',
     devicePrice: 23999000,
     accessories: SEED_ACCESSORIES,
     qoalaTiers: SEED_QOALA_TIERS,
   });
-  const ipadLabels = ipadPlan.groups.map((g) => g.label);
-  for (const required of [
-    "Casing / Cover",
-    "Screen Protector",
-    "Magic Keyboard",
-    "Apple Pencil",
-    "Adapter",
-    "Converter",
-    "Memory Eksternal",
-    "Powerbank",
-    "Buds / Earpods",
-    "Aksesoris Pendukung Lainnya",
-    "AirPods (Aksesoris Ekosistem)",
-  ]) {
-    assert.ok(ipadLabels.includes(required), `Missing iPad group: ${required}`);
-  }
+  assert.ok(ipadPlan.groups.length > 0);
+  assert.ok(ipadPlan.groups.some((g) => g.key === "airpods"));
 
   const macPlan = buildEssentialBundlingPlan({
     lob: "MacBook",
-    deviceName: 'MacBook Pro 14" M4',
+    deviceName: 'MacBook Pro 14" (M4)',
     devicePrice: 27999000,
     accessories: SEED_ACCESSORIES,
     qoalaTiers: SEED_QOALA_TIERS,
   });
-  const macLabels = macPlan.groups.map((g) => g.label);
-  for (const required of [
-    "Sleeve",
-    "Tas",
-    "Screen Protector",
-    "Adapter",
-    "Converter",
-    "Memory Eksternal",
-    "Powerbank",
-    "Buds / Earpods",
-    "Aksesoris Pendukung Lainnya",
-    "AirPods (Aksesoris Ekosistem)",
-  ]) {
-    assert.ok(macLabels.includes(required), `Missing MacBook group: ${required}`);
-  }
+  assert.ok(macPlan.groups.length > 0);
+  assert.ok(macPlan.groups.some((g) => g.key === "airpods"));
 });
 
 test("3-stage Cascading Dropdown dynamically filters brands strictly inside selected category", () => {

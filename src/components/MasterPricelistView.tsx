@@ -1,6 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import type {
+  ActivePromoRule,
+  CartBatch,
+  SohDeductionLog,
+  SohItem,
+} from "@/types/ascg";
+import { normalizeSkuKey } from "@/lib/storeOperations";
+import SohStockView from "./SohStockView";
+import PromoBerjalanView from "./PromoBerjalanView";
 
 export interface MasterDeviceRow {
   SKU: string;
@@ -65,12 +74,22 @@ export interface MasterPricelistViewProps {
   customQoala?: MasterQoalaRow[];
   customProviders?: MasterProviderRow[];
   customTradeIn?: MasterTradeInRow[];
-  onAddToCart?: (item: MasterCartPayload) => void;
-  onOpenUpload?: () => void;
+  onAddToCart?: (item: MasterCartPayload & { category?: "Device" | "Accessory" | "Qoala" }) => void;
+  onOpenUpload?: (presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO") => void;
   onSyncSheets?: () => void;
   isSyncing?: boolean;
+  isCartLocked?: boolean;
+  sohItems?: SohItem[];
+  batches?: CartBatch[];
+  sohDeductionLogs?: SohDeductionLog[];
+  activePromos?: ActivePromoRule[];
+  onClearSoh?: () => void;
+  onSeedDefaultSoh?: () => void;
+  onTogglePromo?: (id: string) => void;
+  onClearPromos?: () => void;
 }
 
+type SubMenu = "MASTER" | "SOH" | "PROMO";
 type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "QOALA" | "PROVIDERS" | "TRADEIN";
 
 interface Row {
@@ -183,11 +202,36 @@ function MasterPricelistContent({
   onOpenUpload,
   onSyncSheets,
   isSyncing = false,
+  isCartLocked = false,
+  sohItems = [],
+  batches = [],
+  sohDeductionLogs = [],
+  activePromos = [],
+  onClearSoh,
+  onSeedDefaultSoh,
+  onTogglePromo,
+  onClearPromos,
 }: MasterPricelistViewProps) {
+  const [subMenu, setSubMenu] = useState<SubMenu>("MASTER");
   const [tab, setTab] = useState<Tab>("DEVICES");
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Semua");
   const [limit, setLimit] = useState(PAGE);
+
+  const masterPriceBySku = useMemo(() => {
+    const m = new Map<string, number>();
+    customDevices.forEach((d) => {
+      const sku = normalizeSkuKey(safeStr(d.SKU));
+      const price = safeNum(d.Promo, 0) || safeNum(d.SRP, 0);
+      if (sku && price > 0) m.set(sku, price);
+    });
+    customAccessories.forEach((a) => {
+      const sku = normalizeSkuKey(safeStr(a.SKU));
+      const price = safeNum(a.Promo, 0) || safeNum(a.SRP, 0);
+      if (sku && price > 0) m.set(sku, price);
+    });
+    return m;
+  }, [customDevices, customAccessories]);
 
   const toDevRows = (list: MasterDeviceRow[], prefix: string, requirePrice = true): Row[] =>
     (Array.isArray(list) ? list : [])
@@ -363,58 +407,137 @@ function MasterPricelistContent({
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      <div className="flex flex-col gap-2.5 sm:gap-3 rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/60 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-            Master Pricelist &amp; Database Lengkap
-          </h2>
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-            {isSyncing
-              ? "Sedang menarik seluruh data terbaru dari Google Sheets..."
-              : `Total ${totalAllItems.toLocaleString("id-ID")} item aktif tersinkronisasi.`}
-          </p>
-        </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          {onSyncSheets && (
-            <button
-              type="button"
-              onClick={onSyncSheets}
-              disabled={isSyncing}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-            >
-              {isSyncing ? "Syncing..." : "Sync Sheets"}
-            </button>
-          )}
-          {onOpenUpload && (
-            <button
-              type="button"
-              onClick={onOpenUpload}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-            >
-              Upload Excel &amp; CSV
-            </button>
-          )}
+      {/* 3 Sub-Menu Hub Navigation */}
+      <div className="rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-2 sm:p-2.5 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setSubMenu("MASTER")}
+            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+              subMenu === "MASTER"
+                ? "bg-slate-900 text-white shadow-sm dark:bg-blue-600"
+                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <span>1. Master Price List</span>
+            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-75">
+              ({totalAllItems.toLocaleString("id-ID")})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMenu("SOH")}
+            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+              subMenu === "SOH"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <span>2. Stock On Hand (SOH)</span>
+            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
+              ({sohItems.length.toLocaleString("id-ID")})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMenu("PROMO")}
+            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+              subMenu === "PROMO"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <span>3. Promo Berjalan</span>
+            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
+              ({activePromos.filter((p) => p.isActive).length})
+            </span>
+          </button>
         </div>
       </div>
 
-      <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-        {tabs
-          .filter((t) => !t.hide)
-          .map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => switchTab(t.id)}
-              className={`rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition ${
-                tab === t.id
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              }`}
-            >
-              {t.label} <span className="opacity-70">({data[t.id].length.toLocaleString("id-ID")})</span>
-            </button>
-          ))}
-      </div>
+      {subMenu === "SOH" ? (
+        <SohStockView
+          sohItems={sohItems}
+          batches={batches}
+          sohDeductionLogs={sohDeductionLogs}
+          onOpenUploadSoh={() => onOpenUpload?.("SOH")}
+          onClearSoh={() => onClearSoh?.()}
+          onSeedDefaultSoh={onSeedDefaultSoh}
+          masterPriceBySku={masterPriceBySku}
+          isCartLocked={isCartLocked}
+          onAddToCart={
+            onAddToCart
+              ? (item) =>
+                  onAddToCart({
+                    name: item.name,
+                    sku: item.sku,
+                    price: item.price,
+                    category: item.category,
+                  })
+              : undefined
+          }
+        />
+      ) : subMenu === "PROMO" ? (
+        <PromoBerjalanView
+          activePromos={activePromos}
+          onTogglePromo={(id) => onTogglePromo?.(id)}
+          onOpenUploadPromo={() => onOpenUpload?.("PROMO")}
+          onClearPromos={() => onClearPromos?.()}
+        />
+      ) : (
+        <>
+          <div className="flex flex-col gap-2.5 sm:gap-3 rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/60 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                Master Price List &amp; Database Lengkap
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+                {isSyncing
+                  ? "Sedang menarik seluruh data terbaru dari Google Sheets..."
+                  : `Total ${totalAllItems.toLocaleString("id-ID")} item katalog induk (tidak dipotong SOH harian).`}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              {onSyncSheets && (
+                <button
+                  type="button"
+                  onClick={onSyncSheets}
+                  disabled={isSyncing}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {isSyncing ? "Syncing..." : "Sync Sheets"}
+                </button>
+              )}
+              {onOpenUpload && (
+                <button
+                  type="button"
+                  onClick={() => onOpenUpload("ALL_SHEETS")}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                >
+                  Upload Excel &amp; CSV
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+            {tabs
+              .filter((t) => !t.hide)
+              .map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => switchTab(t.id)}
+                  className={`rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition ${
+                    tab === t.id
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {t.label} <span className="opacity-70">({data[t.id].length.toLocaleString("id-ID")})</span>
+                </button>
+              ))}
+          </div>
 
       <div className="flex gap-2">
         <input
@@ -520,16 +643,18 @@ function MasterPricelistContent({
                     {onAddToCart && !isProvider && !isTradeIn && r.canAddToCart && (
                       <button
                         type="button"
+                        disabled={isCartLocked}
                         onClick={() =>
                           onAddToCart({
                             name: r.name,
                             sku: r.sku,
                             price: isQoala && r.premi ? r.premi : activePrice,
+                            category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
                           })
                         }
-                        className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700"
+                        className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
                       >
-                        + Cart
+                        {isCartLocked ? "BOD Lock" : "+ Cart"}
                       </button>
                     )}
                   </div>
@@ -632,16 +757,18 @@ function MasterPricelistContent({
                         {r.canAddToCart && (
                           <button
                             type="button"
+                            disabled={isCartLocked}
                             onClick={() =>
                               onAddToCart({
                                 name: r.name,
                                 sku: r.sku,
                                 price: isQoala && r.premi ? r.premi : activePrice,
+                                category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
                               })
                             }
-                            className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                            className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
                           >
-                            + Keranjang
+                            {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
                           </button>
                         )}
                       </td>
@@ -673,6 +800,8 @@ function MasterPricelistContent({
             Tampilkan Semua ({filtered.length.toLocaleString("id-ID")})
           </button>
         </div>
+      )}
+        </>
       )}
     </div>
   );

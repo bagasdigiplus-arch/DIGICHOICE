@@ -243,7 +243,7 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
     if (/\bIPAD\s*MINI\b/.test(upper)) {
       return "iPad mini (Gen 7)";
     }
-    if (/\b11-INCH\s+IPAD\b|\bGEN\s*11\b/i.test(upper)) {
+    if (/\b11-INCH\s+IPAD\b|\bGEN\s*11\b|\b11TH\b/i.test(upper)) {
       return 'iPad 11" (Gen 11 / A16)';
     }
   }
@@ -855,4 +855,54 @@ export function getCascadingDeviceVariants(
       return a.variantLabel.localeCompare(b.variantLabel, "id");
     });
 }
+
+/**
+ * Menyederhanakan label varian di bawah dropdown Model agar hanya menampilkan
+ * Warna & Kapasitas Penyimpanan (tanpa mengulang nama seri model yang sudah ada di dropdown utama).
+ */
+export function formatSimplifiedVariantLabel(params: {
+  rawModelName: string;
+  groupModelName?: string;
+  storage?: string;
+  color?: string;
+  lob: AppleLobCategory;
+}): string {
+  const { rawModelName, groupModelName = "", lob } = params;
+  const storage = extractDeviceStorageSpec({ Storage: params.storage }, rawModelName, lob);
+  const color = extractDeviceColor({ Warna: params.color }, rawModelName, lob);
+
+  const formattedStorage = storage
+    ? storage.replace(/^(\d+)(GB|TB)$/i, "$1 $2")
+    : "";
+
+  const extras: string[] = [];
+  if (lob === "iPad") {
+    if (/\bCEL(?:LULAR)?\b|\bCL\b|\b5G\b/i.test(rawModelName)) extras.push("Cellular");
+  } else if (lob === "Apple Watch") {
+    const watch = extractWatchCaseAndBand(rawModelName);
+    if (watch.bandLabel) extras.push(watch.bandLabel);
+  }
+
+  const parts = [color, formattedStorage, ...extras].filter(Boolean);
+  if (parts.length > 0) {
+    return parts.join(" — ");
+  }
+
+  // Jika tidak ada warna/storage terdeteksi, hapus prefix nama model agar tidak duplikat
+  if (groupModelName) {
+    const escaped = groupModelName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const stripped = rawModelName
+      .replace(new RegExp(escaped, "i"), "")
+      .replace(/^[\s\-•]+|[\s\-•]+$/g, "")
+      .trim();
+    if (stripped) return stripped;
+  }
+
+  const fallbackStorage = String(params.storage || "").trim();
+  if (fallbackStorage && fallbackStorage !== "-" && fallbackStorage !== "Standard") {
+    return fallbackStorage;
+  }
+  return "Standar";
+}
+
 
