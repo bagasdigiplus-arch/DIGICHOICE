@@ -101,6 +101,8 @@ import {
   augmentDevicesFromSoh,
   buildSeedSohItems,
   computeEffectiveSohList,
+  executeBod,
+  executeEodArchiveAndReset,
   getOperationalDateParts,
   isCartLockedByBod,
   normalizeSkuKey,
@@ -113,6 +115,7 @@ const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
 const BATCH_STORAGE_KEY = "digi_choice_batches_v1";
 const ACTIVE_BATCH_SESSION_KEY = "digi_choice_active_batch_tab_v1";
+const STORE_OPS_LOCAL_KEY = "digi_choice_store_ops_v1";
 
 function asText(val: unknown, fallback = ""): string {
   if (val === null || val === undefined) return fallback;
@@ -359,11 +362,27 @@ export default function DigiChoiceHomePage() {
   const [staffPresets, setStaffPresets] = useState<string[]>([...STAFF_PRESETS]);
   const [wibMinuteTick, setWibMinuteTick] = useState<number>(() => Date.now());
 
+  const [isExecutingBod, setIsExecutingBod] = useState<boolean>(false);
+
   const dailyOpsRef = useRef<DailyOpsState>(INITIAL_DAILY_OPS);
-  const sohStateRef = useRef<{ items: SohItem[]; explicitlyCleared: boolean }>({
+  const sohStateRef = useRef<{
+    items: SohItem[];
+    explicitlyCleared: boolean;
+    deductionLogs: SohDeductionLog[];
+  }>({
+    items: [],
+    explicitlyCleared: false,
+    deductionLogs: [],
+  });
+  const activePromosRef = useRef<{
+    items: ActivePromoRule[];
+    explicitlyCleared: boolean;
+  }>({
     items: [],
     explicitlyCleared: false,
   });
+  const activityHistoryRef = useRef<ActivityHistoryEntry[]>([]);
+  const staffPresetsRef = useRef<string[]>([...STAFF_PRESETS]);
   const hasHydratedStoreOpsRef = useRef<boolean>(false);
   const hasAttemptedSeedSohRef = useRef<boolean>(false);
   const lastMasterRevisionRef = useRef<number>(0);
@@ -379,54 +398,119 @@ export default function DigiChoiceHomePage() {
   const pendingItemsRef = useRef<AddableCartItem[]>([]);
   const [pendingQueue, setPendingQueue] = useState<AddableCartItem[]>([]);
 
-  const applyServerStoreOpsState = useCallback((state: SharedStoreOpsPayload) => {
-    hasHydratedStoreOpsRef.current = true;
-    dailyOpsRef.current = state.dailyOps || INITIAL_DAILY_OPS;
-    sohStateRef.current = {
-      items: Array.isArray(state.sohItems) ? state.sohItems : [],
-      explicitlyCleared: Boolean(state.sohExplicitlyCleared),
-    };
-
-    setDailyOps(dailyOpsRef.current);
-    setSohItems(sohStateRef.current.items);
-    setSohExplicitlyCleared(sohStateRef.current.explicitlyCleared);
-    setSohDeductionLogs(Array.isArray(state.sohDeductionLogs) ? state.sohDeductionLogs : []);
-    setActivePromos(Array.isArray(state.activePromos) ? state.activePromos : []);
-    setActivityHistory(Array.isArray(state.activityHistory) ? state.activityHistory : []);
-    if (Array.isArray(state.staffPresets) && state.staffPresets.length > 0) {
-      setStaffPresets(state.staffPresets);
+  const persistStoreOpsLocalCache = useCallback((snapshot: SharedStoreOpsPayload) => {
+    try {
+      window.localStorage.setItem(STORE_OPS_LOCAL_KEY, JSON.stringify(snapshot));
+    } catch {
+      // ignore quota errors
     }
-
-    let sessionActive: string | null = null;
-    try {
-      sessionActive =
-        batchStateRef.current.activeBatchId ||
-        window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
-    } catch {}
-
-    const normalized = normalizeStoredBatchState({
-      batches: state.batches || [],
-      nextBatchNumber: state.nextBatchNumber || 1,
-      activeBatchId: sessionActive,
-    });
-    batchStateRef.current = normalized;
-    setBatchState(normalized);
-
-    try {
-      window.localStorage.setItem(
-        BATCH_STORAGE_KEY,
-        JSON.stringify({
-          batches: normalized.batches,
-          nextBatchNumber: normalized.nextBatchNumber,
-        })
-      );
-      if (normalized.activeBatchId) {
-        window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, normalized.activeBatchId);
-      } else {
-        window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
-      }
-    } catch {}
   }, []);
+
+  const buildLocalSnapshotPayload = useCallback(
+    (overrides?: Partial<SharedStoreOpsPayload>): SharedStoreOpsPayload => ({
+      version: 1,
+      batches: overrides?.batches ?? batchStateRef.current.batches,
+      nextBatchNumber: overrides?.nextBatchNumber ?? batchStateRef.current.nextBatchNumber,
+      dailyOps: overrides?.dailyOps ?? dailyOpsRef.current,
+      activityHistory: overrides?.activityHistory ?? activityHistoryRef.current,
+      sohItems: overrides?.sohItems ?? sohStateRef.current.items,
+      sohDeductionLogs: overrides?.sohDeductionLogs ?? sohStateRef.current.deductionLogs,
+      activePromos: overrides?.activePromos ?? activePromosRef.current.items,
+      staffPresets: overrides?.staffPresets ?? staffPresetsRef.current,
+      sohExplicitlyCleared:
+        overrides?.sohExplicitlyCleared ?? sohStateRef.current.explicitlyCleared,
+      promoExplicitlyCleared:
+        overrides?.promoExplicitlyCleared ?? activePromosRef.current.explicitlyCleared,
+      masterRevision: overrides?.masterRevision ?? lastMasterRevisionRef.current,
+      updatedAt: new Date().toISOString(),
+    }),
+    []
+  );
+
+  const applyServerStoreOpsState = useCallback(
+    (state: SharedStoreOpsPayload, options?: { fromRemoteSync?: boolean }) => {
+      const todayKey = getOperationalDateParts().dateKey;
+      const isFreshColdStartServer =
+        Boolean(options?.fromRemoteSync) &&
+        Number(state.version || 1) <= 1 &&
+        !state.dailyOps?.bodCompletedDate &&
+        (!Array.isArray(state.batches) || state.batches.length === 0) &&
+        (!Array.isArray(state.activityHistory) || state.activityHistory.length === 0);
+
+      const clientHasActiveTodayState =
+        dailyOpsRef.current.bodCompletedDate === todayKey ||
+        batchStateRef.current.batches.length > 0;
+
+      if (isFreshColdStartServer && clientHasActiveTodayState) {
+        const snapshot = buildLocalSnapshotPayload();
+        void storeOpsApi.syncClientSnapshot(snapshot);
+        return;
+      }
+
+      hasHydratedStoreOpsRef.current = true;
+      dailyOpsRef.current = state.dailyOps || INITIAL_DAILY_OPS;
+      sohStateRef.current = {
+        items: Array.isArray(state.sohItems) ? state.sohItems : [],
+        explicitlyCleared: Boolean(state.sohExplicitlyCleared),
+        deductionLogs: Array.isArray(state.sohDeductionLogs) ? state.sohDeductionLogs : [],
+      };
+      activePromosRef.current = {
+        items: Array.isArray(state.activePromos) ? state.activePromos : [],
+        explicitlyCleared: Boolean(state.promoExplicitlyCleared),
+      };
+      activityHistoryRef.current = Array.isArray(state.activityHistory)
+        ? state.activityHistory
+        : [];
+      if (Array.isArray(state.staffPresets) && state.staffPresets.length > 0) {
+        staffPresetsRef.current = state.staffPresets;
+        setStaffPresets(state.staffPresets);
+      }
+
+      setDailyOps(dailyOpsRef.current);
+      setSohItems(sohStateRef.current.items);
+      setSohExplicitlyCleared(sohStateRef.current.explicitlyCleared);
+      setSohDeductionLogs(sohStateRef.current.deductionLogs);
+      setActivePromos(activePromosRef.current.items);
+      setActivityHistory(activityHistoryRef.current);
+
+      let sessionActive: string | null = null;
+      try {
+        sessionActive =
+          batchStateRef.current.activeBatchId ||
+          window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+      } catch {}
+
+      const normalized = normalizeStoredBatchState({
+        batches: state.batches || [],
+        nextBatchNumber: state.nextBatchNumber || 1,
+        activeBatchId: sessionActive,
+      });
+      batchStateRef.current = normalized;
+      setBatchState(normalized);
+
+      persistStoreOpsLocalCache({
+        ...state,
+        batches: normalized.batches,
+        nextBatchNumber: normalized.nextBatchNumber,
+      });
+
+      try {
+        window.localStorage.setItem(
+          BATCH_STORAGE_KEY,
+          JSON.stringify({
+            batches: normalized.batches,
+            nextBatchNumber: normalized.nextBatchNumber,
+          })
+        );
+        if (normalized.activeBatchId) {
+          window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, normalized.activeBatchId);
+        } else {
+          window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
+        }
+      } catch {}
+    },
+    [buildLocalSnapshotPayload, persistStoreOpsLocalCache]
+  );
 
   const persistMaster = useCallback(
     (
@@ -499,24 +583,66 @@ export default function DigiChoiceHomePage() {
         }
       } catch {}
 
+      persistStoreOpsLocalCache(
+        buildLocalSnapshotPayload({
+          batches: next.batches,
+          nextBatchNumber: next.nextBatchNumber,
+        })
+      );
+
       if (syncToServer) {
         void storeOpsApi
           .replaceBatches(next.batches, next.nextBatchNumber)
           .then((res) => {
-            if (res.state) {
+            if (res.ok && res.state) {
               applyServerStoreOpsState(res.state);
+              return;
+            }
+            const todayKey = getOperationalDateParts().dateKey;
+            if (
+              !res.ok &&
+              res.state &&
+              !res.state.dailyOps?.bodCompletedDate &&
+              dailyOpsRef.current.bodCompletedDate === todayKey
+            ) {
+              void storeOpsApi
+                .syncClientSnapshot(
+                  buildLocalSnapshotPayload({
+                    batches: next.batches,
+                    nextBatchNumber: next.nextBatchNumber,
+                  })
+                )
+                .then((syncRes) => {
+                  if (syncRes.ok && syncRes.state) {
+                    applyServerStoreOpsState(syncRes.state);
+                  }
+                });
+              return;
             }
             if (!res.ok && res.error) {
+              if (res.state) applyServerStoreOpsState(res.state);
               setNotice({ type: "warn", text: res.error });
             }
           });
       }
     },
-    [applyServerStoreOpsState]
+    [applyServerStoreOpsState, buildLocalSnapshotPayload, persistStoreOpsLocalCache]
   );
 
-  // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback)
+  // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback + localStorage cache)
   useEffect(() => {
+    try {
+      const cachedRaw = window.localStorage.getItem(STORE_OPS_LOCAL_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw) as SharedStoreOpsPayload;
+        if (cached && typeof cached === "object") {
+          applyServerStoreOpsState(cached);
+        }
+      }
+    } catch {
+      // ignore corrupted local cache
+    }
+
     const unsubscribe = subscribeStoreOpsRealtime({
       onState: (serverState) => {
         const incomingRevision = Number(serverState.masterRevision || 0);
@@ -524,7 +650,7 @@ export default function DigiChoiceHomePage() {
         if (shouldPullBundle) {
           lastMasterRevisionRef.current = incomingRevision;
         }
-        applyServerStoreOpsState(serverState);
+        applyServerStoreOpsState(serverState, { fromRemoteSync: true });
 
         if (shouldPullBundle) {
           void fetchSyncedMasterBundle().then((remoteBundle) => {
@@ -560,6 +686,21 @@ export default function DigiChoiceHomePage() {
         void storeOpsApi.runEod(false).then((res) => {
           if (res.ok && res.state) {
             applyServerStoreOpsState(res.state);
+          } else {
+            const localEod = executeEodArchiveAndReset({
+              dailyOps: dailyOpsRef.current,
+              batches: batchStateRef.current.batches,
+              activityHistory: activityHistoryRef.current,
+              forced: false,
+            });
+            applyServerStoreOpsState(
+              buildLocalSnapshotPayload({
+                dailyOps: localEod.dailyOps,
+                batches: localEod.batches,
+                nextBatchNumber: localEod.nextBatchNumber,
+                activityHistory: localEod.activityHistory,
+              })
+            );
           }
         });
       }
@@ -569,7 +710,7 @@ export default function DigiChoiceHomePage() {
       unsubscribe();
       clearInterval(timer);
     };
-  }, [applyServerStoreOpsState, persistMaster]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, persistMaster]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -815,20 +956,42 @@ export default function DigiChoiceHomePage() {
     [safeAccessories, sohItems, batchState.batches]
   );
 
-  // Operational Handlers (BOD, EOD, Clear SOH / Promo)
-  const handleExecuteBod = useCallback(() => {
+  // Operational Handlers (BOD, EOD, Clear SOH / Promo) with resilient local fallback
+  const handleExecuteBod = useCallback(async () => {
+    if (isExecutingBod) return;
+    setIsExecutingBod(true);
     const active = getActiveBatch(batchStateRef.current);
     const starter = active?.staffName || staffPresets[0] || "Supervisor / Staf Toko";
-    void storeOpsApi.startBod(starter).then((res) => {
+    try {
+      const res = await storeOpsApi.startBod(starter);
       if (res.ok && res.state) {
         applyServerStoreOpsState(res.state);
         setNotice({
           type: "ok",
           text: `Begin of Day (BOD) berhasil dijalankan (${starter}). Fitur Keranjang siap digunakan.`,
         });
+        return;
       }
-    });
-  }, [applyServerStoreOpsState, staffPresets]);
+
+      const localDaily = executeBod(dailyOpsRef.current, starter);
+      applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
+      setNotice({
+        type: "ok",
+        text: `Begin of Day (BOD) aktif secara lokal (${starter}).${
+          res.error ? ` Sinkronisasi server tertunda: ${res.error}` : ""
+        }`,
+      });
+    } catch {
+      const localDaily = executeBod(dailyOpsRef.current, starter);
+      applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
+      setNotice({
+        type: "ok",
+        text: `Begin of Day (BOD) aktif secara lokal (${starter}). Fitur Keranjang siap digunakan.`,
+      });
+    } finally {
+      setIsExecutingBod(false);
+    }
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, isExecutingBod, staffPresets]);
 
   const handleRunManualEod = useCallback(() => {
     void storeOpsApi.runEod(true).then((res) => {
@@ -838,46 +1001,77 @@ export default function DigiChoiceHomePage() {
           type: "ok",
           text: "End of Day (EOD) selesai: Batch hari ini diarsipkan ke Riwayat Aktivitas dan keranjang direset kembali ke 0.",
         });
+      } else {
+        const localEod = executeEodArchiveAndReset({
+          dailyOps: dailyOpsRef.current,
+          batches: batchStateRef.current.batches,
+          activityHistory: activityHistoryRef.current,
+          forced: true,
+        });
+        applyServerStoreOpsState(
+          buildLocalSnapshotPayload({
+            dailyOps: localEod.dailyOps,
+            batches: localEod.batches,
+            nextBatchNumber: localEod.nextBatchNumber,
+            activityHistory: localEod.activityHistory,
+          })
+        );
+        setNotice({
+          type: "ok",
+          text: "End of Day (EOD) selesai (Mode Lokal): Batch hari ini diarsipkan ke Riwayat Aktivitas dan keranjang direset.",
+        });
       }
     });
-  }, [applyServerStoreOpsState]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload]);
 
   const handleClearSoh = useCallback(() => {
     void storeOpsApi.clearSoh().then((res) => {
       if (res.ok && res.state) {
         applyServerStoreOpsState(res.state);
-        setNotice({
-          type: "warn",
-          text: "Data SOH dikosongkan. Seluruh katalog jual aktif (Komparasi, Aksesoris, Barcode, Bundling, Simulasi) disaring menjadi 0 hingga file SOH baru diunggah.",
-        });
+      } else {
+        applyServerStoreOpsState(
+          buildLocalSnapshotPayload({ sohItems: [], sohExplicitlyCleared: true })
+        );
       }
+      setNotice({
+        type: "warn",
+        text: "Data SOH dikosongkan. Seluruh katalog jual aktif (Komparasi, Aksesoris, Barcode, Bundling, Simulasi) disaring menjadi 0 hingga file SOH baru diunggah.",
+      });
     });
-  }, [applyServerStoreOpsState]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload]);
 
   const handleSeedDefaultSoh = useCallback(() => {
     const seeded = buildSeedSohItems(safeDevices, safeAccessories);
     void storeOpsApi.uploadSoh(seeded).then((res) => {
       if (res.ok && res.state) {
         applyServerStoreOpsState(res.state);
-        setNotice({
-          type: "ok",
-          text: `SOH awal diisi ulang dari Master Catalog (${seeded.length.toLocaleString("id-ID")} SKU).`,
-        });
+      } else {
+        applyServerStoreOpsState(
+          buildLocalSnapshotPayload({ sohItems: seeded, sohExplicitlyCleared: false })
+        );
       }
+      setNotice({
+        type: "ok",
+        text: `SOH awal diisi ulang dari Master Catalog (${seeded.length.toLocaleString("id-ID")} SKU).`,
+      });
     });
-  }, [applyServerStoreOpsState, safeAccessories, safeDevices]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, safeAccessories, safeDevices]);
 
   const handleClearPromos = useCallback(() => {
     void storeOpsApi.clearPromo().then((res) => {
       if (res.ok && res.state) {
         applyServerStoreOpsState(res.state);
-        setNotice({
-          type: "warn",
-          text: "Semua data Promo Berjalan dikosongkan.",
-        });
+      } else {
+        applyServerStoreOpsState(
+          buildLocalSnapshotPayload({ activePromos: [], promoExplicitlyCleared: true })
+        );
       }
+      setNotice({
+        type: "warn",
+        text: "Semua data Promo Berjalan dikosongkan.",
+      });
     });
-  }, [applyServerStoreOpsState]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload]);
 
   const guardCartLock = useCallback((): boolean => {
     if (!isCartLocked) return false;
@@ -1309,6 +1503,7 @@ export default function DigiChoiceHomePage() {
         knownStaffNames={knownStaffNames}
         staffPresets={staffPresets}
         isCartLocked={isCartLocked}
+        isExecutingBod={isExecutingBod}
         onExecuteBod={handleExecuteBod}
         onSelectBatch={handleSelectBatch}
         onStartQuickBatch={handleStartQuickBatch}
@@ -1554,6 +1749,7 @@ export default function DigiChoiceHomePage() {
             dailyOps={dailyOps}
             activeBatches={batchState.batches}
             isCartLocked={isCartLocked}
+            isExecutingBod={isExecutingBod}
             onExecuteBod={handleExecuteBod}
             onRunManualEod={handleRunManualEod}
           />
@@ -1728,31 +1924,34 @@ export default function DigiChoiceHomePage() {
           }
 
           if (bundle.sohItems !== undefined) {
-            void storeOpsApi.uploadSoh(bundle.sohItems).then((res) => {
+            const uploadedSoh = bundle.sohItems;
+            void storeOpsApi.uploadSoh(uploadedSoh).then((res) => {
               if (res.ok && res.state) {
                 applyServerStoreOpsState(res.state);
-              } else if (!res.ok) {
-                setNotice({
-                  type: "warn",
-                  text: `Gagal menyimpan SOH ke server: ${res.error || "Terjadi kesalahan"}`,
-                });
+              } else {
+                applyServerStoreOpsState(
+                  buildLocalSnapshotPayload({ sohItems: uploadedSoh, sohExplicitlyCleared: false })
+                );
               }
             });
-            summaryParts.push(`${bundle.sohItems.length.toLocaleString("id-ID")} SKU SOH`);
+            summaryParts.push(`${uploadedSoh.length.toLocaleString("id-ID")} SKU SOH`);
           }
 
           if (bundle.activePromos !== undefined) {
-            void storeOpsApi.uploadPromo(bundle.activePromos).then((res) => {
+            const uploadedPromos = bundle.activePromos;
+            void storeOpsApi.uploadPromo(uploadedPromos).then((res) => {
               if (res.ok && res.state) {
                 applyServerStoreOpsState(res.state);
-              } else if (!res.ok) {
-                setNotice({
-                  type: "warn",
-                  text: `Gagal menyimpan Promo ke server: ${res.error || "Terjadi kesalahan"}`,
-                });
+              } else {
+                applyServerStoreOpsState(
+                  buildLocalSnapshotPayload({
+                    activePromos: uploadedPromos,
+                    promoExplicitlyCleared: false,
+                  })
+                );
               }
             });
-            summaryParts.push(`${bundle.activePromos.length} Promo Berjalan`);
+            summaryParts.push(`${uploadedPromos.length} Promo Berjalan`);
           }
 
           if (summaryParts.length === 0) {

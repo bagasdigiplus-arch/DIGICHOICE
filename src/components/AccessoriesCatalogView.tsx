@@ -810,8 +810,9 @@ export default function AccessoriesCatalogView({
                 <tr>
                   <th className="px-2.5 py-2 sm:px-4 sm:py-3">Tier</th>
                   <th className="px-2.5 py-2 sm:px-4 sm:py-3">Rentang Harga</th>
-                  <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">24 Bln</th>
                   <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">12 Bln</th>
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">18 Bln</th>
+                  <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-right">24 Bln (Rek.)</th>
                   {onAddQoalaToCart && <th className="px-2.5 py-2 sm:px-4 sm:py-3 text-center">Tambah</th>}
                 </tr>
               </thead>
@@ -822,6 +823,9 @@ export default function AccessoriesCatalogView({
                   const minHarga = Number(tier.minHargaDevice ?? tier.Min_Harga ?? 0);
                   const maxHarga = Number(tier.maxHargaDevice ?? tier.Max_Harga ?? 0);
                   const premi24 = Number(tier.premi24Bulan ?? tier.Premi_24_Bln ?? 0);
+                  const premi18 =
+                    Number(tier.premi18Bulan ?? tier.Premi_18_Bln ?? 0) ||
+                    Math.round(premi24 * 0.89);
                   const premi12 = Number(tier.premi12Bulan ?? tier.Premi_12_Bln ?? 0);
 
                   return (
@@ -851,11 +855,14 @@ export default function AccessoriesCatalogView({
                             }`
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        {formatRupiah(premi24)}
-                      </td>
                       <td className="px-4 py-3 text-right font-semibold">
                         {formatRupiah(premi12)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-blue-600 dark:text-blue-400">
+                        {formatRupiah(premi18)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                        {formatRupiah(premi24)}
                       </td>
                       {onAddQoalaToCart && (
                         <td className="px-4 py-3 text-center whitespace-nowrap">
@@ -864,23 +871,34 @@ export default function AccessoriesCatalogView({
                               type="button"
                               disabled={isCartLocked}
                               onClick={() => {
-                                onAddQoalaToCart(tier, 24);
-                                triggerToast('Qoala 24 Bulan masuk ke Cart');
+                                onAddQoalaToCart(tier, 12);
+                                triggerToast('Qoala 12 Bulan masuk ke Cart');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-400 transition"
+                              className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
                             >
-                              + 24 Bln
+                              + 12 Bln
                             </button>
                             <button
                               type="button"
                               disabled={isCartLocked}
                               onClick={() => {
-                                onAddQoalaToCart(tier, 12);
-                                triggerToast('Qoala 12 Bulan masuk ke Cart');
+                                onAddQoalaToCart(tier, 18);
+                                triggerToast('Qoala 18 Bulan masuk ke Cart');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
+                              className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
                             >
-                              + 12 Bln
+                              + 18 Bln
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isCartLocked}
+                              onClick={() => {
+                                onAddQoalaToCart(tier, 24);
+                                triggerToast('Qoala 24 Bulan (Rekomendasi) masuk ke Cart');
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-400 transition"
+                            >
+                              ★ + 24 Bln
                             </button>
                           </div>
                         </td>

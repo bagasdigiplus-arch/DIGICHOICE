@@ -1119,8 +1119,8 @@ function getRulesForLob(
             /\b(power & cable|wallet|card\s*hold|crossbody|lanyard|wrist\s*strap|standing|magsafe\s*charger|usb-c\s*(?:charge\s*)?cable|c\s*to\s*c|braided\s*cable|lightning\s*cable)\b/i.test(
               `${a.rawCategory} ${a.name}`
             ) &&
-            !/\b(macbook|watch|magsafe\s*3|magsafe\s*2|hdmi|hub|converter|multiport|iphone\s*duo)\b/i.test(
-              a.name
+            !/\b(macbook|watch|magsafe\s*3|magsafe\s*2|hdmi|hub|converter|multiport|iphone\s*duo|powerbank|power\s*bank)\b/i.test(
+              `${a.rawCategory} ${a.name}`
             ),
         },
       ],

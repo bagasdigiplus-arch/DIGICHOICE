@@ -22,6 +22,7 @@ interface ActiveStaffBatchBarProps {
   knownStaffNames: string[];
   staffPresets?: string[];
   isCartLocked?: boolean;
+  isExecutingBod?: boolean;
   onExecuteBod?: () => void;
   onSelectBatch: (batchId: string) => void;
   onStartQuickBatch: (staffName: string, memberMapPhone: string) => void;
@@ -38,6 +39,7 @@ export default function ActiveStaffBatchBar({
   knownStaffNames,
   staffPresets,
   isCartLocked = false,
+  isExecutingBod = false,
   onExecuteBod,
   onSelectBatch,
   onStartQuickBatch,
@@ -78,7 +80,7 @@ export default function ActiveStaffBatchBar({
     setMobileExpanded(false);
   };
 
-  if (isCartLocked && (batches.length === 0 || !activeBatch)) {
+  if (isCartLocked) {
     return (
       <section
         aria-label="Status Begin of Day"
@@ -94,10 +96,11 @@ export default function ActiveStaffBatchBar({
           {onExecuteBod && (
             <button
               type="button"
+              disabled={isExecutingBod}
               onClick={onExecuteBod}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
             >
-              Mulai Hari (BOD)
+              {isExecutingBod ? "Memproses BOD..." : "Mulai Hari (BOD)"}
             </button>
           )}
         </div>

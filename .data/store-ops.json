@@ -1,39 +1,39 @@
 {
-  "version": 9,
-  "batches": [
+  "version": 15,
+  "batches": [],
+  "nextBatchNumber": 1,
+  "dailyOps": {
+    "bodCompletedDate": "2026-12-04",
+    "bodStartedAt": "2026-12-04T08:15:22.688Z",
+    "bodStartedBy": "WIJAYA",
+    "lastEodDate": "2026-12-03",
+    "lastEodAt": "2026-12-04T08:07:27.364Z"
+  },
+  "activityHistory": [
     {
-      "id": "BATCH-1",
-      "batchNumber": 1,
-      "staffName": "BAGAS TEGAR SAPUTRA",
-      "memberMapPhone": "08512345678",
-      "status": "Hold",
-      "items": [],
-      "createdAt": "2026-12-03T14:07:28.247Z",
-      "updatedAt": "2026-12-03T14:07:28.247Z",
-      "paymentConfig": {
-        "selectedTradeInId": "",
-        "tradeInGrade": "A",
-        "tradeInBonus": 0,
-        "selectedBankId": "",
-        "manualBankDiscount": 0,
-        "voucherAmount": 0,
-        "mapclubPoints": 0,
-        "paymentMethod": "CC_0",
-        "tenor": 12,
-        "selectedBnplId": "",
-        "splitDpCash": 0
-      }
+      "id": "EOD-2026-12-03-1796371647364",
+      "dateKey": "2026-12-03",
+      "dayName": "Kamis",
+      "dateLabel": "03 Desember 2026",
+      "recordedAt": "2026-12-04T08:07:27.364Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 1,
+      "holdCount": 1,
+      "finishCount": 0,
+      "totalItemQty": 0,
+      "totalRevenue": 0,
+      "batchSnapshots": [
+        {
+          "batchNumber": 1,
+          "staffName": "BAGAS TEGAR SAPUTRA",
+          "status": "Hold",
+          "itemCount": 0,
+          "subtotal": 0,
+          "memberMapPhone": "08512345678"
+        }
+      ]
     }
   ],
-  "nextBatchNumber": 2,
-  "dailyOps": {
-    "bodCompletedDate": "2026-12-03",
-    "bodStartedAt": "2026-12-03T14:06:40.494Z",
-    "bodStartedBy": "WIJAYA",
-    "lastEodDate": null,
-    "lastEodAt": null
-  },
-  "activityHistory": [],
   "sohItems": [
     {
       "sku": "AMN4710343472506",
@@ -12751,5 +12751,5 @@
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
   "masterRevision": 0,
-  "updatedAt": "2026-12-03T14:34:29.684Z"
+  "updatedAt": "2026-12-04T08:18:02.235Z"
 }

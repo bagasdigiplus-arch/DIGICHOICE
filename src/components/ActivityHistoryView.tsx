@@ -21,6 +21,7 @@ interface ActivityHistoryViewProps {
   dailyOps: DailyOpsState;
   activeBatches: CartBatch[];
   isCartLocked: boolean;
+  isExecutingBod?: boolean;
   onExecuteBod: () => void;
   onRunManualEod?: () => void;
 }
@@ -30,6 +31,7 @@ export default function ActivityHistoryView({
   dailyOps,
   activeBatches,
   isCartLocked,
+  isExecutingBod = false,
   onExecuteBod,
   onRunManualEod,
 }: ActivityHistoryViewProps) {
@@ -61,11 +63,12 @@ export default function ActivityHistoryView({
             {isCartLocked ? (
               <button
                 type="button"
+                disabled={isExecutingBod}
                 onClick={onExecuteBod}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
               >
                 <Unlock className="w-4 h-4" />
-                Jalankan Begin of Day (BOD)
+                {isExecutingBod ? "Memproses BOD..." : "Jalankan Begin of Day (BOD)"}
               </button>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-800">

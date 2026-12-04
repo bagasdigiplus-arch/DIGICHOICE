@@ -18,6 +18,8 @@ export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | n
       cache: "no-store",
     });
     if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) return null;
     const data = (await res.json()) as SyncActionResponse;
     return data?.ok && data.state ? data.state : null;
   } catch {
@@ -34,7 +36,21 @@ export async function postStoreOpsAction(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return {
+        ok: false,
+        error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${res.statusText || "non-JSON"})`,
+      };
+    }
     const data = (await res.json()) as SyncActionResponse;
+    if (!res.ok && data.ok !== false) {
+      return {
+        ok: false,
+        state: data.state,
+        error: data.error || `HTTP ${res.status}`,
+      };
+    }
     return data;
   } catch (err) {
     return {
@@ -48,6 +64,8 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
   try {
     const res = await fetch("/api/master-bundle", { cache: "no-store" });
     if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) return null;
     const data = await res.json();
     return data?.ok && data.bundle ? data.bundle : null;
   } catch {
@@ -81,7 +99,9 @@ export function subscribeStoreOpsRealtime(params: {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   let pollFallbackTimer: ReturnType<typeof setInterval> | null = null;
-  let retryDelay = 800;
+  let retryDelay = 1000;
+  let consecutiveWsFailures = 0;
+  let wsEverConnected = false;
 
   const clearTimers = () => {
     if (reconnectTimer) {
@@ -100,12 +120,18 @@ export function subscribeStoreOpsRealtime(params: {
 
   const connect = () => {
     if (closed) return;
+    // On serverless hosts (e.g. Vercel) without custom WebSocket upgrade, stop retrying WS after 2 failed attempts and rely on HTTP polling.
+    if (!wsEverConnected && consecutiveWsFailures >= 2) {
+      return;
+    }
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/ws/sync`;
 
+    let openedThisSocket = false;
     try {
       ws = new WebSocket(wsUrl);
     } catch {
+      consecutiveWsFailures += 1;
       scheduleReconnect();
       return;
     }
@@ -117,7 +143,10 @@ export function subscribeStoreOpsRealtime(params: {
         } catch {}
         return;
       }
-      retryDelay = 800;
+      openedThisSocket = true;
+      wsEverConnected = true;
+      consecutiveWsFailures = 0;
+      retryDelay = 1000;
       params.onStatusChange?.(true);
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
@@ -144,7 +173,10 @@ export function subscribeStoreOpsRealtime(params: {
 
     ws.onclose = () => {
       params.onStatusChange?.(false);
-      if (!closed) {
+      if (!openedThisSocket) {
+        consecutiveWsFailures += 1;
+      }
+      if (!closed && (wsEverConnected || consecutiveWsFailures < 2)) {
         scheduleReconnect();
       }
     };
@@ -152,6 +184,7 @@ export function subscribeStoreOpsRealtime(params: {
 
   const scheduleReconnect = () => {
     if (closed) return;
+    if (!wsEverConnected && consecutiveWsFailures >= 2) return;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     const delay = retryDelay;
     retryDelay = Math.min(8000, Math.round(retryDelay * 1.5));
@@ -168,7 +201,7 @@ export function subscribeStoreOpsRealtime(params: {
   });
   connect();
 
-  // Safety HTTP sync every 12s when tab visible in case WS was throttled by mobile sleep
+  // Safety HTTP sync every 10s when tab visible in case WS is unavailable (serverless/Vercel) or sleeping
   pollFallbackTimer = setInterval(() => {
     if (document.visibilityState === "visible" && (!ws || ws.readyState !== WebSocket.OPEN)) {
       fetchStoreOpsSnapshot().then((snapshot) => {
@@ -177,7 +210,7 @@ export function subscribeStoreOpsRealtime(params: {
         }
       });
     }
-  }, 12_000);
+  }, 10_000);
 
   return () => {
     closed = true;
@@ -187,7 +220,6 @@ export function subscribeStoreOpsRealtime(params: {
         if (ws.readyState === WebSocket.OPEN) {
           ws.close();
         } else if (ws.readyState === WebSocket.CONNECTING) {
-          // Defer close until onopen fires so Chrome doesn't log 'closed before connection established'
           ws.onerror = null;
           ws.onclose = null;
         }
@@ -217,4 +249,6 @@ export const storeOpsApi = {
     postStoreOpsAction({ action: "TOGGLE_PROMO", id }),
   updateStaffPresets: (staffPresets: string[]) =>
     postStoreOpsAction({ action: "UPDATE_STAFF_PRESETS", staffPresets }),
+  syncClientSnapshot: (snapshot: Partial<SharedStoreOpsPayload>) =>
+    postStoreOpsAction({ action: "SYNC_CLIENT_SNAPSHOT", ...snapshot }),
 };
