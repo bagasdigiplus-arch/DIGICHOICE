@@ -1127,6 +1127,7 @@ export default function PaymentSimulatorView({
                               name: `${opt.brand} ${opt.name}`,
                               price: opt.price,
                               deviceLob: autoBundlingPlan.lob,
+                              deviceSku: primaryDeviceItem?.sku,
                               activePromos,
                             });
                             return (

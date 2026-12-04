@@ -16,6 +16,16 @@ import type {
 import { normalizeSkuKey } from "./storeOperations";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
+import {
+  convertRawPromoMatrix,
+  isBundlingMatrixHeaderRow,
+  normalizePromoDateToIso,
+  type PromoConversionResult,
+  type PromoConversionRowIssue,
+  type PromoSheetDetectionInfo,
+  type StandardPromoTemplateRow,
+} from "./promoImportConverter";
+import { PROMO_COLUMN_SYNONYMS } from "@/config/promoColumnSynonyms";
 
 export type UploadDatasetType =
   | "ALL_SHEETS"
@@ -56,6 +66,7 @@ export interface ParseResultSummary {
   totalParsed: number;
   details: string[];
   sampleChanges: UploadChangeSample[];
+  promoConversion?: PromoConversionResult;
 }
 
 export function cleanUploadNum(val: unknown): number {
@@ -431,13 +442,14 @@ export function matrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>
 
 export function detectSheetDatasetType(
   sheetName: string,
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
+  rawMatrix?: unknown[][]
 ): Exclude<UploadDatasetType, "ALL_SHEETS" | "PROMO_CC" | "BNPL"> | "PROMO_CC_BNPL" | null {
   const n = sheetName.toLowerCase();
 
   // 1. Cek berdasarkan nama sheet terlebih dahulu jika eksplisit
   if (/\bsoh\b|stock\s*on\s*hand|stock\s*position|stok\s*toko|ready\s*stock/i.test(n)) return "SOH";
-  if (/promo\s*berjalan|promo\s*toko|promo\s*pwp|promo\s*unit|promo\s*aksesoris/i.test(n)) {
+  if (/promo\s*berjalan|promo\s*toko|promo\s*pwp|promo\s*unit|promo\s*aksesoris|\bpwp\b/i.test(n)) {
     return "PROMO";
   }
   if (/qoala|proteksi/i.test(n)) return "QOALA";
@@ -448,6 +460,15 @@ export function detectSheetDatasetType(
   }
   if (/price list apple device|master devices|apple device|\bdevices?\b/i.test(n)) {
     return "DEVICES";
+  }
+
+  // 1b. Cek struktur Matrix Bundling mentah pada rawMatrix (15 baris pertama)
+  if (Array.isArray(rawMatrix) && rawMatrix.length > 0) {
+    for (let r = 0; r < Math.min(15, rawMatrix.length); r++) {
+      if (isBundlingMatrixHeaderRow(rawMatrix[r] || [])) {
+        return "PROMO";
+      }
+    }
   }
 
   // 2. Fallback cerdas: cek header kolom dari isi sheet/CSV (penting untuk single CSV atau Excel "Sheet1")
@@ -472,7 +493,11 @@ export function detectSheetDatasetType(
       "Nama Promo",
       "Required With Device",
       "Wajib Device",
-      "Tipe Diskon"
+      "Tipe Diskon",
+      "Nominal Diskon",
+      "Benefit Bundling for customer",
+      "No. BR",
+      "No.BR"
     )
   ) {
     return "PROMO";
@@ -1664,6 +1689,57 @@ export function parseSohObjects(
   };
 }
 
+function objectsToRawMatrix(rows: Record<string, unknown>[]): unknown[][] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const headerSet = new Set<string>();
+  for (const r of rows) {
+    for (const k of Object.keys(r || {})) {
+      headerSet.add(k);
+    }
+  }
+  const headers = Array.from(headerSet);
+  return [
+    headers,
+    ...rows.map((r) => headers.map((h) => (r ? r[h] : ""))),
+  ];
+}
+
+export function convertPromoSheetsToStandard(
+  sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[]
+): PromoConversionResult {
+  const allRows: StandardPromoTemplateRow[] = [];
+  const allErrors: PromoConversionRowIssue[] = [];
+  const sheetInfos: PromoSheetDetectionInfo[] = [];
+  let maxMappedCols = 0;
+  let totalScanned = 0;
+  let anyRawConverted = sheets.length > 1;
+
+  for (const sh of sheets) {
+    const matrix =
+      Array.isArray(sh.rawMatrix) && sh.rawMatrix.length > 0
+        ? sh.rawMatrix
+        : objectsToRawMatrix(sh.rows);
+    if (matrix.length === 0) continue;
+
+    const res = convertRawPromoMatrix(matrix, sh.name);
+    allRows.push(...res.rows);
+    allErrors.push(...res.rowErrors);
+    sheetInfos.push(...res.sheetInfos);
+    maxMappedCols = Math.max(maxMappedCols, res.mappedColumnCount);
+    totalScanned += res.totalRowsScanned;
+    if (res.isRawConverted) anyRawConverted = true;
+  }
+
+  return {
+    rows: allRows,
+    rowErrors: allErrors,
+    sheetInfos,
+    mappedColumnCount: maxMappedCols,
+    totalRowsScanned: totalScanned,
+    isRawConverted: anyRawConverted,
+  };
+}
+
 export function parseActivePromoObjects(
   rows: Record<string, unknown>[],
   existingPromos: ActivePromoRule[] = [],
@@ -1674,34 +1750,97 @@ export function parseActivePromoObjects(
   newCount: number;
   changes: UploadChangeSample[];
 } {
-  const existingMap = new Map<string, ActivePromoRule>();
+  const buildGroupKey = (
+    code: string,
+    scope: PromoScope,
+    promoType: PromoKind,
+    discountType: ActivePromoRule["discountType"],
+    discountValue: number,
+    title: string,
+    reqDeviceSkus: string[]
+  ) => {
+    const devSig = reqDeviceSkus.map((s) => s.toUpperCase()).sort().join(",");
+    return [
+      code.trim().toUpperCase(),
+      scope,
+      promoType,
+      discountType,
+      String(discountValue),
+      title.trim().toUpperCase(),
+      devSig,
+    ].join("::");
+  };
+
+  const existingByCode = new Map<string, ActivePromoRule>();
+  const existingByGroup = new Map<string, ActivePromoRule>();
   (Array.isArray(existingPromos) ? existingPromos : []).forEach((p) => {
     if (!p?.id && !p?.code) return;
-    existingMap.set((p.code || p.id).trim().toUpperCase(), { ...p });
+    const copy = { ...p };
+    const codeKey = (p.code || p.id).trim().toUpperCase();
+    existingByCode.set(codeKey, copy);
+    const gKey = buildGroupKey(
+      p.code || p.id,
+      p.scope,
+      p.promoType,
+      p.discountType,
+      p.discountValue,
+      p.title,
+      p.requiredDeviceSkus || []
+    );
+    existingByGroup.set(gKey, copy);
   });
 
-  const targetMap =
-    updateMode === "replace" ? new Map<string, ActivePromoRule>() : new Map(existingMap);
+  const targetMap = new Map<string, ActivePromoRule>();
+  if (updateMode !== "replace") {
+    for (const p of existingPromos || []) {
+      if (!p?.id && !p?.code) continue;
+      const gKey = buildGroupKey(
+        p.code || p.id,
+        p.scope,
+        p.promoType,
+        p.discountType,
+        p.discountValue,
+        p.title,
+        p.requiredDeviceSkus || []
+      );
+      targetMap.set(gKey, {
+        ...p,
+        targetSkus: [...(p.targetSkus || [])],
+        targetKeywords: [...(p.targetKeywords || [])],
+        ...(p.requiredDeviceSkus ? { requiredDeviceSkus: [...p.requiredDeviceSkus] } : {}),
+      });
+    }
+  }
 
   let matchedCount = 0;
   let newCount = 0;
+  const countedGroups = new Set<string>();
   const changes: UploadChangeSample[] = [];
 
   rows.forEach((r, idx) => {
     const ni = buildNormalizedRowIndex(r);
-    const code = pickColStr(r, ni, "Kode Promo", "Promo Code", "Code", "Promo ID", "ID");
-    const title = pickColStr(r, ni, "Nama Promo", "Promo Title", "Title", "Judul", "Deskripsi Promo");
+    const code = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.code, "ID");
+    const title = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.title);
     if ((!code && !title) || isSpreadsheetHeaderOrJunk(code) || isSpreadsheetHeaderOrJunk(title)) {
       return;
     }
 
-    const rawScope = pickColStr(r, ni, "Scope", "Promo Scope", "Kategori Promo", "Lingkup");
-    const rawKind = pickColStr(r, ni, "Promo Type", "Tipe Promo", "Jenis Promo");
+    const rawScope = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.scope);
+    const rawKind = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.promoType);
+    const trimmedScope = rawScope.trim();
     const scopeUpper = `${rawScope} ${rawKind} ${title}`.toUpperCase();
     const scope: PromoScope =
-      /PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT/i.test(scopeUpper)
+      /^PROVIDER$/i.test(trimmedScope)
         ? "Provider"
-        : /ACC|AKSESORIS|PWP|CASING|ADAPTER|TEMPERED|GLASS/i.test(scopeUpper)
+        : /^DEVICE$/i.test(trimmedScope)
+        ? "Device"
+        : /^(ACCESSORY|ACCESSORIES|AKSESORIS)$/i.test(trimmedScope)
+        ? "Accessory"
+        : /PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT/i.test(scopeUpper)
+        ? "Provider"
+        : /^ACCESSOR|^AKSESORIS/i.test(trimmedScope) ||
+          (!/^DEVICE$/i.test(trimmedScope) &&
+            /ACC|AKSESORIS|PWP|CASING|ADAPTER|TEMPERED|GLASS/i.test(scopeUpper))
         ? "Accessory"
         : "Device";
 
@@ -1709,56 +1848,91 @@ export function parseActivePromoObjects(
       ? "PWP"
       : /CASHBACK/i.test(rawKind || title)
       ? "CASHBACK"
-      : /BUNDLE/i.test(rawKind || title)
+      : /CICILAN/i.test(rawKind || title)
+      ? "CICILAN_0"
+      : /BUNDLE|BUNDLING/i.test(rawKind || title)
       ? "BUNDLE"
       : "DISCOUNT";
 
-    const rawDiscountStr = pickColStr(
-      r,
-      ni,
-      "Nominal Diskon",
-      "Discount Value",
-      "Diskon",
-      "Nominal",
-      "Potongan",
-      "Cashback"
-    );
-    const rawDiscType = pickColStr(r, ni, "Tipe Diskon", "Discount Type").toUpperCase();
+    const rawDiscountStr = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.discountValue);
+    const rawDiscType = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.discountType).toUpperCase();
+    const notesStr = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.notes);
     let discountType: ActivePromoRule["discountType"] = "FIXED";
     let discountValue = cleanUploadNum(rawDiscountStr);
 
-    if (rawDiscType.includes("PERCENT") || rawDiscType.includes("PERSEN") || rawDiscountStr.includes("%")) {
+    if (
+      rawDiscType.includes("FREE_GIFT") ||
+      rawDiscType === "FREE" ||
+      rawDiscType.includes("GRATIS") ||
+      rawDiscType.includes("GIFT") ||
+      /^(free|gratis)\b/i.test(rawDiscountStr.trim())
+    ) {
+      discountType = "FREE_GIFT";
+      discountValue = Math.max(0, discountValue || 0);
+    } else if (
+      rawDiscType.includes("PERCENT") ||
+      rawDiscType.includes("PERSEN") ||
+      rawDiscountStr.includes("%")
+    ) {
       discountType = "PERCENT";
       discountValue = parseFloat(rawDiscountStr.replace(/[^0-9.]/g, "")) || discountValue;
     } else if (rawDiscType.includes("PROMO_PRICE") || rawDiscType.includes("HARGA")) {
       discountType = "PROMO_PRICE";
     }
 
-    if (discountValue <= 0) return;
+    if (
+      (discountType === "FIXED" || discountType === "PERCENT") &&
+      discountValue <= 0
+    ) {
+      return;
+    }
+    if (discountType === "PROMO_PRICE" && discountValue < 0) {
+      return;
+    }
+    if (discountType === "FREE_GIFT" && discountValue < 0) {
+      discountValue = 0;
+    }
 
-    const skuRaw = pickColStr(r, ni, "Target SKU", "Target_SKU", "SKU / Article Code", "SKU");
-    const kwRaw = pickColStr(r, ni, "Target Keyword", "Keyword", "Produk Target", "Target Produk");
+    const skuRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.targetSku);
+    const kwRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.targetKeyword);
     const splitList = (s: string) =>
       s
         .split(/[,;|]/)
         .map((x) => x.trim())
         .filter(Boolean);
 
-    const reqDeviceRaw = pickColStr(
-      r,
-      ni,
-      "Required With Device",
-      "Wajib Device",
-      "Wajib Dengan Device"
-    ).toUpperCase();
+    const reqDeviceRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.requiredWithDevice);
+    const reqParts = splitList(reqDeviceRaw);
+    const isBoolToken = (v: string) =>
+      ["YA", "YES", "TRUE", "1", "TIDAK", "NO", "FALSE", "0"].includes(v.toUpperCase());
+    const requiredDeviceSkus = Array.from(new Set(reqParts.filter((p) => !isBoolToken(p))));
+    const reqUpper = reqDeviceRaw.trim().toUpperCase();
+    const explicitNo = reqUpper === "TIDAK" || reqUpper === "NO" || reqUpper === "FALSE" || reqUpper === "0";
     const requiredWithDevice =
-      promoType === "PWP" ||
-      reqDeviceRaw === "YES" ||
-      reqDeviceRaw === "YA" ||
-      reqDeviceRaw === "TRUE" ||
-      reqDeviceRaw === "1";
+      requiredDeviceSkus.length > 0 ||
+      (!explicitNo &&
+        (promoType === "PWP" ||
+          reqUpper === "YES" ||
+          reqUpper === "YA" ||
+          reqUpper === "TRUE" ||
+          reqUpper === "1"));
 
-    const statusRaw = pickColStr(r, ni, "Status", "Aktif", "Active").toUpperCase();
+    const startRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.startDate);
+    const endRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.endDate);
+    const periodRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.period);
+    const startDate = startRaw ? normalizePromoDateToIso(startRaw) || undefined : undefined;
+    const endDate = endRaw ? normalizePromoDateToIso(endRaw) || undefined : undefined;
+    const resolvedPeriod =
+      periodRaw ||
+      (startDate && endDate
+        ? startDate === endDate
+          ? startDate
+          : `${startDate} s/d ${endDate}`
+        : startDate
+        ? `${startDate} s/d Further Notice`
+        : "Promo Berjalan");
+
+    const statusRaw = pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.status).toUpperCase();
     const isActive =
       statusRaw === "NONAKTIF" ||
       statusRaw === "INACTIVE" ||
@@ -1769,41 +1943,79 @@ export function parseActivePromoObjects(
         : true;
 
     const resolvedCode = code || `PRM-${idx + 1}`;
-    const key = resolvedCode.trim().toUpperCase();
-    const prev = existingMap.get(key) || targetMap.get(key);
-
-    const rule: ActivePromoRule = {
-      id: prev?.id || `PRM-${resolvedCode}-${idx + 1}`,
-      code: resolvedCode,
-      title: title || resolvedCode,
+    const resolvedTitle = title || resolvedCode;
+    const groupKey = buildGroupKey(
+      resolvedCode,
       scope,
       promoType,
-      targetLob: pickColStr(r, ni, "Target LOB", "LOB", "Kategori / LOB") || undefined,
-      targetSkus: splitList(skuRaw),
-      targetKeywords: splitList(kwRaw || (!skuRaw ? title : "")),
-      providerName: pickColStr(r, ni, "Provider", "Nama Bank", "Partner") || undefined,
-      requiredWithDevice,
       discountType,
       discountValue,
-      minTransaction: cleanUploadNum(
-        pickCol(r, ni, "Min Transaksi", "Min Transaction", "Minimal Belanja")
-      ),
-      periodLabel: pickColStr(r, ni, "Periode", "Period", "Masa Berlaku") || "Promo Berjalan",
-      notes: pickColStr(r, ni, "Keterangan", "Notes", "Syarat & Ketentuan") || undefined,
+      resolvedTitle,
+      requiredDeviceSkus
+    );
+
+    const rowSkus = splitList(skuRaw);
+    const rowKeywords = splitList(kwRaw || (!skuRaw ? resolvedTitle : ""));
+
+    const existingInTarget = targetMap.get(groupKey);
+    if (existingInTarget) {
+      const skuSet = new Set(existingInTarget.targetSkus);
+      rowSkus.forEach((s) => skuSet.add(s));
+      existingInTarget.targetSkus = Array.from(skuSet);
+
+      const kwSet = new Set(existingInTarget.targetKeywords);
+      rowKeywords.forEach((k) => kwSet.add(k));
+      existingInTarget.targetKeywords = Array.from(kwSet);
+
+      if (requiredDeviceSkus.length > 0) {
+        const reqSet = new Set(existingInTarget.requiredDeviceSkus || []);
+        requiredDeviceSkus.forEach((d) => reqSet.add(d));
+        existingInTarget.requiredDeviceSkus = Array.from(reqSet);
+      }
+      return;
+    }
+
+    const prevExisting =
+      existingByGroup.get(groupKey) || existingByCode.get(resolvedCode.trim().toUpperCase());
+
+    const rule: ActivePromoRule = {
+      id: prevExisting?.id || `PRM-${resolvedCode}-${targetMap.size + 1}`,
+      code: resolvedCode,
+      title: resolvedTitle,
+      scope,
+      promoType,
+      targetLob: pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.targetLob) || undefined,
+      targetSkus: rowSkus,
+      targetKeywords: rowKeywords,
+      providerName: pickColStr(r, ni, ...PROMO_COLUMN_SYNONYMS.providerName) || undefined,
+      requiredWithDevice,
+      ...(requiredDeviceSkus.length > 0 ? { requiredDeviceSkus } : {}),
+      discountType,
+      discountValue,
+      minTransaction: cleanUploadNum(pickCol(r, ni, ...PROMO_COLUMN_SYNONYMS.minTransaction)),
+      periodLabel: resolvedPeriod,
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
+      notes:
+        notesStr ||
+        (discountType === "FREE_GIFT" ? resolvedTitle : undefined),
       isActive,
     };
 
-    if (prev) matchedCount++;
-    else newCount++;
+    if (!countedGroups.has(groupKey)) {
+      countedGroups.add(groupKey);
+      if (prevExisting) matchedCount++;
+      else newCount++;
 
-    changes.push({
-      id: rule.code,
-      name: `${rule.scope}: ${rule.title}`,
-      newPrice: rule.discountValue,
-      kind: prev ? "updated" : "new",
-    });
+      changes.push({
+        id: rule.code,
+        name: `${rule.scope}: ${rule.title}`,
+        newPrice: rule.discountValue,
+        kind: prevExisting ? "updated" : "new",
+      });
+    }
 
-    targetMap.set(key, rule);
+    targetMap.set(groupKey, rule);
   });
 
   return {
@@ -1815,7 +2027,7 @@ export function parseActivePromoObjects(
 }
 
 export function parseWorkbookSheetsBundle(
-  sheets: { name: string; rows: Record<string, unknown>[] }[],
+  sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[],
   selectedType: UploadDatasetType,
   currentData: {
     devices: MasterDevice[];
@@ -1832,8 +2044,16 @@ export function parseWorkbookSheetsBundle(
   bundle: ParsedWorkbookBundle | null;
   summary: ParseResultSummary | null;
   errorMsg?: string;
+  promoConversion?: PromoConversionResult;
 } {
-  if (!sheets.length || sheets.every((s) => s.rows.length === 0)) {
+  const hasAnyContent =
+    sheets.length > 0 &&
+    sheets.some(
+      (s) =>
+        s.rows.length > 0 ||
+        (Array.isArray(s.rawMatrix) && s.rawMatrix.length > 0)
+    );
+  if (!hasAnyContent) {
     return {
       bundle: null,
       summary: null,
@@ -1857,7 +2077,7 @@ export function parseWorkbookSheetsBundle(
 
     const classified = sheets.map((s) => ({
       sheet: s,
-      detected: detectSheetDatasetType(s.name, s.rows),
+      detected: detectSheetDatasetType(s.name, s.rows, s.rawMatrix),
     }));
 
     const devSheets = classified
@@ -1898,20 +2118,29 @@ export function parseWorkbookSheetsBundle(
       }
     }
 
+    let detectedPromoConversion: PromoConversionResult | undefined;
     if (activePromoSheets.length > 0) {
-      let currPromos =
+      const currPromosBase =
         updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
-      activePromoSheets.forEach((sh) => {
-        totalRows += sh.rows.length;
-        const res = parseActivePromoObjects(sh.rows, currPromos, updateMode);
-        currPromos = res.list;
-        totalMatched += res.matchedCount;
-        totalNew += res.newCount;
-        samples.push(...res.changes.slice(0, 3));
-      });
-      if (currPromos.length > 0) {
-        bundle.activePromos = currPromos;
-        details.push(`Promo Berjalan: ${currPromos.length} aturan promo`);
+      const conversion = convertPromoSheetsToStandard(activePromoSheets);
+      detectedPromoConversion = conversion;
+      totalRows += conversion.totalRowsScanned;
+
+      if (conversion.rows.length > 0) {
+        const res = parseActivePromoObjects(
+          conversion.rows as unknown as Record<string, unknown>[],
+          currPromosBase,
+          updateMode
+        );
+        if (res.list.length > 0) {
+          bundle.activePromos = res.list;
+          totalMatched += res.matchedCount;
+          totalNew += res.newCount;
+          samples.push(...res.changes.slice(0, 3));
+          details.push(
+            `Promo Berjalan: ${conversion.rows.length} baris -> ${res.list.length} aturan promo`
+          );
+        }
       }
     }
 
@@ -2035,7 +2264,9 @@ export function parseWorkbookSheetsBundle(
         totalParsed: totalRows,
         details,
         sampleChanges: samples.slice(0, 8),
+        ...(detectedPromoConversion ? { promoConversion: detectedPromoConversion } : {}),
       },
+      ...(detectedPromoConversion ? { promoConversion: detectedPromoConversion } : {}),
     };
   }
 
@@ -2306,40 +2537,49 @@ export function parseWorkbookSheetsBundle(
   }
 
   if (selectedType === "PROMO") {
-    const targetSheets = findSheetsByName(["promo berjalan", "promo toko", "promo"]);
-    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
-    let currPromos = updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
-    let matchedCount = 0;
-    let newCount = 0;
-    let totalRows = 0;
-    let sampleChanges: UploadChangeSample[] = [];
+    // Konversi otomatis seluruh sheet promo mentah (multi-sheet/bundling matrix/flat header bebas)
+    // ke format Template Standar sebelum membentuk ActivePromoRule[]
+    const conversion = convertPromoSheetsToStandard(sheets);
+    const basePromos =
+      updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
+    const res =
+      conversion.rows.length > 0
+        ? parseActivePromoObjects(
+            conversion.rows as unknown as Record<string, unknown>[],
+            basePromos,
+            updateMode
+          )
+        : { list: [], matchedCount: 0, newCount: 0, changes: [] };
 
-    sheetsToUse.forEach((sh) => {
-      totalRows += sh.rows.length;
-      const res = parseActivePromoObjects(sh.rows, currPromos, updateMode);
-      currPromos = res.list;
-      matchedCount += res.matchedCount;
-      newCount += res.newCount;
-      sampleChanges = [...res.changes, ...sampleChanges];
-    });
-
-    if (currPromos.length === 0) {
+    if (conversion.rows.length === 0 || res.list.length === 0) {
       return {
         bundle: null,
         summary: null,
-        errorMsg: "Tidak ditemukan baris Promo Berjalan yang valid.",
+        promoConversion: conversion,
+        errorMsg:
+          conversion.rowErrors.length > 0
+            ? `Tidak ada baris promo valid yang dapat dikonversi (${conversion.rowErrors.length} baris bermasalah terdeteksi).`
+            : "Tidak ditemukan baris Promo Berjalan yang valid.",
       };
     }
 
     return {
-      bundle: { activePromos: currPromos },
+      bundle: { activePromos: res.list },
+      promoConversion: conversion,
       summary: {
-        matchedCount,
+        matchedCount: res.matchedCount,
         priceChangedCount: 0,
-        newCount,
-        totalParsed: totalRows,
-        details: [`${currPromos.length} aturan Promo Berjalan siap diterapkan`],
-        sampleChanges: sampleChanges.slice(0, 8),
+        newCount: res.newCount,
+        totalParsed: conversion.rows.length,
+        details: [
+          `${conversion.rows.length.toLocaleString("id-ID")} baris template standar`,
+          `${res.list.length} aturan promo aktif siap diterapkan`,
+          ...(conversion.rowErrors.length > 0
+            ? [`${conversion.rowErrors.length} baris dilewati (perlu dicek)`]
+            : []),
+        ],
+        sampleChanges: res.changes.slice(0, 8),
+        promoConversion: conversion,
       },
     };
   }

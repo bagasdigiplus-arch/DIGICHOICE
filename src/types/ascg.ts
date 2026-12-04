@@ -312,11 +312,14 @@ export interface ActivePromoRule {
   targetSkus: string[];
   targetKeywords: string[];
   requiredWithDevice?: boolean;
-  discountType: "FIXED" | "PERCENT" | "PROMO_PRICE";
+  requiredDeviceSkus?: string[];
+  discountType: "FIXED" | "PERCENT" | "PROMO_PRICE" | "FREE_GIFT";
   discountValue: number;
   minTransaction: number;
   providerName?: string;
   periodLabel: string;
+  startDate?: string;
+  endDate?: string;
   notes?: string;
   isActive: boolean;
 }

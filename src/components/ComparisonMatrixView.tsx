@@ -1412,6 +1412,7 @@ export default function ComparisonMatrixView({
                       name: `${opt.brand} ${opt.name}`,
                       price: opt.price,
                       deviceLob: selectedLob,
+                      deviceSku: rightDevice.sku,
                       activePromos,
                     });
                     return (

@@ -79,3 +79,46 @@ test("detectApplicableCartPromos computes Device, PWP Accessory (requires Device
   assert.equal(resFull.totalPromoDiscount, 1400000);
   assert.equal(resFull.matches.length, 3);
 });
+
+test("detectPwpPromoForAccessory & detectApplicableCartPromos honor requiredDeviceSkus when present", () => {
+  const scopedRule = {
+    id: "PRM-SCOPED-96205",
+    code: "96205 V.1",
+    title: "PWP Case 50% Khusus iPhone 18 Pro",
+    scope: "Accessory" as const,
+    promoType: "PWP" as const,
+    targetSkus: ["APPMK8T4FE/A"],
+    targetKeywords: ["IPHONE 18 PRO SI CASE"],
+    requiredWithDevice: true,
+    requiredDeviceSkus: ["APPMJRP4ID/A"],
+    discountType: "FIXED" as const,
+    discountValue: 649500,
+    minTransaction: 0,
+    periodLabel: "2026-11-18 s/d 2027-01-13",
+    isActive: true,
+  };
+
+  // Matches qualifying device SKU
+  const matchedPwp = detectPwpPromoForAccessory({
+    sku: "APPMK8T4FE/A",
+    name: "Apple IPHONE 18 PRO SI CASE",
+    price: 1299000,
+    deviceLob: "iPhone",
+    deviceSku: "APPMJRP4ID/A",
+    activePromos: [scopedRule],
+  });
+  assert.ok(matchedPwp);
+  assert.equal(matchedPwp.discountAmount, 649500);
+
+  // Does NOT match non-qualifying device SKU
+  const unmatchedPwp = detectPwpPromoForAccessory({
+    sku: "APPMK8T4FE/A",
+    name: "Apple IPHONE 18 PRO SI CASE",
+    price: 1299000,
+    deviceLob: "iPhone",
+    deviceSku: "APPMG8G4ID/A",
+    activePromos: [scopedRule],
+  });
+  assert.equal(unmatchedPwp, null);
+});
+

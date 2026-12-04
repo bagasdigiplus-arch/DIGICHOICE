@@ -130,6 +130,9 @@ export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
 
 function computeRuleDiscount(basePrice: number, rule: ActivePromoRule): number {
   if (basePrice <= 0 || !rule.isActive) return 0;
+  if (rule.discountType === "FREE_GIFT") {
+    return 0;
+  }
   if (rule.discountType === "PERCENT") {
     return Math.min(basePrice, Math.round((basePrice * rule.discountValue) / 100));
   }
@@ -193,14 +196,26 @@ export function detectPwpPromoForAccessory(params: {
   name: string;
   price: number;
   deviceLob?: string;
+  deviceSku?: string;
   activePromos: ActivePromoRule[];
 }): PwpOptionPromo | null {
-  const { sku, name, price, deviceLob = "", activePromos } = params;
+  const { sku, name, price, deviceLob = "", deviceSku = "", activePromos } = params;
   if (!Array.isArray(activePromos) || price <= 0) return null;
 
+  const normalizedDeviceSku = String(deviceSku || "").trim().toUpperCase();
   let best: PwpOptionPromo | null = null;
   for (const rule of activePromos) {
     if (!rule.isActive || rule.scope !== "Accessory") continue;
+    if (
+      rule.requiredDeviceSkus &&
+      rule.requiredDeviceSkus.length > 0 &&
+      normalizedDeviceSku &&
+      !rule.requiredDeviceSkus.some(
+        (ds) => ds.trim().toUpperCase() === normalizedDeviceSku
+      )
+    ) {
+      continue;
+    }
     if (
       rule.targetLob &&
       rule.targetLob.toUpperCase() !== "UNIVERSAL" &&
@@ -213,16 +228,22 @@ export function detectPwpPromoForAccessory(params: {
     if (!matchesPromoRule(sku, name, deviceLob, rule)) continue;
 
     const disc = computeRuleDiscount(price, rule);
-    if (disc <= 0) continue;
-    if (!best || disc > best.discountAmount) {
+    const isFreeGift = rule.discountType === "FREE_GIFT";
+    if (!isFreeGift && disc <= 0) continue;
+    if (
+      !best ||
+      disc > best.discountAmount ||
+      (best.promo.discountType === "FREE_GIFT" && !isFreeGift && disc > 0)
+    ) {
       best = {
         promo: rule,
         discountAmount: disc,
         promoPrice: Math.max(0, price - disc),
-        badgeText:
-          rule.discountType === "PERCENT"
-            ? `${rule.promoType} -${rule.discountValue}%`
-            : `${rule.promoType} -Rp ${Math.round(disc / 1000)}rb`,
+        badgeText: isFreeGift
+          ? `${rule.promoType} FREE GIFT`
+          : rule.discountType === "PERCENT"
+          ? `${rule.promoType} -${rule.discountValue}%`
+          : `${rule.promoType} -Rp ${Math.round(disc / 1000)}rb`,
       };
     }
   }
@@ -259,6 +280,12 @@ export function detectApplicableCartPromos(params: {
   }
 
   const matches: DetectedPromoMatch[] = [];
+  const cartDeviceSkus = new Set(
+    items
+      .filter((i) => i.category === "Device")
+      .map((i) => String(i.sku || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
   const hasDeviceInCart = items.some((i) => i.category === "Device");
   const cartSubtotal = items.reduce(
     (s, i) => s + Number(i.price || 0) * Number(i.qty || 1),
@@ -272,10 +299,24 @@ export function detectApplicableCartPromos(params: {
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
 
+    let freeGiftRule: ActivePromoRule | null = null;
+
     for (const rule of activePromos) {
       if (!rule.isActive || rule.scope !== "Device") continue;
+      if (
+        rule.requiredDeviceSkus &&
+        rule.requiredDeviceSkus.length > 0 &&
+        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(ds.trim().toUpperCase()))
+      ) {
+        continue;
+      }
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
       if (!matchesPromoRule(item.sku, item.name, "", rule)) continue;
+
+      if (rule.discountType === "FREE_GIFT") {
+        if (!freeGiftRule) freeGiftRule = rule;
+        continue;
+      }
 
       const unitDisc = computeRuleDiscount(Number(item.price || 0), rule);
       const totalDisc = Math.min(lineTotal, unitDisc * Number(item.qty || 1));
@@ -293,6 +334,14 @@ export function detectApplicableCartPromos(params: {
         discountAmount: bestDisc,
         reason: `${bestRule.title} (${item.name})`,
       });
+    } else if (freeGiftRule) {
+      matches.push({
+        promo: freeGiftRule,
+        matchedSku: item.sku,
+        matchedItemName: item.name,
+        discountAmount: 0,
+        reason: `${freeGiftRule.title}${freeGiftRule.notes ? ` — ${freeGiftRule.notes}` : ""} (${item.name})`,
+      });
     }
   }
 
@@ -303,11 +352,25 @@ export function detectApplicableCartPromos(params: {
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
 
+    let freeGiftRule: ActivePromoRule | null = null;
+
     for (const rule of activePromos) {
       if (!rule.isActive || rule.scope !== "Accessory") continue;
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
+      if (
+        rule.requiredDeviceSkus &&
+        rule.requiredDeviceSkus.length > 0 &&
+        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(ds.trim().toUpperCase()))
+      ) {
+        continue;
+      }
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
       if (!matchesPromoRule(item.sku, item.name, "", rule)) continue;
+
+      if (rule.discountType === "FREE_GIFT") {
+        if (!freeGiftRule) freeGiftRule = rule;
+        continue;
+      }
 
       const unitDisc = computeRuleDiscount(Number(item.price || 0), rule);
       const totalDisc = Math.min(lineTotal, unitDisc * Number(item.qty || 1));
@@ -324,6 +387,14 @@ export function detectApplicableCartPromos(params: {
         matchedItemName: item.name,
         discountAmount: bestDisc,
         reason: `${bestRule.title} (${item.name})`,
+      });
+    } else if (freeGiftRule) {
+      matches.push({
+        promo: freeGiftRule,
+        matchedSku: item.sku,
+        matchedItemName: item.name,
+        discountAmount: 0,
+        reason: `${freeGiftRule.title}${freeGiftRule.notes ? ` — ${freeGiftRule.notes}` : ""} (${item.name})`,
       });
     }
   }
