@@ -1,6 +1,6 @@
 import type { AppleLobCategory, SegmenTarget } from "@/types/ascg";
 import { normalizeAppleLob } from "./deviceCatalogRules";
-import { normalizeSkuKey } from "./storeOperations";
+import { lookupSohQty } from "./storeOperations";
 
 export interface EssentialQoalaOption {
   sku: string;
@@ -145,7 +145,7 @@ function normalizeSourceAccessories(
     if (!sku || !name || price <= 0) continue;
     if (isNonSellableOrDemoItem(sku, name)) continue;
     if (enforceSohMap) {
-      const avail = sohQtyBySku.get(normalizeSkuKey(sku)) ?? 0;
+      const avail = lookupSohQty(sohQtyBySku, sku, a.Barcode_EAN ?? a.barcode ?? a.ean) ?? 0;
       if (avail <= 0) continue;
     }
     if (seenSku.has(sku.toUpperCase())) continue;

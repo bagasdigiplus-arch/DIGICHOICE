@@ -350,7 +350,7 @@ function MasterPricelistContent({
     { id: "TRADEIN", label: "Trade-In", hide: data.TRADEIN.length === 0 },
   ];
 
-  const list = data[tab] || [];
+  const list = useMemo(() => data[tab] || [], [data, tab]);
   const categories = useMemo(
     () => ["Semua", ...Array.from(new Set(list.map((r) => r.category).filter(Boolean))).sort()],
     [list]

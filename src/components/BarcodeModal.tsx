@@ -101,9 +101,20 @@ export default function BarcodeModal({
     if (!isOpen) {
       stopCamera();
       setCameraError(null);
+      return () => stopCamera();
     }
-    return () => stopCamera();
-  }, [isOpen]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        stopCamera();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      stopCamera();
+    };
+  }, [isOpen, onClose]);
 
   // Reset filter bertingkat saat ganti Device / Acc
   useEffect(() => {
@@ -276,6 +287,7 @@ export default function BarcodeModal({
           </div>
           <button
             type="button"
+            aria-label="Tutup modal barcode"
             onClick={() => {
               stopCamera();
               onClose();

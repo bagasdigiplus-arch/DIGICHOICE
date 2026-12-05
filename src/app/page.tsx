@@ -63,7 +63,11 @@ import {
   loadMasterBundleIdb,
   saveMasterBundleIdb,
 } from "@/lib/masterStorage";
-import { type ParsedWorkbookBundle } from "@/lib/uploadParser";
+import {
+  matrixToObjects,
+  parseActivePromoObjects,
+  type ParsedWorkbookBundle,
+} from "@/lib/uploadParser";
 import {
   AddableCartItem,
   EMPTY_BATCH_CART_STATE,
@@ -791,10 +795,38 @@ export default function DigiChoiceHomePage() {
           false
         );
 
+        let syncedPromosCount = 0;
+        if (
+          Array.isArray(sheetData.masterPromoAccMatrix) &&
+          sheetData.masterPromoAccMatrix.length > 1
+        ) {
+          const promoObjRows = matrixToObjects(sheetData.masterPromoAccMatrix);
+          const parsedPromos = parseActivePromoObjects(promoObjRows, [], "replace");
+          if (parsedPromos.list.length > 0) {
+            syncedPromosCount = parsedPromos.list.length;
+            if (showFeedback || !activePromosRef.current.explicitlyCleared) {
+              void storeOpsApi.uploadPromo(parsedPromos.list).then((res) => {
+                if (res.ok && res.state) {
+                  applyServerStoreOpsState(res.state);
+                } else {
+                  applyServerStoreOpsState(
+                    buildLocalSnapshotPayload({
+                      activePromos: parsedPromos.list,
+                      promoExplicitlyCleared: false,
+                    })
+                  );
+                }
+              });
+            }
+          }
+        }
+
         if (showFeedback) {
           setNotice({
             type: "ok",
-            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala diterapkan.`,
+            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala${
+              syncedPromosCount > 0 ? `, ${syncedPromosCount} Promo Aktif` : ""
+            } diterapkan.`,
           });
         }
       } catch {
@@ -809,7 +841,13 @@ export default function DigiChoiceHomePage() {
         maybeSeedDefaultSoh();
       }
     },
-    [maybeSeedDefaultSoh, persistMaster, updateBatchState]
+    [
+      applyServerStoreOpsState,
+      buildLocalSnapshotPayload,
+      maybeSeedDefaultSoh,
+      persistMaster,
+      updateBatchState,
+    ]
   );
 
   // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
@@ -907,7 +945,13 @@ export default function DigiChoiceHomePage() {
     effectiveSohList.forEach((entry) => {
       const key = normalizeSkuKey(entry.sku);
       if (key) {
-        map.set(key, entry.availableQty);
+        map.set(key, (map.get(key) || 0) + entry.availableQty);
+      }
+    });
+    effectiveSohList.forEach((entry) => {
+      const bcKey = normalizeSkuKey(entry.barcode);
+      if (bcKey && !map.has(bcKey)) {
+        map.set(bcKey, entry.availableQty);
       }
     });
     return map;
@@ -951,6 +995,20 @@ export default function DigiChoiceHomePage() {
     () => augmentDevicesFromSoh(safeDevices, sohItems, batchState.batches),
     [safeDevices, sohItems, batchState.batches]
   );
+  const comparisonDevices = useMemo(() => {
+    const merged = [...safeDevices];
+    const seenKeys = new Set(
+      merged.map((d) => normalizeSkuKey(d?.SAP_Article || d?.Device_ID)).filter(Boolean)
+    );
+    sohAvailableDevices.forEach((d) => {
+      const key = normalizeSkuKey(d?.SAP_Article || d?.Device_ID);
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        merged.push(d);
+      }
+    });
+    return merged;
+  }, [safeDevices, sohAvailableDevices]);
   const sohAvailableAccessories = useMemo(
     () => augmentAccessoriesFromSoh(safeAccessories, sohItems, batchState.batches),
     [safeAccessories, sohItems, batchState.batches]
@@ -1541,9 +1599,10 @@ export default function DigiChoiceHomePage() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
-            customDevices={safeDevices.map((d: any) => ({
+            customDevices={comparisonDevices.map((d: any) => ({
               id: asText(d.Device_ID),
               SKU: asText(d.SAP_Article),
+              Barcode: asText(d.Barcode_EAN),
               LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
               Series: asText(d.Seri_Keluarga),
@@ -1864,6 +1923,8 @@ export default function DigiChoiceHomePage() {
         activePromos={activePromos}
         onClearSoh={handleClearSoh}
         onClearPromos={handleClearPromos}
+        onSyncSheets={() => syncFromGoogleSheets(true)}
+        isSyncingSheets={isSyncingSheets}
         onApplyBundle={(bundle: ParsedWorkbookBundle) => {
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];

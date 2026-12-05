@@ -17,7 +17,10 @@ import {
   Trash2,
   Info,
   Wand2,
-  Loader2,
+  ExternalLink,
+  Copy,
+  Link2,
+  RotateCcw,
 } from "lucide-react";
 import {
   MasterDevice,
@@ -33,7 +36,6 @@ import { formatRupiah } from "@/utils/formatters";
 import {
   detectSheetDatasetType,
   matrixToObjects,
-  parseActivePromoObjects,
   parseWorkbookSheetsBundle,
   type ParsedWorkbookBundle,
   type ParseResultSummary,
@@ -47,14 +49,13 @@ import {
   type PromoConversionResult,
 } from "@/lib/promoImportConverter";
 import {
-  buildAiPromoBatches,
-  DEFAULT_AI_PROMO_BATCH_SIZE,
-  extractRawSheetsForAi,
-  normalizeAiConvertedOutput,
-  type AiConvertedPromoItem,
-  type AiPromoBatchResponse,
-  type RawAiPromoSheetInput,
-} from "@/lib/aiPromoConverter";
+  DEFAULT_GEMINI_CONVERTER_URL,
+  GEMINI_CONVERTER_PROMPT_TEXT,
+  GEMINI_PROMPT_COPIED_TOAST,
+  loadSavedGeminiConverterUrl,
+  normalizeGeminiConverterUrl,
+  saveGeminiConverterUrl,
+} from "@/lib/geminiConverterLink";
 
 export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 
@@ -81,6 +82,8 @@ interface DataUploadModalProps {
   onApplyQoala: (updated: QoalaTier[]) => void;
   onClearSoh?: () => void;
   onClearPromos?: () => void;
+  onSyncSheets?: () => Promise<void> | void;
+  isSyncingSheets?: boolean;
   onResetAllToDefault: () => void;
 }
 
@@ -196,6 +199,8 @@ export default function DataUploadModal({
   onApplyQoala,
   onClearSoh,
   onClearPromos,
+  onSyncSheets,
+  isSyncingSheets = false,
   onResetAllToDefault,
 }: DataUploadModalProps) {
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
@@ -214,20 +219,10 @@ export default function DataUploadModal({
   const [promoConversion, setPromoConversion] = useState<PromoConversionResult | null>(null);
   const [pendingBundle, setPendingBundle] = useState<ParsedWorkbookBundle | null>(null);
 
-  // State Tab 2: AI Promo Converter (Excel Mentah)
-  const [aiFileName, setAiFileName] = useState<string>("");
-  const [aiRawSheets, setAiRawSheets] = useState<RawAiPromoSheetInput[] | null>(null);
-  const [aiBatchCount, setAiBatchCount] = useState<number>(0);
-  const [aiUpdateMode, setAiUpdateMode] = useState<UploadUpdateMode>("replace");
-  const [aiConverting, setAiConverting] = useState<boolean>(false);
-  const [aiProgress, setAiProgress] = useState<{
-    current: number;
-    total: number;
-    sheetName: string;
-  } | null>(null);
-  const [aiErrorMsg, setAiErrorMsg] = useState<string>("");
-  const [aiPromoConversion, setAiPromoConversion] = useState<PromoConversionResult | null>(null);
-  const [aiPendingBundle, setAiPendingBundle] = useState<ParsedWorkbookBundle | null>(null);
+  // State Tab 2: AI Promo Converter (Handoff ke Riwayat Chat Gemini + Sync Sheets)
+  const [geminiUrlInput, setGeminiUrlInput] = useState<string>(DEFAULT_GEMINI_CONVERTER_URL);
+  const [geminiToast, setGeminiToast] = useState<string>("");
+  const [syncStatusMsg, setSyncStatusMsg] = useState<string>("");
 
   // Shared preview pagination/search & clear confirmation
   const [promoSearch, setPromoSearch] = useState<string>("");
@@ -235,7 +230,7 @@ export default function DataUploadModal({
   const [confirmClearTarget, setConfirmClearTarget] = useState<"SOH" | "PROMO" | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const aiFileInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   React.useEffect(() => {
     if (isOpen && initialDataset) {
@@ -244,11 +239,32 @@ export default function DataUploadModal({
       setConfirmClearTarget(null);
       setPromoSearch("");
       setPromoPage(1);
+      setGeminiUrlInput(loadSavedGeminiConverterUrl());
+      setGeminiToast("");
+      setSyncStatusMsg("");
     }
   }, [isOpen, initialDataset]);
 
-  const activeConversion =
-    modalTab === "AI_PROMO" ? aiPromoConversion : promoConversion;
+  React.useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const activeConversion = modalTab === "STANDARD" ? promoConversion : null;
 
   const filteredPromoRows = React.useMemo(() => {
     if (!activeConversion?.rows) return [];
@@ -395,160 +411,69 @@ export default function DataUploadModal({
     }
   };
 
-  const handleAiRawFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  const copyPromptToClipboard = (text: string) => {
+    const fallbackCopy = () => {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      } catch {}
+    };
 
-    setAiErrorMsg("");
-    setAiPromoConversion(null);
-    setAiPendingBundle(null);
-    setAiProgress(null);
-    setAiFileName(file.name);
-    setPromoSearch("");
-    setPromoPage(1);
-
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (ext !== "xlsx" && ext !== "xls") {
-      setAiRawSheets(null);
-      setAiBatchCount(0);
-      setAiErrorMsg("AI Promo Converter hanya menerima file Excel mentah berformat .xlsx atau .xls.");
-      return;
-    }
-
-    try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: "array" });
-      const rawAiSheets = extractRawSheetsForAi(workbook);
-      if (rawAiSheets.length === 0) {
-        setAiRawSheets(null);
-        setAiBatchCount(0);
-        setAiErrorMsg("File Excel kosong atau tidak memiliki baris data yang dapat dibaca.");
-        return;
-      }
-
-      const batches = buildAiPromoBatches(rawAiSheets, DEFAULT_AI_PROMO_BATCH_SIZE);
-      setAiRawSheets(rawAiSheets);
-      setAiBatchCount(batches.length);
-    } catch (err) {
-      setAiRawSheets(null);
-      setAiBatchCount(0);
-      setAiErrorMsg(
-        `Gagal membaca file Excel mentah: ${err instanceof Error ? err.message : "Unknown error"}`
-      );
-    }
-  };
-
-  const buildActivePromoBundleFromConversion = (
-    conversion: PromoConversionResult,
-    mode: UploadUpdateMode
-  ): ParsedWorkbookBundle | null => {
-    if (!conversion.rows.length) return null;
-    const basePromos = mode === "replace" ? [] : [...activePromos];
-    const parsed = parseActivePromoObjects(
-      conversion.rows as unknown as Record<string, unknown>[],
-      basePromos,
-      mode
-    );
-    if (parsed.list.length === 0) return null;
-    return { activePromos: parsed.list };
-  };
-
-  const handleRunAiConversion = async () => {
-    if (!aiRawSheets || aiRawSheets.length === 0 || aiConverting) return;
-
-    const batches = buildAiPromoBatches(aiRawSheets, DEFAULT_AI_PROMO_BATCH_SIZE);
-    if (batches.length === 0) {
-      setAiErrorMsg("Tidak ada baris yang dapat diproses.");
-      return;
-    }
-
-    setAiConverting(true);
-    setAiErrorMsg("");
-    setAiPromoConversion(null);
-    setAiPendingBundle(null);
-    setPromoSearch("");
-    setPromoPage(1);
-
-    try {
-      const batchResults: Array<{
-        sheetName: string;
-        items: AiConvertedPromoItem[];
-        issues?: Array<{ rowNumber: number; reason: string; rawSummary?: string }>;
-      }> = [];
-
-      for (const batch of batches) {
-        setAiProgress({
-          current: batch.batchIndex,
-          total: batch.totalBatches,
-          sheetName: batch.sheetName,
-        });
-
-        const res = await fetch("/api/ai-promo-convert", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ batch }),
-        });
-
-        const payload = (await res.json().catch(() => null)) as AiPromoBatchResponse | null;
-        if (!res.ok || !payload?.ok) {
-          throw new Error(
-            payload?.error ||
-              `Gagal memproses batch ${batch.batchIndex} dari ${batch.totalBatches} (HTTP ${res.status}).`
-          );
-        }
-
-        batchResults.push({
-          sheetName: batch.sheetName,
-          items: Array.isArray(payload.items) ? payload.items : [],
-          issues: Array.isArray(payload.issues) ? payload.issues : [],
-        });
-      }
-
-      const totalRowsScanned = aiRawSheets.reduce((s, sh) => s + sh.totalRows, 0);
-      const conversion = normalizeAiConvertedOutput({
-        batchResults,
-        totalRowsScanned,
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {
+        fallbackCopy();
       });
-
-      if (conversion.rows.length === 0) {
-        setAiPromoConversion(conversion);
-        setAiPendingBundle(null);
-        setAiErrorMsg(
-          "AI tidak menemukan baris promo valid di file ini. Periksa kembali isi sheet atau catatan baris bermasalah di bawah."
-        );
-        return;
-      }
-
-      const bundle = buildActivePromoBundleFromConversion(conversion, aiUpdateMode);
-      if (!bundle) {
-        setAiPromoConversion(conversion);
-        setAiPendingBundle(null);
-        setAiErrorMsg(
-          "Hasil konversi AI tidak menghasilkan aturan promo aktif yang valid untuk website."
-        );
-        return;
-      }
-
-      setAiPromoConversion(conversion);
-      setAiPendingBundle(bundle);
-    } catch (err) {
-      setAiErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan saat menjalankan konversi otomatis dengan AI."
-      );
-    } finally {
-      setAiConverting(false);
-      setAiProgress(null);
+    } else {
+      fallbackCopy();
     }
   };
 
-  const handleSelectAiUpdateMode = (mode: UploadUpdateMode) => {
-    setAiUpdateMode(mode);
-    if (aiPromoConversion) {
-      setAiPendingBundle(buildActivePromoBundleFromConversion(aiPromoConversion, mode));
+  const showGeminiPromptToast = () => {
+    setGeminiToast(GEMINI_PROMPT_COPIED_TOAST);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
     }
+    toastTimerRef.current = window.setTimeout(() => {
+      setGeminiToast("");
+    }, 15000);
+  };
+
+  const handleGeminiUrlChange = (val: string) => {
+    setGeminiUrlInput(val);
+    saveGeminiConverterUrl(val);
+  };
+
+  const handleGeminiUrlBlur = () => {
+    const normalized = saveGeminiConverterUrl(geminiUrlInput);
+    setGeminiUrlInput(normalized);
+  };
+
+  const handleResetGeminiUrl = () => {
+    const normalized = saveGeminiConverterUrl("");
+    setGeminiUrlInput(normalized);
+  };
+
+  const handleOpenGeminiConverter = () => {
+    const normalized = saveGeminiConverterUrl(geminiUrlInput);
+    setGeminiUrlInput(normalized);
+    copyPromptToClipboard(GEMINI_CONVERTER_PROMPT_TEXT);
+    showGeminiPromptToast();
+  };
+
+  const handleQuickSyncSheets = async () => {
+    if (!onSyncSheets || isSyncingSheets) return;
+    setSyncStatusMsg("");
+    await onSyncSheets();
+    setSyncStatusMsg(
+      "Sinkronisasi Google Sheets selesai. Data promo terbaru dari tab 10. Master Promo Acc sudah diperbarui."
+    );
   };
 
   const handleSelectDatasetType = (nextType: UploadDatasetType) => {
@@ -574,29 +499,28 @@ export default function DataUploadModal({
   };
 
   const handleApply = () => {
-    const bundleToApply = modalTab === "AI_PROMO" ? aiPendingBundle : pendingBundle;
-    if (!bundleToApply) return;
+    if (!pendingBundle) return;
 
     if (onApplyBundle) {
-      onApplyBundle(bundleToApply);
+      onApplyBundle(pendingBundle);
     } else {
-      if (bundleToApply.devices && bundleToApply.devices.length > 0) {
-        onApplyDevices(bundleToApply.devices);
+      if (pendingBundle.devices && pendingBundle.devices.length > 0) {
+        onApplyDevices(pendingBundle.devices);
       }
-      if (bundleToApply.accessories && bundleToApply.accessories.length > 0) {
-        onApplyAccessories(bundleToApply.accessories);
+      if (pendingBundle.accessories && pendingBundle.accessories.length > 0) {
+        onApplyAccessories(pendingBundle.accessories);
       }
-      if (bundleToApply.qoala && bundleToApply.qoala.length > 0) {
-        onApplyQoala(bundleToApply.qoala);
+      if (pendingBundle.qoala && pendingBundle.qoala.length > 0) {
+        onApplyQoala(pendingBundle.qoala);
       }
-      if (bundleToApply.bankPromos && bundleToApply.bankPromos.length > 0) {
-        onApplyBankPromos(bundleToApply.bankPromos);
+      if (pendingBundle.bankPromos && pendingBundle.bankPromos.length > 0) {
+        onApplyBankPromos(pendingBundle.bankPromos);
       }
-      if (bundleToApply.bnpl && bundleToApply.bnpl.length > 0) {
-        onApplyBnpl(bundleToApply.bnpl);
+      if (pendingBundle.bnpl && pendingBundle.bnpl.length > 0) {
+        onApplyBnpl(pendingBundle.bnpl);
       }
-      if (bundleToApply.tradeIn && bundleToApply.tradeIn.length > 0) {
-        onApplyTradeIn(bundleToApply.tradeIn);
+      if (pendingBundle.tradeIn && pendingBundle.tradeIn.length > 0) {
+        onApplyTradeIn(pendingBundle.tradeIn);
       }
     }
 
@@ -605,13 +529,6 @@ export default function DataUploadModal({
     setPromoConversion(null);
     setRawSheets(null);
     setFileName("");
-
-    setAiPendingBundle(null);
-    setAiPromoConversion(null);
-    setAiRawSheets(null);
-    setAiFileName("");
-    setAiBatchCount(0);
-    setAiErrorMsg("");
     onClose();
   };
 
@@ -747,28 +664,13 @@ export default function DataUploadModal({
                 />
                 <button
                   type="button"
-                  data-testid={
-                    isAiMode
-                      ? "ai-download-standard-excel-btn"
-                      : "std-download-standard-excel-btn"
-                  }
+                  data-testid="std-download-standard-excel-btn"
                   onClick={() => handleDownloadConvertedPromoExcel(conversion)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download Excel Template Standar (.xlsx)
                 </button>
-                {isAiMode && aiPendingBundle && (
-                  <button
-                    type="button"
-                    data-testid="ai-apply-promo-btn"
-                    onClick={handleApply}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Terapkan ke Website
-                  </button>
-                )}
               </div>
             </div>
 
@@ -935,8 +837,8 @@ export default function DataUploadModal({
   const hasWidePreview =
     activeConversion &&
     (activeConversion.rows.length > 0 || activeConversion.rowErrors.length > 0);
-  const canApplyActiveTab =
-    modalTab === "AI_PROMO" ? Boolean(aiPendingBundle) : Boolean(pendingBundle);
+  const canApplyActiveTab = modalTab === "STANDARD" && Boolean(pendingBundle);
+  const resolvedGeminiUrl = normalizeGeminiConverterUrl(geminiUrlInput);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2.5 sm:p-4">
@@ -956,7 +858,7 @@ export default function DataUploadModal({
                 Excel &amp; CSV Master Data Sync Hub
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-300 truncate">
-                Upload Template Standar atau konversi Excel promo mentah otomatis dengan AI
+                Upload Template Standar atau arahkan konversi promo via chat Gemini &amp; Google Sheets
               </p>
             </div>
           </div>
@@ -1033,11 +935,11 @@ export default function DataUploadModal({
                 <div className="text-xs font-bold truncate flex items-center gap-1.5">
                   AI Promo Converter (Excel Mentah)
                   <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-700">
-                    Gemini AI
+                    Gemini Chat
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-500 truncate">
-                  Auto-ekstrak .xlsx/.xls mentah, merged cells, &amp; FREE GIFT ke Template Standar
+                  Buka thread Gemini + salin prompt &rarr; update tab 10. Master Promo Acc
                 </div>
               </div>
             </button>
@@ -1349,169 +1251,173 @@ export default function DataUploadModal({
             </>
           ) : (
             <>
-              {/* TAB 2: AI Promo Converter (Excel Mentah) */}
+              {/* TAB 2: AI Promo Converter (Handoff ke Chat Gemini -> Sync Sheets) */}
+              {geminiToast && (
+                <div
+                  role="status"
+                  data-testid="gemini-prompt-copied-toast"
+                  className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2 text-xs font-bold text-emerald-900 shadow-sm"
+                >
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{geminiToast}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGeminiToast("")}
+                    aria-label="Tutup notifikasi"
+                    className="text-emerald-700 hover:text-emerald-950 px-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
               <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3.5 space-y-1.5">
                 <div className="flex items-start gap-2.5 text-xs text-violet-950">
                   <Wand2 className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-bold">
-                      AI Promo Converter (Excel Mentah -&gt; Template Standar)
+                      AI Promo Converter via Chat Gemini &amp; Google Sheets
                     </p>
                     <p className="text-[11px] leading-relaxed text-violet-900">
-                      Unggah file Excel promo mentah (.xlsx / .xls) tanpa merapikan kop surat, merged cells, atau kolom secara manual. Sistem memproses per batch ({DEFAULT_AI_PROMO_BATCH_SIZE} baris/request) menggunakan Gemini 2.5 Flash agar seluruh SKU terkonversi akurat, termasuk diskon nominal, persentase, maupun item{" "}
-                      <strong>FREE GIFT</strong>.
+                      Konversi Excel promo mentah langsung melalui thread chat Gemini yang sudah terhubung ke Google Sheets{" "}
+                      <strong>Master Database - DigiChoice</strong> (tab{" "}
+                      <strong>10. Master Promo Acc</strong>), tanpa batas kuota API atau timeout di server website.
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* Strategi Update ke Website */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/80 border border-slate-200">
-                <span className="text-xs font-semibold text-slate-700">
-                  Mode Penerapan ke Website:
-                </span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAiUpdateMode("replace")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      aiUpdateMode === "replace"
-                        ? "bg-amber-600 text-white shadow-sm"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                    }`}
+              {/* Pengaturan Link Riwayat Chat Gemini Converter (Persistent URL) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="gemini-converter-url-input"
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1.5"
                   >
-                    Ganti Total Promo (Replace)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAiUpdateMode("merge")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      aiUpdateMode === "merge"
-                        ? "bg-blue-600 text-white shadow-sm"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    Gabung Promo (Merge)
-                  </button>
+                    <Link2 className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                    Link Riwayat Chat Gemini Converter
+                  </label>
+                  {resolvedGeminiUrl !== DEFAULT_GEMINI_CONVERTER_URL && (
+                    <button
+                      type="button"
+                      onClick={handleResetGeminiUrl}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-violet-700 transition"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset Default
+                    </button>
+                  )}
                 </div>
+                <input
+                  id="gemini-converter-url-input"
+                  data-testid="gemini-converter-url-input"
+                  type="url"
+                  value={geminiUrlInput}
+                  onChange={(e) => handleGeminiUrlChange(e.target.value)}
+                  onBlur={handleGeminiUrlBlur}
+                  placeholder={DEFAULT_GEMINI_CONVERTER_URL}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-800 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Tempel URL spesifik thread chat Gemini yang sudah terhubung ke Google Sheets{" "}
+                  <span className="font-semibold text-slate-700">Master Database - DigiChoice</span>{" "}
+                  (tab <span className="font-semibold text-slate-700">10. Master Promo Acc</span>). Link otomatis tersimpan di browser ini.
+                </p>
               </div>
 
-              {/* Dropzone khusus .xlsx / .xls mentah */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  1. Upload File Excel Promo Mentah (.xlsx / .xls)
-                </label>
-                <div
-                  onClick={() => !aiConverting && aiFileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-2xl p-6 text-center transition ${
-                    aiConverting
-                      ? "border-slate-200 bg-slate-50 cursor-not-allowed opacity-70"
-                      : "border-violet-300 hover:border-violet-500 cursor-pointer bg-violet-50/30 hover:bg-violet-50/60"
-                  }`}
-                >
-                  <input
-                    ref={aiFileInputRef}
-                    data-testid="ai-raw-excel-input"
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={handleAiRawFileChange}
-                    className="hidden"
-                  />
-                  <div className="w-11 h-11 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center mx-auto mb-3">
-                    <Upload className="w-5 h-5" />
+              {/* Tombol Utama & Preview Prompt Tersalin */}
+              <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50/90 to-indigo-50/60 p-4 space-y-3">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-violet-700 flex items-center gap-1.5">
+                    <Copy className="w-3.5 h-3.5" />
+                    Prompt Instruksi Otomatis Tersalin saat Tombol Diklik
                   </div>
-                  <p className="text-sm font-semibold text-slate-800">
-                    {aiFileName
-                      ? aiFileName
-                      : "Klik untuk memilih file Excel Promo Mentah (.xlsx / .xls)"}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Struktur tabel &amp; sel kosong tetap dipertahankan untuk pembacaan layout oleh AI
+                  <p className="rounded-lg border border-violet-200/80 bg-white/90 px-3 py-2 text-xs font-medium text-slate-700 leading-relaxed select-all">
+                    {GEMINI_CONVERTER_PROMPT_TEXT}
                   </p>
                 </div>
+
+                <a
+                  href={resolvedGeminiUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="ai-open-gemini-btn"
+                  onClick={handleOpenGeminiConverter}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-700 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-sm transition"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Konversi AI Promo (Buka Gemini)</span>
+                  <ExternalLink className="w-4 h-4 shrink-0 opacity-90" />
+                </a>
               </div>
 
-              {/* Ringkasan File Mentah & Tombol Utama Konversi */}
-              {aiRawSheets && aiRawSheets.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-xs font-bold text-slate-800">
-                      Siap Diproses: {aiRawSheets.length} Sheet (
-                      {aiRawSheets
-                        .reduce((s, sh) => s + sh.totalRows, 0)
-                        .toLocaleString("id-ID")}{" "}
-                      baris mentah • {aiBatchCount} Batch AI)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {aiRawSheets.map((sh) => (
-                        <span
-                          key={sh.sheetName}
-                          className="rounded bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600"
-                        >
-                          {sh.sheetName} ({sh.totalRows} baris)
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+              {/* Panduan Alur 3 Langkah & Tombol Cepat Sync Sheets */}
+              <div
+                className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+                data-testid="gemini-3-step-guide"
+              >
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                  Panduan Alur 3 Langkah
+                </h3>
+                <ol className="space-y-2 text-xs text-slate-700">
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-violet-100 text-violet-700 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      1
+                    </span>
+                    <span>
+                      Klik <strong>Konversi AI Promo (Buka Gemini)</strong> untuk masuk ke riwayat chat Gemini yang sama dan unggah file Excel promo mentah.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-violet-100 text-violet-700 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      2
+                    </span>
+                    <span>
+                      Tunggu hingga Gemini selesai memasukkan hasil konversi ke tab{" "}
+                      <strong>10. Master Promo Acc</strong> di{" "}
+                      <strong>Master Database - DigiChoice</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-violet-100 text-violet-700 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      3
+                    </span>
+                    <span>
+                      Kembali ke website ini dan klik tombol <strong>Sync Sheets</strong> agar data promo terbaru langsung aktif.
+                    </span>
+                  </li>
+                </ol>
 
+                {syncStatusMsg && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{syncStatusMsg}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Promo aktif saat ini:{" "}
+                    <strong className="text-slate-700">
+                      {activePromos.length.toLocaleString("id-ID")} aturan promo
+                    </strong>
+                  </span>
                   <button
                     type="button"
-                    data-testid="ai-convert-promo-btn"
-                    disabled={aiConverting}
-                    onClick={handleRunAiConversion}
-                    className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-violet-400 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition"
+                    data-testid="ai-sync-sheets-btn"
+                    disabled={isSyncingSheets || !onSyncSheets}
+                    onClick={handleQuickSyncSheets}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
                   >
-                    {aiConverting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Memproses...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Konversi Otomatis dengan AI</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-
-              {/* Indikator Progres Batch */}
-              {aiConverting && aiProgress && (
-                <div
-                  className="p-3.5 rounded-xl bg-violet-50 border border-violet-200 space-y-2"
-                  data-testid="ai-batch-progress"
-                >
-                  <div className="flex items-center justify-between text-xs font-bold text-violet-900">
-                    <span className="flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-violet-600" />
-                      Memproses batch {aiProgress.current} dari {aiProgress.total}...
-                    </span>
-                    <span className="font-mono text-[11px] text-violet-700">
-                      Sheet: {aiProgress.sheetName}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-violet-200 overflow-hidden">
-                    <div
-                      className="h-full bg-violet-600 transition-all duration-300"
-                      style={{
-                        width: `${Math.round(
-                          (aiProgress.current / Math.max(1, aiProgress.total)) * 100
-                        )}%`,
-                      }}
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isSyncingSheets ? "animate-spin" : ""}`}
                     />
-                  </div>
+                    <span>{isSyncingSheets ? "Syncing..." : "Sync Sheets"}</span>
+                  </button>
                 </div>
-              )}
-
-              {aiErrorMsg && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs text-rose-700">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{aiErrorMsg}</span>
-                </div>
-              )}
-
-              {aiPromoConversion && renderPromoConversionPreview(aiPromoConversion, true)}
+              </div>
             </>
           )}
         </div>
@@ -1536,17 +1442,19 @@ export default function DataUploadModal({
               onClick={onClose}
               className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
             >
-              Batal
+              {modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
             </button>
-            <button
-              type="button"
-              disabled={!canApplyActiveTab}
-              onClick={handleApply}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>{modalTab === "AI_PROMO" ? "Terapkan ke Website" : "Terapkan"}</span>
-            </button>
+            {modalTab === "STANDARD" && (
+              <button
+                type="button"
+                disabled={!canApplyActiveTab}
+                onClick={handleApply}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Terapkan</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

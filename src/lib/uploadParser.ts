@@ -14,6 +14,7 @@ import type {
   TradeInDevice,
 } from "@/types/ascg";
 import { normalizeSkuKey } from "./storeOperations";
+import { normalizeAppleLob } from "./deviceCatalogRules";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
 import {
@@ -142,19 +143,13 @@ function pickColStr(
 }
 
 export function detectLob(rawCat: string, model: string): AppleLobCategory {
+  const resolved = normalizeAppleLob(rawCat, model);
+  if (resolved !== "Other") return resolved;
   const combined = `${rawCat} ${model}`.toUpperCase();
-  if (combined.includes("IPHONE") || combined.includes("SMARTPHONE")) return "iPhone";
-  if (combined.includes("IPAD")) return "iPad";
-  if (
-    combined.includes("MACBOOK") ||
-    combined.includes("IMAC") ||
-    combined.includes("MAC MINI") ||
-    combined.includes("MAC STUDIO") ||
-    /\b(MBA|MBP|MBN|MAC)\b/.test(combined)
-  ) {
-    return "MacBook";
-  }
   if (combined.includes("WATCH")) return "Apple Watch";
+  if (combined.includes("MAC")) return "MacBook";
+  if (combined.includes("IPAD")) return "iPad";
+  if (combined.includes("IPHONE") || combined.includes("SMARTPHONE")) return "iPhone";
   return "AirPods";
 }
 

@@ -286,6 +286,94 @@ export function normalizeSkuKey(raw: unknown): string {
     .replace(/\s+/g, "");
 }
 
+export function getSkuLookupCandidates(raw: unknown): string[] {
+  const exact = normalizeSkuKey(raw);
+  if (!exact) return [];
+  const candidates: string[] = [];
+  const push = (val: string) => {
+    if (val && !candidates.includes(val)) candidates.push(val);
+  };
+
+  push(exact);
+  const slashed = exact.replace(/-/g, "/");
+  const dashed = exact.replace(/\//g, "-");
+  push(slashed);
+  push(dashed);
+
+  if (exact.startsWith("APP") && exact.length >= 7) {
+    const bare = exact.slice(3);
+    push(bare);
+    push(bare.replace(/-/g, "/"));
+    push(bare.replace(/\//g, "-"));
+  } else if (/^[A-Z0-9]{4,}(?:[\/-][A-Z0-9]+)?$/.test(exact) && !/^\d+$/.test(exact)) {
+    push(`APP${exact}`);
+    push(`APP${slashed}`);
+    push(`APP${dashed}`);
+  }
+
+  return candidates;
+}
+
+export function lookupSohQty(
+  sohQtyBySku: Map<string, number> | undefined,
+  sku: unknown,
+  altSku?: unknown
+): number | undefined {
+  if (!sohQtyBySku) return undefined;
+  const exact = normalizeSkuKey(sku);
+  if (exact && sohQtyBySku.has(exact)) return sohQtyBySku.get(exact);
+
+  const altExact = normalizeSkuKey(altSku);
+  if (altExact && sohQtyBySku.has(altExact)) return sohQtyBySku.get(altExact);
+
+  for (const cand of getSkuLookupCandidates(sku)) {
+    if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+  }
+  for (const cand of getSkuLookupCandidates(altSku)) {
+    if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+  }
+  return undefined;
+}
+
+function buildSohBarcodeAndAliasMap(
+  availMap: Map<string, EffectiveSohItem>
+): Map<string, EffectiveSohItem> {
+  const aliasMap = new Map<string, EffectiveSohItem>();
+  availMap.forEach((entry) => {
+    for (const cand of getSkuLookupCandidates(entry.sku)) {
+      if (!aliasMap.has(cand)) aliasMap.set(cand, entry);
+    }
+    if (entry.barcode) {
+      for (const cand of getSkuLookupCandidates(entry.barcode)) {
+        if (!aliasMap.has(cand)) aliasMap.set(cand, entry);
+      }
+    }
+  });
+  return aliasMap;
+}
+
+function findMatchingSohEntry(
+  availMap: Map<string, EffectiveSohItem>,
+  aliasMap: Map<string, EffectiveSohItem>,
+  sku: unknown,
+  altSku?: unknown
+): EffectiveSohItem | undefined {
+  const exact = normalizeSkuKey(sku);
+  if (exact && availMap.has(exact)) return availMap.get(exact);
+  const altExact = normalizeSkuKey(altSku);
+  if (altExact && availMap.has(altExact)) return availMap.get(altExact);
+
+  for (const cand of getSkuLookupCandidates(sku)) {
+    const found = aliasMap.get(cand);
+    if (found) return found;
+  }
+  for (const cand of getSkuLookupCandidates(altSku)) {
+    const found = aliasMap.get(cand);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Membuat SOH bawaan awal toko dari catalog master agar aplikasi langsung siap
  * dijalankan tanpa kosong, dan tetap bisa ditimpa atau dikosongkan kapan saja
@@ -393,7 +481,20 @@ export function buildAvailableSohSkuSet(
   const map = new Map<string, EffectiveSohItem>();
   computeEffectiveSohList(sohItems, batches).forEach((entry) => {
     if (entry.availableQty > 0) {
-      map.set(normalizeSkuKey(entry.sku), entry);
+      const key = normalizeSkuKey(entry.sku);
+      if (!key) return;
+      const existing = map.get(key);
+      if (existing) {
+        map.set(key, {
+          ...existing,
+          onHandQty: existing.onHandQty + entry.onHandQty,
+          availableQty: existing.availableQty + entry.availableQty,
+          unitPrice: existing.unitPrice || entry.unitPrice,
+          barcode: existing.barcode || entry.barcode,
+        });
+      } else {
+        map.set(key, entry);
+      }
     }
   });
   return map;
@@ -404,12 +505,9 @@ export function isSkuAvailableInSoh(
   sohItems: SohItem[],
   batches: CartBatch[]
 ): boolean {
-  const key = normalizeSkuKey(sku);
-  if (!key) return false;
-  const effective = computeEffectiveSohList(sohItems, batches).find(
-    (s) => normalizeSkuKey(s.sku) === key
-  );
-  return Boolean(effective && effective.availableQty > 0);
+  const availMap = buildAvailableSohSkuSet(sohItems, batches);
+  const aliasMap = buildSohBarcodeAndAliasMap(availMap);
+  return Boolean(findMatchingSohEntry(availMap, aliasMap, sku));
 }
 
 export function getSohQtyForSku(
@@ -417,9 +515,11 @@ export function getSohQtyForSku(
   sohItems: SohItem[],
   batches: CartBatch[]
 ): { onHandQty: number; heldQty: number; availableQty: number } {
-  const key = normalizeSkuKey(sku);
+  const cands = new Set(getSkuLookupCandidates(sku));
   const effective = computeEffectiveSohList(sohItems, batches).find(
-    (s) => normalizeSkuKey(s.sku) === key
+    (s) =>
+      cands.has(normalizeSkuKey(s.sku)) ||
+      (s.barcode ? cands.has(normalizeSkuKey(s.barcode)) : false)
   );
   if (!effective) return { onHandQty: 0, heldQty: 0, availableQty: 0 };
   return {
@@ -435,9 +535,11 @@ export function filterDevicesBySoh<T extends Record<string, any>>(
   batches: CartBatch[]
 ): T[] {
   const availMap = buildAvailableSohSkuSet(sohItems, batches);
+  const aliasMap = buildSohBarcodeAndAliasMap(availMap);
   return (Array.isArray(devices) ? devices : []).filter((d) => {
-    const sku = normalizeSkuKey(d?.SAP_Article ?? d?.SKU ?? d?.sku ?? d?.Device_ID);
-    return sku !== "" && availMap.has(sku);
+    const primarySku = d?.SAP_Article ?? d?.SKU ?? d?.sku ?? d?.Device_ID;
+    const altSku = d?.Barcode_EAN ?? d?.barcode;
+    return Boolean(findMatchingSohEntry(availMap, aliasMap, primarySku, altSku));
   });
 }
 
@@ -447,9 +549,11 @@ export function filterAccessoriesBySoh<T extends Record<string, any>>(
   batches: CartBatch[]
 ): T[] {
   const availMap = buildAvailableSohSkuSet(sohItems, batches);
+  const aliasMap = buildSohBarcodeAndAliasMap(availMap);
   return (Array.isArray(accessories) ? accessories : []).filter((a) => {
-    const sku = normalizeSkuKey(a?.SAP_Article ?? a?.sku ?? a?.Acc_ID);
-    return sku !== "" && availMap.has(sku);
+    const primarySku = a?.SAP_Article ?? a?.sku ?? a?.Acc_ID;
+    const altSku = a?.Barcode_EAN ?? a?.barcode;
+    return Boolean(findMatchingSohEntry(availMap, aliasMap, primarySku, altSku));
   });
 }
 
@@ -489,16 +593,29 @@ export function augmentDevicesFromSoh(
   sohItems: SohItem[],
   batches: CartBatch[]
 ): MasterDevice[] {
-  const filtered = filterDevicesBySoh(devices, sohItems, batches);
-  const presentKeys = new Set(
-    filtered.map((d) => normalizeSkuKey(d?.SAP_Article || d?.Device_ID)).filter(Boolean)
-  );
   const availMap = buildAvailableSohSkuSet(sohItems, batches);
+  const aliasMap = buildSohBarcodeAndAliasMap(availMap);
+  const matchedEntryKeys = new Set<string>();
+  const filtered: MasterDevice[] = [];
+
+  (Array.isArray(devices) ? devices : []).forEach((d) => {
+    const entry = findMatchingSohEntry(
+      availMap,
+      aliasMap,
+      d?.SAP_Article || d?.Device_ID,
+      d?.Barcode_EAN
+    );
+    if (entry) {
+      filtered.push(d);
+      matchedEntryKeys.add(normalizeSkuKey(entry.sku));
+    }
+  });
+
   const extras: MasterDevice[] = [];
 
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Device") return;
-    if (presentKeys.has(key)) return;
+    if (matchedEntryKeys.has(key)) return;
     const price = Number(entry.unitPrice || 0);
     if (price <= 0) return;
 
@@ -552,16 +669,29 @@ export function augmentAccessoriesFromSoh(
   sohItems: SohItem[],
   batches: CartBatch[]
 ): AccessoryItem[] {
-  const filtered = filterAccessoriesBySoh(accessories, sohItems, batches);
-  const presentKeys = new Set(
-    filtered.map((a) => normalizeSkuKey(a?.SAP_Article || a?.Acc_ID)).filter(Boolean)
-  );
   const availMap = buildAvailableSohSkuSet(sohItems, batches);
+  const aliasMap = buildSohBarcodeAndAliasMap(availMap);
+  const matchedEntryKeys = new Set<string>();
+  const filtered: AccessoryItem[] = [];
+
+  (Array.isArray(accessories) ? accessories : []).forEach((a) => {
+    const entry = findMatchingSohEntry(
+      availMap,
+      aliasMap,
+      a?.SAP_Article || a?.Acc_ID,
+      a?.Barcode_EAN
+    );
+    if (entry) {
+      filtered.push(a);
+      matchedEntryKeys.add(normalizeSkuKey(entry.sku));
+    }
+  });
+
   const extras: AccessoryItem[] = [];
 
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Accessory") return;
-    if (presentKeys.has(key)) return;
+    if (matchedEntryKeys.has(key)) return;
     const price = Number(entry.unitPrice || 0);
     if (price <= 0) return;
 

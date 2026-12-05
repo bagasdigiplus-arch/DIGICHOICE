@@ -149,7 +149,7 @@ export default function PaymentSimulatorView({
   const [copiedSku, setCopiedSku] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
-  const cart = activeBatch?.items ?? [];
+  const cart = useMemo(() => activeBatch?.items ?? [], [activeBatch]);
   const cfg: BatchPaymentConfig = activeBatch?.paymentConfig || localConfig;
 
   const updatePaymentCfg = (patch: Partial<BatchPaymentConfig>) => {

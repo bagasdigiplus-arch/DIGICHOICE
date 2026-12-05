@@ -12,6 +12,7 @@ import {
   filterDevicesBySoh,
   getOperationalDateParts,
   isCartLockedByBod,
+  lookupSohQty,
   reconcileSohWithBatchTransitions,
   shouldTriggerAutoEod,
 } from "./storeOperations";
@@ -237,5 +238,69 @@ test("augmentDevicesFromSoh & augmentAccessoriesFromSoh surface priced SOH-only 
   assert.equal(augAcc.length, 1);
   assert.equal(augAcc[0].SAP_Article, "IBSIP2026017");
   assert.equal(augAcc[0].Harga_Promo, 149000);
+});
+
+test("SKU alias matching resolves MPN without APP prefix, slash vs dash, and barcode EAN", () => {
+  const devices: MasterDevice[] = [
+    {
+      Device_ID: "D1",
+      SAP_Article: "APPMFYN4ID/A",
+      Barcode_EAN: "APPMFYN4ID-A",
+      Kategori: "iPhone",
+      Seri_Keluarga: "iPhone 17 Pro Max",
+      Model_Varian: "IPHONE 17 PRO MAX 256GB COSMIC ORANGE",
+      Segmen_Target: "Pro/Flagship",
+      Storage: "256GB",
+      MSRP_Normal: 25749000,
+      Harga_SRP_Promo: 25749000,
+      Status_SKU: "Active",
+    },
+    {
+      Device_ID: "D2",
+      SAP_Article: "APPMD4A4PA/A",
+      Barcode_EAN: "195950086485",
+      Kategori: "iPad",
+      Seri_Keluarga: "iPad 11th",
+      Model_Varian: "IPAD 11TH WI-FI 128GB BLUE",
+      Segmen_Target: "Base/Entry",
+      Storage: "128GB",
+      MSRP_Normal: 8999000,
+      Harga_SRP_Promo: 8999000,
+      Status_SKU: "Active",
+    },
+  ];
+
+  // Unpriced SOH upload using stripped APP MPN and barcode EAN should still match master catalog prices cleanly
+  const sohItems: SohItem[] = [
+    {
+      sku: "MFYN4ID/A",
+      productName: "IPHONE 17 PRO MAX 256GB COSMIC ORANGE",
+      category: "PHONE",
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 4,
+      unitPrice: 0,
+    },
+    {
+      sku: "195950086485",
+      productName: "IPAD 11TH WI-FI 128GB BLUE",
+      category: "TABLETS",
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 2,
+      unitPrice: 0,
+    },
+  ];
+
+  const matched = augmentDevicesFromSoh(devices, sohItems, []);
+  assert.equal(matched.length, 2);
+  assert.deepEqual(matched.map((d) => d.SAP_Article), ["APPMFYN4ID/A", "APPMD4A4PA/A"]);
+
+  const qtyMap = new Map<string, number>([
+    ["MFYN4ID/A", 4],
+    ["195950086485", 2],
+  ]);
+  assert.equal(lookupSohQty(qtyMap, "APPMFYN4ID/A", "APPMFYN4ID-A"), 4);
+  assert.equal(lookupSohQty(qtyMap, "APPMD4A4PA/A", "195950086485"), 2);
 });
 

@@ -9,6 +9,7 @@ import type {
   SegmenTarget,
   TradeInDevice,
 } from '@/types/ascg';
+import { normalizeAppleLob } from './deviceCatalogRules';
 
 export interface NormalizedAccessory {
   sku: string;
@@ -50,12 +51,14 @@ function pickField(row: Record<string, any>, keys: string[]): string {
   return '';
 }
 
-function detectDeviceLob(raw: string): AppleLobCategory {
-  const u = raw.toUpperCase();
-  if (u.includes('AIRPODS')) return 'AirPods';
-  if (u.includes('IPAD')) return 'iPad';
+function detectDeviceLob(rawCat: string, model = ''): AppleLobCategory {
+  const resolved = normalizeAppleLob(rawCat, model);
+  if (resolved !== 'Other') return resolved;
+  const u = `${rawCat} ${model}`.toUpperCase();
   if (u.includes('WATCH')) return 'Apple Watch';
-  if (u.includes('MACBOOK') || u.includes('IMAC') || /\b(MAC|MBA|MBP|MBN)\b/.test(u)) return 'MacBook';
+  if (u.includes('MAC')) return 'MacBook';
+  if (u.includes('IPAD')) return 'iPad';
+  if (u.includes('AIRPODS')) return 'AirPods';
   return 'iPhone';
 }
 
@@ -196,7 +199,7 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
     const promo = parseRupiahNumber(r.Harga_SRP_Promo ?? r['Harga Jual Aktif'] ?? r['Promotion Price'] ?? r.Promo ?? r.promoPrice) || normal;
     if (normal <= 0 && promo <= 0) return;
 
-    const lob = detectDeviceLob(`${pickField(r, ['Kategori', 'Kategori / LOB', 'Category', 'LOB'])} ${model}`);
+    const lob = detectDeviceLob(pickField(r, ['Kategori', 'Kategori / LOB', 'Category', 'LOB']), model);
     const segmenRaw = pickField(r, ['Segmen_Target', 'Segmen']);
     const segmen: SegmenTarget =
       segmenRaw === 'Base/Entry' || segmenRaw === 'Pro/Flagship' || segmenRaw === 'Ecosystem'

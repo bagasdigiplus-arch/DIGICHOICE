@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isSpreadsheetHeaderOrJunk,
+  normalizeLob,
   parseBankAndBnplRows,
+  parseMergedMasterAccessories,
   parseMergedMasterDevices,
   parsePricelistAccessoriesRows,
   parsePricelistDevicesRows,
@@ -137,4 +139,138 @@ test("normalizeDeviceRows and normalizeAccessoryRows reject header rows", () => 
   ]);
   assert.equal(accs.length, 1);
   assert.equal(accs[0].SAP_Article, "UNIQ-17P-01");
+});
+
+test("parseMergedMasterDevices & parseMergedMasterAccessories handle S/N column without shifting Model_Varian or Kategori", () => {
+  assert.equal(normalizeLob("Apple Device - Mac & Watch", "MBA 13.6 SLV/M5/8C GPU/16GB/512GB-IND"), "MacBook");
+  assert.equal(normalizeLob("Apple Device - Mac & Watch", "APPLE WATCH 11 46MM JET BLACK"), "Apple Watch");
+
+  const masterDevRows: string[][] = [
+    ["MASTER DATABASE - APPLE DEVICES"],
+    [
+      "SKU / Article Code",
+      "Clean SKU / MPN",
+      "S/N",
+      "Kategori / LOB",
+      "Nama Produk Lengkap",
+      "Model Series",
+      "Kapasitas / Ukuran",
+      "Warna / Finish",
+      "Harga Normal (SRP)",
+      "Harga Jual Aktif",
+      "Nominal Diskon",
+      "Periode & Kode Promo",
+      "Status SKU",
+      "Tahun Rilis",
+      "Layar & Refresh Rate",
+      "Chipset, RAM & Apple Intelligence",
+      "Kamera Utama & Depan",
+      "Baterai & Port",
+      "Material & IP Rating",
+      "Key Selling Points",
+      "Rekomendasi Bundling",
+    ],
+    [
+      "APPMFYN4ID/A",
+      "APPMFYN4ID-A",
+      "",
+      "iPhone",
+      "IPHONE 17 PRO MAX 256GB COSMIC ORANGE",
+      "iPhone 17 Pro Max",
+      "256GB",
+      "Cosmic Orange",
+      "Rp25,749,000",
+      "Rp25,749,000",
+      "Rp0",
+      "Active",
+      "Active",
+      "2025",
+      "6.9\" Super Retina XDR 120Hz",
+      "A19 Pro • Apple Intelligence",
+      "48MP Pro Fusion",
+      "USB-C",
+      "Titanium",
+      "Flagship camera",
+      "BND-PRO",
+    ],
+    [
+      "APPMDH74ID/A",
+      "APPMDH74ID-A",
+      "",
+      "Mac & Watch",
+      "MBA 13.6 SLV/M5/8C GPU/16GB/512GB-IND",
+      "MacBook Air 13 M5",
+      "512GB",
+      "SLV",
+      "Rp23,299,000",
+      "Rp23,299,000",
+      "Rp0",
+      "Active",
+      "Active",
+      "2026",
+      "13.6\" Liquid Retina",
+      "Apple M5 • Apple Intelligence",
+      "12MP Center Stage",
+      "MagSafe 3",
+      "Aluminum",
+      "Ultra light M5",
+      "BND-MAC",
+    ],
+  ];
+
+  const mergedDevs = parseMergedMasterDevices(masterDevRows, []);
+  assert.equal(mergedDevs.length, 2);
+  assert.equal(mergedDevs[0].Model_Varian, "IPHONE 17 PRO MAX 256GB COSMIC ORANGE");
+  assert.equal(mergedDevs[0].Kategori, "iPhone");
+  assert.equal(mergedDevs[0].Storage, "256GB");
+  assert.equal(mergedDevs[0].Harga_SRP_Promo, 25749000);
+  assert.equal(mergedDevs[1].Model_Varian, "MBA 13.6 SLV/M5/8C GPU/16GB/512GB-IND");
+  assert.equal(mergedDevs[1].Kategori, "MacBook");
+  assert.equal(mergedDevs[1].Chipset_AI, "Apple M5 • Apple Intelligence");
+
+  const masterAccRows: string[][] = [
+    ["MASTER DATABASE - APPLE ACCESSORIES"],
+    [
+      "SKU / Article Code",
+      "S/N",
+      "Brand / Merek",
+      "Kategori Aksesoris",
+      "Nama Produk Lengkap",
+      "Kompatibilitas Device",
+      "Varian / Spesifikasi Singkat",
+      "Harga Normal (SRP)",
+      "Harga Jual Aktif",
+      "Nominal Diskon",
+      "Keterangan Promo",
+      "Status SKU",
+      "Tier Harga",
+      "Material & Fitur Utama",
+      "Profil Customer",
+      "Prioritas Bundling",
+    ],
+    [
+      "APPMFHP4ID/A",
+      "",
+      "APPLE",
+      "Audio",
+      "AIRPODS PRO 3",
+      "Universal Apple",
+      "USB-C",
+      "Rp4,899,000",
+      "Rp4,899,000",
+      "Rp0",
+      "Normal",
+      "Ready Stock",
+      "Premium",
+      "H3 ANC",
+      "All",
+      "Wajib",
+    ],
+  ];
+
+  const mergedAccs = parseMergedMasterAccessories(masterAccRows, []);
+  assert.equal(mergedAccs.length, 1);
+  assert.equal(mergedAccs[0].Nama_Produk, "AIRPODS PRO 3");
+  assert.equal(mergedAccs[0].Merek, "APPLE");
+  assert.equal(mergedAccs[0].Harga_Promo, 4899000);
 });

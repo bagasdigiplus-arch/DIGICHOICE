@@ -17,6 +17,7 @@ import {
   SegmenTarget,
   TradeInDevice,
 } from "@/types/ascg";
+import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
 
 // ============================================================================
 // 1. MASTER DATA PROTEKSI QOALA (8 TIER RESMI TERBARU)
@@ -163,33 +164,13 @@ export function parseCurrency(raw: unknown): number {
 }
 
 export function normalizeLob(rawCat: string, desc = ""): AppleLobCategory {
-  const descUpper = String(desc || "").toUpperCase();
+  const resolved = normalizeAppleLob(rawCat, desc);
+  if (resolved !== "Other") return resolved;
   const combined = `${rawCat} ${desc}`.toUpperCase();
-  if (descUpper.includes("IPHONE") || combined.includes("IPHONE") || combined.includes("SMARTPHONE")) {
-    return "iPhone";
-  }
-  if (descUpper.includes("IPAD") || combined.includes("IPAD")) {
-    return "iPad";
-  }
-  if (descUpper.includes("WATCH") || combined.includes("APPLE WATCH") || /\bAW\s*(SE|S\d+|SERIES|ULTRA)/i.test(descUpper)) {
-    return "Apple Watch";
-  }
-  if (descUpper.includes("AIRPODS") || combined.includes("AIRPODS")) {
-    return "AirPods";
-  }
-  if (
-    combined.includes("MACBOOK") ||
-    combined.includes("MBA ") ||
-    combined.includes("MBP ") ||
-    combined.includes("MBN ") ||
-    combined.includes("IMAC") ||
-    combined.includes("MAC MINI") ||
-    combined.includes("MAC STUDIO") ||
-    /\bMAC\b/.test(combined)
-  ) {
-    return "MacBook";
-  }
   if (combined.includes("WATCH")) return "Apple Watch";
+  if (combined.includes("MAC")) return "MacBook";
+  if (combined.includes("IPAD")) return "iPad";
+  if (combined.includes("IPHONE") || combined.includes("SMARTPHONE")) return "iPhone";
   return "AirPods";
 }
 
@@ -291,7 +272,7 @@ export function parsePricelistDevicesRows(rows: string[][]): PricelistDeviceRow[
     }
 
     const remarks = (row[8] || "").trim();
-    const statusCol = (row[12] || row[11] || "").trim().toUpperCase();
+    const statusCol = `${row[14] || ""} ${row[12] || ""} ${row[11] || ""}`.trim().toUpperCase();
     const lob = normalizeLob(rawCat, desc);
 
     list.push({
@@ -344,46 +325,116 @@ export function parseMergedMasterDevices(
     });
   });
 
-  // Tahap 2: Gabungkan & perkaya dengan data spesifikasi dari 1. Master Devices (A3:T)
+  // Tahap 2: Gabungkan & perkaya dengan data spesifikasi dari 1. Master Devices (deteksi header dinamis agar kolom tambahan spt S/N tidak menggeser kolom)
+  let headerRowIdx = -1;
+  const colIndexMap = new Map<string, number>();
+  for (let i = 0; i < Math.min(12, masterRows.length); i++) {
+    const r = masterRows[i] || [];
+    const normalizedCells = r.map((c) => String(c || "").trim().toLowerCase());
+    if (
+      normalizedCells.some(
+        (c) =>
+          c === "sku / article code" ||
+          c === "sap article" ||
+          c === "nama produk lengkap"
+      )
+    ) {
+      headerRowIdx = i;
+      normalizedCells.forEach((cell, colIdx) => {
+        if (cell && !colIndexMap.has(cell)) colIndexMap.set(cell, colIdx);
+      });
+      break;
+    }
+  }
+
+  const findMasterDevCol = (aliases: string[], fallbackIdx: number): number => {
+    for (const alias of aliases) {
+      const exact = colIndexMap.get(alias);
+      if (exact !== undefined) return exact;
+      for (const [hdr, idx] of colIndexMap.entries()) {
+        if (hdr.includes(alias)) return idx;
+      }
+    }
+    return fallbackIdx;
+  };
+
+  const hasHeader = headerRowIdx >= 0;
+  const hasSnShiftNoHeader =
+    !hasHeader &&
+    masterRows.some((r) => {
+      if (!r || r.length < 21) return false;
+      const c0 = String(r[0] || "").trim();
+      const c3 = String(r[3] || "").trim();
+      return (
+        c0 !== "" &&
+        !isSpreadsheetHeaderOrJunk(c0) &&
+        /^(iphone|ipad|macbook|apple\s*watch|airpods|mac\s*&?\s*watch)$/i.test(c3)
+      );
+    });
+  const shift = hasSnShiftNoHeader ? 1 : 0;
+
+  const idxSku = hasHeader ? findMasterDevCol(["sku / article code", "sap article"], 0) : 0;
+  const idxCleanSku = hasHeader ? findMasterDevCol(["clean sku / mpn", "clean sku", "barcode"], 1) : 1;
+  const idxLob = hasHeader ? findMasterDevCol(["kategori / lob", "kategori", "lob"], 3) : 2 + shift;
+  const idxNama = hasHeader ? findMasterDevCol(["nama produk lengkap", "model_varian", "sapdescription"], 4) : 3 + shift;
+  const idxSeri = hasHeader ? findMasterDevCol(["model series", "seri_keluarga"], 5) : 4 + shift;
+  const idxStorage = hasHeader ? findMasterDevCol(["kapasitas / ukuran", "kapasitas", "storage"], 6) : 5 + shift;
+  const idxWarna = hasHeader ? findMasterDevCol(["warna / finish", "warna"], 7) : 6 + shift;
+  const idxNormal = hasHeader ? findMasterDevCol(["harga normal (srp)", "harga normal"], 8) : 7 + shift;
+  const idxPromo = hasHeader ? findMasterDevCol(["harga jual aktif", "harga promo"], 9) : 8 + shift;
+  const idxDiskon = hasHeader ? findMasterDevCol(["nominal diskon"], 10) : 9 + shift;
+  const idxPeriode = hasHeader ? findMasterDevCol(["periode & kode promo", "periode"], 11) : 10 + shift;
+  const idxStatus = hasHeader ? findMasterDevCol(["status sku", "status"], 12) : 11 + shift;
+  const idxTahun = hasHeader ? findMasterDevCol(["tahun rilis"], 13) : 12 + shift;
+  const idxLayar = hasHeader ? findMasterDevCol(["layar & refresh rate", "layar"], 14) : 13 + shift;
+  const idxChip = hasHeader ? findMasterDevCol(["chipset", "chipset_ai"], 15) : 14 + shift;
+  const idxKamera = hasHeader ? findMasterDevCol(["kamera utama", "kamera"], 16) : 15 + shift;
+  const idxBaterai = hasHeader ? findMasterDevCol(["baterai & port", "baterai"], 17) : 16 + shift;
+  const idxMaterial = hasHeader ? findMasterDevCol(["material"], 18) : 17 + shift;
+  const idxKsp = hasHeader ? findMasterDevCol(["key selling points"], 19) : 18 + shift;
+  const idxBundling = hasHeader ? findMasterDevCol(["rekomendasi bundling"], 20) : 19 + shift;
+
   masterRows.forEach((row, idx) => {
-    const sku = (row[0] || "").trim();
+    if (hasHeader && idx <= headerRowIdx) return;
+    const sku = (row[idxSku] || "").trim();
     if (!sku || isSpreadsheetHeaderOrJunk(sku)) return;
 
     const existing = bySku.get(sku.toUpperCase());
-    const namaProduk = (row[3] || "").trim() || existing?.Model_Varian || sku;
+    const rawNama = (row[idxNama] || "").trim();
+    const namaProduk = rawNama || existing?.Model_Varian || sku;
     if (isSpreadsheetHeaderOrJunk(namaProduk)) return;
 
-    const lob = normalizeLob((row[2] || "").trim(), namaProduk);
+    const lob = normalizeLob((row[idxLob] || "").trim(), namaProduk);
     const segmen = detectSegmenTarget(lob, namaProduk);
-    const normal = parseCurrency(row[7]) || existing?.MSRP_Normal || 0;
-    const promo = parseCurrency(row[8]) || existing?.Harga_SRP_Promo || normal;
+    const normal = parseCurrency(row[idxNormal]) || existing?.MSRP_Normal || 0;
+    const promo = parseCurrency(row[idxPromo]) || existing?.Harga_SRP_Promo || normal;
     if (normal <= 0 && promo <= 0) return;
 
     bySku.set(sku.toUpperCase(), {
       Device_ID: existing?.Device_ID || `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: sku,
-      Barcode_EAN: (row[1] || "").trim() || existing?.Barcode_EAN || sku.replace(/\//g, "-"),
+      Barcode_EAN: (row[idxCleanSku] || "").trim() || existing?.Barcode_EAN || sku.replace(/\//g, "-"),
       Kategori: lob,
-      Seri_Keluarga: (row[4] || "").trim() || existing?.Seri_Keluarga || extractCleanModelName(namaProduk),
+      Seri_Keluarga: (row[idxSeri] || "").trim() || existing?.Seri_Keluarga || extractCleanModelName(namaProduk),
       Model_Varian: namaProduk,
       Segmen_Target: segmen,
-      Storage: (row[5] || "").trim() || existing?.Storage || extractStorage(namaProduk),
-      Warna: (row[6] || "").trim() || existing?.Warna,
+      Storage: (row[idxStorage] || "").trim() || existing?.Storage || extractStorage(namaProduk),
+      Warna: (row[idxWarna] || "").trim() || existing?.Warna,
       MSRP_Normal: normal,
       Harga_SRP_Promo: promo,
-      Nominal_Diskon: parseCurrency(row[9]) || Math.max(0, normal - promo),
-      Periode_Promo: (row[10] || "").trim() || existing?.Periode_Promo,
-      Status_SKU: (row[11] || "").trim() || existing?.Status_SKU || "Active",
-      Tahun_Rilis: (row[12] || "").trim(),
+      Nominal_Diskon: parseCurrency(row[idxDiskon]) || Math.max(0, normal - promo),
+      Periode_Promo: (row[idxPeriode] || "").trim() || existing?.Periode_Promo,
+      Status_SKU: (row[idxStatus] || "").trim() || existing?.Status_SKU || "Active",
+      Tahun_Rilis: (row[idxTahun] || "").trim(),
       Casing_Compatibility_Tier: segmen === "Pro/Flagship" ? "Pro Series" : "Base Series",
-      Layar_Refresh_Rate: (row[13] || "").trim() || existing?.Layar_Refresh_Rate || "-",
-      Chipset_AI: (row[14] || "").trim() || existing?.Chipset_AI || "-",
-      Kamera_Utama: (row[15] || "").trim() || existing?.Kamera_Utama || "-",
-      Baterai_Port: (row[16] || "").trim() || existing?.Baterai_Port || "-",
-      Material: (row[17] || "").trim() || existing?.Material || "-",
-      Key_Selling_Points: (row[18] || "").trim(),
-      Rekomendasi_Bundling: (row[19] || "").trim(),
-      Remarks: (row[10] || "").trim() || existing?.Remarks,
+      Layar_Refresh_Rate: (row[idxLayar] || "").trim() || existing?.Layar_Refresh_Rate || "-",
+      Chipset_AI: (row[idxChip] || "").trim() || existing?.Chipset_AI || "-",
+      Kamera_Utama: (row[idxKamera] || "").trim() || existing?.Kamera_Utama || "-",
+      Baterai_Port: (row[idxBaterai] || "").trim() || existing?.Baterai_Port || "-",
+      Material: (row[idxMaterial] || "").trim() || existing?.Material || "-",
+      Key_Selling_Points: (row[idxKsp] || "").trim(),
+      Rekomendasi_Bundling: (row[idxBundling] || "").trim(),
+      Remarks: (row[idxPeriode] || "").trim() || existing?.Remarks,
     });
   });
 
@@ -473,45 +524,109 @@ export function parseMergedMasterAccessories(
     });
   });
 
-  // Tahap 2: Gabungkan & perkaya dengan data kurasi dari 3. Master Accessories (A3:O)
+  // Tahap 2: Gabungkan & perkaya dengan data kurasi dari 3. Master Accessories (deteksi header dinamis agar kolom S/N tidak menggeser kolom)
+  let accHeaderRowIdx = -1;
+  const accColMap = new Map<string, number>();
+  for (let i = 0; i < Math.min(12, masterRows.length); i++) {
+    const r = masterRows[i] || [];
+    const normalizedCells = r.map((c) => String(c || "").trim().toLowerCase());
+    if (
+      normalizedCells.some(
+        (c) =>
+          c === "sku / article code" ||
+          c === "sap article" ||
+          c === "nama produk lengkap"
+      )
+    ) {
+      accHeaderRowIdx = i;
+      normalizedCells.forEach((cell, colIdx) => {
+        if (cell && !accColMap.has(cell)) accColMap.set(cell, colIdx);
+      });
+      break;
+    }
+  }
+
+  const findAccCol = (aliases: string[], fallbackIdx: number): number => {
+    for (const alias of aliases) {
+      const exact = accColMap.get(alias);
+      if (exact !== undefined) return exact;
+      for (const [hdr, idx] of accColMap.entries()) {
+        if (hdr.includes(alias)) return idx;
+      }
+    }
+    return fallbackIdx;
+  };
+
+  const hasAccHeader = accHeaderRowIdx >= 0;
+  const hasAccSnShiftNoHeader =
+    !hasAccHeader &&
+    masterRows.some((r) => {
+      if (!r || r.length < 16) return false;
+      const c0 = String(r[0] || "").trim();
+      const c1 = String(r[1] || "").trim();
+      const c7 = parseCurrency(r[7]);
+      const c8 = parseCurrency(r[8]);
+      return c0 !== "" && !isSpreadsheetHeaderOrJunk(c0) && (c1 === "" || /^\d+$/.test(c1)) && (c7 > 0 || c8 > 0);
+    });
+  const accShift = hasAccSnShiftNoHeader ? 1 : 0;
+
+  const idxAccSku = hasAccHeader ? findAccCol(["sku / article code", "sap article"], 0) : 0;
+  const idxAccBrand = hasAccHeader ? findAccCol(["brand / merek", "brand", "merek"], 2) : 1 + accShift;
+  const idxAccKat = hasAccHeader ? findAccCol(["kategori aksesoris", "kategori"], 3) : 2 + accShift;
+  const idxAccNama = hasAccHeader ? findAccCol(["nama produk lengkap", "nama produk"], 4) : 3 + accShift;
+  const idxAccKompat = hasAccHeader ? findAccCol(["kompatibilitas device", "kompatibilitas"], 5) : 4 + accShift;
+  const idxAccVarian = hasAccHeader ? findAccCol(["varian / spesifikasi", "varian"], 6) : 5 + accShift;
+  const idxAccNormal = hasAccHeader ? findAccCol(["harga normal (srp)", "harga normal"], 7) : 6 + accShift;
+  const idxAccPromo = hasAccHeader ? findAccCol(["harga jual aktif", "harga promo"], 8) : 7 + accShift;
+  const idxAccDiskon = hasAccHeader ? findAccCol(["nominal diskon"], 9) : 8 + accShift;
+  const idxAccKetPromo = hasAccHeader ? findAccCol(["keterangan promo"], 10) : 9 + accShift;
+  const idxAccStatus = hasAccHeader ? findAccCol(["status sku", "status"], 11) : 10 + accShift;
+  const idxAccTier = hasAccHeader ? findAccCol(["tier harga", "tier"], 12) : 11 + accShift;
+  const idxAccMaterial = hasAccHeader ? findAccCol(["material & fitur", "material"], 13) : 12 + accShift;
+  const idxAccProfil = hasAccHeader ? findAccCol(["profil customer", "profil"], 14) : 13 + accShift;
+  const idxAccPrioritas = hasAccHeader ? findAccCol(["prioritas bundling", "prioritas"], 15) : 14 + accShift;
+
   masterRows.forEach((row, idx) => {
-    const sku = (row[0] || "").trim();
+    if (hasAccHeader && idx <= accHeaderRowIdx) return;
+    const sku = (row[idxAccSku] || "").trim();
     if (!sku || isSpreadsheetHeaderOrJunk(sku)) return;
 
     const existing = bySku.get(sku.toUpperCase());
-    const nama = (row[3] || "").trim() || existing?.Nama_Produk || sku;
+    const nama = (row[idxAccNama] || "").trim() || existing?.Nama_Produk || sku;
     if (isSpreadsheetHeaderOrJunk(nama)) return;
 
-    const normal = parseCurrency(row[6]) || existing?.Harga_Normal || 0;
-    const promo = parseCurrency(row[7]) || existing?.Harga_Promo || normal;
+    const normal = parseCurrency(row[idxAccNormal]) || existing?.Harga_Normal || 0;
+    const promo = parseCurrency(row[idxAccPromo]) || existing?.Harga_Promo || normal;
     if (normal <= 0 && promo <= 0) return;
 
-    const prioritas = (row[14] || "").trim();
+    const prioritas = (row[idxAccPrioritas] || "").trim();
+    const kat = (row[idxAccKat] || "").trim() || existing?.Kategori_Aksesoris || "Casing";
+    const tier = (row[idxAccTier] || "").trim() || existing?.Tier_Casing || "Mid Protection Tier";
 
     bySku.set(sku.toUpperCase(), {
       Acc_ID: existing?.Acc_ID || `MA-ACC-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: sku,
       Barcode_EAN: existing?.Barcode_EAN || sku,
-      Kategori_Aksesoris: (row[2] || "").trim() || existing?.Kategori_Aksesoris || "Casing",
+      Kategori_Aksesoris: kat,
       LOB_Target: detectAccessoryLob(nama),
-      Tier_Casing: (row[11] || "").trim() || existing?.Tier_Casing || "Mid Protection Tier",
-      Merek: (row[1] || "").trim() || existing?.Merek || "APPLE",
+      Tier_Casing: tier,
+      Merek: (row[idxAccBrand] || "").trim() || existing?.Merek || "APPLE",
       Nama_Produk: nama,
-      Varian: (row[5] || "").trim() || existing?.Varian,
+      Varian: (row[idxAccVarian] || "").trim() || existing?.Varian,
       Label_Best_Seller:
         prioritas.toLowerCase().includes("wajib") || existing?.Label_Best_Seller === "BEST SELLER"
           ? "BEST SELLER"
           : "Regular",
-      Tag_Value_Utama: [(row[2] || "").trim(), (row[11] || "").trim()].filter(Boolean),
+      Tag_Value_Utama: [kat, tier].filter(Boolean),
       Kompatibilitas_Segmen:
-        (row[4] || "").trim() || existing?.Kompatibilitas_Segmen || detectAccessoryCompatibility(nama),
+        (row[idxAccKompat] || "").trim() || existing?.Kompatibilitas_Segmen || detectAccessoryCompatibility(nama),
       Harga_Normal: normal,
       Harga_Promo: promo,
-      Nominal_Diskon: parseCurrency(row[8]) || Math.max(0, normal - promo),
-      Keterangan_Promo: (row[9] || "").trim() || existing?.Keterangan_Promo,
-      Status_SKU: (row[10] || "").trim() || existing?.Status_SKU || "Active",
-      Material_Proteksi: (row[12] || "").trim() || existing?.Material_Proteksi || "-",
-      Profil_Customer: (row[13] || "").trim(),
+      Nominal_Diskon: parseCurrency(row[idxAccDiskon]) || Math.max(0, normal - promo),
+      Keterangan_Promo: (row[idxAccKetPromo] || "").trim() || existing?.Keterangan_Promo,
+      Status_SKU: (row[idxAccStatus] || "").trim() || existing?.Status_SKU || "Active",
+      Material_Proteksi: (row[idxAccMaterial] || "").trim() || existing?.Material_Proteksi || "-",
+      Profil_Customer: (row[idxAccProfil] || "").trim(),
       Prioritas_Bundling: prioritas,
     });
   });
@@ -1005,6 +1120,7 @@ export async function loadAllAscgSheetData() {
     tradeInRows,
     legacyRows,
     staffRows,
+    masterPromoAccRows,
   ] = await Promise.all([
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_APPLE_DEVICE),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_ACCESSORIES),
@@ -1018,6 +1134,7 @@ export async function loadAllAscgSheetData() {
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.TRADEIN_LAKU6),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.LEGACY_APPLE_DEVICES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.STAFF_SALES),
+    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_PROMO_ACC),
   ]);
 
   const qoalaRows = proteksiQoalaRows.length > 0 ? proteksiQoalaRows : plQoalaRows;
@@ -1036,5 +1153,6 @@ export async function loadAllAscgSheetData() {
     bnplProviders,
     tradeInDevices: parseTradeInRows(tradeInRows),
     staffNames: parseActiveStaffRows(staffRows),
+    masterPromoAccMatrix: masterPromoAccRows,
   };
 }

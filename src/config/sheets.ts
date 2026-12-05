@@ -10,6 +10,15 @@ const sheetCsvUrl = (gid: string): string => {
   return `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=csv&gid=${encodeURIComponent(cleanGid)}`;
 };
 
+const sheetNameCsvUrl = (sheetName: string): string => {
+  const cleanId = SPREADSHEET_ID.trim();
+  const cleanName = (sheetName || "").trim();
+  if (!cleanId || cleanId === "GANTI_DENGAN_ID_SPREADSHEET_ANDA" || !cleanName) {
+    return "";
+  }
+  return `https://docs.google.com/spreadsheets/d/${cleanId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(cleanName)}`;
+};
+
 export const SHEET_TAB_GIDS = {
   PRICE_LIST_APPLE_DEVICE: process.env.NEXT_PUBLIC_GID_PRICE_LIST_DEVICE || "895393787",       // Tab: PRICE LIST APPLE DEVICE
   PRICE_LIST_ACCESSORIES: process.env.NEXT_PUBLIC_GID_PRICE_LIST_ACCESSORIES || "1965063687", // Tab: PRICE LIST ACCESSORIES
@@ -153,6 +162,11 @@ export const GOOGLE_SHEET_CSV_URLS = {
   STAFF_SALES:
     process.env.NEXT_PUBLIC_CSV_STAFF_SALES ||
     sheetCsvUrl(SHEET_TAB_GIDS.STAFF_SALES),
+  MASTER_PROMO_ACC:
+    process.env.NEXT_PUBLIC_CSV_MASTER_PROMO_ACC ||
+    (process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC
+      ? sheetCsvUrl(process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC)
+      : sheetNameCsvUrl("10. Master Promo Acc")),
   // Alias backward-compatible
   LOB_APPLE_DEVICES:
     process.env.NEXT_PUBLIC_CSV_LOB_DEVICES ||

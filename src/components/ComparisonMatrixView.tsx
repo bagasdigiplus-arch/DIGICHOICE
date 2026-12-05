@@ -21,7 +21,7 @@ import {
 } from "@/lib/deviceCatalogRules";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
-import { normalizeSkuKey } from "@/lib/storeOperations";
+import { lookupSohQty } from "@/lib/storeOperations";
 import type { ActivePromoRule } from "@/types/ascg";
 
 interface ComparisonMatrixViewProps {
@@ -41,6 +41,7 @@ interface ComparisonMatrixViewProps {
 }
 
 type LobCategory = "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
+type ComparisonDeviceSpec = LobDeviceSpec & { barcode?: string };
 
 const formatIDR = (val: number) =>
   new Intl.NumberFormat("id-ID", {
@@ -279,18 +280,18 @@ export default function ComparisonMatrixView({
   const [selectedQoalaDuration, setSelectedQoalaDuration] = useState<12 | 18 | 24>(24);
 
   // Gabungkan data bawaan + Legacy + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
-  const allDevices: LobDeviceSpec[] = useMemo(() => {
+  const allDevices: ComparisonDeviceSpec[] = useMemo(() => {
     const safeCustom = Array.isArray(customDevices) ? customDevices : [];
     const safeStatic = Array.isArray(LOB_APPLE_DEVICES) ? LOB_APPLE_DEVICES : [];
     const safeAcc = Array.isArray(accessories) ? accessories : [];
 
-    const referenceCatalog: LobDeviceSpec[] = [
+    const referenceCatalog: ComparisonDeviceSpec[] = [
       ...safeStatic,
       ...EXTRA_LEGACY_DEVICES,
       ...FALLBACK_ACTIVE_AIRPODS,
     ];
 
-    const mappedCustom: LobDeviceSpec[] =
+    const mappedCustom: ComparisonDeviceSpec[] =
       safeCustom.length > 0
         ? safeCustom
             .filter(
@@ -299,7 +300,7 @@ export default function ComparisonMatrixView({
                 typeof d === "object" &&
                 Number(d.Promo || d.Promo_Price || d.promoPrice || d.SRP || d.Price || d.price || 0) > 0
             )
-            .map((d: any, idx: number): LobDeviceSpec | null => {
+            .map((d: any, idx: number): ComparisonDeviceSpec | null => {
               const rawModelName = String(
                 d.Model || d.model || d.Nama_Produk || `Apple Device ${idx + 1}`
               );
@@ -389,6 +390,7 @@ export default function ComparisonMatrixView({
               return {
                 id: String(d.id || `custom-dev-${idx}`),
                 sku,
+                barcode: String(d.Barcode || d.Barcode_EAN || d.barcode || "") || undefined,
                 lob: detectedLob,
                 model: groupModelName,
                 variant: simplifiedVariant,
@@ -416,11 +418,11 @@ export default function ComparisonMatrixView({
                       ],
               };
             })
-            .filter((x): x is LobDeviceSpec => x !== null)
+            .filter((x): x is ComparisonDeviceSpec => x !== null)
         : [];
 
     // Ambil juga unit AirPods aktif dari live Accessories (PRICE LIST ACCESSORIES memuat AirPods 4, 5, Pro 3, Max)
-    const mappedAirpodsFromAcc: LobDeviceSpec[] = safeAcc
+    const mappedAirpodsFromAcc: ComparisonDeviceSpec[] = safeAcc
       .filter((a: any) => {
         const name = String(a?.Nama_Produk ?? a?.namaProduk ?? "");
         const price = Number(a?.Harga_Promo ?? a?.hargaAktif ?? 0);
@@ -428,7 +430,7 @@ export default function ComparisonMatrixView({
         if (/\b(case|casing|protective|silicone|carabiner|strap|clean)\b/i.test(name)) return false;
         return true;
       })
-      .map((a: any, idx: number): LobDeviceSpec | null => {
+      .map((a: any, idx: number): ComparisonDeviceSpec | null => {
         const rawName = String(a?.Nama_Produk ?? a?.namaProduk ?? "");
         const sku = String(a?.SAP_Article ?? a?.sku ?? `AP-ACC-${idx}`);
         const price = Number(a?.Harga_Promo ?? a?.hargaAktif ?? 0);
@@ -437,7 +439,11 @@ export default function ComparisonMatrixView({
           sku,
           lob: "AirPods",
           model: rawName,
-          year: /usb-c|max/i.test(rawName) ? 2024 : 2025,
+          year:
+            /\bmax\b/i.test(rawName) &&
+            !/\b(max\s*2|usb-c|usbc|2024|2025|2026)\b/i.test(rawName)
+              ? 2020
+              : 2025,
         });
         if (eligibility !== "upgrade") return null;
         const groupName = cleanUpgradeModelGroupName(rawName, "AirPods");
@@ -447,6 +453,7 @@ export default function ComparisonMatrixView({
         return {
           id: `live-ap-${sku}`,
           sku,
+          barcode: String(a?.Barcode_EAN || a?.barcode || "") || undefined,
           lob: "AirPods",
           model: groupName,
           variant: formatSimplifiedVariantLabel({
@@ -473,9 +480,9 @@ export default function ComparisonMatrixView({
           ],
         };
       })
-      .filter((x): x is LobDeviceSpec => x !== null);
+      .filter((x): x is ComparisonDeviceSpec => x !== null);
 
-    const basePool: LobDeviceSpec[] = [...mappedCustom, ...mappedAirpodsFromAcc];
+    const basePool: ComparisonDeviceSpec[] = [...mappedCustom, ...mappedAirpodsFromAcc];
 
     safeStatic.forEach((st) => {
       if (!st) return;
@@ -538,7 +545,7 @@ export default function ComparisonMatrixView({
           return false;
         }
         if (sohQtyBySku) {
-          const avail = sohQtyBySku.get(normalizeSkuKey(d.sku)) ?? 0;
+          const avail = lookupSohQty(sohQtyBySku, d.sku, d.barcode) ?? 0;
           return avail > 0;
         }
         return true;
@@ -964,9 +971,10 @@ export default function ComparisonMatrixView({
                 <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
                   <span className="font-mono text-zinc-500">
                     SKU: {leftDevice.sku}
-                    {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(leftDevice.sku))
-                      ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(leftDevice.sku))}`
-                      : ""}
+                    {(() => {
+                      const q = lookupSohQty(sohQtyBySku, leftDevice.sku, leftDevice.barcode);
+                      return q !== undefined ? ` • SOH: ${q}` : "";
+                    })()}
                   </span>
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">
                     {formatIDR(leftDevice.promoPrice || leftDevice.price)}
@@ -1076,9 +1084,10 @@ export default function ComparisonMatrixView({
             <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-mono text-zinc-500">
                 SKU: {rightDevice.sku}
-                {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(rightDevice.sku))
-                  ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(rightDevice.sku))}`
-                  : ""}
+                {(() => {
+                  const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
+                  return q !== undefined ? ` • SOH: ${q}` : "";
+                })()}
               </span>
               <span className="font-bold text-blue-600 dark:text-blue-400">
                 {formatIDR(rightDevice.promoPrice || rightDevice.price)}
@@ -1460,9 +1469,10 @@ export default function ComparisonMatrixView({
                             </div>
                             <div className="text-[10px] font-mono text-zinc-400">
                               SKU: {opt.sku}
-                              {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(opt.sku))
-                                ? ` • SOH: ${sohQtyBySku.get(normalizeSkuKey(opt.sku))}`
-                                : ""}
+                              {(() => {
+                                const q = lookupSohQty(sohQtyBySku, opt.sku);
+                                return q !== undefined ? ` • SOH: ${q}` : "";
+                              })()}
                             </div>
                           </div>
                         </button>
