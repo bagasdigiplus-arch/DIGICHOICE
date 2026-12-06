@@ -1348,91 +1348,9 @@ export const SEED_QOALA_TIERS: QoalaTier[] = QOALA_SEED.map((q, idx) => ({
   Cakupan: "Full Protection: Layar pecah, cairan, & kehilangan akibat kekerasan",
 }));
 
-export const SEED_BANK_PROMOS: BankPromo[] = [
-  {
-    Bank_ID: "BNK-BCA",
-    Nama_Bank: "BCA (Cicilan 0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Bebas biaya admin + potongan tambahan hingga Rp 750.000 (kuota harian)",
-  },
-  {
-    Bank_ID: "BNK-MDR",
-    Nama_Bank: "Bank Mandiri (Cicilan 0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Cicilan 0% hingga 24 bulan + hemat hingga Rp 500.000 dengan Livin'poin",
-  },
-  {
-    Bank_ID: "BNK-BNI",
-    Nama_Bank: "BNI (Cicilan 0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Cicilan 0% hingga 24 bulan untuk semua kartu kredit BNI",
-  },
-  {
-    Bank_ID: "BNK-BRI",
-    Nama_Bank: "BRI (Cicilan 0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Cicilan 0% hingga 24 bulan + cashback billing statement",
-  },
-  {
-    Bank_ID: "BNK-CIMB",
-    Nama_Bank: "CIMB Niaga (Cicilan 0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Cicilan 0% hingga 24 bulan + Poin Xtra",
-  },
-  {
-    Bank_ID: "BNK-OTH",
-    Nama_Bank: "Permata / Danamon / DBS / HSBC / OCBC (0%)",
-    Tenor_Tersedia: [3, 6, 12, 24],
-    Bunga_Pct: 0,
-    Min_Transaksi: 3000000,
-    Catatan_Promo: "Berlaku cicilan 0% sesuai ketentuan EDC bank partner di kasir ETP",
-  },
-];
+export const SEED_BANK_PROMOS: BankPromo[] = [];
 
-export const SEED_BNPL_PROVIDERS: BnplProvider[] = [
-  {
-    BNPL_ID: "BNPL-KRD",
-    Nama_Provider: "Kredivo",
-    Tenor_Tersedia: [3, 6, 12],
-    Bunga_Bulanan_Pct: 1.99,
-    Biaya_Admin: 0,
-    Min_DP_Pct: 0,
-  },
-  {
-    BNPL_ID: "BNPL-IND",
-    Nama_Provider: "Indodana PayLater",
-    Tenor_Tersedia: [3, 6, 12],
-    Bunga_Bulanan_Pct: 2.25,
-    Biaya_Admin: 50000,
-    Min_DP_Pct: 0,
-  },
-  {
-    BNPL_ID: "BNPL-SPY",
-    Nama_Provider: "SPayLater",
-    Tenor_Tersedia: [3, 6, 12],
-    Bunga_Bulanan_Pct: 2.5,
-    Biaya_Admin: 0,
-    Min_DP_Pct: 0,
-  },
-  {
-    BNPL_ID: "BNPL-HCI",
-    Nama_Provider: "Home Credit Indonesia (HCI)",
-    Tenor_Tersedia: [6, 9, 12],
-    Bunga_Bulanan_Pct: 2.4,
-    Biaya_Admin: 199000,
-    Min_DP_Pct: 10,
-  },
-];
+export const SEED_BNPL_PROVIDERS: BnplProvider[] = [];
 
 export const SEED_TRADEIN_DEVICES: TradeInDevice[] = [
   { TradeIn_ID: "TI-01", Tipe_Device_Lama: "iPhone 11 (128GB)", Harga_Grade_A: 3400000, Bonus_TopUp: 500000 },

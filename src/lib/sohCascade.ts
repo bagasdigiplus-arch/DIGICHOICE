@@ -185,7 +185,7 @@ export function filterSohItemsWithCascade(params: {
     }
 
     if (q) {
-      const hay = `${item.sku} ${item.productName} ${item.category} ${item.brand || ""} ${item.lob || ""}`.toLowerCase();
+      const hay = `${item.sku} ${item.upc || ""} ${item.serialNumber || ""} ${item.barcode || ""} ${item.productName} ${item.category} ${item.brand || ""} ${item.lob || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;

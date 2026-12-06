@@ -24,6 +24,7 @@ import {
   getSohDeviceVariantOptions,
 } from "@/lib/sohCascade";
 import { formatRupiah } from "@/utils/formatters";
+import CopyableSku from "./CopyableSku";
 
 interface SohStockViewProps {
   sohItems: SohItem[];
@@ -358,7 +359,7 @@ export default function SohStockView({
                   setSearch(e.target.value);
                   setLimit(PAGE_LIMIT);
                 }}
-                placeholder="Cari SKU atau nama produk di SOH..."
+                placeholder="Cari SKU, UPC, SN, atau nama produk di SOH..."
                 className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
@@ -697,7 +698,7 @@ export default function SohStockView({
                     <div key={`mob-soh-${item.sku}`} className="p-3 space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-500">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500">
                             <span
                               className={`rounded px-1.5 py-0.5 font-sans font-bold ${
                                 item.itemType === "Device"
@@ -707,7 +708,17 @@ export default function SohStockView({
                             >
                               {item.itemType}
                             </span>
-                            <span className="truncate">{item.sku}</span>
+                            <CopyableSku sku={item.sku} className="text-[10px]" />
+                            {item.upc && item.itemType === "Device" && (
+                              <span className="text-blue-600 dark:text-blue-400">
+                                • UPC: {item.upc}
+                              </span>
+                            )}
+                            {item.serialNumber && item.itemType === "Accessory" && (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                • SN: {item.serialNumber}
+                              </span>
+                            )}
                             {item.locations && item.locations.length > 0 && (
                               <span className="rounded bg-slate-100 px-1 py-0.5 font-sans text-[9px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {item.locations.join(", ")}
@@ -808,7 +819,21 @@ export default function SohStockView({
                           key={item.sku}
                           className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800"
                         >
-                          <td className="p-2.5 font-mono text-xs whitespace-nowrap">{item.sku}</td>
+                          <td className="p-2.5 font-mono text-xs whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-0.5">
+                              <CopyableSku sku={item.sku} className="text-xs" />
+                              {item.upc && item.itemType === "Device" && (
+                                <span className="text-[10px] text-blue-600 dark:text-blue-400">
+                                  UPC: {item.upc}
+                                </span>
+                              )}
+                              {item.serialNumber && item.itemType === "Accessory" && (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                  SN: {item.serialNumber}
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="p-2.5">
                             <div className="flex items-center gap-2">
                               <span

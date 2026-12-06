@@ -150,6 +150,10 @@ export const GOOGLE_SHEET_CSV_URLS = {
   PROMO_CC_BNPL:
     process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL ||
     sheetCsvUrl(SHEET_TAB_GIDS.PROMO_CC_BNPL),
+  PROMO_BANK:
+    process.env.NEXT_PUBLIC_CSV_PROMO_BANK || "",
+  BNPL_PROMO:
+    process.env.NEXT_PUBLIC_CSV_BNPL || "",
   TRADEIN_LAKU6:
     process.env.NEXT_PUBLIC_CSV_TRADEIN_LAKU6 ||
     sheetCsvUrl(SHEET_TAB_GIDS.TRADEIN_LAKU6),

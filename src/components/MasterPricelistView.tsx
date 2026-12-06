@@ -10,9 +10,11 @@ import type {
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
+import CopyableSku from "./CopyableSku";
 
 export interface MasterDeviceRow {
   SKU: string;
+  UPC?: string;
   LOB: string;
   Model: string;
   Storage?: string;
@@ -23,6 +25,7 @@ export interface MasterDeviceRow {
 
 export interface MasterAccessoryRow {
   SKU: string;
+  SN?: string;
   Tier?: string;
   Merk?: string;
   Nama_Produk: string;
@@ -75,7 +78,7 @@ export interface MasterPricelistViewProps {
   customProviders?: MasterProviderRow[];
   customTradeIn?: MasterTradeInRow[];
   onAddToCart?: (item: MasterCartPayload & { category?: "Device" | "Accessory" | "Qoala" }) => void;
-  onOpenUpload?: (presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO") => void;
+  onOpenUpload?: (presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO" | "PROMO_VAS") => void;
   onSyncSheets?: () => void;
   isSyncing?: boolean;
   isCartLocked?: boolean;
@@ -95,6 +98,8 @@ type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "QOALA" | "PROVIDERS" | "TRADE
 interface Row {
   key: string;
   sku: string;
+  upc?: string;
+  sn?: string;
   brand?: string;
   name: string;
   subInfo?: string;
@@ -247,6 +252,7 @@ function MasterPricelistContent({
         return {
           key: `${prefix}-${sku}-${i}`,
           sku,
+          upc: safeStr(d.UPC).trim() || undefined,
           name: storage && storage !== "-" ? `${model} (${storage})` : model,
           subInfo: safeStr(d.Segmen) || undefined,
           category: safeStr(d.LOB, "Lainnya"),
@@ -273,6 +279,7 @@ function MasterPricelistContent({
           return {
             key: `acc-${sku}-${i}`,
             sku,
+            sn: safeStr(a.SN).trim() || undefined,
             brand: safeStr(a.Merk, "-"),
             name: namaProduk,
             category: safeStr(a.Tier, "Aksesoris"),
@@ -362,7 +369,7 @@ function MasterPricelistContent({
       (r) =>
         (cat === "Semua" || r.category === cat) &&
         (!s ||
-          `${r.sku} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""}`
+          `${r.sku} ${r.upc ?? ""} ${r.sn ?? ""} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""}`
             .toLowerCase()
             .includes(s))
     );
@@ -481,7 +488,7 @@ function MasterPricelistContent({
         <PromoBerjalanView
           activePromos={activePromos}
           onTogglePromo={(id) => onTogglePromo?.(id)}
-          onOpenUploadPromo={() => onOpenUpload?.("PROMO")}
+          onOpenUploadPromo={(preset = "PROMO") => onOpenUpload?.(preset)}
           onClearPromos={() => onClearPromos?.()}
         />
       ) : (
@@ -546,7 +553,7 @@ function MasterPricelistContent({
           placeholder={
             isProvider
               ? "Cari bank / BNPL / program…"
-              : "Cari SKU / merek / produk…"
+              : "Cari SKU / UPC / SN / merek / produk…"
           }
           className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         />
@@ -601,10 +608,20 @@ function MasterPricelistContent({
               return (
                 <div key={`mob-${r.key}`} className="p-2.5 flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
                       <span className="font-bold text-slate-700 dark:text-slate-300">{r.category}</span>
                       <span>•</span>
-                      <span className="truncate">{r.sku || "—"}</span>
+                      {r.sku && !isProvider ? (
+                        <CopyableSku sku={r.sku} className="text-[10px]" />
+                      ) : (
+                        <span className="truncate">{r.sku || "—"}</span>
+                      )}
+                      {r.upc && isDevice && (
+                        <span className="text-blue-600 dark:text-blue-400">• UPC: {r.upc}</span>
+                      )}
+                      {r.sn && isAccessory && (
+                        <span className="text-amber-600 dark:text-amber-400">• SN: {r.sn}</span>
+                      )}
                       {r.brand && (isAccessory || isProvider || isTradeIn) && (
                         <>
                           <span>•</span>
@@ -705,7 +722,25 @@ function MasterPricelistContent({
                     key={r.key}
                     className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-900/40"
                   >
-                    <td className="whitespace-nowrap p-2.5 font-mono text-xs">{r.sku || "—"}</td>
+                    <td className="whitespace-nowrap p-2.5 font-mono text-xs">
+                      <div className="flex flex-col items-start gap-0.5">
+                        {r.sku && !isProvider ? (
+                          <CopyableSku sku={r.sku} className="text-xs" />
+                        ) : (
+                          <span>{r.sku || "—"}</span>
+                        )}
+                        {r.upc && isDevice && (
+                          <span className="text-[10px] text-blue-600 dark:text-blue-400">
+                            UPC: {r.upc}
+                          </span>
+                        )}
+                        {r.sn && isAccessory && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                            SN: {r.sn}
+                          </span>
+                        )}
+                      </div>
+                    </td>
 
                     {(isAccessory || isProvider || isTradeIn) && (
                       <td className="whitespace-nowrap p-2.5 font-semibold">{r.brand || "—"}</td>

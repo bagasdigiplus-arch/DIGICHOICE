@@ -37,7 +37,8 @@ export type UploadDatasetType =
   | "BNPL"
   | "TRADE_IN"
   | "SOH"
-  | "PROMO";
+  | "PROMO"
+  | "PROMO_VAS";
 
 export type UploadUpdateMode = "merge" | "replace";
 
@@ -439,16 +440,16 @@ export function detectSheetDatasetType(
   sheetName: string,
   rows: Record<string, unknown>[],
   rawMatrix?: unknown[][]
-): Exclude<UploadDatasetType, "ALL_SHEETS" | "PROMO_CC" | "BNPL"> | "PROMO_CC_BNPL" | null {
+): Exclude<UploadDatasetType, "ALL_SHEETS" | "PROMO_CC" | "BNPL" | "PROMO_VAS"> | "PROMO_CC_BNPL" | null {
   const n = sheetName.toLowerCase();
 
   // 1. Cek berdasarkan nama sheet terlebih dahulu jika eksplisit
   if (/\bsoh\b|stock\s*on\s*hand|stock\s*position|stok\s*toko|ready\s*stock/i.test(n)) return "SOH";
-  if (/promo\s*berjalan|promo\s*toko|promo\s*pwp|promo\s*unit|promo\s*aksesoris|\bpwp\b/i.test(n)) {
+  if (/promo\s*berjalan|promo\s*toko|promo\s*pwp|promo\s*unit|promo\s*aksesoris|promo\s*vas|\bpwp\b/i.test(n)) {
     return "PROMO";
   }
   if (/qoala|proteksi/i.test(n)) return "QOALA";
-  if (/trade[\s_-]?in|laku6/i.test(n)) return "TRADE_IN";
+  if (/trade[\s_-]?in|laku6|lak6/i.test(n)) return "TRADE_IN";
   if (/promo\s*cc|bnpl|paylater|bank/i.test(n)) return "PROMO_CC_BNPL";
   if (/price list accessories|master accessories|accessor|aksesoris/i.test(n)) {
     return "ACCESSORIES";
@@ -739,6 +740,7 @@ export function parseDeviceObjects(
       existing?.Storage ||
       extractStorage(modelName);
 
+    const rawUpc = pickColStr(r, ni, "S/N / UPC", "UPC", "EAN");
     const record: MasterDevice = {
       Device_ID:
         existing?.Device_ID ||
@@ -749,6 +751,7 @@ export function parseDeviceObjects(
         pickColStr(r, ni, "Clean SKU / MPN", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
         sap.replace(/\//g, "-"),
+      ...(rawUpc || existing?.UPC ? { UPC: rawUpc || existing?.UPC } : {}),
       Kategori: lob,
       Seri_Keluarga:
         pickColStr(r, ni, "Model Series", "Seri_Keluarga") ||
@@ -985,6 +988,7 @@ export function parseAccessoryObjects(
       existing?.Label_Best_Seller === "BEST SELLER" ||
       ["APPLE", "UNIQ", "ZAGG", "PANZERGLASS"].includes(brand.toUpperCase());
 
+    const rawSn = pickColStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
     const record: AccessoryItem = {
       Acc_ID:
         existing?.Acc_ID ||
@@ -995,6 +999,9 @@ export function parseAccessoryObjects(
         pickColStr(r, ni, "Article Mapemall", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
         sap,
+      ...(rawSn || existing?.Serial_Number
+        ? { Serial_Number: rawSn || existing?.Serial_Number }
+        : {}),
       Kategori_Aksesoris: category,
       LOB_Target: existing?.LOB_Target || "iPhone",
       Tier_Casing: tier,
@@ -1621,6 +1628,8 @@ export function parseSohObjects(
         : rawBrand
       : prevExisting?.brand || "Apple";
 
+    const parsedUpc = pickColStr(r, ni, "UPC", "S/N / UPC", "EAN");
+    const parsedSn = pickColStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
     const record: SohItem = {
       sku: sku.trim(),
       productName: resolvedName,
@@ -1637,6 +1646,8 @@ export function parseSohObjects(
       onHandQty: parsedQty,
       ...(parsedPrice > 0 ? { unitPrice: parsedPrice } : {}),
       ...(parsedBarcode ? { barcode: parsedBarcode } : {}),
+      ...(parsedUpc ? { upc: parsedUpc } : {}),
+      ...(parsedSn ? { serialNumber: parsedSn } : {}),
       ...(parsedLocation ? { locations: [parsedLocation] } : {}),
       updatedAt: nowIso,
     };
@@ -1738,7 +1749,8 @@ export function convertPromoSheetsToStandard(
 export function parseActivePromoObjects(
   rows: Record<string, unknown>[],
   existingPromos: ActivePromoRule[] = [],
-  updateMode: UploadUpdateMode = "replace"
+  updateMode: UploadUpdateMode = "replace",
+  options?: { forceScope?: PromoScope }
 ): {
   list: ActivePromoRule[];
   matchedCount: number;
@@ -1825,14 +1837,18 @@ export function parseActivePromoObjects(
     const trimmedScope = rawScope.trim();
     const scopeUpper = `${rawScope} ${rawKind} ${title}`.toUpperCase();
     const scope: PromoScope =
-      /^PROVIDER$/i.test(trimmedScope)
-        ? "Provider"
+      options?.forceScope
+        ? options.forceScope
+        : /^(VAS|VALUE ADDED)/i.test(trimmedScope)
+        ? "VAS"
+        : /^PROVIDER$/i.test(trimmedScope)
+        ? "VAS"
         : /^DEVICE$/i.test(trimmedScope)
         ? "Device"
         : /^(ACCESSORY|ACCESSORIES|AKSESORIS)$/i.test(trimmedScope)
         ? "Accessory"
-        : /PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT/i.test(scopeUpper)
-        ? "Provider"
+        : /VAS|QOALA|TELKOMSEL|INDOSAT|XL\b|OPERATOR|PROVIDER/i.test(scopeUpper)
+        ? "VAS"
         : /^ACCESSOR|^AKSESORIS/i.test(trimmedScope) ||
           (!/^DEVICE$/i.test(trimmedScope) &&
             /ACC|AKSESORIS|PWP|CASING|ADAPTER|TEMPERED|GLASS/i.test(scopeUpper))
@@ -2531,56 +2547,87 @@ export function parseWorkbookSheetsBundle(
     };
   }
 
-  if (selectedType === "PROMO") {
-    // Konversi otomatis seluruh sheet promo mentah (multi-sheet/bundling matrix/flat header bebas)
-    // ke format Template Standar sebelum membentuk ActivePromoRule[]
+  if (selectedType === "PROMO" || selectedType === "PROMO_VAS") {
+    const isVasUpload = selectedType === "PROMO_VAS";
     const conversion = convertPromoSheetsToStandard(sheets);
-    const basePromos =
-      updateMode === "replace" ? [] : [...(currentData.activePromos || [])];
-    const res =
+    const allExisting = Array.isArray(currentData.activePromos)
+      ? currentData.activePromos
+      : [];
+    // Jika replace Promo VAS, pertahankan promo Device & Accessory yang sudah aktif, dan sebaliknya
+    const preservedOtherPromos =
+      updateMode === "replace"
+        ? allExisting.filter((p) =>
+            isVasUpload
+              ? p.scope !== "VAS" && p.scope !== "Provider"
+              : p.scope === "VAS" || p.scope === "Provider"
+          )
+        : allExisting;
+    const targetSubsetForMerge =
+      updateMode === "replace"
+        ? []
+        : allExisting.filter((p) =>
+            isVasUpload
+              ? p.scope === "VAS" || p.scope === "Provider"
+              : p.scope !== "VAS" && p.scope !== "Provider"
+          );
+
+    const parsedSubset =
       conversion.rows.length > 0
         ? parseActivePromoObjects(
             conversion.rows as unknown as Record<string, unknown>[],
-            basePromos,
-            updateMode
+            targetSubsetForMerge,
+            updateMode,
+            isVasUpload ? { forceScope: "VAS" } : undefined
           )
         : { list: [], matchedCount: 0, newCount: 0, changes: [] };
 
-    if (conversion.rows.length === 0 || res.list.length === 0) {
+    const mergedFinalList =
+      updateMode === "replace"
+        ? [...preservedOtherPromos, ...parsedSubset.list]
+        : [
+            ...allExisting.filter((p) =>
+              isVasUpload
+                ? p.scope !== "VAS" && p.scope !== "Provider"
+                : p.scope === "VAS" || p.scope === "Provider"
+            ),
+            ...parsedSubset.list,
+          ];
+
+    if (conversion.rows.length === 0 || parsedSubset.list.length === 0) {
       return {
         bundle: null,
         summary: null,
         promoConversion: conversion,
         errorMsg:
           conversion.rowErrors.length > 0
-            ? `Tidak ada baris promo valid yang dapat dikonversi (${conversion.rowErrors.length} baris bermasalah terdeteksi).`
-            : "Tidak ditemukan baris Promo Berjalan yang valid.",
+            ? `Tidak ada baris ${isVasUpload ? "Promo VAS" : "Promo"} valid yang dapat dikonversi (${conversion.rowErrors.length} baris bermasalah terdeteksi).`
+            : `Tidak ditemukan baris ${isVasUpload ? "Promo VAS (Qoala / Telkomsel / Indosat / XL)" : "Promo Berjalan"} yang valid.`,
       };
     }
 
     return {
-      bundle: { activePromos: res.list },
+      bundle: { activePromos: mergedFinalList },
       promoConversion: conversion,
       summary: {
-        matchedCount: res.matchedCount,
+        matchedCount: parsedSubset.matchedCount,
         priceChangedCount: 0,
-        newCount: res.newCount,
+        newCount: parsedSubset.newCount,
         totalParsed: conversion.rows.length,
         details: [
-          `${conversion.rows.length.toLocaleString("id-ID")} baris template standar`,
-          `${res.list.length} aturan promo aktif siap diterapkan`,
+          `${conversion.rows.length.toLocaleString("id-ID")} baris template ${isVasUpload ? "Promo VAS" : "standar"}`,
+          `${parsedSubset.list.length} aturan ${isVasUpload ? "Promo VAS (Qoala/Telkomsel/Indosat/XL)" : "Promo"} aktif siap diterapkan`,
           ...(conversion.rowErrors.length > 0
             ? [`${conversion.rowErrors.length} baris dilewati (perlu dicek)`]
             : []),
         ],
-        sampleChanges: res.changes.slice(0, 8),
+        sampleChanges: parsedSubset.changes.slice(0, 8),
         promoConversion: conversion,
       },
     };
   }
 
   // TRADE_IN
-  const targetSheets = findSheetsByName(["tradein", "trade-in", "laku6"]);
+  const targetSheets = findSheetsByName(["tradein", "trade-in", "tradein lak6", "laku6", "lak6"]);
   const sh = targetSheets[0] || sheets[0];
   const res = parseTradeInObjects(sh.rows, currentData.tradeInDevices, updateMode);
   if (res.list.length === 0) {

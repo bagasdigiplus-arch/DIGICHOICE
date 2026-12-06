@@ -92,40 +92,6 @@ export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
     notes: "Tambahan potongan Rp 500.000 untuk seri MacBook aktif.",
     isActive: true,
   },
-  {
-    id: "PRM-PRV-BANK0",
-    code: "PRV-CC-CASHBACK",
-    title: "Promo Bank CC 0% Cashback Rp 500.000",
-    scope: "Provider",
-    promoType: "CASHBACK",
-    targetSkus: [],
-    targetKeywords: ["BCA", "MANDIRI", "BRI", "BNI", "CIMB"],
-    providerName: "Bank Partner CC 0%",
-    requiredWithDevice: false,
-    discountType: "FIXED",
-    discountValue: 500000,
-    minTransaction: 10000000,
-    periodLabel: "Promo Berjalan Toko",
-    notes: "Berlaku otomatis untuk pembayaran Cicilan 0% Bank Partner min. Rp 10 Juta.",
-    isActive: true,
-  },
-  {
-    id: "PRM-PRV-BNPL",
-    code: "PRV-BNPL-HEMAT",
-    title: "Promo BNPL PayLater Potongan Admin Rp 200.000",
-    scope: "Provider",
-    promoType: "CASHBACK",
-    targetSkus: [],
-    targetKeywords: ["KREDIVO", "INDODANA", "HOME CREDIT", "SPAYLATER"],
-    providerName: "BNPL Partner",
-    requiredWithDevice: false,
-    discountType: "FIXED",
-    discountValue: 200000,
-    minTransaction: 5000000,
-    periodLabel: "Promo Berjalan Toko",
-    notes: "Berlaku otomatis untuk pembayaran skema BNPL min. transaksi Rp 5 Juta.",
-    isActive: true,
-  },
 ];
 
 function computeRuleDiscount(basePrice: number, rule: ActivePromoRule): number {
@@ -264,6 +230,7 @@ export function detectApplicableCartPromos(params: {
   devicePromoTotal: number;
   accessoryPromoTotal: number;
   providerPromoTotal: number;
+  vasPromoTotal: number;
   totalPromoDiscount: number;
 } {
   const { items = [], activePromos = [], paymentMethod, selectedBank, selectedBnpl } =
@@ -275,6 +242,7 @@ export function detectApplicableCartPromos(params: {
       devicePromoTotal: 0,
       accessoryPromoTotal: 0,
       providerPromoTotal: 0,
+      vasPromoTotal: 0,
       totalPromoDiscount: 0,
     };
   }
@@ -399,59 +367,95 @@ export function detectApplicableCartPromos(params: {
     }
   }
 
-  // 3. Auto-detect Provider promos (Bank CC 0% or BNPL)
-  if (paymentMethod !== "FULL") {
-    const providerLabel =
-      paymentMethod === "CC_0"
-        ? String(
-            (selectedBank as any)?.Nama_Bank ||
-              (selectedBank as any)?.Provider ||
-              (selectedBank ? "BCA MANDIRI BRI BNI CIMB" : "")
-          ).toUpperCase()
-        : String(
-            (selectedBnpl as any)?.Nama_Provider ||
-              (selectedBnpl as any)?.Provider ||
-              "KREDIVO INDODANA"
-          ).toUpperCase();
+  // 3. Auto-detect Promo VAS (Proteksi Qoala & Operator Telkomsel / Indosat / XL) serta legacy Provider
+  const vasProviderContext = [
+    ...items.map((i) => `${i.sku || ""} ${i.name || ""} ${i.category || ""}`),
+    paymentMethod === "CC_0"
+      ? String((selectedBank as any)?.Nama_Bank || (selectedBank as any)?.Provider || "")
+      : paymentMethod === "BNPL"
+      ? String((selectedBnpl as any)?.Nama_Provider || (selectedBnpl as any)?.Provider || "")
+      : "",
+  ]
+    .join(" ")
+    .toUpperCase();
 
-    if (providerLabel) {
-      let bestRule: ActivePromoRule | null = null;
-      let bestDisc = 0;
+  for (const item of items) {
+    if (item.category !== "Qoala" && !/(TELKOMSEL|INDOSAT|XL|IM3|SIMPATI|HALO|QOALA|PROTEKSI)/i.test(`${item.sku} ${item.name}`)) {
+      continue;
+    }
+    const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
+    let bestRule: ActivePromoRule | null = null;
+    let bestDisc = 0;
 
-      for (const rule of activePromos) {
-        if (!rule.isActive || rule.scope !== "Provider") continue;
-        if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
-        const keywords = [
-          ...(rule.targetKeywords || []),
-          ...(rule.providerName ? [rule.providerName] : []),
-        ].filter(Boolean);
-        const matchesProvider =
-          keywords.length === 0 ||
-          keywords.some(
-            (kw) =>
-              providerLabel.includes(kw.toUpperCase()) ||
-              kw.toUpperCase().includes(providerLabel)
-          );
-        if (!matchesProvider) continue;
+    for (const rule of activePromos) {
+      if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
+      if (rule.requiredWithDevice && !hasDeviceInCart) continue;
+      if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
+      const keywords = [
+        ...(rule.targetKeywords || []),
+        ...(rule.providerName ? [rule.providerName] : []),
+      ].filter(Boolean);
+      const skuMatch =
+        rule.targetSkus.length > 0 &&
+        rule.targetSkus.some((s) => s.trim().toUpperCase() === String(item.sku || "").trim().toUpperCase());
+      const kwMatch =
+        keywords.length > 0 &&
+        keywords.some(
+          (kw) =>
+            String(item.name || "").toUpperCase().includes(kw.trim().toUpperCase()) ||
+            String(item.sku || "").toUpperCase().includes(kw.trim().toUpperCase())
+        );
+      if (!skuMatch && !kwMatch) continue;
 
-        const disc = computeRuleDiscount(cartSubtotal, rule);
-        if (disc > bestDisc) {
-          bestDisc = disc;
-          bestRule = rule;
-        }
+      const unitDisc = computeRuleDiscount(Number(item.price || 0), rule);
+      const totalDisc = Math.min(lineTotal, unitDisc * Number(item.qty || 1));
+      if (totalDisc > bestDisc) {
+        bestDisc = totalDisc;
+        bestRule = rule;
       }
+    }
 
-      if (bestRule && bestDisc > 0) {
-        matches.push({
-          promo: bestRule,
-          matchedItemName:
-            paymentMethod === "CC_0"
-              ? (selectedBank as any)?.Nama_Bank || "Kartu Kredit 0%"
-              : (selectedBnpl as any)?.Nama_Provider || "BNPL",
-          discountAmount: bestDisc,
-          reason: bestRule.title,
-        });
+    if (bestRule && bestDisc > 0) {
+      matches.push({
+        promo: bestRule,
+        matchedSku: item.sku,
+        matchedItemName: item.name,
+        discountAmount: bestDisc,
+        reason: `${bestRule.title} (${item.name})`,
+      });
+    }
+  }
+
+  // Fallback pencocokan VAS berbasis provider/pembayaran bila belum cocok di level line-item
+  if (!matches.some((m) => m.promo.scope === "VAS" || m.promo.scope === "Provider") && vasProviderContext.trim()) {
+    let bestRule: ActivePromoRule | null = null;
+    let bestDisc = 0;
+    for (const rule of activePromos) {
+      if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
+      if (rule.requiredWithDevice && !hasDeviceInCart) continue;
+      if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
+      const keywords = [
+        ...(rule.targetKeywords || []),
+        ...(rule.providerName ? [rule.providerName] : []),
+      ].filter(Boolean);
+      const matchesContext =
+        keywords.length === 0 ||
+        keywords.some((kw) => vasProviderContext.includes(kw.trim().toUpperCase()));
+      if (!matchesContext) continue;
+      const disc = computeRuleDiscount(cartSubtotal, rule);
+      if (disc > bestDisc) {
+        bestDisc = disc;
+        bestRule = rule;
       }
+    }
+
+    if (bestRule && bestDisc > 0) {
+      matches.push({
+        promo: bestRule,
+        matchedItemName: bestRule.providerName || bestRule.title,
+        discountAmount: bestDisc,
+        reason: bestRule.title,
+      });
     }
   }
 
@@ -461,15 +465,16 @@ export function detectApplicableCartPromos(params: {
   const accessoryPromoTotal = matches
     .filter((m) => m.promo.scope === "Accessory")
     .reduce((s, m) => s + m.discountAmount, 0);
-  const providerPromoTotal = matches
-    .filter((m) => m.promo.scope === "Provider")
+  const vasPromoTotal = matches
+    .filter((m) => m.promo.scope === "VAS" || m.promo.scope === "Provider")
     .reduce((s, m) => s + m.discountAmount, 0);
 
   return {
     matches,
     devicePromoTotal,
     accessoryPromoTotal,
-    providerPromoTotal,
-    totalPromoDiscount: devicePromoTotal + accessoryPromoTotal + providerPromoTotal,
+    providerPromoTotal: vasPromoTotal,
+    vasPromoTotal,
+    totalPromoDiscount: devicePromoTotal + accessoryPromoTotal + vasPromoTotal,
   };
 }

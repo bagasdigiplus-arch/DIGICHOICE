@@ -243,7 +243,7 @@ export function executeStoreOpsAction(
   const action = String(body?.action || "");
 
   if (action === "BOD_START") {
-    const staffName = String(body?.staffName || "Supervisor / Staf Toko");
+    const staffName = String(body?.staffName || "").trim();
     const nextDaily = executeBod(currentAfterAutoEod.dailyOps, staffName);
     const updated = commitStoreOpsState({
       ...currentAfterAutoEod,

@@ -215,7 +215,7 @@ export default function StaffBatchModal({
                 setStaffName(e.target.value);
                 setFormError(null);
               }}
-              placeholder="Pilih nama staf di atas atau ketik manual (cth: WIJAYA)"
+              placeholder="Pilih nama staf di atas atau ketik manual"
               className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm focus:border-blue-500 focus:outline-none"
             />
           </div>

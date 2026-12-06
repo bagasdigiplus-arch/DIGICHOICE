@@ -56,6 +56,12 @@ import {
   normalizeGeminiConverterUrl,
   saveGeminiConverterUrl,
 } from "@/lib/geminiConverterLink";
+import {
+  EMPTY_CUSTOM_SHEET_LINKS,
+  loadCustomSheetLinks,
+  saveCustomSheetLinks,
+  type CustomSheetLinks,
+} from "@/lib/customSheetLinks";
 
 export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 
@@ -108,10 +114,16 @@ const DATASET_META: Record<
       "Raw stockpositionreportdetail.xls (Stock Position Report), atau SKU / Article Code, Nama Produk Lengkap, On Hand / Stock / SOH",
   },
   PROMO: {
-    label: "Promo Berjalan (Template Standar Excel / CSV)",
-    desc: "Khusus untuk file Excel (.xlsx, sheet 'Promo Berjalan') atau CSV yang sudah mengikuti format Template Standar website. Untuk file promo mentah dengan layout bebas/merged cells, gunakan tab 'AI Promo Converter (Excel Mentah)'.",
+    label: "Promo Berjalan Device & Aksesoris (Template Standar)",
+    desc: "Khusus untuk file Excel (.xlsx, sheet 'Promo Berjalan') atau CSV aturan promo Device & Aksesoris (Cashback Unit, PWP Bundling, Diskon Aksesoris). Untuk promo VAS (Qoala & Operator), pilih mode 'Upload Promo VAS'.",
     acceptedCols:
-      "Kode Promo, Nama Promo, Scope, Promo Type, Target SKU, Target Keyword, Tipe Diskon, Nominal Diskon, Required With Device",
+      "Kode Promo, Nama Promo, Scope (Device/Accessory), Promo Type, Target SKU, Target Keyword, Tipe Diskon, Nominal Diskon, Required With Device",
+  },
+  PROMO_VAS: {
+    label: "Promo VAS — Proteksi Qoala & Operator (Telkomsel / Indosat / XL)",
+    desc: "Upload khusus promo Value Added Services (Qoala & paket operator Telkomsel, Indosat, XL). Tidak menimpa daftar promo Device & Aksesoris yang sudah aktif.",
+    acceptedCols:
+      "Kode Promo, Nama Promo, Scope (VAS), Target SKU, Target Keyword (Qoala / Telkomsel / Indosat / XL), Tipe Diskon, Nominal Diskon, Periode",
   },
   DEVICES: {
     label: "Master Devices (SKU Apple Devices)",
@@ -208,7 +220,9 @@ export default function DataUploadModal({
   // State Tab 1: Sync Master Data / Template Standar
   const [selectedType, setSelectedType] = useState<UploadDatasetType>(initialDataset);
   const [updateMode, setUpdateMode] = useState<UploadUpdateMode>(
-    initialDataset === "SOH" || initialDataset === "PROMO" ? "replace" : "merge"
+    initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
+      ? "replace"
+      : "merge"
   );
   const [fileName, setFileName] = useState<string>("");
   const [rawSheets, setRawSheets] = useState<
@@ -218,6 +232,8 @@ export default function DataUploadModal({
   const [previewSummary, setPreviewSummary] = useState<ParseResultSummary | null>(null);
   const [promoConversion, setPromoConversion] = useState<PromoConversionResult | null>(null);
   const [pendingBundle, setPendingBundle] = useState<ParsedWorkbookBundle | null>(null);
+  const [sheetLinks, setSheetLinks] = useState<CustomSheetLinks>({ ...EMPTY_CUSTOM_SHEET_LINKS });
+  const [sheetLinksFeedback, setSheetLinksFeedback] = useState<string>("");
 
   // State Tab 2: AI Promo Converter (Handoff ke Riwayat Chat Gemini + Sync Sheets)
   const [geminiUrlInput, setGeminiUrlInput] = useState<string>(DEFAULT_GEMINI_CONVERTER_URL);
@@ -235,11 +251,17 @@ export default function DataUploadModal({
   React.useEffect(() => {
     if (isOpen && initialDataset) {
       setSelectedType(initialDataset);
-      setUpdateMode(initialDataset === "SOH" || initialDataset === "PROMO" ? "replace" : "merge");
+      setUpdateMode(
+        initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
+          ? "replace"
+          : "merge"
+      );
       setConfirmClearTarget(null);
       setPromoSearch("");
       setPromoPage(1);
       setGeminiUrlInput(loadSavedGeminiConverterUrl());
+      setSheetLinks(loadCustomSheetLinks());
+      setSheetLinksFeedback("");
       setGeminiToast("");
       setSyncStatusMsg("");
     }
@@ -476,9 +498,23 @@ export default function DataUploadModal({
     );
   };
 
+  const handleSaveAndSyncSheetLinks = async () => {
+    const saved = saveCustomSheetLinks(sheetLinks);
+    setSheetLinks(saved);
+    if (!onSyncSheets || isSyncingSheets) {
+      setSheetLinksFeedback("Link Google Spreadsheet tersimpan di browser.");
+      return;
+    }
+    setSheetLinksFeedback("Menyinkronkan Promo Bank & BNPL dari Google Spreadsheet...");
+    await onSyncSheets();
+    setSheetLinksFeedback("Sinkronisasi Google Spreadsheet Promo Bank & BNPL selesai.");
+  };
+
   const handleSelectDatasetType = (nextType: UploadDatasetType) => {
     const nextMode: UploadUpdateMode =
-      nextType === "SOH" || nextType === "PROMO" ? "replace" : "merge";
+      nextType === "SOH" || nextType === "PROMO" || nextType === "PROMO_VAS"
+        ? "replace"
+        : "merge";
     setSelectedType(nextType);
     setUpdateMode(nextMode);
     if (rawSheets) {
@@ -543,9 +579,12 @@ export default function DataUploadModal({
 
   const handleDownloadTemplate = () => {
     if (selectedType === "PROMO") {
+      const nonVasPromos = activePromos.filter(
+        (p) => p.scope !== "VAS" && p.scope !== "Provider"
+      );
       const standardRows =
-        activePromos.length > 0
-          ? activePromosToStandardRows(activePromos)
+        nonVasPromos.length > 0
+          ? activePromosToStandardRows(nonVasPromos)
           : [
               {
                 "Kode Promo": "96205 V.1",
@@ -563,6 +602,45 @@ export default function DataUploadModal({
       XLSX.writeFile(
         wb,
         `DIGI_CHOICE_PROMO_${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+      return;
+    }
+
+    if (selectedType === "PROMO_VAS") {
+      const vasPromos = activePromos.filter(
+        (p) => p.scope === "VAS" || p.scope === "Provider"
+      );
+      const vasRows =
+        vasPromos.length > 0
+          ? activePromosToStandardRows(vasPromos)
+          : [
+              {
+                "Kode Promo": "VAS-QOALA-01",
+                "Nama Promo": "Promo VAS Proteksi Qoala 24 Bulan",
+                Scope: "VAS" as const,
+                "Promo Type": "DISCOUNT" as const,
+                "Target SKU": "KLAGOLD-24M",
+                "Target Keyword": "QOALA",
+                "Tipe Diskon": "NOMINAL" as const,
+                "Nominal Diskon": 150000,
+                "Required With Device": "YA",
+              },
+              {
+                "Kode Promo": "VAS-TSEL-01",
+                "Nama Promo": "Promo VAS Paket Telkomsel / Indosat / XL",
+                Scope: "VAS" as const,
+                "Promo Type": "CASHBACK" as const,
+                "Target SKU": "",
+                "Target Keyword": "TELKOMSEL, INDOSAT, XL",
+                "Tipe Diskon": "NOMINAL" as const,
+                "Nominal Diskon": 100000,
+                "Required With Device": "YA",
+              },
+            ];
+      const wb = buildStandardPromoWorkbook(vasRows);
+      XLSX.writeFile(
+        wb,
+        `DIGI_CHOICE_PROMO_VAS_${new Date().toISOString().slice(0, 10)}.xlsx`
       );
       return;
     }
@@ -1067,13 +1145,15 @@ export default function DataUploadModal({
                         ) : (
                           <Layers className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <span className="truncate">
+                        <span className="leading-tight text-[11px]">
                           {key === "ALL_SHEETS"
                             ? "FULL WORKBOOK / AUTO-DETECT (Semua Tab & CSV)"
                             : key === "SOH"
                             ? "Upload SOH"
                             : key === "PROMO"
-                            ? "Upload Promo Standar"
+                            ? "Promo Device & Acc"
+                            : key === "PROMO_VAS"
+                            ? "Promo VAS"
                             : key.replace("_", " ")}
                         </span>
                       </button>
@@ -1137,6 +1217,118 @@ export default function DataUploadModal({
                   <span className="font-semibold text-slate-700">Tab / Kolom Didukung:</span>{" "}
                   {DATASET_META[selectedType].acceptedCols}
                 </p>
+              </div>
+
+              {/* Koneksi Google Spreadsheet Promo Bank & BNPL */}
+              <div
+                className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2.5"
+                data-testid="custom-sheet-links-panel"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
+                    <Link2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Koneksi Google Spreadsheet Promo Bank (2B) &amp; BNPL (2C)</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
+                      Bank: {bankPromos.length} aktif
+                    </span>
+                    <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
+                      BNPL: {bnplProviders.length} aktif
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="sheet-url-promo-bank"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Link Google Spreadsheet Promo Bank (Menu 2B)
+                    </label>
+                    <input
+                      id="sheet-url-promo-bank"
+                      data-testid="sheet-url-promo-bank"
+                      type="url"
+                      value={sheetLinks.promoBankSheetUrl}
+                      onChange={(e) => {
+                        const next = { ...sheetLinks, promoBankSheetUrl: e.target.value };
+                        setSheetLinks(next);
+                        saveCustomSheetLinks(next);
+                      }}
+                      placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      {bankPromos.length === 0
+                        ? "0 Promo Bank bawaan — isi URL Google Spreadsheet jika ingin memuat Promo Bank."
+                        : "URL Google Spreadsheet Promo Bank terhubung."}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="sheet-url-bnpl"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Link Google Spreadsheet BNPL (Menu 2C)
+                    </label>
+                    <input
+                      id="sheet-url-bnpl"
+                      data-testid="sheet-url-bnpl"
+                      type="url"
+                      value={sheetLinks.bnplSheetUrl}
+                      onChange={(e) => {
+                        const next = { ...sheetLinks, bnplSheetUrl: e.target.value };
+                        setSheetLinks(next);
+                        saveCustomSheetLinks(next);
+                      }}
+                      placeholder="Opsional — kosongkan untuk tab 5 Promo CC BNPL default"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      Mendukung tenor dinamis &amp; bunga 0% sesuai isi Google Spreadsheet BNPL.
+                    </p>
+                  </div>
+                </div>
+
+                {sheetLinksFeedback && (
+                  <div className="text-[11px] font-semibold text-indigo-800 bg-white/90 border border-indigo-200 rounded-lg px-2.5 py-1.5">
+                    {sheetLinksFeedback}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {(sheetLinks.promoBankSheetUrl || sheetLinks.bnplSheetUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleared = saveCustomSheetLinks({
+                          promoBankSheetUrl: "",
+                          bnplSheetUrl: "",
+                        });
+                        setSheetLinks(cleared);
+                        setSheetLinksFeedback("Link khusus dikosongkan. Klik Sync Sheets untuk menerapkan.");
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition"
+                    >
+                      Kosongkan Link
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="save-sync-sheet-links-btn"
+                    disabled={isSyncingSheets}
+                    onClick={handleSaveAndSyncSheetLinks}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${isSyncingSheets ? "animate-spin" : ""}`}
+                    />
+                    <span>Simpan &amp; Sync Sheets</span>
+                  </button>
+                </div>
               </div>
 
               {/* Dropzone / Upload Box */}
@@ -1236,7 +1428,8 @@ export default function DataUploadModal({
                             )}
                             {chg.name.includes("(SOH Qty)")
                               ? `${chg.newPrice} unit`
-                              : selectedType === "PROMO" && chg.newPrice <= 100
+                              : (selectedType === "PROMO" || selectedType === "PROMO_VAS") &&
+                                chg.newPrice <= 100
                               ? `${chg.newPrice}%`
                               : formatRupiah(chg.newPrice)}
                           </div>

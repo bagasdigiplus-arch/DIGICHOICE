@@ -351,7 +351,7 @@ export function parseMergedMasterDevices(
     for (const alias of aliases) {
       const exact = colIndexMap.get(alias);
       if (exact !== undefined) return exact;
-      for (const [hdr, idx] of colIndexMap.entries()) {
+      for (const [hdr, idx] of Array.from(colIndexMap.entries())) {
         if (hdr.includes(alias)) return idx;
       }
     }
@@ -375,6 +375,7 @@ export function parseMergedMasterDevices(
 
   const idxSku = hasHeader ? findMasterDevCol(["sku / article code", "sap article"], 0) : 0;
   const idxCleanSku = hasHeader ? findMasterDevCol(["clean sku / mpn", "clean sku", "barcode"], 1) : 1;
+  const idxUpc = hasHeader ? findMasterDevCol(["s/n / upc", "upc", "ean"], 2) : 2;
   const idxLob = hasHeader ? findMasterDevCol(["kategori / lob", "kategori", "lob"], 3) : 2 + shift;
   const idxNama = hasHeader ? findMasterDevCol(["nama produk lengkap", "model_varian", "sapdescription"], 4) : 3 + shift;
   const idxSeri = hasHeader ? findMasterDevCol(["model series", "seri_keluarga"], 5) : 4 + shift;
@@ -410,10 +411,14 @@ export function parseMergedMasterDevices(
     const promo = parseCurrency(row[idxPromo]) || existing?.Harga_SRP_Promo || normal;
     if (normal <= 0 && promo <= 0) return;
 
+    const rawCleanSku = (row[idxCleanSku] || "").trim();
+    const rawUpc = idxUpc >= 0 ? (row[idxUpc] || "").trim() : "";
+
     bySku.set(sku.toUpperCase(), {
       Device_ID: existing?.Device_ID || `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: sku,
-      Barcode_EAN: (row[idxCleanSku] || "").trim() || existing?.Barcode_EAN || sku.replace(/\//g, "-"),
+      Barcode_EAN: rawCleanSku || existing?.Barcode_EAN || sku.replace(/\//g, "-"),
+      ...(rawUpc || existing?.UPC ? { UPC: rawUpc || existing?.UPC } : {}),
       Kategori: lob,
       Seri_Keluarga: (row[idxSeri] || "").trim() || existing?.Seri_Keluarga || extractCleanModelName(namaProduk),
       Model_Varian: namaProduk,
@@ -550,7 +555,7 @@ export function parseMergedMasterAccessories(
     for (const alias of aliases) {
       const exact = accColMap.get(alias);
       if (exact !== undefined) return exact;
-      for (const [hdr, idx] of accColMap.entries()) {
+      for (const [hdr, idx] of Array.from(accColMap.entries())) {
         if (hdr.includes(alias)) return idx;
       }
     }
@@ -571,6 +576,7 @@ export function parseMergedMasterAccessories(
   const accShift = hasAccSnShiftNoHeader ? 1 : 0;
 
   const idxAccSku = hasAccHeader ? findAccCol(["sku / article code", "sap article"], 0) : 0;
+  const idxAccSn = hasAccHeader ? findAccCol(["s/n", "serial number", "sn"], 1) : accShift ? 1 : -1;
   const idxAccBrand = hasAccHeader ? findAccCol(["brand / merek", "brand", "merek"], 2) : 1 + accShift;
   const idxAccKat = hasAccHeader ? findAccCol(["kategori aksesoris", "kategori"], 3) : 2 + accShift;
   const idxAccNama = hasAccHeader ? findAccCol(["nama produk lengkap", "nama produk"], 4) : 3 + accShift;
@@ -599,6 +605,7 @@ export function parseMergedMasterAccessories(
     const promo = parseCurrency(row[idxAccPromo]) || existing?.Harga_Promo || normal;
     if (normal <= 0 && promo <= 0) return;
 
+    const rawSn = idxAccSn >= 0 ? (row[idxAccSn] || "").trim() : "";
     const prioritas = (row[idxAccPrioritas] || "").trim();
     const kat = (row[idxAccKat] || "").trim() || existing?.Kategori_Aksesoris || "Casing";
     const tier = (row[idxAccTier] || "").trim() || existing?.Tier_Casing || "Mid Protection Tier";
@@ -607,6 +614,9 @@ export function parseMergedMasterAccessories(
       Acc_ID: existing?.Acc_ID || `MA-ACC-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: sku,
       Barcode_EAN: existing?.Barcode_EAN || sku,
+      ...(rawSn || existing?.Serial_Number
+        ? { Serial_Number: rawSn || existing?.Serial_Number }
+        : {}),
       Kategori_Aksesoris: kat,
       LOB_Target: detectAccessoryLob(nama),
       Tier_Casing: tier,
@@ -853,7 +863,10 @@ export function parseComparisonMatrixRows(rows: string[][]): ComparisonItem[] {
   return list;
 }
 
-export function parseBankAndBnplRows(rows: string[][]): {
+export function parseBankAndBnplRows(
+  rows: string[][],
+  options?: { forceMode?: "BANK" | "BNPL" }
+): {
   bankPromos: BankPromo[];
   bnplProviders: BnplProvider[];
 } {
@@ -893,23 +906,36 @@ export function parseBankAndBnplRows(rows: string[][]): {
       if (!provider || !kategori) return;
 
       const tenorNums = ((row[3] || "3, 6, 12, 24").match(/\d+/g) || ["12"]).map(Number);
-      const bungaPct = parseFloat(String(row[4] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const rawBunga = String(row[4] || "").trim();
+      const bungaPct = parseFloat(rawBunga.replace(/[^0-9.]/g, "")) || 0;
       const adminFee = parseCurrency(row[5]);
       const minTrx = parseCurrency(row[6]) || 1000000;
       const cashback = parseCurrency(row[7]);
       const voucher = (row[8] || "").trim();
       const kuota = (row[9] || "").trim();
 
-      const isBnpl =
+      const explicitBank = /^CC-/i.test(promoId) || /KARTU KREDIT/i.test(kategori);
+      const explicitBnpl =
         /^BNPL-/i.test(promoId) ||
-        /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|HOME CREDIT/i.test(
+        /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME/i.test(
           `${kategori} ${provider}`
         );
 
+      const isBnpl =
+        options?.forceMode === "BNPL"
+          ? !explicitBank
+          : options?.forceMode === "BANK"
+          ? explicitBnpl && false
+          : explicitBnpl;
+
       if (isBnpl) {
+        const displayName =
+          tenorNums.length === 1 && !provider.includes("(")
+            ? `${provider} (${tenorNums[0]} Bln)`
+            : provider;
         bnplProviders.push({
           BNPL_ID: promoId || `BNPL-${idx + 1}`,
-          Nama_Provider: `${provider} (${tenorNums[0] || 12} Bln)`,
+          Nama_Provider: displayName,
           Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12],
           Bunga_Bulanan_Pct: bungaPct,
           Biaya_Admin: adminFee,
@@ -954,13 +980,21 @@ export function parseBankAndBnplRows(rows: string[][]): {
     );
     const minTrx = parseCurrency(row[3]) || 1000000;
     const detail = (row[4] || "").trim();
+    const isBnplSimple =
+      options?.forceMode === "BNPL"
+        ? !/KARTU KREDIT|\bCC\b/i.test(metode)
+        : options?.forceMode === "BANK"
+        ? false
+        : metode.toUpperCase().includes("BNPL") ||
+          metode.toUpperCase().includes("PAYLATER") ||
+          /KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT/i.test(nama);
 
-    if (metode.toUpperCase().includes("BNPL") || metode.toUpperCase().includes("PAYLATER")) {
+    if (isBnplSimple) {
       bnplProviders.push({
         BNPL_ID: `BNPL-${idx + 1}`,
         Nama_Provider: nama,
         Tenor_Tersedia: tenors,
-        Bunga_Bulanan_Pct: detail.includes("0%") ? 0 : 1.99,
+        Bunga_Bulanan_Pct: /0%|TANPA BUNGA/i.test(`${nama} ${detail}`) ? 0 : 1.99,
         Biaya_Admin: 0,
         Min_DP_Pct: 0,
       });
@@ -1106,7 +1140,18 @@ export function parseActiveStaffRows(rows: string[][]): string[] {
 // ============================================================================
 // 4. LOADER TERPADU SELURUH MASTER DATABASE
 // ============================================================================
-export async function loadAllAscgSheetData() {
+export async function loadAllAscgSheetData(options?: {
+  promoBankUrl?: string;
+  bnplUrl?: string;
+}) {
+  const bankSheetUrl = String(
+    options?.promoBankUrl ?? GOOGLE_SHEET_CSV_URLS.PROMO_BANK ?? ""
+  ).trim();
+  const customBnplUrl = String(
+    options?.bnplUrl ?? GOOGLE_SHEET_CSV_URLS.BNPL_PROMO ?? ""
+  ).trim();
+  const bnplSheetUrl = customBnplUrl || GOOGLE_SHEET_CSV_URLS.PROMO_CC_BNPL;
+
   const [
     plDeviceRows,
     plAccRows,
@@ -1116,7 +1161,8 @@ export async function loadAllAscgSheetData() {
     masterAccRows,
     bundlesRows,
     proteksiQoalaRows,
-    promoRows,
+    bankPromoRows,
+    bnplSheetRows,
     tradeInRows,
     legacyRows,
     staffRows,
@@ -1130,7 +1176,8 @@ export async function loadAllAscgSheetData() {
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_ACCESSORIES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.ESSENTIAL_BUNDLES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PROTEKSI_QOALA),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PROMO_CC_BNPL),
+    bankSheetUrl ? fetchSheetCsvRows(bankSheetUrl) : Promise.resolve([]),
+    fetchSheetCsvRows(bnplSheetUrl),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.TRADEIN_LAKU6),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.LEGACY_APPLE_DEVICES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.STAFF_SALES),
@@ -1138,7 +1185,14 @@ export async function loadAllAscgSheetData() {
   ]);
 
   const qoalaRows = proteksiQoalaRows.length > 0 ? proteksiQoalaRows : plQoalaRows;
-  const { bankPromos, bnplProviders } = parseBankAndBnplRows(promoRows);
+  // Promo Bank: bila Google Spreadsheet Promo Bank kosong / belum terhubung -> 0 promo bank
+  const bankPromos = bankSheetUrl
+    ? parseBankAndBnplRows(bankPromoRows, { forceMode: "BANK" }).bankPromos
+    : [];
+  const bnplProviders = parseBankAndBnplRows(
+    bnplSheetRows,
+    customBnplUrl ? { forceMode: "BNPL" } : undefined
+  ).bnplProviders;
 
   return {
     masterDevices: parseMergedMasterDevices(masterDevRows, plDeviceRows),

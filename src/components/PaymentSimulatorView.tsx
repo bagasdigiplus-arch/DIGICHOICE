@@ -56,6 +56,7 @@ import {
   detectPwpPromoForAccessory,
 } from "@/lib/promoEngine";
 import { normalizeSkuKey } from "@/lib/storeOperations";
+import CopyableSku from "@/components/CopyableSku";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -346,6 +347,22 @@ export default function PaymentSimulatorView({
     [bnplProviders, cfg.selectedBnplId]
   );
 
+  const availableTenors = useMemo(() => {
+    if (cfg.paymentMethod === "BNPL") {
+      const list = Array.isArray(selectedBnpl?.Tenor_Tersedia)
+        ? selectedBnpl.Tenor_Tersedia.map(Number).filter(
+            (n: number) => Number.isFinite(n) && n > 0
+          )
+        : [];
+      return list.length > 0 ? list : [3, 6, 12];
+    }
+    return [3, 6, 12, 24];
+  }, [cfg.paymentMethod, selectedBnpl]);
+
+  const effectiveTenor = availableTenors.includes(cfg.tenor)
+    ? cfg.tenor
+    : availableTenors[0] || cfg.tenor;
+
   const promoEval = useMemo(
     () =>
       detectApplicableCartPromos({
@@ -377,14 +394,14 @@ export default function PaymentSimulatorView({
   const financedAmount = Math.max(0, netPayable - Number(cfg.splitDpCash || 0));
 
   const monthlyInstallment = useMemo(() => {
-    if (cfg.paymentMethod === "FULL" || cfg.tenor <= 0) return financedAmount;
-    if (cfg.paymentMethod === "CC_0") return financedAmount / cfg.tenor;
+    if (cfg.paymentMethod === "FULL" || effectiveTenor <= 0) return financedAmount;
+    if (cfg.paymentMethod === "CC_0") return financedAmount / effectiveTenor;
     const rate =
       Number(selectedBnpl?.Bunga_Bulanan_Pct ?? selectedBnpl?.Bunga_Persen ?? 1.99) /
       100;
     const admin = Number(selectedBnpl?.Biaya_Admin ?? 0);
-    return (financedAmount * (1 + rate * cfg.tenor) + admin) / cfg.tenor;
-  }, [cfg.paymentMethod, cfg.tenor, financedAmount, selectedBnpl]);
+    return (financedAmount * (1 + rate * effectiveTenor) + admin) / effectiveTenor;
+  }, [cfg.paymentMethod, effectiveTenor, financedAmount, selectedBnpl]);
 
   const handleQuickAdd = () => {
     if (quickAddType === "DEVICE") {
@@ -896,8 +913,9 @@ export default function PaymentSimulatorView({
                   className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-mono text-slate-400">
-                      {item.category} • {item.sku}
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                      <span>{item.category} •</span>
+                      <CopyableSku sku={item.sku} className="text-[10px] py-0" />
                     </div>
                     <div className="text-xs font-bold truncate">{item.name}</div>
                     <div className="text-xs font-extrabold text-blue-500">
@@ -1767,9 +1785,24 @@ export default function PaymentSimulatorView({
             {cfg.paymentMethod === "BNPL" && bnplProviders.length > 0 && (
               <select
                 value={cfg.selectedBnplId}
-                onChange={(e) =>
-                  updatePaymentCfg({ selectedBnplId: e.target.value })
-                }
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const nextProv = bnplProviders.find(
+                    (p: any, idx: number) =>
+                      String(p.BNPL_ID || p.Nama_Provider || idx) === nextId
+                  );
+                  const nextTenors = Array.isArray(nextProv?.Tenor_Tersedia)
+                    ? nextProv.Tenor_Tersedia.map(Number).filter(
+                        (n: number) => Number.isFinite(n) && n > 0
+                      )
+                    : [];
+                  updatePaymentCfg({
+                    selectedBnplId: nextId,
+                    ...(nextTenors.length > 0 && !nextTenors.includes(cfg.tenor)
+                      ? { tenor: nextTenors[0] }
+                      : {}),
+                  });
+                }}
                 aria-label="Pilih Provider BNPL"
                 className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs"
               >
@@ -1785,13 +1818,13 @@ export default function PaymentSimulatorView({
             )}
             {cfg.paymentMethod !== "FULL" && (
               <div className="grid grid-cols-4 gap-1.5">
-                {[3, 6, 12, 24].map((t) => (
+                {availableTenors.map((t: number) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => updatePaymentCfg({ tenor: t })}
                     className={`py-1.5 rounded-lg text-xs font-bold border ${
-                      cfg.tenor === t
+                      effectiveTenor === t
                         ? "bg-blue-600 text-white border-blue-600"
                         : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
                     }`}
@@ -1921,7 +1954,7 @@ export default function PaymentSimulatorView({
             <div className="text-[11px] text-blue-300">
               {cfg.paymentMethod === "FULL"
                 ? "Full Payment"
-                : `Cicilan ${cfg.tenor} Bulan`}
+                : `Cicilan ${effectiveTenor} Bulan`}
             </div>
             <div className="text-xl font-black">
               {formatIDR(monthlyInstallment)}

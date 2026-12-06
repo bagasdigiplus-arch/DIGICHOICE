@@ -347,4 +347,83 @@ test("raw headerless stockpositionreportdetail matrix sums serialized/multi-loca
   assert.equal(merged.list.find((s) => s.sku === "APPMD4E4PA/A")?.onHandQty, 3);
 });
 
+test("PROMO_VAS upload sets scope VAS, preserves existing Device/Accessory promos in replace mode, and detects Tradein Lak6 sheets", () => {
+  assert.equal(
+    detectSheetDatasetType("Tradein Lak6", [
+      { "TradeIn ID": "TI-101", "Brand Tipe Lama": "iPhone 15 128GB", "Estimasi Harga Grade A": "9500000" },
+    ]),
+    "TRADE_IN"
+  );
 
+  const existingPromos = [
+    {
+      id: "DEV-EXISTING-1",
+      code: "DEV-17",
+      title: "Cashback iPhone 17",
+      scope: "Device" as const,
+      promoType: "DISCOUNT" as const,
+      targetSkus: [],
+      targetKeywords: ["IPHONE 17"],
+      discountType: "FIXED" as const,
+      discountValue: 1000000,
+      minTransaction: 0,
+      periodLabel: "Promo Aktif",
+      requiredWithDevice: false,
+      isActive: true,
+    },
+    {
+      id: "VAS-OLD-1",
+      code: "OLD-VAS",
+      title: "Promo Operator Lama",
+      scope: "Provider" as const,
+      promoType: "DISCOUNT" as const,
+      targetSkus: [],
+      targetKeywords: ["TELKOMSEL"],
+      discountType: "FIXED" as const,
+      discountValue: 50000,
+      minTransaction: 0,
+      periodLabel: "Promo Aktif",
+      requiredWithDevice: false,
+      isActive: true,
+    },
+  ];
+
+  const vasRes = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "Promo VAS",
+        rows: [
+          {
+            "Kode Promo": "VAS-QOALA-12M",
+            "Nama Promo": "Diskon Proteksi Qoala 12 Bulan",
+            Provider: "QOALA",
+            "Promo Type": "DISCOUNT",
+            "Target Keyword": "QOALA",
+            "Tipe Diskon": "FIXED",
+            "Nominal Diskon": "150000",
+          },
+        ],
+      },
+    ],
+    "PROMO_VAS",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+      activePromos: existingPromos,
+    },
+    "replace"
+  );
+
+  assert.ok(vasRes.bundle?.activePromos);
+  const promos = vasRes.bundle.activePromos;
+  assert.equal(promos.some((p) => p.id === "DEV-EXISTING-1"), true);
+  assert.equal(promos.some((p) => p.id === "VAS-OLD-1"), false);
+  const newVas = promos.find((p) => p.code === "VAS-QOALA-12M");
+  assert.ok(newVas);
+  assert.equal(newVas.scope, "VAS");
+  assert.equal(newVas.discountValue, 150000);
+});

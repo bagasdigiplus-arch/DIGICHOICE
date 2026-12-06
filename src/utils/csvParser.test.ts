@@ -274,3 +274,34 @@ test("parseMergedMasterDevices & parseMergedMasterAccessories handle S/N column 
   assert.equal(mergedAccs[0].Merek, "APPLE");
   assert.equal(mergedAccs[0].Harga_Promo, 4899000);
 });
+
+test("parseMergedMasterDevices extracts UPC, parseMergedMasterAccessories extracts Serial_Number, and forceMode BANK/BNPL parses dynamic tenors & empty sheets", () => {
+  const masterDevWithUpc: string[][] = [
+    ["SKU / Article Code", "Clean SKU / MPN", "S/N / UPC", "Kategori / LOB", "Nama Produk Lengkap", "Model Series", "Kapasitas / Ukuran", "Warna / Finish", "Harga Normal (SRP)", "Harga Jual Aktif"],
+    ["APPMFYN4ID/A", "APPMFYN4ID-A", "195950638974", "iPhone", "IPHONE 17 PRO MAX 256GB COSMIC ORANGE", "iPhone 17 Pro Max", "256GB", "Cosmic Orange", "Rp25,749,000", "Rp24,999,000"],
+  ];
+  const devs = parseMergedMasterDevices(masterDevWithUpc, []);
+  assert.equal(devs.length, 1);
+  assert.equal(devs[0].UPC, "195950638974");
+
+  const masterAccWithSn: string[][] = [
+    ["SKU / Article Code", "S/N", "Brand / Merek", "Kategori Aksesoris", "Nama Produk Lengkap", "Kompatibilitas Device", "Varian / Spesifikasi Singkat", "Harga Normal (SRP)", "Harga Jual Aktif"],
+    ["APPMFHP4ID/A", "SN-ACC-001", "APPLE", "Audio", "AIRPODS PRO 3", "Universal Apple", "USB-C", "Rp4,899,000", "Rp4,899,000"],
+  ];
+  const accs = parseMergedMasterAccessories(masterAccWithSn, []);
+  assert.equal(accs.length, 1);
+  assert.equal(accs[0].Serial_Number, "SN-ACC-001");
+
+  const emptyBank = parseBankAndBnplRows([], { forceMode: "BANK" });
+  assert.equal(emptyBank.bankPromos.length, 0);
+
+  const bnplRows: string[][] = [
+    ["Promo ID", "Kategori Payment", "Provider Partner", "Tenor Bulan", "Suku Bunga Pct", "Biaya Layanan Admin", "Min Transaksi", "Diskon Cashback Nominal", "Kode Voucher", "Kuota Status"],
+    ["BNPL-KRD-00", "PayLater", "Kredivo True 0%", "3, 6, 12, 18, 24", "0%", "Rp0", "Rp1,000,000", "Rp0", "", "Aktif"],
+  ];
+  const parsedBnpl = parseBankAndBnplRows(bnplRows, { forceMode: "BNPL" });
+  assert.equal(parsedBnpl.bnplProviders.length, 1);
+  assert.equal(parsedBnpl.bnplProviders[0].Bunga_Bulanan_Pct, 0);
+  assert.deepEqual(parsedBnpl.bnplProviders[0].Tenor_Tersedia, [3, 6, 12, 18, 24]);
+});
+

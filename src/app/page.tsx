@@ -93,6 +93,7 @@ import {
   parseCurrency,
 } from "@/utils/csvParser";
 import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import { loadCustomSheetLinks, normalizeGoogleSheetCsvUrl } from "@/lib/customSheetLinks";
 import {
   fetchSyncedMasterBundle,
   publishSyncedMasterBundle,
@@ -194,6 +195,7 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
       Device_ID: asText(r.Device_ID, `UP-DEV-${i + 1}`),
       SAP_Article: sku,
       Barcode_EAN: asText(r.Barcode_EAN ?? r["Clean SKU / MPN"] ?? r.UPC, sku),
+      UPC: asText(r.UPC ?? r["S/N / UPC"] ?? r.EAN) || undefined,
       Kategori: lob,
       Seri_Keluarga: asText(r.Seri_Keluarga ?? r["Model Series"], model),
       Model_Varian: model,
@@ -271,6 +273,7 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
       Acc_ID: asText(r.Acc_ID, `UP-ACC-${i + 1}`),
       SAP_Article: sku,
       Barcode_EAN: asText(r.Barcode_EAN ?? r.UPC, sku),
+      Serial_Number: asText(r.Serial_Number ?? r["S/N"] ?? r.SN) || undefined,
       Kategori_Aksesoris: kat,
       LOB_Target: "iPhone",
       Tier_Casing: asText(r.Tier_Casing ?? r["Tier Harga"], "Mid Protection Tier"),
@@ -730,7 +733,11 @@ export default function DigiChoiceHomePage() {
     async (showFeedback = false) => {
       setIsSyncingSheets(true);
       try {
-        const sheetData = await loadAllAscgSheetData();
+        const customLinks = loadCustomSheetLinks();
+        const sheetData = await loadAllAscgSheetData({
+          promoBankUrl: normalizeGoogleSheetCsvUrl(customLinks.promoBankSheetUrl),
+          bnplUrl: normalizeGoogleSheetCsvUrl(customLinks.bnplSheetUrl),
+        });
         const masterUpdates: Parameters<typeof persistMaster>[0] = {};
 
         if (Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0) {
@@ -744,11 +751,12 @@ export default function DigiChoiceHomePage() {
           setAccessories(sheetData.masterAccessories);
           masterUpdates.accessories = sheetData.masterAccessories;
         }
-        if (Array.isArray(sheetData.bankPromos) && sheetData.bankPromos.length > 0) {
+        // Revisi 3: Jika Google Spreadsheet Promo Bank kosong / 0 promo, timpa agar tidak ada promo bank bawaan
+        if (Array.isArray(sheetData.bankPromos)) {
           setBankPromos(sheetData.bankPromos);
           masterUpdates.bankPromos = sheetData.bankPromos;
         }
-        if (Array.isArray(sheetData.bnplProviders) && sheetData.bnplProviders.length > 0) {
+        if (Array.isArray(sheetData.bnplProviders)) {
           setBnplProviders(sheetData.bnplProviders);
           masterUpdates.bnplProviders = sheetData.bnplProviders;
         }
@@ -874,13 +882,12 @@ export default function DigiChoiceHomePage() {
           setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
           loadedAny = true;
         }
-        if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0) {
+        if (Array.isArray(parsed.bankPromos)) {
           setBankPromos(parsed.bankPromos);
-          loadedAny = true;
         }
-        if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0) {
+        if (Array.isArray(parsed.bnplProviders)) {
           setBnplProviders(parsed.bnplProviders);
-          loadedAny = true;
+          if (parsed.bnplProviders.length > 0) loadedAny = true;
         }
         if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0) {
           setTradeInDevices(parsed.tradeInDevices);
@@ -1015,41 +1022,44 @@ export default function DigiChoiceHomePage() {
   );
 
   // Operational Handlers (BOD, EOD, Clear SOH / Promo) with resilient local fallback
-  const handleExecuteBod = useCallback(async () => {
-    if (isExecutingBod) return;
-    setIsExecutingBod(true);
-    const active = getActiveBatch(batchStateRef.current);
-    const starter = active?.staffName || staffPresets[0] || "Supervisor / Staf Toko";
-    try {
-      const res = await storeOpsApi.startBod(starter);
-      if (res.ok && res.state) {
-        applyServerStoreOpsState(res.state);
+  const handleExecuteBod = useCallback(
+    async (selectedStaffName?: string) => {
+      if (isExecutingBod) return;
+      setIsExecutingBod(true);
+      const starter = String(selectedStaffName ?? "").trim();
+      const bySuffix = starter ? ` (${starter})` : "";
+      try {
+        const res = await storeOpsApi.startBod(starter);
+        if (res.ok && res.state) {
+          applyServerStoreOpsState(res.state);
+          setNotice({
+            type: "ok",
+            text: `Begin of Day (BOD) berhasil dijalankan${bySuffix}. Fitur Keranjang siap digunakan.`,
+          });
+          return;
+        }
+
+        const localDaily = executeBod(dailyOpsRef.current, starter);
+        applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
         setNotice({
           type: "ok",
-          text: `Begin of Day (BOD) berhasil dijalankan (${starter}). Fitur Keranjang siap digunakan.`,
+          text: `Begin of Day (BOD) aktif secara lokal${bySuffix}.${
+            res.error ? ` Sinkronisasi server tertunda: ${res.error}` : ""
+          }`,
         });
-        return;
+      } catch {
+        const localDaily = executeBod(dailyOpsRef.current, starter);
+        applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
+        setNotice({
+          type: "ok",
+          text: `Begin of Day (BOD) aktif secara lokal${bySuffix}. Fitur Keranjang siap digunakan.`,
+        });
+      } finally {
+        setIsExecutingBod(false);
       }
-
-      const localDaily = executeBod(dailyOpsRef.current, starter);
-      applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
-      setNotice({
-        type: "ok",
-        text: `Begin of Day (BOD) aktif secara lokal (${starter}).${
-          res.error ? ` Sinkronisasi server tertunda: ${res.error}` : ""
-        }`,
-      });
-    } catch {
-      const localDaily = executeBod(dailyOpsRef.current, starter);
-      applyServerStoreOpsState(buildLocalSnapshotPayload({ dailyOps: localDaily }));
-      setNotice({
-        type: "ok",
-        text: `Begin of Day (BOD) aktif secara lokal (${starter}). Fitur Keranjang siap digunakan.`,
-      });
-    } finally {
-      setIsExecutingBod(false);
-    }
-  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, isExecutingBod, staffPresets]);
+    },
+    [applyServerStoreOpsState, buildLocalSnapshotPayload, isExecutingBod]
+  );
 
   const handleRunManualEod = useCallback(() => {
     void storeOpsApi.runEod(true).then((res) => {
@@ -1495,7 +1505,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              1. Komparasi &amp; Upgrade
+              Komparasi &amp; Upgrade
             </button>
 
             <button
@@ -1508,7 +1518,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              2. Aksesoris &amp; Qoala
+              Aksesoris &amp; Qoala
             </button>
 
             <button
@@ -1521,7 +1531,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <Calculator className="w-3.5 h-3.5" />
-              3. Simulasi Trade-In &amp; ETP
+              Simulasi Trade-In &amp; ETP
             </button>
 
             <button
@@ -1534,7 +1544,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              4. Price List, SOH &amp; Promo ({(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
+              Price List, SOH &amp; Promo ({(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
             </button>
 
             <button
@@ -1547,7 +1557,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              5. Riwayat Aktivitas
+              Riwayat Aktivitas
             </button>
           </div>
         </div>
@@ -1602,6 +1612,7 @@ export default function DigiChoiceHomePage() {
             customDevices={comparisonDevices.map((d: any) => ({
               id: asText(d.Device_ID),
               SKU: asText(d.SAP_Article),
+              UPC: asText(d.UPC),
               Barcode: asText(d.Barcode_EAN),
               LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
@@ -1689,6 +1700,7 @@ export default function DigiChoiceHomePage() {
           <MasterPricelistView
             customDevices={safeDevices.map((d: any) => ({
               SKU: asText(d.SAP_Article),
+              UPC: asText(d.UPC || d.Barcode_EAN),
               LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
               Storage: asText(d.Storage),
@@ -1698,6 +1710,7 @@ export default function DigiChoiceHomePage() {
             }))}
             customAccessories={safeAccessories.map((a: any) => ({
               SKU: asText(a.SAP_Article),
+              SN: asText(a.Serial_Number),
               Tier: asText(
                 a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
                 "Aksesoris"
@@ -1807,6 +1820,7 @@ export default function DigiChoiceHomePage() {
             activityHistory={activityHistory}
             dailyOps={dailyOps}
             activeBatches={batchState.batches}
+            staffPresets={staffPresets}
             isCartLocked={isCartLocked}
             isExecutingBod={isExecutingBod}
             onExecuteBod={handleExecuteBod}

@@ -557,11 +557,11 @@ function inferScopeFromText(rawScope: string, promoTitle: string, targetDesc: st
   const trimmedScope = rawScope.trim();
   if (/^DEVICE$/i.test(trimmedScope)) return "Device";
   if (/^(ACCESSORY|ACCESSORIES|AKSESORIS)$/i.test(trimmedScope)) return "Accessory";
-  if (/^PROVIDER$/i.test(trimmedScope)) return "Provider";
+  if (/^(VAS|VALUE\s*ADDED|PROVIDER)$/i.test(trimmedScope)) return "VAS";
 
   const combined = `${rawScope} ${promoTitle} ${targetDesc}`.toUpperCase();
-  if (/\b(PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT|KREDIVO|INDODANA)\b/.test(combined)) {
-    return "Provider";
+  if (/\b(VAS|QOALA|TELKOMSEL|INDOSAT|XL|OPERATOR|PROVIDER|BANK|BNPL|PAYLATER|CICILAN|KARTU KREDIT|KREDIVO|INDODANA)\b/.test(combined)) {
+    return "VAS";
   }
   if (/^DEVICE/i.test(trimmedScope)) return "Device";
   if (/^ACCESSOR|^AKSESORIS/i.test(trimmedScope)) return "Accessory";
@@ -577,7 +577,7 @@ function inferPromoKind(rawType: string, promoTitle: string, scope: PromoScope):
   if (combined.includes("CASHBACK")) return "CASHBACK";
   if (combined.includes("CICILAN")) return "CICILAN_0";
   if (combined.includes("BUNDLE") || combined.includes("BUNDLING")) return "BUNDLE";
-  if (scope === "Provider") return "CASHBACK";
+  if (scope === "Provider" || scope === "VAS") return "CASHBACK";
   return "DISCOUNT";
 }
 
@@ -1057,7 +1057,7 @@ function convertFlatRawPromoSheet(
     const promoType = inferPromoKind(rawType, title, scope);
 
     // Validasi 1: Target produk / keyword tidak boleh kosong seluruhnya
-    if (!sku && !keyword && !(scope === "Provider" && providerName)) {
+    if (!sku && !keyword && !((scope === "Provider" || scope === "VAS") && providerName)) {
       rowErrors.push({
         sheetName,
         rowNumber: r + 1,
@@ -1067,7 +1067,7 @@ function convertFlatRawPromoSheet(
       continue;
     }
 
-    if (isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(title)) {
+    if ((sku && isSpreadsheetHeaderOrJunk(sku)) || (title && isSpreadsheetHeaderOrJunk(title))) {
       continue;
     }
 

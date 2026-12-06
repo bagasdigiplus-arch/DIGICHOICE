@@ -14,15 +14,17 @@ import {
 } from "lucide-react";
 import type { ActivityHistoryEntry, CartBatch, DailyOpsState } from "@/types/ascg";
 import { getOperationalDateParts } from "@/lib/storeOperations";
+import { STAFF_PRESETS } from "@/lib/batchCart";
 import { formatRupiah } from "@/utils/formatters";
 
 interface ActivityHistoryViewProps {
   activityHistory: ActivityHistoryEntry[];
   dailyOps: DailyOpsState;
   activeBatches: CartBatch[];
+  staffPresets?: string[];
   isCartLocked: boolean;
   isExecutingBod?: boolean;
-  onExecuteBod: () => void;
+  onExecuteBod: (staffName?: string) => void;
   onRunManualEod?: () => void;
 }
 
@@ -30,6 +32,7 @@ export default function ActivityHistoryView({
   activityHistory,
   dailyOps,
   activeBatches,
+  staffPresets,
   isCartLocked,
   isExecutingBod = false,
   onExecuteBod,
@@ -39,6 +42,9 @@ export default function ActivityHistoryView({
     activityHistory[0]?.id ?? null
   );
   const [confirmManualEod, setConfirmManualEod] = useState(false);
+  const [bodStaffName, setBodStaffName] = useState("");
+  const staffOptions =
+    Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
 
   const liveHoldCount = activeBatches.filter((b) => b.status === "Hold").length;
   const liveFinishCount = activeBatches.filter((b) => b.status === "Finish").length;
@@ -61,19 +67,35 @@ export default function ActivityHistoryView({
 
           <div className="flex flex-wrap items-center gap-2">
             {isCartLocked ? (
-              <button
-                type="button"
-                disabled={isExecutingBod}
-                onClick={onExecuteBod}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
-              >
-                <Unlock className="w-4 h-4" />
-                {isExecutingBod ? "Memproses BOD..." : "Jalankan Begin of Day (BOD)"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Pilih Nama Staf BOD (Opsional)"
+                  disabled={isExecutingBod}
+                  value={bodStaffName}
+                  onChange={(e) => setBodStaffName(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="">-- Pilih Staf (Opsional) --</option>
+                  {staffOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={isExecutingBod}
+                  onClick={() => onExecuteBod(bodStaffName.trim() || undefined)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
+                >
+                  <Unlock className="w-4 h-4" />
+                  {isExecutingBod ? "Memproses BOD..." : "Jalankan Begin of Day (BOD)"}
+                </button>
+              </div>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                BOD Aktif ({dailyOps.bodStartedBy || "Staf Toko"})
+                {dailyOps.bodStartedBy ? `BOD Aktif (${dailyOps.bodStartedBy})` : "BOD Aktif"}
               </span>
             )}
 

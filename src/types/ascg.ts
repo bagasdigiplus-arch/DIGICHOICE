@@ -15,6 +15,7 @@ export interface MasterDevice {
   Device_ID: string;
   SAP_Article: string;
   Barcode_EAN: string;
+  UPC?: string;                        // Kolom B (1. Master Devices: S/N / UPC)
   Kategori: AppleLobCategory;
   Seri_Keluarga: string;
   Model_Varian: string;
@@ -43,6 +44,7 @@ export interface PricelistDeviceRow {
   SAP_Description: string;
   Category: AppleLobCategory;
   Barcode_EAN?: string;
+  UPC?: string;
   Seri_Group: string;
   Normal_Price: number;
   Promotion_Price: number;
@@ -95,6 +97,7 @@ export interface AccessoryItem {
   Acc_ID: string;
   SAP_Article: string;
   Barcode_EAN: string;
+  Serial_Number?: string;              // Kolom B (3. Master Accessories: S/N)
   Kategori_Aksesoris:
     | AccessoryCategory5
     | "Screen & Lens Protector"
@@ -122,10 +125,14 @@ export interface AccessoryItem {
 
 export interface AccessoryArticle {
   sku: string;
+  serialNumber?: string;
   brand: string;
   namaProduk: string;
   kategori: string;
   kompatibilitas: string;
+  varian?: string;
+  materialProteksi?: string;
+  keteranganPromo?: string;
   hargaNormal: number;
   hargaAktif: number;
   nominalDiskon: number;
@@ -270,6 +277,8 @@ export interface SohItem {
   onHandQty: number;
   unitPrice?: number;
   barcode?: string;
+  upc?: string;
+  serialNumber?: string;
   locations?: string[];
   updatedAt?: string;
 }
@@ -298,7 +307,7 @@ export interface SohDeductionLog {
   timestamp: string;
 }
 
-export type PromoScope = "Device" | "Accessory" | "Provider";
+export type PromoScope = "Device" | "Accessory" | "VAS" | "Provider";
 
 export type PromoKind = "PWP" | "DISCOUNT" | "CASHBACK" | "CICILAN_0" | "BUNDLE";
 

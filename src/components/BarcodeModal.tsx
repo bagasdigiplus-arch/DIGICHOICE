@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { AccessoryItem, MasterDevice } from "@/types/ascg";
 import { normalizeSkuKey } from "@/lib/storeOperations";
+import CopyableSku from "./CopyableSku";
 
 interface BarcodeModalProps {
   isOpen: boolean;
@@ -234,19 +235,29 @@ export default function BarcodeModal({
     );
   }, [selectedItemId, filteredDropdownItems, productGroup]);
 
-  // Hasil Pencarian Teks / Barcode EAN / UPC
+  // Hasil Pencarian Teks / Barcode EAN / UPC (Device) / SN (Aksesoris)
   const matchedResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return { matchedDevices: [], matchedAcc: [] };
 
     const matchedDevices = devices.filter((d: any) =>
-      [d.Barcode_EAN, d.UPC_EAN, d.EAN, d.SAP_Article, d.Device_ID, d.Model_Varian]
+      [d.UPC, d.Barcode_EAN, d.UPC_EAN, d.EAN, d.SAP_Article, d.Device_ID, d.Model_Varian]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
 
     const matchedAcc = accessories.filter((a: any) =>
-      [a.Barcode_EAN, a.UPC_EAN, a.EAN, a.SAP_Article, a.Acc_ID, a.Nama_Produk, a.Merek]
+      [
+        a.Serial_Number,
+        a.SN,
+        a.Barcode_EAN,
+        a.UPC_EAN,
+        a.EAN,
+        a.SAP_Article,
+        a.Acc_ID,
+        a.Nama_Produk,
+        a.Merek,
+      ]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
@@ -278,10 +289,10 @@ export default function BarcodeModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-extrabold truncate">
-                Scan Barcode EAN / UPC / Kode SKU
+                Scan Barcode UPC (Device) / SN (Aksesoris) / Kode SKU
               </h3>
               <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                Kamera, scanner Bluetooth, atau pilih produk bertingkat
+                Kamera, scanner Bluetooth, pencarian UPC/SN/SKU, atau pilih produk bertingkat
               </p>
             </div>
           </div>
@@ -326,7 +337,7 @@ export default function BarcodeModal({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Scan atau ketik Barcode EAN / UPC / SAP Article..."
+                placeholder="Scan atau ketik UPC (Device) / SN (Aksesoris) / Barcode / SKU..."
                 className="w-full pl-10 pr-3 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
               />
             </div>
@@ -375,6 +386,7 @@ export default function BarcodeModal({
                 <div className="space-y-2">
                   {matchedResults.matchedDevices.map((d: any) => {
                     const readyQty = sohQtyBySku?.get(normalizeSkuKey(d.SAP_Article));
+                    const devUpc = String(d.UPC || d.Barcode_EAN || "").trim();
                     return (
                       <div
                         key={d.Device_ID}
@@ -382,9 +394,9 @@ export default function BarcodeModal({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
-                            <Smartphone className="w-3 h-3" />
-                            <span>SKU: {d.SAP_Article}</span>
-                            {d.Barcode_EAN && <span>• UPC/EAN: {d.Barcode_EAN}</span>}
+                            <Smartphone className="w-3 h-3 shrink-0" />
+                            <CopyableSku sku={d.SAP_Article} prefix="SKU: " className="text-[10px]" />
+                            {devUpc && <span>• UPC: {devUpc}</span>}
                             {readyQty !== undefined && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
                                 SOH: {readyQty}
@@ -415,6 +427,8 @@ export default function BarcodeModal({
 
                   {matchedResults.matchedAcc.map((a: any) => {
                     const readyQty = sohQtyBySku?.get(normalizeSkuKey(a.SAP_Article));
+                    const accSn = String(a.Serial_Number || "").trim();
+                    const accBarcode = String(a.Barcode_EAN || "").trim();
                     return (
                       <div
                         key={a.Acc_ID}
@@ -422,9 +436,12 @@ export default function BarcodeModal({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
-                            <Shield className="w-3 h-3" />
-                            <span>SKU: {a.SAP_Article}</span>
-                            {a.Barcode_EAN && <span>• UPC/EAN: {a.Barcode_EAN}</span>}
+                            <Shield className="w-3 h-3 shrink-0" />
+                            <CopyableSku sku={a.SAP_Article} prefix="SKU: " className="text-[10px]" />
+                            {accSn && <span>• SN: {accSn}</span>}
+                            {accBarcode && accBarcode !== accSn && accBarcode !== a.SAP_Article && (
+                              <span>• Barcode: {accBarcode}</span>
+                            )}
                             {readyQty !== undefined && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
                                 SOH: {readyQty}
@@ -549,14 +566,19 @@ export default function BarcodeModal({
                 {productGroup === "DEVICE"
                   ? filteredDropdownItems.map((d: any) => (
                       <option key={d.Device_ID} value={d.Device_ID}>
-                        {d.Model_Varian} ({d.Storage}){" "}
-                        {d.Barcode_EAN ? `— UPC: ${d.Barcode_EAN}` : `— SKU: ${d.SAP_Article}`}
+                        {d.Model_Varian} ({d.Storage}) — SKU: {d.SAP_Article}
+                        {d.UPC || d.Barcode_EAN ? ` | UPC: ${d.UPC || d.Barcode_EAN}` : ""}
                       </option>
                     ))
                   : filteredDropdownItems.map((a: any) => (
                       <option key={a.Acc_ID} value={a.Acc_ID}>
-                        {a.Merek} — {a.Nama_Produk}{" "}
-                        {a.Barcode_EAN ? `(UPC: ${a.Barcode_EAN})` : `(SKU: ${a.SAP_Article})`}
+                        {a.Merek} — {a.Nama_Produk} (SKU: {a.SAP_Article}
+                        {a.Serial_Number
+                          ? ` | SN: ${a.Serial_Number}`
+                          : a.Barcode_EAN
+                          ? ` | Barcode: ${a.Barcode_EAN}`
+                          : ""}
+                        )
                       </option>
                     ))}
               </select>
@@ -567,12 +589,22 @@ export default function BarcodeModal({
               <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-500/30 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                    <span>
-                      SKU: {selectedDropdownObject.SAP_Article}
-                      {(selectedDropdownObject as any).Barcode_EAN
-                        ? ` • UPC/EAN: ${(selectedDropdownObject as any).Barcode_EAN}`
-                        : ""}
-                    </span>
+                    <CopyableSku
+                      sku={selectedDropdownObject.SAP_Article}
+                      prefix="SKU: "
+                      className="text-[10px]"
+                    />
+                    {productGroup === "DEVICE"
+                      ? ((selectedDropdownObject as any).UPC || (selectedDropdownObject as any).Barcode_EAN) && (
+                          <span>
+                            • UPC:{" "}
+                            {(selectedDropdownObject as any).UPC ||
+                              (selectedDropdownObject as any).Barcode_EAN}
+                          </span>
+                        )
+                      : (selectedDropdownObject as any).Serial_Number && (
+                          <span>• SN: {(selectedDropdownObject as any).Serial_Number}</span>
+                        )}
                     {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(selectedDropdownObject.SAP_Article)) && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
                         SOH Ready: {sohQtyBySku.get(normalizeSkuKey(selectedDropdownObject.SAP_Article))}

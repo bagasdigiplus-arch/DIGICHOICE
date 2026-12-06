@@ -1,0 +1,44 @@
+﻿Revisi 3: Penyederhanaan Navigasi Menu PC, Otomatisasi BOD, Perluasan Trade-In, Koneksi Spreadsheet Promo Bank & BNPL, Pemisahan Promo VAS, Integrasi Barcode UPC & Serial Number, serta Fitur Bandingkan Aksesoris
+1. Penghapusan Penomoran pada Menu Tampilan PC
+* Menghilangkan angka atau nomor urut di depan judul menu pada tampilan antarmuka PC agar navigasi terlihat lebih bersih dan rapi.
+* Daftar menu yang dihilangkan nomor urutnya meliputi:
+   * Komparasi dan Upgrade (sebelumnya menggunakan awalan nomor "1.")
+   * Aksesoris dan Qoala (sebelumnya menggunakan awalan nomor "2.")
+   * Simulasi Trade-In (sebelumnya menggunakan awalan nomor "3.")
+   * Price List (sebelumnya menggunakan awalan nomor "4.")
+   * Riwayat Aktivitas (sebelumnya menggunakan awalan nomor "5.")
+2. Penyederhanaan Aktivasi Begin of Day (BOD) Tanpa Nama Staf
+* Menghilangkan tampilan nama staf default (sebelumnya otomatis tercatat sebagai Wijaya). Namun munculkan pilihan staf yang melakukan BOD
+* Ketika tombol Begin of Day (BOD) / Mulai Hari Ini diklik, sistem langsung mengaktifkan sesi operasional harian secara otomatis.
+3. Penambahan Opsi Perangkat pada Fitur Trade-In
+* Memperbanyak daftar pilihan perangkat asal (device lama milik pelanggan) pada menu Simulasi Trade-In agar mencakup lebih banyak tipe perangkat. 
+* Daftar lengkap opsi perangkat Trade-In terdapat di Master Database di tab sheet Tradein Lak6
+4. Penghapusan Promo Bank Bawaan & Koneksi ke Google Spreadsheet
+* Menghapus data Promo Bank bawaan yang saat ini tampil di aplikasi karena bukan promo tersebut yang sedang berjalan.
+* Menghubungkan (link/sinkronisasi) fitur Promo Bank ke Google Spreadsheet baru yang akan dibuat sebagai sumber data utama.
+* Apabila di dalam Google Spreadsheet tersebut tidak terdapat data promo bank, maka aplikasi tidak akan menampilkan promo bank apa pun, namun koneksi integrasi ke spreadsheet tetap harus terpasang.
+5. Pembaruan Menu BNPL (Buy Now Pay Later) & Koneksi ke Google Spreadsheet
+* Pada menu Skema Cicilan & SPDP, bagian BNPL diperbarui agar menggantikan pilihan tenor statis bawaan (seperti Kredivo 3 bulan, Kredivo 6 bulan, dan Kredivo 12 bulan).
+* Bagian BNPL akan dihubungkan langsung ke Google Spreadsheet khusus untuk menampilkan program promo BNPL yang aktif (contoh: Kredivo True 0% serta ShopeePay 0% bunga atau skema bunga tertentu sesuai data di spreadsheet).
+* UI / menu tampilan Promo bank & BNPL tidak ada yang diubag
+6. Perubahan "Promo Provider" Menjadi "Promo VAS" & Pemisahan Menu Upload Promo
+* Perubahan Nama Kategori: Mengubah nama menu/kategori Promo Provider menjadi Promo VAS, karena di dalamnya tidak hanya memuat promo operator seluler (Telkomsel, Indosat, XL), tetapi juga mencakup promo perlindungan perangkat (Proteksi Qoala).
+* Pemisahan Fitur Upload File Promo: Memisahkan menu unggah (upload) file promo menjadi 2 bagian file terpisah karena format struktur datanya berbeda:
+1. Upload Promo Device & Aksesoris (yang sudah ada saat ini, tidak perlu buat lagi).
+2. Upload Promo VAS (buat baru, khusus untuk file promo Proteksi Qoala dan provider).
+7. Integrasi Kode UPC (Unit Device) & Serial Number / SN (Aksesoris) untuk Fitur Scan Barcode
+* Penambahan Kolom Kode Identifikasi Produk di Master Database & Website:
+   * Unit Device: Menggunakan kode UPC sesuai dengan barcode yang tertera pada kemasan unit perangkat.
+   * Aksesoris: Menggunakan Serial Number (SN) sesuai dengan barcode yang tertera pada kemasan produk aksesoris.
+   * Kedua informasi kode tersebut (UPC dan Serial Number) wajib ditambahkan ke dalam Master Database serta disinkronkan agar dapat ditampilkan langsung di tampilan website.
+* Fungsi Pemindaian Barcode (Scan Barcode):
+   * Fitur Scan Barcode pada website dihubungkan langsung dengan referensi data UPC (untuk unit device) dan Serial Number / SN (untuk aksesoris).
+   * Saat staf memindai barcode pada kemasan produk menggunakan fitur Scan Barcode, sistem akan mencocokkan kode UPC atau SN tersebut sehingga detail produk langsung muncul otomatis di layar.
+* Nomor SKU & Fitur Klik-untuk-Salin (Click-to-Copy) sebagai Alternatif Pencarian Manual:
+   * Data Nomor SKU tetap dipertahankan seperti semula dan tidak perlu diubah atau dihapus.
+   * Nomor SKU pada tampilan website dibuat interaktif agar dapat diklik dan otomatis tersalin (auto-copy) ke clipboard perangkat.
+   * Tujuan / Skema Cadangan: Apabila fitur Scan Barcode terkendala atau tidak dapat digunakan (misalnya kode UPC/Serial Number tidak terbaca atau belum muncul di sistem), staf cukup mengklik Nomor SKU untuk menyalinnya secara otomatis, lalu menempelkannya (paste) untuk melakukan pencarian produk secara manual.
+8. Fitur "Bandingkan Aksesoris" pada Menu Aksesoris
+* Penambahan Menu Perbandingan: Menambahkan menu atau fitur Bandingkan Aksesoris di dalam bagian/menu Aksesoris untuk memudahkan perbandingan antarproduk aksesoris (serupa dengan konsep fitur perbandingan unit pada awal pembuatan website).
+* Batas Maksimal Perbandingan: Pengguna dapat memilih dan membandingkan maksimal 3 produk aksesoris secara bersamaan dalam satu tampilan.
+* Informasi yang Ditampilkan: Kartu/kolom perbandingan untuk setiap aksesoris wajib menampilkan keunggulan produk serta spesifikasi singkat agar staf dan pelanggan dapat melihat perbedaan tiap item dengan cepat dan jelas.

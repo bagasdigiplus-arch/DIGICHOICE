@@ -253,6 +253,12 @@ test("SKU alias matching resolves MPN without APP prefix, slash vs dash, and bar
       Storage: "256GB",
       MSRP_Normal: 25749000,
       Harga_SRP_Promo: 25749000,
+      Casing_Compatibility_Tier: "Pro Series",
+      Layar_Refresh_Rate: "120Hz",
+      Chipset_AI: "A19 Pro",
+      Kamera_Utama: "48MP",
+      Baterai_Port: "USB-C",
+      Material: "Aluminum",
       Status_SKU: "Active",
     },
     {
@@ -266,6 +272,12 @@ test("SKU alias matching resolves MPN without APP prefix, slash vs dash, and bar
       Storage: "128GB",
       MSRP_Normal: 8999000,
       Harga_SRP_Promo: 8999000,
+      Casing_Compatibility_Tier: "Base Series",
+      Layar_Refresh_Rate: "60Hz",
+      Chipset_AI: "A16",
+      Kamera_Utama: "12MP",
+      Baterai_Port: "USB-C",
+      Material: "Aluminum",
       Status_SKU: "Active",
     },
   ];
@@ -304,3 +316,40 @@ test("SKU alias matching resolves MPN without APP prefix, slash vs dash, and bar
   assert.equal(lookupSohQty(qtyMap, "APPMD4A4PA/A", "195950086485"), 2);
 });
 
+test("executeBod without selecting staff leaves bodStartedBy empty instead of WIJAYA and preserves UPC/SN from SOH", () => {
+  const fixedDate = new Date("2026-12-06T03:00:00.000Z");
+  const afterBod = executeBod(INITIAL_DAILY_OPS, "", fixedDate);
+  assert.equal(afterBod.bodStartedBy, "");
+  assert.equal(isCartLockedByBod(afterBod, fixedDate), false);
+
+  const sohItems: SohItem[] = [
+    {
+      sku: "APPMRXN3ID/A",
+      productName: "MBA 13.6 SPG M3 256GB",
+      category: "LAPTOPS",
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 2,
+      unitPrice: 13999000,
+      upc: "195949123456",
+    },
+    {
+      sku: "ACC-SOH-SN-1",
+      productName: "ADAPTER USB-C 35W",
+      category: "CHARGER",
+      itemType: "Accessory",
+      brand: "Apple",
+      onHandQty: 3,
+      unitPrice: 999000,
+      serialNumber: "SN-ADAPTER-001",
+    },
+  ];
+
+  const augDevs = augmentDevicesFromSoh([], sohItems, []);
+  assert.equal(augDevs.length, 1);
+  assert.equal(augDevs[0].UPC, "195949123456");
+
+  const augAcc = augmentAccessoriesFromSoh([], sohItems, []);
+  assert.equal(augAcc.length, 1);
+  assert.equal(augAcc[0].Serial_Number, "SN-ADAPTER-001");
+});

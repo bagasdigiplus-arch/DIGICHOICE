@@ -12,11 +12,12 @@ import {
 } from "lucide-react";
 import type { ActivePromoRule, PromoScope } from "@/types/ascg";
 import { formatRupiah } from "@/utils/formatters";
+import CopyableSku from "./CopyableSku";
 
 interface PromoBerjalanViewProps {
   activePromos: ActivePromoRule[];
   onTogglePromo: (id: string) => void;
-  onOpenUploadPromo: () => void;
+  onOpenUploadPromo: (preset?: "PROMO" | "PROMO_VAS") => void;
   onClearPromos: () => void;
 }
 
@@ -39,9 +40,9 @@ const SCOPE_TABS: {
     icon: Headphones,
   },
   {
-    id: "Provider",
-    label: "Promo Provider",
-    desc: "Benefit & potongan otomatis berdasarkan Bank Kartu Kredit / BNPL di Simulator",
+    id: "VAS",
+    label: "Promo VAS",
+    desc: "Promo Value Added Services: Proteksi Qoala & Operator Telkomsel, Indosat, XL",
     icon: CreditCard,
   },
 ];
@@ -56,17 +57,21 @@ export default function PromoBerjalanView({
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const counts = useMemo(
+  const counts = useMemo<Record<string, number>>(
     () => ({
       Device: activePromos.filter((p) => p.scope === "Device").length,
       Accessory: activePromos.filter((p) => p.scope === "Accessory").length,
-      Provider: activePromos.filter((p) => p.scope === "Provider").length,
+      VAS: activePromos.filter((p) => p.scope === "VAS" || p.scope === "Provider").length,
     }),
     [activePromos]
   );
 
   const scopedPromos = useMemo(() => {
-    const base = activePromos.filter((p) => p.scope === selectedScope);
+    const base = activePromos.filter((p) =>
+      selectedScope === "VAS"
+        ? p.scope === "VAS" || p.scope === "Provider"
+        : p.scope === selectedScope
+    );
     const q = searchQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter((p) =>
@@ -75,6 +80,7 @@ export default function PromoBerjalanView({
         p.title,
         p.periodLabel,
         p.targetLob || "",
+        p.providerName || "",
         ...p.targetSkus,
         ...p.targetKeywords,
       ]
@@ -116,11 +122,20 @@ export default function PromoBerjalanView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpenUploadPromo}
+            onClick={() => onOpenUploadPromo("PROMO")}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm transition"
           >
             <Upload className="w-3.5 h-3.5" />
-            Upload Excel Promo
+            Upload Promo Device &amp; Acc
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenUploadPromo("PROMO_VAS")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm transition"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Upload Promo VAS
           </button>
 
           {!confirmClear ? (
@@ -216,11 +231,11 @@ export default function PromoBerjalanView({
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2 dark:border-slate-700 dark:bg-slate-900/40">
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
             {searchQuery.trim()
-              ? `Tidak ditemukan promo yang cocok dengan "${searchQuery}" di kategori ${selectedScope}.`
-              : `Belum ada aturan promo aktif di kategori ${selectedScope}.`}
+              ? `Tidak ditemukan promo yang cocok dengan "${searchQuery}" di kategori ${selectedScope === "VAS" ? "Promo VAS" : selectedScope}.`
+              : `Belum ada aturan promo aktif di kategori ${selectedScope === "VAS" ? "Promo VAS (Qoala & Operator)" : selectedScope}.`}
           </p>
           <p className="text-xs text-slate-500">
-            Klik &ldquo;Upload Excel Promo&rdquo; untuk mengunggah daftar promo terbaru.
+            Klik {selectedScope === "VAS" ? '"Upload Promo VAS"' : '"Upload Promo Device & Acc"'} untuk mengunggah daftar promo terbaru.
           </p>
         </div>
       ) : (
@@ -307,12 +322,11 @@ export default function PromoBerjalanView({
                 {(rule.targetSkus.length > 0 || rule.targetKeywords.length > 0) && (
                   <div className="mt-2.5 flex flex-wrap gap-1">
                     {visibleSkus.map((sku) => (
-                      <span
+                      <CopyableSku
                         key={sku}
-                        className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-600"
-                      >
-                        {sku}
-                      </span>
+                        sku={sku}
+                        className="border border-slate-200 dark:border-slate-700 text-[10px]"
+                      />
                     ))}
                     {extraSkus > 0 && (
                       <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">

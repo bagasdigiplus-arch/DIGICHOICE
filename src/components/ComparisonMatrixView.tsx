@@ -21,8 +21,9 @@ import {
 } from "@/lib/deviceCatalogRules";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
-import { lookupSohQty } from "@/lib/storeOperations";
+import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
 import type { ActivePromoRule } from "@/types/ascg";
+import CopyableSku from "./CopyableSku";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
@@ -41,7 +42,7 @@ interface ComparisonMatrixViewProps {
 }
 
 type LobCategory = "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
-type ComparisonDeviceSpec = LobDeviceSpec & { barcode?: string };
+type ComparisonDeviceSpec = LobDeviceSpec & { barcode?: string; upc?: string };
 
 const formatIDR = (val: number) =>
   new Intl.NumberFormat("id-ID", {
@@ -391,6 +392,7 @@ export default function ComparisonMatrixView({
                 id: String(d.id || `custom-dev-${idx}`),
                 sku,
                 barcode: String(d.Barcode || d.Barcode_EAN || d.barcode || "") || undefined,
+                upc: String(d.UPC || d.upc || d.Barcode || d.Barcode_EAN || "") || undefined,
                 lob: detectedLob,
                 model: groupModelName,
                 variant: simplifiedVariant,
@@ -720,6 +722,16 @@ export default function ComparisonMatrixView({
     });
   }, [rightDevice, selectedLob, accessories, qoalaTiers, sohQtyBySku]);
 
+  const accSnBySku = useMemo(() => {
+    const map = new Map<string, string>();
+    (Array.isArray(accessories) ? accessories : []).forEach((a: any) => {
+      const key = normalizeSkuKey(a?.SAP_Article ?? a?.sku ?? "");
+      const sn = String(a?.Serial_Number ?? a?.serialNumber ?? "").trim();
+      if (key && sn) map.set(key, sn);
+    });
+    return map;
+  }, [accessories]);
+
   const activeQoalaOption = useMemo(() => {
     if (!bundlingPlan) return null;
     return (
@@ -969,13 +981,14 @@ export default function ComparisonMatrixView({
 
               {leftDevice && (
                 <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
-                  <span className="font-mono text-zinc-500">
-                    SKU: {leftDevice.sku}
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                    <CopyableSku sku={leftDevice.sku} prefix="SKU: " className="text-[11px]" />
+                    {leftDevice.upc && <span>• UPC: {leftDevice.upc}</span>}
                     {(() => {
                       const q = lookupSohQty(sohQtyBySku, leftDevice.sku, leftDevice.barcode);
-                      return q !== undefined ? ` • SOH: ${q}` : "";
+                      return q !== undefined ? <span>• SOH: {q}</span> : null;
                     })()}
-                  </span>
+                  </div>
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">
                     {formatIDR(leftDevice.promoPrice || leftDevice.price)}
                   </span>
@@ -1082,13 +1095,14 @@ export default function ComparisonMatrixView({
 
           {rightDevice ? (
             <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
-              <span className="font-mono text-zinc-500">
-                SKU: {rightDevice.sku}
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
+                {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
                 {(() => {
                   const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
-                  return q !== undefined ? ` • SOH: ${q}` : "";
+                  return q !== undefined ? <span>• SOH: {q}</span> : null;
                 })()}
-              </span>
+              </div>
               <span className="font-bold text-blue-600 dark:text-blue-400">
                 {formatIDR(rightDevice.promoPrice || rightDevice.price)}
               </span>
@@ -1276,10 +1290,14 @@ export default function ComparisonMatrixView({
                 <div className="text-sm font-bold text-white">
                   {activeQoalaOption.name}
                 </div>
-                <p className="text-xs text-zinc-300">
-                  {activeQoalaOption.coverage} • SKU:{" "}
-                  <span className="font-mono text-emerald-300">{activeQoalaOption.sku}</span>
-                </p>
+                <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-1.5">
+                  <span>{activeQoalaOption.coverage} •</span>
+                  <CopyableSku
+                    sku={activeQoalaOption.sku}
+                    prefix="SKU: "
+                    className="bg-black/30 text-emerald-300 hover:bg-black/50 text-[11px]"
+                  />
+                </div>
               </div>
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                 <div className="text-lg font-extrabold text-emerald-300">
@@ -1433,49 +1451,63 @@ export default function ComparisonMatrixView({
                             : "bg-black/25 border-white/10"
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => toggleBundleOption(opt.sku)}
-                          aria-pressed={isChecked}
-                          className="flex items-start gap-2.5 text-left min-w-0 flex-1"
-                        >
-                          <span
-                            className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleBundleOption(opt.sku)}
+                            aria-pressed={isChecked}
+                            aria-label={`Pilih bundling ${opt.name}`}
+                            className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition ${
                               isChecked
                                 ? "bg-blue-500 border-blue-500 text-white"
-                                : "border-zinc-500 bg-transparent"
+                                : "border-zinc-500 bg-transparent hover:border-zinc-300"
                             }`}
                           >
                             {isChecked && <Check className="w-3 h-3" />}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
-                                {opt.brand}
-                              </span>
-                              {opt.isBestSeller && (
-                                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950">
-                                  ★ BEST SELLER
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleBundleOption(opt.sku)}
+                              aria-pressed={isChecked}
+                              className="text-left w-full block"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
+                                  {opt.brand}
                                 </span>
-                              )}
-                              {pwp && (
-                                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
-                                  {pwp.badgeText}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs font-semibold text-white mt-1 truncate">
-                              {opt.name}
-                            </div>
-                            <div className="text-[10px] font-mono text-zinc-400">
-                              SKU: {opt.sku}
+                                {opt.isBestSeller && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950">
+                                    ★ BEST SELLER
+                                  </span>
+                                )}
+                                {pwp && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
+                                    {pwp.badgeText}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs font-semibold text-white mt-1 truncate">
+                                {opt.name}
+                              </div>
+                            </button>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+                              <CopyableSku
+                                sku={opt.sku}
+                                prefix="SKU: "
+                                className="bg-white/10 text-zinc-200 hover:bg-white/20 text-[10px]"
+                              />
+                              {(() => {
+                                const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
+                                return sn ? <span>• SN: {sn}</span> : null;
+                              })()}
                               {(() => {
                                 const q = lookupSohQty(sohQtyBySku, opt.sku);
-                                return q !== undefined ? ` • SOH: ${q}` : "";
+                                return q !== undefined ? <span>• SOH: {q}</span> : null;
                               })()}
                             </div>
                           </div>
-                        </button>
+                        </div>
 
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           {pwp ? (

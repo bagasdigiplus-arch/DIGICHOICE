@@ -23,7 +23,7 @@ interface ActiveStaffBatchBarProps {
   staffPresets?: string[];
   isCartLocked?: boolean;
   isExecutingBod?: boolean;
-  onExecuteBod?: () => void;
+  onExecuteBod?: (staffName?: string) => void;
   onSelectBatch: (batchId: string) => void;
   onStartQuickBatch: (staffName: string, memberMapPhone: string) => void;
   onOpenNewBatchModal: () => void;
@@ -50,6 +50,7 @@ export default function ActiveStaffBatchBar({
 }: ActiveStaffBatchBarProps) {
   const [quickStaff, setQuickStaff] = useState("");
   const [quickPhone, setQuickPhone] = useState("");
+  const [bodStaffName, setBodStaffName] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
@@ -94,14 +95,30 @@ export default function ActiveStaffBatchBar({
             </span>
           </div>
           {onExecuteBod && (
-            <button
-              type="button"
-              disabled={isExecutingBod}
-              onClick={onExecuteBod}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
-            >
-              {isExecutingBod ? "Memproses BOD..." : "Mulai Hari (BOD)"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <select
+                aria-label="Pilih Nama Staf BOD (Opsional)"
+                disabled={isExecutingBod}
+                value={bodStaffName}
+                onChange={(e) => setBodStaffName(e.target.value)}
+                className="rounded-xl border border-amber-500/40 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-amber-600 focus:outline-none"
+              >
+                <option value="">-- Pilih Staf (Opsional) --</option>
+                {staffOptions.map((staf) => (
+                  <option key={staf} value={staf}>
+                    {staf}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={isExecutingBod}
+                onClick={() => onExecuteBod(bodStaffName.trim() || undefined)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
+              >
+                {isExecutingBod ? "Memproses BOD..." : "Mulai Hari (BOD)"}
+              </button>
+            </div>
           )}
         </div>
       </section>
@@ -186,7 +203,7 @@ export default function ActiveStaffBatchBar({
                   setQuickStaff(e.target.value);
                   setQuickError(null);
                 }}
-                placeholder="Nama Staf (cth: WIJAYA)"
+                placeholder="Nama Staf (Pilih / Ketik)"
                 className="w-full sm:w-40 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
               />
               <input

@@ -32,7 +32,7 @@ test("detectPwpPromoForAccessory identifies PWP accessory promos for bundling", 
   assert.equal(glassPromo.discountAmount, Math.round(599000 * 0.2));
 });
 
-test("detectApplicableCartPromos computes Device, PWP Accessory (requires Device), and Provider promos", () => {
+test("detectApplicableCartPromos computes Device, PWP Accessory (requires Device), and VAS promos (Qoala & Operator)", () => {
   const accessoryOnly: CartItem[] = [
     {
       id: "ACC-ADP",
@@ -53,7 +53,7 @@ test("detectApplicableCartPromos computes Device, PWP Accessory (requires Device
   assert.equal(resNoDevice.accessoryPromoTotal, 0);
   assert.equal(resNoDevice.totalPromoDiscount, 0);
 
-  // With iPhone 17 Pro + 20W Adapter + CC_0 Bank BCA -> all 3 scopes activate automatically
+  // With iPhone 17 Pro + 20W Adapter -> built-in seed has Device + Accessory (no built-in Bank/Provider promo)
   const fullCart: CartItem[] = [
     {
       id: "DEV-1",
@@ -75,9 +75,51 @@ test("detectApplicableCartPromos computes Device, PWP Accessory (requires Device
 
   assert.equal(resFull.devicePromoTotal, 750000);
   assert.equal(resFull.accessoryPromoTotal, 150000);
-  assert.equal(resFull.providerPromoTotal, 500000);
-  assert.equal(resFull.totalPromoDiscount, 1400000);
-  assert.equal(resFull.matches.length, 3);
+  assert.equal(resFull.vasPromoTotal, 0);
+  assert.equal(resFull.providerPromoTotal, 0);
+  assert.equal(resFull.totalPromoDiscount, 900000);
+  assert.equal(resFull.matches.length, 2);
+
+  // With VAS promo (Qoala / Telkomsel / Indosat / XL) -> vasPromoTotal activates
+  const vasPromos = [
+    ...SEED_ACTIVE_PROMOS,
+    {
+      id: "PRM-VAS-QOALA",
+      code: "VAS-QOALA-24",
+      title: "Potongan VAS Proteksi Qoala 24 Bulan",
+      scope: "VAS" as const,
+      promoType: "DISCOUNT" as const,
+      targetLob: "Universal",
+      targetSkus: ["KLAGOLD-24M"],
+      targetKeywords: ["QOALA", "TELKOMSEL", "INDOSAT", "XL"],
+      requiredWithDevice: true,
+      discountType: "FIXED" as const,
+      discountValue: 150000,
+      minTransaction: 0,
+      periodLabel: "2026-12-01 s/d 2026-12-31",
+      isActive: true,
+    },
+  ];
+
+  const resWithVas = detectApplicableCartPromos({
+    items: [
+      ...fullCart,
+      {
+        id: "QOA-1",
+        sku: "KLAGOLD-24M",
+        name: "Proteksi Qoala Gold (24 Bulan)",
+        category: "Qoala",
+        price: 1500000,
+        qty: 1,
+      },
+    ],
+    activePromos: vasPromos,
+    paymentMethod: "FULL",
+  });
+
+  assert.equal(resWithVas.vasPromoTotal, 150000);
+  assert.equal(resWithVas.totalPromoDiscount, 1050000);
+  assert.equal(resWithVas.matches.length, 3);
 });
 
 test("detectPwpPromoForAccessory & detectApplicableCartPromos honor requiredDeviceSkus when present", () => {

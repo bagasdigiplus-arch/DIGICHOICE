@@ -144,7 +144,7 @@ export function isCartLockedByBod(
 
 export function executeBod(
   dailyOps: DailyOpsState,
-  staffName = "Supervisor / Staf",
+  staffName = "",
   now: Date = new Date()
 ): DailyOpsState {
   const { dateKey } = getOperationalDateParts(now);
@@ -152,7 +152,7 @@ export function executeBod(
     ...dailyOps,
     bodCompletedDate: dateKey,
     bodStartedAt: now.toISOString(),
-    bodStartedBy: staffName.trim() || "Staf Toko",
+    bodStartedBy: String(staffName || "").trim(),
   };
 }
 
@@ -343,11 +343,13 @@ function buildSohBarcodeAndAliasMap(
     for (const cand of getSkuLookupCandidates(entry.sku)) {
       if (!aliasMap.has(cand)) aliasMap.set(cand, entry);
     }
-    if (entry.barcode) {
-      for (const cand of getSkuLookupCandidates(entry.barcode)) {
-        if (!aliasMap.has(cand)) aliasMap.set(cand, entry);
+    [entry.barcode, entry.upc, entry.serialNumber].forEach((code) => {
+      if (code) {
+        for (const cand of getSkuLookupCandidates(code)) {
+          if (!aliasMap.has(cand)) aliasMap.set(cand, entry);
+        }
       }
-    }
+    });
   });
   return aliasMap;
 }
@@ -403,6 +405,7 @@ export function buildSeedSohItems(
       brand: "Apple",
       lob: d.Kategori || normalizeAppleLob("", d.Model_Varian),
       onHandQty: 5,
+      ...(d.UPC ? { upc: d.UPC } : {}),
       updatedAt: nowIso,
     });
   });
@@ -420,6 +423,7 @@ export function buildSeedSohItems(
       brand: a.Merek || "Apple",
       lob: a.LOB_Target || "Universal",
       onHandQty: 8,
+      ...(a.Serial_Number ? { serialNumber: a.Serial_Number } : {}),
       updatedAt: nowIso,
     });
   });
@@ -644,6 +648,7 @@ export function augmentDevicesFromSoh(
       Device_ID: `SOH-DEV-${entry.sku}`,
       SAP_Article: entry.sku,
       Barcode_EAN: entry.barcode || entry.sku,
+      ...(entry.upc ? { UPC: entry.upc } : {}),
       Kategori: lob,
       Seri_Keluarga: entry.productName,
       Model_Varian: entry.productName,
@@ -700,6 +705,7 @@ export function augmentAccessoriesFromSoh(
       Acc_ID: `SOH-ACC-${entry.sku}`,
       SAP_Article: entry.sku,
       Barcode_EAN: entry.barcode || entry.sku,
+      ...(entry.serialNumber ? { Serial_Number: entry.serialNumber } : {}),
       Kategori_Aksesoris: kategori,
       LOB_Target: "Universal",
       Tier_Casing:
