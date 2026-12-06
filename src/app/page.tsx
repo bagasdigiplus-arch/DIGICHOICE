@@ -14,6 +14,7 @@ import {
   Sparkles,
   RefreshCw,
   History,
+  LogOut,
 } from "lucide-react";
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
@@ -24,6 +25,15 @@ import DataUploadModal, { type UploadDatasetType } from "@/components/DataUpload
 import BarcodeModal from "@/components/BarcodeModal";
 import StaffBatchModal, { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
+import StaffLoginGate from "@/components/StaffLoginGate";
+import {
+  DEFAULT_STAFF_DIRECTORY,
+  StaffDirectoryEntry,
+  StaffSessionUser,
+  isSessionValidForDate,
+  mergeStaffDirectory,
+  msUntilWibExpiry,
+} from "@/lib/staffAuth";
 import {
   SEED_MASTER_DEVICES,
   SEED_ACCESSORIES,
@@ -307,6 +317,96 @@ export default function DigiChoiceHomePage() {
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
+  const [authExpiredNotice, setAuthExpiredNotice] = useState<boolean>(false);
+  const [staffDirectory, setStaffDirectory] = useState<StaffDirectoryEntry[]>([
+    ...DEFAULT_STAFF_DIRECTORY,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => res.json())
+      .then(
+        (data: {
+          authenticated?: boolean;
+          expired?: boolean;
+          user?: StaffSessionUser;
+        }) => {
+          if (!active) return;
+          if (data?.authenticated && data.user && isSessionValidForDate(data.user)) {
+            setAuthUser(data.user);
+            setAuthExpiredNotice(false);
+          } else {
+            setAuthUser(null);
+            if (data?.expired) {
+              setAuthExpiredNotice(true);
+            }
+          }
+        }
+      )
+      .catch(() => {
+        if (active) setAuthUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+
+    const handleSessionExpired = () => {
+      setAuthUser(null);
+      setAuthExpiredNotice(true);
+      void fetch("/api/auth/session", { cache: "no-store" }).catch(() => {});
+    };
+
+    if (!isSessionValidForDate(authUser, new Date())) {
+      handleSessionExpired();
+      return;
+    }
+
+    const delayMs = msUntilWibExpiry(authUser.expiresAt, new Date());
+    const exactTimer = setTimeout(handleSessionExpired, delayMs);
+
+    const checkInterval = setInterval(() => {
+      if (!isSessionValidForDate(authUser, new Date())) {
+        handleSessionExpired();
+      }
+    }, 15_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!isSessionValidForDate(authUser, new Date())) {
+        handleSessionExpired();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      clearTimeout(exactTimer);
+      clearInterval(checkInterval);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [authUser]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+    } catch {
+      // ignore network error during client signout
+    }
+    setAuthUser(null);
+    setAuthExpiredNotice(false);
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -767,6 +867,11 @@ export default function DigiChoiceHomePage() {
         if (Array.isArray(sheetData.staffNames) && sheetData.staffNames.length > 0) {
           setStaffPresets(sheetData.staffNames);
           void storeOpsApi.updateStaffPresets(sheetData.staffNames);
+        }
+        if (Array.isArray(sheetData.staffDirectory) && sheetData.staffDirectory.length > 0) {
+          setStaffDirectory(
+            mergeStaffDirectory(sheetData.staffDirectory, DEFAULT_STAFF_DIRECTORY)
+          );
         }
 
         let resolvedQoala: LiveQoalaTier[] = [];
@@ -1399,6 +1504,33 @@ export default function DigiChoiceHomePage() {
     })),
   ];
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-4">
+        <div className="flex items-center gap-3 text-sm font-medium text-slate-600 dark:text-slate-300">
+          <Sparkles className="w-4 h-4 text-blue-600 animate-spin" />
+          <span>Memverifikasi sesi harian toko...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <StaffLoginGate
+        staffDirectory={staffDirectory}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        expiredNotice={authExpiredNotice}
+        onDismissExpiredNotice={() => setAuthExpiredNotice(false)}
+        onLoginSuccess={(user) => {
+          setAuthUser(user);
+          setAuthExpiredNotice(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {/* Top Sticky Glass Header */}
@@ -1419,7 +1551,7 @@ export default function DigiChoiceHomePage() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
-                Compare Smart, Bundle Right, Checkout Fast • {todayWib.dayName}, {todayWib.dateLabel}
+                {todayWib.dayName}, {todayWib.dateLabel} · {authUser.name} ({authUser.role})
               </p>
             </div>
           </div>
@@ -1488,6 +1620,17 @@ export default function DigiChoiceHomePage() {
               ) : (
                 <Moon className="w-4 h-4 text-slate-700" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Keluar dari sesi login"
+              title={`Keluar (${authUser.name} · NIK ${authUser.nik})`}
+              className="inline-flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-300/60 dark:border-slate-800 transition whitespace-nowrap"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden xl:inline">Keluar</span>
             </button>
           </div>
         </div>

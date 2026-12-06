@@ -1,50 +1,38 @@
 {
-  "version": 59,
-  "batches": [
-    {
-      "id": "BATCH-1",
-      "batchNumber": 1,
-      "staffName": "BAGAS TEGAR SAPUTRA",
-      "memberMapPhone": "08111264333",
-      "status": "Hold",
-      "items": [
-        {
-          "id": "PL-DEV-0088",
-          "sku": "APPMDH74ID/A",
-          "name": "MBA 13.6 SLV/M5/8C GPU/16GB/512GB-IND (13.6)",
-          "category": "Device",
-          "segmen": "Base/Entry",
-          "brand": "Apple",
-          "price": 23299000,
-          "qty": 1
-        }
-      ],
-      "createdAt": "2026-12-06T09:35:19.022Z",
-      "updatedAt": "2026-12-06T11:40:31.601Z",
-      "paymentConfig": {
-        "selectedTradeInId": "",
-        "tradeInGrade": "A",
-        "tradeInBonus": 0,
-        "selectedBankId": "",
-        "manualBankDiscount": 0,
-        "voucherAmount": 0,
-        "mapclubPoints": 0,
-        "paymentMethod": "BNPL",
-        "tenor": 24,
-        "selectedBnplId": "",
-        "splitDpCash": 0
-      }
-    }
-  ],
-  "nextBatchNumber": 2,
+  "version": 68,
+  "batches": [],
+  "nextBatchNumber": 1,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-06",
+    "bodCompletedDate": null,
     "bodStartedAt": "2026-12-06T09:35:08.330Z",
     "bodStartedBy": "",
-    "lastEodDate": "2026-12-05",
-    "lastEodAt": "2026-12-05T17:31:04.810Z"
+    "lastEodDate": "2026-12-06",
+    "lastEodAt": "2026-12-06T17:42:35.850Z"
   },
   "activityHistory": [
+    {
+      "id": "EOD-2026-12-06-1796578955850",
+      "dateKey": "2026-12-06",
+      "dayName": "Minggu",
+      "dateLabel": "06 Desember 2026",
+      "recordedAt": "2026-12-06T17:42:35.850Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 1,
+      "holdCount": 1,
+      "finishCount": 0,
+      "totalItemQty": 1,
+      "totalRevenue": 23299000,
+      "batchSnapshots": [
+        {
+          "batchNumber": 1,
+          "staffName": "BAGAS TEGAR SAPUTRA",
+          "status": "Hold",
+          "itemCount": 1,
+          "subtotal": 23299000,
+          "memberMapPhone": "08111264333"
+        }
+      ]
+    },
     {
       "id": "EOD-2026-12-05-1796491864810",
       "dateKey": "2026-12-05",
@@ -12650,10 +12638,11 @@
     "MUHAMMAD HAYKAL MUFLIH",
     "BAGAS TEGAR SAPUTRA",
     "MUHAMMAD FARABI RAHARJA HAKIM",
-    "SEKAR AYU PRAMUDITHA"
+    "SEKAR AYU PRAMUDITHA",
+    "DWIMAS RAMADHAN"
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": true,
   "masterRevision": 0,
-  "updatedAt": "2026-12-06T11:42:26.441Z"
+  "updatedAt": "2026-12-06T17:51:14.671Z"
 }

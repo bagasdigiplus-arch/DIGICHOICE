@@ -18,6 +18,7 @@ import {
   TradeInDevice,
 } from "@/types/ascg";
 import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import { parseStaffDirectoryRows } from "@/lib/staffAuth";
 
 // ============================================================================
 // 1. MASTER DATA PROTEKSI QOALA (8 TIER RESMI TERBARU)
@@ -1207,6 +1208,7 @@ export async function loadAllAscgSheetData(options?: {
     bnplProviders,
     tradeInDevices: parseTradeInRows(tradeInRows),
     staffNames: parseActiveStaffRows(staffRows),
+    staffDirectory: parseStaffDirectoryRows(staffRows),
     masterPromoAccMatrix: masterPromoAccRows,
   };
 }
