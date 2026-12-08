@@ -11,13 +11,20 @@ import {
   EssentialBundleItem,
   LobDevice,
   MasterDevice,
+  MasterVasItem,
   PricelistAccessoryRow,
   PricelistDeviceRow,
+  PromoCcBnplTable,
   QoalaTier,
   SegmenTarget,
   TradeInDevice,
 } from "@/types/ascg";
 import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import {
+  applyProdukFokusToAccessory,
+  applyProdukFokusToDevice,
+  parseProdukFokusRows,
+} from "@/lib/produkFokus";
 import { parseStaffDirectoryRows } from "@/lib/staffAuth";
 
 // ============================================================================
@@ -499,10 +506,6 @@ export function parseMergedMasterAccessories(
   pricelistItems.forEach((pl, idx) => {
     const hargaAktif = pl.Repricing_Cash > 0 ? pl.Repricing_Cash : pl.Current_SRP_Cash;
     const hargaNormal = pl.Reference_SRP || hargaAktif;
-    const isBest =
-      pl.Brand.toUpperCase() === "APPLE" ||
-      pl.Brand.toUpperCase() === "UNIQ" ||
-      pl.Brand.toUpperCase() === "ZAGG";
 
     bySku.set(pl.SAP_Article.toUpperCase(), {
       Acc_ID: `PL-ACC-${String(idx + 1).padStart(4, "0")}`,
@@ -518,7 +521,7 @@ export function parseMergedMasterAccessories(
           : "Premium / Original Tier",
       Merek: pl.Brand,
       Nama_Produk: pl.SAP_Description,
-      Label_Best_Seller: isBest ? "BEST SELLER" : "Regular",
+      Label_Best_Seller: "Regular",
       Tag_Value_Utama: [pl.Category, pl.Brand].filter(Boolean),
       Kompatibilitas_Segmen: detectAccessoryCompatibility(pl.SAP_Description),
       Harga_Normal: hargaNormal,
@@ -624,10 +627,7 @@ export function parseMergedMasterAccessories(
       Merek: (row[idxAccBrand] || "").trim() || existing?.Merek || "APPLE",
       Nama_Produk: nama,
       Varian: (row[idxAccVarian] || "").trim() || existing?.Varian,
-      Label_Best_Seller:
-        prioritas.toLowerCase().includes("wajib") || existing?.Label_Best_Seller === "BEST SELLER"
-          ? "BEST SELLER"
-          : "Regular",
+      Label_Best_Seller: "Regular",
       Tag_Value_Utama: [kat, tier].filter(Boolean),
       Kompatibilitas_Segmen:
         (row[idxAccKompat] || "").trim() || existing?.Kompatibilitas_Segmen || detectAccessoryCompatibility(nama),
@@ -818,7 +818,7 @@ export function parseEssentialBundlesRows(rows: string[][]): EssentialBundleItem
         Merek: ((row[c + 4] || "").split(" ")[0] || "APPLE").toUpperCase(),
         Nama_Item: (row[c + 4] || row[c + 1] || "").trim(),
         Tier_Casing: segmen === "Pro/Flagship" ? "Premium / Original Tier" : "Mid Protection Tier",
-        Label_Best_Seller: "BEST SELLER",
+        Label_Best_Seller: "Regular",
         Tag_Value: [b.blok, target].filter(Boolean),
         Harga_Cash: parseCurrency(row[c + 6]) || parseCurrency(row[c + 8]),
         Alasan_Rekomendasi: (row[c + 9] || "").trim(),
@@ -1138,6 +1138,185 @@ export function parseActiveStaffRows(rows: string[][]): string[] {
   return out;
 }
 
+export function parseMasterVasRows(rows: string[][]): MasterVasItem[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  let headerRowIdx = -1;
+  const colMap = new Map<string, number>();
+
+  for (let i = 0; i < Math.min(12, rows.length); i++) {
+    const r = rows[i] || [];
+    const normalized = r.map((rawCell, cIdx) => {
+      let s = String(rawCell || "").replace(/\s+/g, " ").trim();
+      if (cIdx === 0 && /SKU\s*\/\s*Article Code/i.test(s)) {
+        const m = s.match(/(SKU\s*\/\s*Article Code)$/i);
+        if (m) s = m[1];
+      }
+      return s.toLowerCase();
+    });
+
+    if (
+      normalized.some(
+        (c) =>
+          c === "sku / article code" ||
+          c === "nama layanan vas" ||
+          c === "kategori vas"
+      )
+    ) {
+      headerRowIdx = i;
+      normalized.forEach((cell, cIdx) => {
+        if (cell && !colMap.has(cell)) colMap.set(cell, cIdx);
+      });
+      break;
+    }
+  }
+
+  const findCol = (aliases: string[], fallbackIdx: number): number => {
+    for (const a of aliases) {
+      const exact = colMap.get(a);
+      if (exact !== undefined) return exact;
+      for (const [hdr, idx] of Array.from(colMap.entries())) {
+        if (hdr.includes(a)) return idx;
+      }
+    }
+    return fallbackIdx;
+  };
+
+  const hasHdr = headerRowIdx >= 0;
+  const idxSku = hasHdr ? findCol(["sku / article code", "sku", "article code"], 0) : 0;
+  const idxMapemall = hasHdr ? findCol(["article mapemall", "mapemall"], 1) : 1;
+  const idxProvider = hasHdr ? findCol(["provider / brand", "provider", "brand"], 2) : 2;
+  const idxKat = hasHdr ? findCol(["kategori vas", "kategori"], 3) : 3;
+  const idxNama = hasHdr ? findCol(["nama layanan vas", "nama layanan"], 4) : 4;
+  const idxTipe = hasHdr ? findCol(["tipe layanan", "kuota"], 5) : 5;
+  const idxDurasi = hasHdr ? findCol(["durasi / tenor kontrak", "durasi", "tenor"], 6) : 6;
+  const idxKompat = hasHdr ? findCol(["kompatibilitas device", "kompatibilitas"], 7) : 7;
+  const idxNormal = hasHdr ? findCol(["harga normal (srp)", "harga normal"], 8) : 8;
+  const idxAktif = hasHdr ? findCol(["harga jual aktif", "harga jual"], 9) : 9;
+  const idxDiskon = hasHdr ? findCol(["nominal diskon", "diskon"], 10) : 10;
+  const idxKetPromo = hasHdr ? findCol(["keterangan promo & br", "keterangan promo"], 11) : 11;
+  const idxStatus = hasHdr ? findCol(["status layanan", "status"], 12) : 12;
+  const idxTier = hasHdr ? findCol(["tier harga vas", "tier harga"], 13) : 13;
+  const idxBenefit = hasHdr ? findCol(["benefit & cakupan layanan", "benefit"], 14) : 14;
+  const idxBundling = hasHdr ? findCol(["rekomendasi bundling store", "rekomendasi bundling"], 15) : 15;
+
+  const list: MasterVasItem[] = [];
+  const seen = new Set<string>();
+
+  rows.forEach((row, idx) => {
+    if (hasHdr && idx <= headerRowIdx) return;
+    if (!Array.isArray(row) || row.length === 0) return;
+
+    const sku = String(row[idxSku] || "").trim();
+    const nama = String(row[idxNama] || "").trim();
+    const provider = String(row[idxProvider] || "").trim();
+    const kat = String(row[idxKat] || "").trim();
+    if (!sku && !nama) return;
+    if (isSpreadsheetHeaderOrJunk(sku) || isSpreadsheetHeaderOrJunk(nama)) return;
+    if (/^(sku \/ article code|master database)/i.test(sku)) return;
+
+    const normal = parseCurrency(row[idxNormal]);
+    const aktif = parseCurrency(row[idxAktif]) || normal;
+    const diskonRaw = parseCurrency(row[idxDiskon]);
+    const diskon = diskonRaw > 0 ? diskonRaw : Math.max(0, normal - aktif);
+
+    const dedupeKey = `${sku || nama}::${provider}`.toUpperCase();
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+
+    list.push({
+      sku: sku || `VAS-${idx + 1}`,
+      articleMapemall: String(row[idxMapemall] || "").trim() || "-",
+      provider: provider || "-",
+      kategoriVas: kat || "VAS",
+      namaLayananVas: nama || sku,
+      tipeLayananKuota: String(row[idxTipe] || "").trim() || "-",
+      durasiTenor: String(row[idxDurasi] || "").trim() || "-",
+      kompatibilitasDevice: String(row[idxKompat] || "").trim() || "Universal Apple",
+      hargaNormal: normal || aktif,
+      hargaJualAktif: aktif || normal,
+      nominalDiskon: diskon,
+      keteranganPromoBr: String(row[idxKetPromo] || "").trim() || "-",
+      statusLayanan: String(row[idxStatus] || "").trim() || "Active",
+      tierHargaVas: String(row[idxTier] || "").trim() || "-",
+      benefitCakupan: String(row[idxBenefit] || "").trim() || "-",
+      rekomendasiBundling: String(row[idxBundling] || "").trim() || "-",
+    });
+  });
+
+  return list;
+}
+
+export function parsePromoCcBnplTableRows(rows: string[][]): PromoCcBnplTable {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { headers: [], rows: [] };
+  }
+
+  let headerIdx = -1;
+  let headers: string[] = [];
+
+  for (let i = 0; i < Math.min(12, rows.length); i++) {
+    const r = rows[i] || [];
+    const cleaned = r.map((raw, colIdx) => {
+      let s = String(raw || "").replace(/\s+/g, " ").trim();
+      if (colIdx === 0 && /Promo\s*ID/i.test(s) && s.length > 15) {
+        const m = s.match(/(Promo\s*ID)$/i);
+        if (m) s = m[1];
+      }
+      return s;
+    });
+
+    if (
+      cleaned.some((c) => /^Promo ID$/i.test(c)) &&
+      cleaned.some((c) => /Kategori Payment|Provider Partner/i.test(c))
+    ) {
+      headerIdx = i;
+      // Slice trailing empty header columns while keeping internal headers intact
+      let lastNonEmpty = -1;
+      for (let c = cleaned.length - 1; c >= 0; c--) {
+        if (cleaned[c]) {
+          lastNonEmpty = c;
+          break;
+        }
+      }
+      headers = cleaned.slice(0, lastNonEmpty + 1);
+      break;
+    }
+  }
+
+  if (headerIdx < 0 || headers.length === 0) {
+    return { headers: [], rows: [] };
+  }
+
+  const colCount = headers.length;
+  const outRows: string[][] = [];
+
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const rawRow = rows[i] || [];
+    const slice = Array.from({ length: colCount }, (_, idx) =>
+      String(rawRow[idx] ?? "").replace(/\s+/g, " ").trim()
+    );
+    const nonEmptyCount = slice.filter(Boolean).length;
+    if (nonEmptyCount === 0) continue;
+
+    const joinedUpper = slice.join(" ").toUpperCase();
+    if (
+      /^(MASTER SKEMA|MATRIKS OPSI|RATA-RATA|TOTAL PROMO|PARTNER FINANSIAL)/i.test(
+        slice[0] || ""
+      ) ||
+      /RATA-RATA|TOTAL PROMO|MASTER SKEMA/i.test(joinedUpper)
+    ) {
+      continue;
+    }
+
+    // Keep row as long as Kategori Payment (col 1) or Provider Partner (col 2) or Promo ID (col 0) is present
+    if (!slice[0] && !slice[1] && !slice[2]) continue;
+    outRows.push(slice);
+  }
+
+  return { headers, rows: outRows };
+}
+
 // ============================================================================
 // 4. LOADER TERPADU SELURUH MASTER DATABASE
 // ============================================================================
@@ -1168,6 +1347,8 @@ export async function loadAllAscgSheetData(options?: {
     legacyRows,
     staffRows,
     masterPromoAccRows,
+    masterVasRows,
+    produkFokusRows,
   ] = await Promise.all([
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_APPLE_DEVICE),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_ACCESSORIES),
@@ -1183,6 +1364,8 @@ export async function loadAllAscgSheetData(options?: {
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.LEGACY_APPLE_DEVICES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.STAFF_SALES),
     fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_PROMO_ACC),
+    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_VAS),
+    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRODUK_FOKUS),
   ]);
 
   const qoalaRows = proteksiQoalaRows.length > 0 ? proteksiQoalaRows : plQoalaRows;
@@ -1195,17 +1378,30 @@ export async function loadAllAscgSheetData(options?: {
     customBnplUrl ? { forceMode: "BNPL" } : undefined
   ).bnplProviders;
 
+  const produkFokus = parseProdukFokusRows(produkFokusRows);
+  const rawDevices = parseMergedMasterDevices(masterDevRows, plDeviceRows);
+  const rawAccessories = parseMergedMasterAccessories(masterAccRows, plAccRows);
+  const masterDevices = rawDevices.map((d) => applyProdukFokusToDevice(d, produkFokus));
+  const masterAccessories = rawAccessories.map((a) =>
+    applyProdukFokusToAccessory(a, produkFokus)
+  );
+  const ccBnplTable = parsePromoCcBnplTableRows(bnplSheetRows);
+  const masterVas = parseMasterVasRows(masterVasRows);
+
   return {
-    masterDevices: parseMergedMasterDevices(masterDevRows, plDeviceRows),
+    masterDevices,
     pricelistDevices: parsePricelistDevicesRows(plDeviceRows),
     comparisonItems: parseComparisonMatrixRows(compMatrixRows),
     lobDevices: parseLobDevicesRows(legacyRows),
-    masterAccessories: parseMergedMasterAccessories(masterAccRows, plAccRows),
+    masterAccessories,
     pricelistAccessories: parsePricelistAccessoriesRows(plAccRows),
     essentialBundles: parseEssentialBundlesRows(bundlesRows),
     qoalaTiers: parseQoalaTiersRows(qoalaRows),
     bankPromos,
     bnplProviders,
+    ccBnplTable,
+    masterVas,
+    produkFokus,
     tradeInDevices: parseTradeInRows(tradeInRows),
     staffNames: parseActiveStaffRows(staffRows),
     staffDirectory: parseStaffDirectoryRows(staffRows),

@@ -152,10 +152,7 @@ function normalizeSourceAccessories(
     seenSku.add(sku.toUpperCase());
 
     const labelBest = String(a.Label_Best_Seller ?? a.labelBestSeller ?? "").toUpperCase();
-    const isBestSeller =
-      a.isBestSeller === true ||
-      labelBest.includes("BEST") ||
-      /^(APPLE|APPLE ORIGINAL|UNIQ|ZAGG|ZAAG|PANZERGLASS|ANKER|UAG|MUTURAL|MONOCOZZI)$/i.test(brand);
+    const isBestSeller = a.isBestSeller === true || labelBest.includes("BEST");
 
     result.push({
       id: String(a.Acc_ID ?? sku),
@@ -994,11 +991,6 @@ function pickMultiOptions(
         tierLabel: item.rawCategory,
       });
     }
-  }
-
-  // Ensure at least 1 BEST SELLER label when compatible options are available
-  if (picked.length > 0 && !picked.some((p) => p.isBestSeller)) {
-    picked[0] = { ...picked[0], isBestSeller: true };
   }
 
   return picked.slice(0, limit);

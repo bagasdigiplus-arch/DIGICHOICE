@@ -44,9 +44,7 @@ function isItemBestSeller(item: AccessoryArticle): boolean {
   const raw = item as unknown as Record<string, unknown>;
   if (typeof raw.isBestSeller === 'boolean') return raw.isBestSeller;
   const label = String(raw.Label_Best_Seller ?? raw.labelBestSeller ?? '').toUpperCase();
-  if (label.includes('BEST')) return true;
-  const tier = String(item.tierHarga ?? '').toUpperCase();
-  return tier.includes('BEST') || tier.includes('HERO');
+  return label.includes('BEST');
 }
 
 export default function AccessoriesCatalogView({

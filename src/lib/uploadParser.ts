@@ -6,6 +6,7 @@ import type {
   BnplProvider,
   CartItem,
   MasterDevice,
+  MasterVasItem,
   PromoKind,
   PromoScope,
   QoalaTier,
@@ -32,6 +33,7 @@ export type UploadDatasetType =
   | "ALL_SHEETS"
   | "DEVICES"
   | "ACCESSORIES"
+  | "MASTER_VAS"
   | "QOALA"
   | "PROMO_CC"
   | "BNPL"
@@ -53,6 +55,7 @@ export interface UploadChangeSample {
 export interface ParsedWorkbookBundle {
   devices?: MasterDevice[];
   accessories?: AccessoryItem[];
+  masterVas?: MasterVasItem[];
   qoala?: QoalaTier[];
   bankPromos?: BankPromo[];
   bnpl?: BnplProvider[];
@@ -223,6 +226,14 @@ const HEADER_DETECT_KEYWORDS = [
   "target sku",
   "target keyword",
   "tipe diskon",
+  "nama layanan vas",
+  "kategori vas",
+  "provider / brand",
+  "tipe layanan & kuota",
+  "durasi / tenor kontrak",
+  "tier harga vas",
+  "benefit & cakupan layanan",
+  "rekomendasi bundling store",
 ];
 
 const STOCK_POSITION_GROUP_RE = /^(DEVICES|ACCESSORIES|DEMO|SUPPORTING)$/i;
@@ -485,6 +496,9 @@ export function detectSheetDatasetType(
   if (/qoala|proteksi/i.test(n)) return "QOALA";
   if (/trade[\s_-]?in|laku6|lak6/i.test(n)) return "TRADE_IN";
   if (/promo\s*cc|bnpl|paylater|bank/i.test(n)) return "PROMO_CC_BNPL";
+  if (/\bmaster\s*vas\b|value\s*added|\bvas\b/i.test(n) && !/promo/i.test(n)) {
+    return "MASTER_VAS";
+  }
   if (/price list accessories|master accessories|accessor|aksesoris/i.test(n)) {
     return "ACCESSORIES";
   }
@@ -595,6 +609,21 @@ export function detectSheetDatasetType(
     )
   ) {
     return "PROMO_CC_BNPL";
+  }
+
+  if (
+    hasAny(
+      "Nama Layanan VAS",
+      "Kategori VAS",
+      "Tipe Layanan & Kuota",
+      "Durasi / Tenor Kontrak",
+      "Tier Harga VAS",
+      "Benefit & Cakupan Layanan",
+      "Rekomendasi Bundling Store",
+      "Keterangan Promo & BR"
+    )
+  ) {
+    return "MASTER_VAS";
   }
 
   if (
@@ -888,6 +917,169 @@ export function parseDeviceObjects(
   return { list, matchedCount, priceChangedCount, newCount, changes };
 }
 
+export function parseMasterVasObjects(
+  rows: Record<string, unknown>[],
+  existingVas: MasterVasItem[] = [],
+  updateMode: UploadUpdateMode = "merge"
+): {
+  list: MasterVasItem[];
+  matchedCount: number;
+  priceChangedCount: number;
+  newCount: number;
+  changes: UploadChangeSample[];
+} {
+  const existingMap = new Map<string, MasterVasItem>();
+  (Array.isArray(existingVas) ? existingVas : []).forEach((v) => {
+    if (!v || isSpreadsheetHeaderOrJunk(v.sku) || isSpreadsheetHeaderOrJunk(v.namaLayananVas)) {
+      return;
+    }
+    const key = (v.sku || v.namaLayananVas).toUpperCase();
+    existingMap.set(key, { ...v });
+  });
+
+  const targetMap =
+    updateMode === "replace" ? new Map<string, MasterVasItem>() : new Map(existingMap);
+
+  let matchedCount = 0;
+  let priceChangedCount = 0;
+  let newCount = 0;
+  const updatedChanges: UploadChangeSample[] = [];
+  const addedChanges: UploadChangeSample[] = [];
+
+  rows.forEach((r, idx) => {
+    const ni = buildNormalizedRowIndex(r);
+    const rawSku = pickColStr(
+      r,
+      ni,
+      "SKU / Article Code",
+      "SKU_Article_Code",
+      "SAP Article",
+      "SAP_Article",
+      "SKU",
+      "Article Code"
+    );
+    const sku = rawSku
+      .replace(/^MASTER\s+VAS[\s\S]*?(?=SKU\s*\/\s*Article\s*Code)/i, "")
+      .replace(/^SKU\s*\/\s*Article\s*Code\s*/i, "")
+      .trim();
+    const nama = pickColStr(r, ni, "Nama Layanan VAS", "Nama_Layanan_VAS", "Nama Produk", "Nama Layanan");
+    if ((!sku && !nama) || isSpreadsheetHeaderOrJunk(sku) || (nama && isSpreadsheetHeaderOrJunk(nama))) {
+      return;
+    }
+    if (/^(MASTER\s+VAS|KATEGORI\s+VAS|SKEMA\s+LAYANAN)/i.test(`${sku} ${nama}`)) {
+      return;
+    }
+
+    const normalRaw = cleanUploadNum(
+      pickCol(r, ni, "Harga Normal (SRP)", "Harga_Normal_SRP", "Harga Normal", "SRP")
+    );
+    const aktifRaw = cleanUploadNum(
+      pickCol(r, ni, "Harga Jual Aktif", "Harga_Jual_Aktif", "Harga Jual", "Harga Aktif")
+    );
+    const lookupKey = (sku || nama).toUpperCase();
+    const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
+
+    const hargaAktif = aktifRaw || normalRaw || existing?.hargaJualAktif || 0;
+    const hargaNormal = normalRaw || existing?.hargaNormal || hargaAktif;
+    const diskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
+    const nominalDiskon = diskonRaw || Math.max(0, hargaNormal - hargaAktif);
+
+    const record: MasterVasItem = {
+      sku: sku || existing?.sku || `VAS-${idx + 1}`,
+      articleMapemall:
+        pickColStr(r, ni, "Article Mapemall", "Article_Mapemall") ||
+        existing?.articleMapemall ||
+        sku ||
+        "-",
+      provider:
+        pickColStr(r, ni, "Provider / Brand", "Provider_Brand", "Provider", "Brand") ||
+        existing?.provider ||
+        "-",
+      kategoriVas:
+        pickColStr(r, ni, "Kategori VAS", "Kategori_VAS", "Kategori") ||
+        existing?.kategoriVas ||
+        "VAS",
+      namaLayananVas: nama || existing?.namaLayananVas || sku,
+      tipeLayananKuota:
+        pickColStr(r, ni, "Tipe Layanan & Kuota", "Tipe_Layanan_Kuota", "Tipe Layanan") ||
+        existing?.tipeLayananKuota ||
+        "-",
+      durasiTenor:
+        pickColStr(r, ni, "Durasi / Tenor Kontrak", "Durasi_Tenor_Kontrak", "Durasi", "Tenor") ||
+        existing?.durasiTenor ||
+        "-",
+      kompatibilitasDevice:
+        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Device", "Kompatibilitas") ||
+        existing?.kompatibilitasDevice ||
+        "Universal Apple",
+      hargaNormal: hargaNormal,
+      hargaJualAktif: hargaAktif,
+      nominalDiskon: nominalDiskon,
+      keteranganPromoBr:
+        pickColStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo") ||
+        existing?.keteranganPromoBr ||
+        "-",
+      statusLayanan:
+        pickColStr(r, ni, "Status Layanan", "Status_Layanan", "Status") ||
+        existing?.statusLayanan ||
+        "Active",
+      tierHargaVas:
+        pickColStr(r, ni, "Tier Harga VAS", "Tier_Harga_VAS", "Tier Harga") ||
+        existing?.tierHargaVas ||
+        "-",
+      benefitCakupan:
+        pickColStr(r, ni, "Benefit & Cakupan Layanan", "Benefit_Cakupan_Layanan", "Benefit") ||
+        existing?.benefitCakupan ||
+        "-",
+      rekomendasiBundling:
+        pickColStr(r, ni, "Rekomendasi Bundling Store", "Rekomendasi_Bundling_Store", "Rekomendasi Bundling") ||
+        existing?.rekomendasiBundling ||
+        "-",
+    };
+
+    if (existing) {
+      matchedCount++;
+      if (
+        existing.hargaJualAktif !== record.hargaJualAktif ||
+        existing.hargaNormal !== record.hargaNormal
+      ) {
+        priceChangedCount++;
+        updatedChanges.push({
+          id: record.sku,
+          name: record.namaLayananVas,
+          oldPrice: existing.hargaJualAktif,
+          newPrice: record.hargaJualAktif,
+          kind: "updated",
+        });
+      }
+    } else {
+      newCount++;
+      addedChanges.push({
+        id: record.sku,
+        name: record.namaLayananVas,
+        newPrice: record.hargaJualAktif,
+        kind: "new",
+      });
+    }
+
+    targetMap.set(lookupKey, record);
+  });
+
+  const list = Array.from(targetMap.values());
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  if (changes.length === 0 && list.length > 0) {
+    list.slice(-5).forEach((v) =>
+      changes.push({
+        id: v.sku,
+        name: v.namaLayananVas,
+        newPrice: v.hargaJualAktif,
+      })
+    );
+  }
+
+  return { list, matchedCount, priceChangedCount, newCount, changes };
+}
+
 export function parseAccessoryObjects(
   rows: Record<string, unknown>[],
   existingAccessories: AccessoryItem[],
@@ -1017,10 +1209,7 @@ export function parseAccessoryObjects(
         : "Premium / Original Tier");
 
     const bestCol = pickColStr(r, ni, "Label_Best_Seller", "Badge").toUpperCase();
-    const isBest =
-      bestCol.includes("BEST") ||
-      existing?.Label_Best_Seller === "BEST SELLER" ||
-      ["APPLE", "UNIQ", "ZAGG", "PANZERGLASS"].includes(brand.toUpperCase());
+    const isBest = bestCol.includes("BEST");
 
     const rawSn = pickColStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
     const record: AccessoryItem = {
@@ -2091,6 +2280,7 @@ export function parseWorkbookSheetsBundle(
   currentData: {
     devices: MasterDevice[];
     accessories: AccessoryItem[];
+    masterVas?: MasterVasItem[];
     qoalaTiers: QoalaTier[];
     bankPromos: BankPromo[];
     bnplProviders: BnplProvider[];
@@ -2144,6 +2334,9 @@ export function parseWorkbookSheetsBundle(
       .map((c) => c.sheet);
     const accSheets = classified
       .filter((c) => c.detected === "ACCESSORIES")
+      .map((c) => c.sheet);
+    const vasSheets = classified
+      .filter((c) => c.detected === "MASTER_VAS")
       .map((c) => c.sheet);
     const qoalaSheets = classified
       .filter((c) => c.detected === "QOALA")
@@ -2242,6 +2435,27 @@ export function parseWorkbookSheetsBundle(
           `Accessories: ${currAcc.length.toLocaleString("id-ID")} SKU`
         );
         samples.push(...accSamples.slice(0, 4));
+      }
+    }
+
+    if (vasSheets.length > 0) {
+      let currVas = updateMode === "replace" ? [] : [...(currentData.masterVas || [])];
+      let vasSamples: UploadChangeSample[] = [];
+      vasSheets.forEach((sh) => {
+        totalRows += sh.rows.length;
+        const res = parseMasterVasObjects(sh.rows, currVas, updateMode);
+        currVas = res.list;
+        totalMatched += res.matchedCount;
+        totalPriceChanged += res.priceChangedCount;
+        totalNew += res.newCount;
+        vasSamples = [...res.changes, ...vasSamples];
+      });
+      if (currVas.length > 0) {
+        bundle.masterVas = currVas;
+        details.push(
+          `Master VAS: ${currVas.length.toLocaleString("id-ID")} layanan`
+        );
+        samples.push(...vasSamples.slice(0, 4));
       }
     }
 
@@ -2419,6 +2633,49 @@ export function parseWorkbookSheetsBundle(
         totalParsed: totalRows,
         details: [
           `Total ${currAcc.length.toLocaleString("id-ID")} Master Accessories siap diterapkan`,
+        ],
+        sampleChanges: sampleChanges.slice(0, 8),
+      },
+    };
+  }
+
+  if (selectedType === "MASTER_VAS") {
+    const targetSheets = findSheetsByName(["master vas", "vas"]);
+    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    let currVas = updateMode === "replace" ? [] : [...(currentData.masterVas || [])];
+    let matchedCount = 0;
+    let priceChangedCount = 0;
+    let newCount = 0;
+    let totalRows = 0;
+    let sampleChanges: UploadChangeSample[] = [];
+
+    sheetsToUse.forEach((sh) => {
+      totalRows += sh.rows.length;
+      const res = parseMasterVasObjects(sh.rows, currVas, updateMode);
+      currVas = res.list;
+      matchedCount += res.matchedCount;
+      priceChangedCount += res.priceChangedCount;
+      newCount += res.newCount;
+      sampleChanges = [...res.changes, ...sampleChanges];
+    });
+
+    if (currVas.length === 0) {
+      return {
+        bundle: null,
+        summary: null,
+        errorMsg: "Tidak ditemukan baris Master VAS yang valid di file ini.",
+      };
+    }
+
+    return {
+      bundle: { masterVas: currVas },
+      summary: {
+        matchedCount,
+        priceChangedCount,
+        newCount,
+        totalParsed: totalRows,
+        details: [
+          `Total ${currVas.length.toLocaleString("id-ID")} Master VAS siap diterapkan`,
         ],
         sampleChanges: sampleChanges.slice(0, 8),
       },

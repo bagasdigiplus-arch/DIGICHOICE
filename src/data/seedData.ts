@@ -693,7 +693,7 @@ export const SEED_ACCESSORIES: AccessoryItem[] = [
     Tier_Casing: "Tier 2 (Rp 500rb - 580rb)",
     Merek: "Mutural",
     Nama_Produk: "Mutural Clear MagSafe Anti-Yellowing Case",
-    Label_Best_Seller: "BEST SELLER",
+    Label_Best_Seller: "Regular",
     Tag_Value_Utama: ["Anti-Yellowing", "MagSafe Strong Magnet", "Best Seller Seri Base"],
     Kompatibilitas_Segmen: "Base/Entry (iPhone 15 / 16 / 17 / 17e)",
     Harga_Normal: 579000,

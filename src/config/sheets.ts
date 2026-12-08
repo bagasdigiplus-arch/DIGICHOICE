@@ -36,7 +36,7 @@ export const SHEET_TAB_GIDS = {
 };
 
 export interface SheetTabRegistryItem {
-  key: keyof typeof SHEET_TAB_GIDS;
+  key: keyof typeof SHEET_TAB_GIDS | "MASTER_PROMO_ACC" | "MASTER_VAS" | "PRODUK_FOKUS";
   tabName: string;
   description: string;
   layoutType: "vertical" | "horizontal-5-blocks";
@@ -97,7 +97,7 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   },
   {
     key: "PROMO_CC_BNPL",
-    tabName: "5 Promo CC BNPL",
+    tabName: "11 Promo CC BNPL",
     description:
       "Daftar bank partner CC 0% (3–24 bln) & penyedia BNPL (Kredivo, Indodana, SPayLater, HCI)",
     layoutType: "vertical",
@@ -119,6 +119,18 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
     tabName: "8. Legacy Apple Devices",
     description: "5 blok horizontal perangkat Apple generasi lama vs baru per LOB",
     layoutType: "horizontal-5-blocks",
+  },
+  {
+    key: "MASTER_VAS",
+    tabName: "12. Master VAS",
+    description: "Database lengkap layanan Value Added Services (16 kolom resmi)",
+    layoutType: "vertical",
+  },
+  {
+    key: "PRODUK_FOKUS",
+    tabName: "13. Produk Fokus",
+    description: "Daftar eksklusif produk fokus penentu badge BEST SELLER",
+    layoutType: "vertical",
   },
 ];
 
@@ -149,7 +161,13 @@ export const GOOGLE_SHEET_CSV_URLS = {
     sheetCsvUrl(SHEET_TAB_GIDS.PROTEKSI_QOALA),
   PROMO_CC_BNPL:
     process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL ||
-    sheetCsvUrl(SHEET_TAB_GIDS.PROMO_CC_BNPL),
+    sheetNameCsvUrl("11 Promo CC BNPL"),
+  MASTER_VAS:
+    process.env.NEXT_PUBLIC_CSV_MASTER_VAS ||
+    sheetNameCsvUrl("12. Master VAS"),
+  PRODUK_FOKUS:
+    process.env.NEXT_PUBLIC_CSV_PRODUK_FOKUS ||
+    sheetNameCsvUrl("13. Produk Fokus"),
   PROMO_BANK:
     process.env.NEXT_PUBLIC_CSV_PROMO_BANK || "",
   BNPL_PROMO:

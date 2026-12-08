@@ -33,6 +33,7 @@ import {
   TradeInDevice,
   QoalaTier,
   SohItem,
+  MasterVasItem,
 } from "@/types/ascg";
 import { formatRupiah } from "@/utils/formatters";
 import {
@@ -74,9 +75,11 @@ interface DataUploadModalProps {
   qoalaTiers: QoalaTier[];
   sohItems?: SohItem[];
   activePromos?: ActivePromoRule[];
+  masterVas?: MasterVasItem[];
   onApplyBundle?: (bundle: ParsedWorkbookBundle) => void;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
+  onApplyMasterVas?: (updated: MasterVasItem[]) => void;
   onApplyBankPromos: (updated: BankPromo[]) => void;
   onApplyBnpl: (updated: BnplProvider[]) => void;
   onApplyTradeIn: (updated: TradeInDevice[]) => void;
@@ -98,9 +101,9 @@ const DATASET_META: Record<
 > = {
   ALL_SHEETS: {
     label: "Auto-Detect / Full Master Workbook (Excel & CSV)",
-    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal yang sudah sesuai Template Standar. Sistem otomatis mendeteksi Master Devices, Accessories, SOH, Promo Berjalan, Qoala, Promo CC/BNPL, atau Trade-In.",
+    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal yang sudah sesuai Template Standar. Sistem otomatis mendeteksi Master Devices, Master Accessories, Master VAS, SOH, Promo Berjalan, Qoala, Promo CC/BNPL, atau Trade-In.",
     acceptedCols:
-      "Master Devices, Master Accessories, SOH Toko, Promo Berjalan (Template Standar), PRICE LIST QOALA, Promo CC BNPL, TradeIn Laku6",
+      "Master Devices, Master Accessories, Master VAS, SOH Toko, Promo Berjalan (Template Standar), PRICE LIST QOALA, Promo CC BNPL, TradeIn Laku6",
   },
   SOH: {
     label: "Stock On Hand (SOH) Ready Toko",
@@ -136,6 +139,12 @@ const DATASET_META: Record<
     label: "Proteksi Qoala (8 Tier / 24 Paket 12, 18 & 24 Bulan)",
     desc: "Mendukung langsung tab 'PRICE LIST QOALA' (Harga Unit Gadget, QOALA Description, 12 Months, 18 Months, 24 Months) maupun '5. Proteksi Qoala'.",
     acceptedCols: "Harga Unit Gadget, QOALA Description, 12 Months, 18 Months, 24 Months",
+  },
+  MASTER_VAS: {
+    label: "Master VAS (Value Added Services)",
+    desc: "Mendukung langsung tab '12. Master VAS' (.xlsx, .xls, .csv) dengan strategi Gabung & Update SKU (Merge) maupun Ganti Total Modul (Replace).",
+    acceptedCols:
+      "SKU / Article Code, Article Mapemall, Provider / Brand, Kategori VAS, Nama Layanan VAS, Tipe Layanan & Kuota, Durasi / Tenor Kontrak, Kompatibilitas Device, Harga Normal (SRP), Harga Jual Aktif, Nominal Diskon, Keterangan Promo & BR, Status Layanan, Tier Harga VAS, Benefit & Cakupan Layanan, Rekomendasi Bundling Store",
   },
   PROMO_CC: {
     label: "Promo Kartu Kredit & Bank (0% / Cashback)",
@@ -197,9 +206,11 @@ export default function DataUploadModal({
   qoalaTiers,
   sohItems = [],
   activePromos = [],
+  masterVas = [],
   onApplyBundle,
   onApplyDevices,
   onApplyAccessories,
+  onApplyMasterVas,
   onApplyBankPromos,
   onApplyBnpl,
   onApplyTradeIn,
@@ -360,6 +371,7 @@ export default function DataUploadModal({
       {
         devices,
         accessories,
+        masterVas,
         qoalaTiers,
         bankPromos,
         bnplProviders,
@@ -594,6 +606,9 @@ export default function DataUploadModal({
       if (pendingBundle.accessories && pendingBundle.accessories.length > 0) {
         onApplyAccessories(pendingBundle.accessories);
       }
+      if (pendingBundle.masterVas && pendingBundle.masterVas.length > 0 && onApplyMasterVas) {
+        onApplyMasterVas(pendingBundle.masterVas);
+      }
       if (pendingBundle.qoala && pendingBundle.qoala.length > 0) {
         onApplyQoala(pendingBundle.qoala);
       }
@@ -728,6 +743,47 @@ export default function DataUploadModal({
       dataRows = tradeInDevices as unknown as Record<string, unknown>[];
     } else if (selectedType === "QOALA") {
       dataRows = qoalaTiers as unknown as Record<string, unknown>[];
+    } else if (selectedType === "MASTER_VAS") {
+      dataRows =
+        masterVas.length > 0
+          ? masterVas.map((v) => ({
+              "SKU / Article Code": v.sku,
+              "Article Mapemall": v.articleMapemall,
+              "Provider / Brand": v.provider,
+              "Kategori VAS": v.kategoriVas,
+              "Nama Layanan VAS": v.namaLayananVas,
+              "Tipe Layanan & Kuota": v.tipeLayananKuota,
+              "Durasi / Tenor Kontrak": v.durasiTenor,
+              "Kompatibilitas Device": v.kompatibilitasDevice,
+              "Harga Normal (SRP)": v.hargaNormal,
+              "Harga Jual Aktif": v.hargaJualAktif,
+              "Nominal Diskon": v.nominalDiskon,
+              "Keterangan Promo & BR": v.keteranganPromoBr,
+              "Status Layanan": v.statusLayanan,
+              "Tier Harga VAS": v.tierHargaVas,
+              "Benefit & Cakupan Layanan": v.benefitCakupan,
+              "Rekomendasi Bundling Store": v.rekomendasiBundling,
+            }))
+          : [
+              {
+                "SKU / Article Code": "VAS-TSEL-01",
+                "Article Mapemall": "-",
+                "Provider / Brand": "Telkomsel",
+                "Kategori VAS": "Paket Data / Operator",
+                "Nama Layanan VAS": "Telkomsel Halo+ Bundling iPhone 150GB",
+                "Tipe Layanan & Kuota": "Pascabayar 150GB + Telepon",
+                "Durasi / Tenor Kontrak": "12 Bulan",
+                "Kompatibilitas Device": "iPhone",
+                "Harga Normal (SRP)": 1800000,
+                "Harga Jual Aktif": 1200000,
+                "Nominal Diskon": 600000,
+                "Keterangan Promo & BR": "Cashback Bundling Unit",
+                "Status Layanan": "Active",
+                "Tier Harga VAS": "Mid Tier",
+                "Benefit & Cakupan Layanan": "Kuota Nasional + Roaming",
+                "Rekomendasi Bundling Store": "Wajib ditawarkan saat beli iPhone",
+              },
+            ];
     }
 
     const ws = XLSX.utils.json_to_sheet(dataRows);

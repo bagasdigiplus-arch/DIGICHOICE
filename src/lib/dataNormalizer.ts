@@ -5,6 +5,8 @@ import type {
   BankPromo,
   BnplProvider,
   MasterDevice,
+  MasterVasItem,
+  PromoCcBnplTable,
   QoalaTier,
   SegmenTarget,
   TradeInDevice,
@@ -357,18 +359,74 @@ export function normalizeTradeInRows(rawRows: unknown): TradeInDevice[] {
   return out;
 }
 
+export function normalizeMasterVasRows(rawRows: unknown): MasterVasItem[] {
+  if (!Array.isArray(rawRows)) return [];
+  const out: MasterVasItem[] = [];
+  rawRows.forEach((r: any, idx: number) => {
+    if (!r || typeof r !== 'object') return;
+    const sku = pickField(r, ['sku', 'SKU / Article Code', 'SKU_Article_Code', 'SAP_Article']);
+    const nama = pickField(r, ['namaLayananVas', 'Nama Layanan VAS', 'Nama_Layanan_VAS', 'namaProduk']);
+    if ((!sku && !nama) || isSpreadsheetHeaderText(sku) || isSpreadsheetHeaderText(nama)) return;
+    const normal = parseRupiahNumber(r.hargaNormal ?? r.Harga_Normal_SRP ?? r['Harga Normal (SRP)']);
+    const aktif = parseRupiahNumber(r.hargaJualAktif ?? r.Harga_Jual_Aktif ?? r['Harga Jual Aktif']) || normal;
+    const diskon =
+      parseRupiahNumber(r.nominalDiskon ?? r.Nominal_Diskon ?? r['Nominal Diskon']) ||
+      Math.max(0, (normal || aktif) - aktif);
+
+    out.push({
+      sku: sku || `VAS-${idx + 1}`,
+      articleMapemall: pickField(r, ['articleMapemall', 'Article Mapemall', 'Article_Mapemall']) || sku || '-',
+      provider: pickField(r, ['provider', 'Provider / Brand', 'Provider_Brand']) || '-',
+      kategoriVas: pickField(r, ['kategoriVas', 'Kategori VAS', 'Kategori_VAS']) || 'VAS',
+      namaLayananVas: nama || sku,
+      tipeLayananKuota: pickField(r, ['tipeLayananKuota', 'Tipe Layanan & Kuota', 'Tipe_Layanan_Kuota']) || '-',
+      durasiTenor: pickField(r, ['durasiTenor', 'Durasi / Tenor Kontrak', 'Durasi_Tenor_Kontrak']) || '-',
+      kompatibilitasDevice:
+        pickField(r, ['kompatibilitasDevice', 'Kompatibilitas Device', 'Kompatibilitas_Device']) || 'Universal Apple',
+      hargaNormal: normal || aktif,
+      hargaJualAktif: aktif || normal,
+      nominalDiskon: diskon,
+      keteranganPromoBr: pickField(r, ['keteranganPromoBr', 'Keterangan Promo & BR', 'Keterangan_Promo_BR']) || '-',
+      statusLayanan: pickField(r, ['statusLayanan', 'Status Layanan', 'Status_Layanan']) || 'Active',
+      tierHargaVas: pickField(r, ['tierHargaVas', 'Tier Harga VAS', 'Tier_Harga_VAS']) || '-',
+      benefitCakupan: pickField(r, ['benefitCakupan', 'Benefit & Cakupan Layanan', 'Benefit_Cakupan_Layanan']) || '-',
+      rekomendasiBundling:
+        pickField(r, ['rekomendasiBundling', 'Rekomendasi Bundling Store', 'Rekomendasi_Bundling_Store']) || '-',
+    });
+  });
+  return out;
+}
+
 export function normalizeMasterBundle(raw: unknown): {
   devices: MasterDevice[];
   accessories: AccessoryItem[];
+  masterVas: MasterVasItem[];
+  ccBnplTable?: PromoCcBnplTable;
+  produkFokus: string[];
   qoalaTiers: QoalaTier[];
   bankPromos: BankPromo[];
   bnplProviders: BnplProvider[];
   tradeInDevices: TradeInDevice[];
 } {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawTable = obj.ccBnplTable as PromoCcBnplTable | undefined;
+  const validCcBnpl =
+    rawTable && Array.isArray(rawTable.headers) && Array.isArray(rawTable.rows)
+      ? {
+          headers: rawTable.headers.map((h) => String(h ?? '')),
+          rows: rawTable.rows.map((row) => (Array.isArray(row) ? row.map((c) => String(c ?? '')) : [])),
+        }
+      : undefined;
+  const produkFokus = Array.isArray(obj.produkFokus)
+    ? obj.produkFokus.map((x) => String(x ?? '').trim()).filter(Boolean)
+    : [];
+
   return {
     devices: normalizeDeviceRows(obj.devices),
     accessories: normalizeAccessoryRows(obj.accessories),
+    masterVas: normalizeMasterVasRows(obj.masterVas),
+    ...(validCcBnpl ? { ccBnplTable: validCcBnpl } : {}),
+    produkFokus,
     qoalaTiers: Array.isArray(obj.qoalaTiers) ? (obj.qoalaTiers as QoalaTier[]) : [],
     bankPromos: normalizeBankPromoRows(obj.bankPromos),
     bnplProviders: normalizeBnplRows(obj.bnplProviders),

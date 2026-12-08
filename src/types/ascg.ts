@@ -389,4 +389,26 @@ export interface SharedStoreOpsPayload {
   updatedAt: string;
 }
 
+export interface MasterVasItem {
+  sku: string;                   // 1. SKU / Article Code
+  articleMapemall: string;       // 2. Article Mapemall
+  provider: string;              // 3. Provider / Brand
+  kategoriVas: string;           // 4. Kategori VAS
+  namaLayananVas: string;        // 5. Nama Layanan VAS
+  tipeLayananKuota: string;      // 6. Tipe Layanan & Kuota
+  durasiTenor: string;           // 7. Durasi / Tenor Kontrak
+  kompatibilitasDevice: string;  // 8. Kompatibilitas Device
+  hargaNormal: number;           // 9. Harga Normal (SRP)
+  hargaJualAktif: number;        // 10. Harga Jual Aktif
+  nominalDiskon: number;         // 11. Nominal Diskon
+  keteranganPromoBr: string;     // 12. Keterangan Promo & BR
+  statusLayanan: string;         // 13. Status Layanan
+  tierHargaVas: string;          // 14. Tier Harga VAS
+  benefitCakupan: string;        // 15. Benefit & Cakupan Layanan
+  rekomendasiBundling: string;   // 16. Rekomendasi Bundling Store
+}
 
+export interface PromoCcBnplTable {
+  headers: string[];
+  rows: string[][];
+}

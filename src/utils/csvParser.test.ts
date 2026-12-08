@@ -4,10 +4,12 @@ import {
   isSpreadsheetHeaderOrJunk,
   normalizeLob,
   parseBankAndBnplRows,
+  parseMasterVasRows,
   parseMergedMasterAccessories,
   parseMergedMasterDevices,
   parsePricelistAccessoriesRows,
   parsePricelistDevicesRows,
+  parsePromoCcBnplTableRows,
   parseQoalaTiersRows,
   parseTradeInRows,
 } from "./csvParser";
@@ -303,5 +305,40 @@ test("parseMergedMasterDevices extracts UPC, parseMergedMasterAccessories extrac
   assert.equal(parsedBnpl.bnplProviders.length, 1);
   assert.equal(parsedBnpl.bnplProviders[0].Bunga_Bulanan_Pct, 0);
   assert.deepEqual(parsedBnpl.bnplProviders[0].Tenor_Tersedia, [3, 6, 12, 18, 24]);
+});
+
+test("parsePromoCcBnplTableRows strips banner prefix, preserves rows with empty Promo ID, trims trailing cols, and skips summary rows", () => {
+  const rawRows: string[][] = [
+    ["MASTER DATABASE - PROMO CC & BNPL SKU / Promo ID", "Kategori Payment", "Provider Partner", "Tenor Bulan", "Suku Bunga Pct", "Biaya Layanan Admin", "Min Transaksi", "Promo Cashback", "Free Cicilan", "Kode Voucher", "Syarat Ketentuan", "", ""],
+    ["", "Kartu Kredit", "BCA", "3 Bulan", "0%", "Rp0", "Rp1,000,000", "Rp500,000", "1x Cicilan", "BCA3M", "Khusus iPhone", "", ""],
+    ["CC-MDR-12", "Kartu Kredit", "Mandiri", "12 Bulan", "0%", "Rp0", "Rp5,000,000", "Rp750,000", "-", "MDR12", "All Unit", "", ""],
+    ["RATA-RATA / TOTAL PROMO", "2 Program", "2 Bank", "", "", "", "", "", "", "", "", "", ""],
+  ];
+
+  const table = parsePromoCcBnplTableRows(rawRows);
+  assert.equal(table.headers.length, 11);
+  assert.equal(table.headers[0], "Promo ID");
+  assert.equal(table.headers[8], "Free Cicilan");
+  assert.equal(table.headers[10], "Syarat Ketentuan");
+  assert.equal(table.rows.length, 2);
+  assert.equal(table.rows[0][0], "");
+  assert.equal(table.rows[0][2], "BCA");
+  assert.equal(table.rows[1][0], "CC-MDR-12");
+});
+
+test("parseMasterVasRows parses 16 official Master VAS columns cleanly", () => {
+  const rawVas: string[][] = [
+    ["MASTER VAS DIGICHOICE SKU / Article Code", "Article Mapemall", "Provider / Brand", "Kategori VAS", "Nama Layanan VAS", "Tipe Layanan & Kuota", "Durasi / Tenor Kontrak", "Kompatibilitas Device", "Harga Normal (SRP)", "Harga Jual Aktif", "Nominal Diskon", "Keterangan Promo & BR", "Status Layanan", "Tier Harga VAS", "Benefit & Cakupan Layanan", "Rekomendasi Bundling Store"],
+    ["VAS-XL-12", "MAP-XL-12", "XL Prioritas", "Bundling Pascabayar", "myPRIO Deal 60GB", "60GB", "12 Bulan", "iPhone Series", "Rp1,800,000", "Rp1,500,000", "Rp300,000", "BR-XL", "Active", "Entry", "Unlimited Apps", "iPhone 16e"],
+  ];
+
+  const vas = parseMasterVasRows(rawVas);
+  assert.equal(vas.length, 1);
+  assert.equal(vas[0].sku, "SKU / Article Code".length ? "VAS-XL-12" : "");
+  assert.equal(vas[0].provider, "XL Prioritas");
+  assert.equal(vas[0].hargaNormal, 1800000);
+  assert.equal(vas[0].hargaJualAktif, 1500000);
+  assert.equal(vas[0].nominalDiskon, 300000);
+  assert.equal(vas[0].rekomendasiBundling, "iPhone 16e");
 });
 

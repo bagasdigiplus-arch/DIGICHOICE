@@ -427,3 +427,76 @@ test("PROMO_VAS upload sets scope VAS, preserves existing Device/Accessory promo
   assert.equal(newVas.scope, "VAS");
   assert.equal(newVas.discountValue, 150000);
 });
+
+test("detectSheetDatasetType and parseWorkbookSheetsBundle support 12. Master VAS in single and ALL_SHEETS mode", () => {
+  assert.equal(
+    detectSheetDatasetType("12. Master VAS", [
+      {
+        "SKU / Article Code": "VAS-TSEL-24M",
+        "Article Mapemall": "MAP-VAS-01",
+        "Provider / Brand": "Telkomsel Halo+",
+        "Kategori VAS": "Bundling Pascabayar",
+        "Nama Layanan VAS": "Halo+ Apple Plan 100GB",
+        "Tipe Layanan & Kuota": "100GB / Bulan",
+        "Durasi / Tenor Kontrak": "24 Bulan",
+        "Kompatibilitas Device": "iPhone 16 & 17 Series",
+        "Harga Normal (SRP)": "Rp3,600,000",
+        "Harga Jual Aktif": "Rp2,400,000",
+        "Nominal Diskon": "Rp1,200,000",
+        "Keterangan Promo & BR": "BR-VAS-01",
+        "Status Layanan": "Active",
+        "Tier Harga VAS": "Mid Tier",
+        "Benefit & Cakupan Layanan": "Kuota 100GB + Roaming",
+        "Rekomendasi Bundling Store": "iPhone 17 Pro",
+      },
+    ]),
+    "MASTER_VAS"
+  );
+
+  const singleRes = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "12. Master VAS",
+        rows: [
+          {
+            "SKU / Article Code": "VAS-TSEL-24M",
+            "Article Mapemall": "MAP-VAS-01",
+            "Provider / Brand": "Telkomsel Halo+",
+            "Kategori VAS": "Bundling Pascabayar",
+            "Nama Layanan VAS": "Halo+ Apple Plan 100GB",
+            "Tipe Layanan & Kuota": "100GB / Bulan",
+            "Durasi / Tenor Kontrak": "24 Bulan",
+            "Kompatibilitas Device": "iPhone 16 & 17 Series",
+            "Harga Normal (SRP)": "3600000",
+            "Harga Jual Aktif": "2400000",
+            "Nominal Diskon": "1200000",
+            "Keterangan Promo & BR": "BR-VAS-01",
+            "Status Layanan": "Active",
+            "Tier Harga VAS": "Mid Tier",
+            "Benefit & Cakupan Layanan": "Kuota 100GB + Roaming",
+            "Rekomendasi Bundling Store": "iPhone 17 Pro",
+          },
+        ],
+      },
+    ],
+    "MASTER_VAS",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      masterVas: [],
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+    },
+    "replace"
+  );
+
+  assert.ok(singleRes.bundle?.masterVas);
+  assert.equal(singleRes.bundle.masterVas.length, 1);
+  assert.equal(singleRes.bundle.masterVas[0].sku, "VAS-TSEL-24M");
+  assert.equal(singleRes.bundle.masterVas[0].provider, "Telkomsel Halo+");
+  assert.equal(singleRes.bundle.masterVas[0].hargaJualAktif, 2400000);
+  assert.equal(singleRes.bundle.masterVas[0].nominalDiskon, 1200000);
+  assert.equal(singleRes.bundle.masterVas[0].rekomendasiBundling, "iPhone 17 Pro");
+});
