@@ -436,11 +436,45 @@ export function matrixToObjects(rawMatrix: unknown[][]): Record<string, unknown>
   return rows;
 }
 
+export function isPromoAuditSheetName(name: string): boolean {
+  const n = String(name || "").trim().toLowerCase();
+  return (
+    /^(ringkasan|ringkasan\s+sumber|summary|audit|catatan|panduan|petunjuk|readme|notes)$/i.test(
+      n
+    ) || /\bringkasan\s+sumber\b/i.test(n)
+  );
+}
+
+export function selectTargetPromoSheets<
+  T extends { name: string; rows?: Record<string, unknown>[]; rawMatrix?: unknown[][] },
+>(sheets: T[]): T[] {
+  if (!Array.isArray(sheets) || sheets.length === 0) return [];
+  const nonAudit = sheets.filter((s) => !isPromoAuditSheetName(s.name));
+  const pool = nonAudit.length > 0 ? nonAudit : [sheets[0]];
+  const promoBerjalan = pool.find((s) => /promo\s*berjalan/i.test(s.name));
+  if (promoBerjalan) {
+    return [promoBerjalan];
+  }
+  const firstRowKeys = Object.keys(pool[0]?.rows?.[0] || {}).map((k) =>
+    k.trim().toLowerCase()
+  );
+  if (
+    pool.length > 1 &&
+    firstRowKeys.some(
+      (k) => k === "kode promo" || k === "target sku" || k === "nominal diskon"
+    )
+  ) {
+    return [pool[0]];
+  }
+  return pool;
+}
+
 export function detectSheetDatasetType(
   sheetName: string,
   rows: Record<string, unknown>[],
   rawMatrix?: unknown[][]
 ): Exclude<UploadDatasetType, "ALL_SHEETS" | "PROMO_CC" | "BNPL" | "PROMO_VAS"> | "PROMO_CC_BNPL" | null {
+  if (isPromoAuditSheetName(sheetName)) return null;
   const n = sheetName.toLowerCase();
 
   // 1. Cek berdasarkan nama sheet terlebih dahulu jika eksplisit
@@ -1713,14 +1747,15 @@ function objectsToRawMatrix(rows: Record<string, unknown>[]): unknown[][] {
 export function convertPromoSheetsToStandard(
   sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[]
 ): PromoConversionResult {
+  const targetSheets = selectTargetPromoSheets(sheets);
   const allRows: StandardPromoTemplateRow[] = [];
   const allErrors: PromoConversionRowIssue[] = [];
   const sheetInfos: PromoSheetDetectionInfo[] = [];
   let maxMappedCols = 0;
   let totalScanned = 0;
-  let anyRawConverted = sheets.length > 1;
+  let anyRawConverted = targetSheets.length > 1;
 
-  for (const sh of sheets) {
+  for (const sh of targetSheets) {
     const matrix =
       Array.isArray(sh.rawMatrix) && sh.rawMatrix.length > 0
         ? sh.rawMatrix
@@ -1916,7 +1951,14 @@ export function parseActivePromoObjects(
     const reqParts = splitList(reqDeviceRaw);
     const isBoolToken = (v: string) =>
       ["YA", "YES", "TRUE", "1", "TIDAK", "NO", "FALSE", "0"].includes(v.toUpperCase());
-    const requiredDeviceSkus = Array.from(new Set(reqParts.filter((p) => !isBoolToken(p))));
+    const requiredDeviceSkus = Array.from(
+      new Set(
+        reqParts
+          .filter((p) => !isBoolToken(p))
+          .map((p) => p.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
     const reqUpper = reqDeviceRaw.trim().toUpperCase();
     const explicitNo = reqUpper === "TIDAK" || reqUpper === "NO" || reqUpper === "FALSE" || reqUpper === "0";
     const requiredWithDevice =
@@ -1965,7 +2007,13 @@ export function parseActivePromoObjects(
       requiredDeviceSkus
     );
 
-    const rowSkus = splitList(skuRaw);
+    const rowSkus = Array.from(
+      new Set(
+        splitList(skuRaw)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
     const rowKeywords = splitList(kwRaw || (!skuRaw ? resolvedTitle : ""));
 
     const existingInTarget = targetMap.get(groupKey);

@@ -1047,7 +1047,11 @@ function convertFlatRawPromoSheet(
 
     const code = strByKey.code || bannerMeta.code || `PRM-${r + 1}`;
     const title = strByKey.title || strByKey.targetKeyword || bannerMeta.title;
-    const sku = strByKey.targetSku || "";
+    const sku = (strByKey.targetSku || "")
+      .split(/[,;|]/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean)
+      .join(", ");
     const keyword = strByKey.targetKeyword || "";
     const providerName = strByKey.providerName || "";
 
@@ -1188,7 +1192,14 @@ function convertFlatRawPromoSheet(
       }
     }
 
-    const reqDeviceStr = strByKey.requiredWithDevice || (promoType === "PWP" ? "YA" : "");
+    const rawReqDev = strByKey.requiredWithDevice || (promoType === "PWP" ? "YA" : "");
+    const reqDeviceStr = rawReqDev
+      ? rawReqDev
+          .split(/[,;|]/)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+          .join(", ")
+      : "";
     const statusRaw = (strByKey.status || "").toUpperCase();
     const statusValue: "AKTIF" | "NONAKTIF" =
       statusRaw === "NONAKTIF" ||

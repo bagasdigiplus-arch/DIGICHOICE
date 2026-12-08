@@ -20,7 +20,9 @@ import {
   ExternalLink,
   Copy,
   Link2,
-  RotateCcw,
+  Lock,
+  ArrowRight,
+  Clock,
 } from "lucide-react";
 import {
   MasterDevice,
@@ -52,20 +54,13 @@ import {
   DEFAULT_GEMINI_CONVERTER_URL,
   GEMINI_CONVERTER_PROMPT_TEXT,
   GEMINI_PROMPT_COPIED_TOAST,
-  loadSavedGeminiConverterUrl,
-  normalizeGeminiConverterUrl,
-  saveGeminiConverterUrl,
 } from "@/lib/geminiConverterLink";
-import {
-  EMPTY_CUSTOM_SHEET_LINKS,
-  loadCustomSheetLinks,
-  saveCustomSheetLinks,
-  type CustomSheetLinks,
-} from "@/lib/customSheetLinks";
+import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 
 export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 
 type UploadModalTab = "STANDARD" | "AI_PROMO";
+type SyncHubMode = UploadDatasetType | "SHEET_BANK_BNPL";
 
 interface DataUploadModalProps {
   isOpen: boolean;
@@ -218,7 +213,9 @@ export default function DataUploadModal({
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
 
   // State Tab 1: Sync Master Data / Template Standar
-  const [selectedType, setSelectedType] = useState<UploadDatasetType>(initialDataset);
+  const [selectedMode, setSelectedMode] = useState<SyncHubMode>(initialDataset);
+  const selectedType: UploadDatasetType =
+    selectedMode === "SHEET_BANK_BNPL" ? "PROMO_CC" : selectedMode;
   const [updateMode, setUpdateMode] = useState<UploadUpdateMode>(
     initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
       ? "replace"
@@ -232,13 +229,20 @@ export default function DataUploadModal({
   const [previewSummary, setPreviewSummary] = useState<ParseResultSummary | null>(null);
   const [promoConversion, setPromoConversion] = useState<PromoConversionResult | null>(null);
   const [pendingBundle, setPendingBundle] = useState<ParsedWorkbookBundle | null>(null);
-  const [sheetLinks, setSheetLinks] = useState<CustomSheetLinks>({ ...EMPTY_CUSTOM_SHEET_LINKS });
+  const [backendLinks, setBackendLinks] = useState<BackendAppLinksConfig>({
+    geminiConverterUrl: DEFAULT_GEMINI_CONVERTER_URL,
+    promoBankSheetUrl: "",
+    bnplSheetUrl: "",
+    promoBankConfigured: false,
+    bnplUsingCustomSheet: false,
+  });
   const [sheetLinksFeedback, setSheetLinksFeedback] = useState<string>("");
 
-  // State Tab 2: AI Promo Converter (Handoff ke Riwayat Chat Gemini + Sync Sheets)
-  const [geminiUrlInput, setGeminiUrlInput] = useState<string>(DEFAULT_GEMINI_CONVERTER_URL);
+  // State Tab 2: AI Promo Converter (Gemini Skill -> Unduh Template .xlsx)
   const [geminiToast, setGeminiToast] = useState<string>("");
-  const [syncStatusMsg, setSyncStatusMsg] = useState<string>("");
+  const [promptCopiedFlag, setPromptCopiedFlag] = useState<boolean>(false);
+  const [lastPromoUploadedAt, setLastPromoUploadedAt] = useState<string>("");
+  const [isDraggingStandard, setIsDraggingStandard] = useState<boolean>(false);
 
   // Shared preview pagination/search & clear confirmation
   const [promoSearch, setPromoSearch] = useState<string>("");
@@ -248,9 +252,13 @@ export default function DataUploadModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
+  const PROMO_LAST_UPLOADED_KEY = "digichoice_promo_last_uploaded_at_v1";
+
   React.useEffect(() => {
-    if (isOpen && initialDataset) {
-      setSelectedType(initialDataset);
+    if (!isOpen) return;
+    let active = true;
+    if (initialDataset) {
+      setSelectedMode(initialDataset);
       setUpdateMode(
         initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
           ? "replace"
@@ -259,12 +267,32 @@ export default function DataUploadModal({
       setConfirmClearTarget(null);
       setPromoSearch("");
       setPromoPage(1);
-      setGeminiUrlInput(loadSavedGeminiConverterUrl());
-      setSheetLinks(loadCustomSheetLinks());
       setSheetLinksFeedback("");
       setGeminiToast("");
-      setSyncStatusMsg("");
+      setPromptCopiedFlag(false);
+      setIsDraggingStandard(false);
+      try {
+        setLastPromoUploadedAt(
+          window.localStorage.getItem(PROMO_LAST_UPLOADED_KEY) || ""
+        );
+      } catch {
+        setLastPromoUploadedAt("");
+      }
     }
+
+    fetch("/api/app-links", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { ok?: boolean; links?: BackendAppLinksConfig } | null) => {
+        if (!active || !payload?.ok || !payload.links) return;
+        setBackendLinks(payload.links);
+      })
+      .catch(() => {
+        // retain safe defaults
+      });
+
+    return () => {
+      active = false;
+    };
   }, [isOpen, initialDataset]);
 
   React.useEffect(() => {
@@ -398,16 +426,19 @@ export default function DataUploadModal({
     return parseDelimitedFallback();
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Reset input value agar upload ulang file dengan nama sama tetap memicu onChange
-    e.target.value = "";
-    if (!file) return;
-
+  const processUploadedFile = async (
+    file: File,
+    forcedDataset?: UploadDatasetType
+  ) => {
     setErrorMsg("");
     setPreviewSummary(null);
     setPendingBundle(null);
     setFileName(file.name);
+
+    const targetType = forcedDataset ?? selectedType;
+    if (forcedDataset) {
+      setSelectedMode(forcedDataset);
+    }
 
     try {
       const sheets = await readWorkbookSheets(file);
@@ -415,22 +446,38 @@ export default function DataUploadModal({
       const detectedTypes = sheets
         .map((s) => detectSheetDatasetType(s.name, s.rows, s.rawMatrix))
         .filter((t): t is NonNullable<typeof t> => Boolean(t));
-      let nextMode = updateMode;
+      let nextMode =
+        forcedDataset === "PROMO" || forcedDataset === "SOH" || forcedDataset === "PROMO_VAS"
+          ? "replace"
+          : updateMode;
       if (
-        selectedType === "ALL_SHEETS" &&
+        targetType === "ALL_SHEETS" &&
         detectedTypes.length > 0 &&
         detectedTypes.every((t) => t === "SOH" || t === "PROMO")
       ) {
         nextMode = "replace";
-        setUpdateMode("replace");
       }
-      evaluateSheets(sheets, selectedType, nextMode);
+      if (nextMode !== updateMode) {
+        setUpdateMode(nextMode);
+      }
+      evaluateSheets(sheets, targetType, nextMode);
     } catch (err) {
       setRawSheets(null);
       setErrorMsg(
         `Gagal membaca file: ${err instanceof Error ? err.message : "Unknown error"}`
       );
     }
+  };
+
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    forcedDataset?: UploadDatasetType
+  ) => {
+    const file = e.target.files?.[0];
+    // Reset input value agar upload ulang file dengan nama sama tetap memicu onChange
+    e.target.value = "";
+    if (!file) return;
+    await processUploadedFile(file, forcedDataset);
   };
 
   const copyPromptToClipboard = (text: string) => {
@@ -459,66 +506,51 @@ export default function DataUploadModal({
 
   const showGeminiPromptToast = () => {
     setGeminiToast(GEMINI_PROMPT_COPIED_TOAST);
+    setPromptCopiedFlag(true);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setGeminiToast("");
+      setPromptCopiedFlag(false);
     }, 15000);
   };
 
-  const handleGeminiUrlChange = (val: string) => {
-    setGeminiUrlInput(val);
-    saveGeminiConverterUrl(val);
-  };
-
-  const handleGeminiUrlBlur = () => {
-    const normalized = saveGeminiConverterUrl(geminiUrlInput);
-    setGeminiUrlInput(normalized);
-  };
-
-  const handleResetGeminiUrl = () => {
-    const normalized = saveGeminiConverterUrl("");
-    setGeminiUrlInput(normalized);
-  };
-
   const handleOpenGeminiConverter = () => {
-    const normalized = saveGeminiConverterUrl(geminiUrlInput);
-    setGeminiUrlInput(normalized);
     copyPromptToClipboard(GEMINI_CONVERTER_PROMPT_TEXT);
     showGeminiPromptToast();
   };
 
-  const handleQuickSyncSheets = async () => {
-    if (!onSyncSheets || isSyncingSheets) return;
-    setSyncStatusMsg("");
-    await onSyncSheets();
-    setSyncStatusMsg(
-      "Sinkronisasi Google Sheets selesai. Data promo terbaru dari tab 10. Master Promo Acc sudah diperbarui."
-    );
+  const handleSwitchToPromoUploadTab = () => {
+    setModalTab("STANDARD");
+    setPromoSearch("");
+    setPromoPage(1);
+    handleSelectMode("PROMO");
   };
 
-  const handleSaveAndSyncSheetLinks = async () => {
-    const saved = saveCustomSheetLinks(sheetLinks);
-    setSheetLinks(saved);
-    if (!onSyncSheets || isSyncingSheets) {
-      setSheetLinksFeedback("Link Google Spreadsheet tersimpan di browser.");
-      return;
-    }
+  const handleSyncBackendSheets = async () => {
+    if (!onSyncSheets || isSyncingSheets) return;
     setSheetLinksFeedback("Menyinkronkan Promo Bank & BNPL dari Google Spreadsheet...");
     await onSyncSheets();
     setSheetLinksFeedback("Sinkronisasi Google Spreadsheet Promo Bank & BNPL selesai.");
   };
 
-  const handleSelectDatasetType = (nextType: UploadDatasetType) => {
+  const handleSelectMode = (nextModeValue: SyncHubMode) => {
+    setSelectedMode(nextModeValue);
+    if (nextModeValue === "SHEET_BANK_BNPL") {
+      setPreviewSummary(null);
+      setPromoConversion(null);
+      setPendingBundle(null);
+      setErrorMsg("");
+      return;
+    }
     const nextMode: UploadUpdateMode =
-      nextType === "SOH" || nextType === "PROMO" || nextType === "PROMO_VAS"
+      nextModeValue === "SOH" || nextModeValue === "PROMO" || nextModeValue === "PROMO_VAS"
         ? "replace"
         : "merge";
-    setSelectedType(nextType);
     setUpdateMode(nextMode);
     if (rawSheets) {
-      evaluateSheets(rawSheets, nextType, nextMode);
+      evaluateSheets(rawSheets, nextModeValue, nextMode);
     } else {
       setPreviewSummary(null);
       setPromoConversion(null);
@@ -529,13 +561,29 @@ export default function DataUploadModal({
 
   const handleSelectUpdateMode = (nextMode: UploadUpdateMode) => {
     setUpdateMode(nextMode);
-    if (rawSheets) {
+    if (rawSheets && selectedMode !== "SHEET_BANK_BNPL") {
       evaluateSheets(rawSheets, selectedType, nextMode);
     }
   };
 
   const handleApply = () => {
     if (!pendingBundle) return;
+
+    if (pendingBundle.activePromos !== undefined) {
+      const nowLabel = `${new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date())} WIB`;
+      setLastPromoUploadedAt(nowLabel);
+      try {
+        window.localStorage.setItem(PROMO_LAST_UPLOADED_KEY, nowLabel);
+      } catch {}
+    }
 
     if (onApplyBundle) {
       onApplyBundle(pendingBundle);
@@ -915,14 +963,18 @@ export default function DataUploadModal({
   const hasWidePreview =
     activeConversion &&
     (activeConversion.rows.length > 0 || activeConversion.rowErrors.length > 0);
-  const canApplyActiveTab = modalTab === "STANDARD" && Boolean(pendingBundle);
-  const resolvedGeminiUrl = normalizeGeminiConverterUrl(geminiUrlInput);
+  const canApplyActiveTab =
+    modalTab === "STANDARD" &&
+    selectedMode !== "SHEET_BANK_BNPL" &&
+    Boolean(pendingBundle);
+  const resolvedGeminiUrl =
+    backendLinks.geminiConverterUrl || DEFAULT_GEMINI_CONVERTER_URL;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2.5 sm:p-4">
       <div
         className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full overflow-hidden flex flex-col max-h-[90dvh] transition-all ${
-          hasWidePreview ? "max-w-4xl" : "max-w-2xl"
+          hasWidePreview ? "max-w-4xl" : "max-w-3xl"
         }`}
       >
         {/* Header */}
@@ -936,7 +988,7 @@ export default function DataUploadModal({
                 Excel &amp; CSV Master Data Sync Hub
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-300 truncate">
-                Upload Template Standar atau arahkan konversi promo via chat Gemini &amp; Google Sheets
+                Upload file Master Data, SOH, Pricelist, dan Template Promo hasil konversi Gemini
               </p>
             </div>
           </div>
@@ -978,7 +1030,7 @@ export default function DataUploadModal({
                   modalTab === "STANDARD" ? "text-blue-600" : "text-slate-500"
                 }`}
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold truncate">
                   Sync Master Data / Template Standar
                 </div>
@@ -1009,23 +1061,48 @@ export default function DataUploadModal({
                   modalTab === "AI_PROMO" ? "text-violet-600" : "text-slate-500"
                 }`}
               />
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate flex items-center gap-1.5">
-                  AI Promo Converter (Excel Mentah)
-                  <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-700">
-                    Gemini Chat
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-bold truncate">
+                    AI Promo Converter (Excel Mentah)
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-700">
+                    Gemini Skill
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-500 truncate">
-                  Buka thread Gemini + salin prompt &rarr; update tab 10. Master Promo Acc
+                  Buka Gemini Skill + salin prompt &rarr; unduh template .xlsx
                 </div>
               </div>
             </button>
           </div>
         </div>
 
+        {modalTab === "AI_PROMO" && geminiToast && (
+          <div className="px-3.5 sm:px-6 pt-3 shrink-0">
+            <div
+              role="status"
+              data-testid="gemini-prompt-copied-toast"
+              className="p-2.5 sm:p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2 text-xs font-bold text-emerald-900 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{geminiToast}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGeminiToast("")}
+                aria-label="Tutup notifikasi"
+                className="text-emerald-700 hover:text-emerald-950 px-1"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Body */}
-        <div className="p-3.5 sm:p-6 overflow-y-auto space-y-3.5 sm:space-y-5">
+        <div className="p-3.5 sm:p-5 overflow-y-auto space-y-3.5 sm:space-y-4">
           {modalTab === "STANDARD" ? (
             <>
               {/* Panduan Prosedur Update & Clear Data */}
@@ -1093,6 +1170,10 @@ export default function DataUploadModal({
                             onClick={() => {
                               onClearPromos();
                               setConfirmClearTarget(null);
+                              setLastPromoUploadedAt("");
+                              try {
+                                window.localStorage.removeItem(PROMO_LAST_UPLOADED_KEY);
+                              } catch {}
                             }}
                             className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
                           >
@@ -1121,27 +1202,34 @@ export default function DataUploadModal({
                 )}
               </div>
 
-              {/* Dataset Selector */}
+              {/* Dataset & Sync Mode Selector */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
                   1. Pilih Mode Sinkronisasi Excel / CSV
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(Object.keys(DATASET_META) as UploadDatasetType[]).map((key) => {
-                    const active = selectedType === key;
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(
+                    [...(Object.keys(DATASET_META) as UploadDatasetType[]), "SHEET_BANK_BNPL"] as SyncHubMode[]
+                  ).map((key) => {
+                    const active = selectedMode === key;
                     return (
                       <button
                         key={key}
                         type="button"
-                        onClick={() => handleSelectDatasetType(key)}
+                        data-testid={`sync-mode-btn-${key}`}
+                        onClick={() => handleSelectMode(key)}
                         className={`px-3 py-2 rounded-xl border text-left transition text-xs font-semibold flex items-center gap-2 ${
                           active
-                            ? "bg-blue-50 border-blue-600 text-blue-700 shadow-sm"
+                            ? key === "SHEET_BANK_BNPL"
+                              ? "bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm"
+                              : "bg-blue-50 border-blue-600 text-blue-700 shadow-sm"
                             : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                        } ${key === "ALL_SHEETS" ? "col-span-2 sm:col-span-4" : ""}`}
+                        } ${key === "ALL_SHEETS" ? "col-span-2 sm:col-span-5" : ""}`}
                       >
                         {key === "ALL_SHEETS" ? (
                           <Sparkles className="w-4 h-4 shrink-0 text-blue-600" />
+                        ) : key === "SHEET_BANK_BNPL" ? (
+                          <Link2 className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
                         ) : (
                           <Layers className="w-3.5 h-3.5 shrink-0" />
                         )}
@@ -1151,9 +1239,11 @@ export default function DataUploadModal({
                             : key === "SOH"
                             ? "Upload SOH"
                             : key === "PROMO"
-                            ? "Promo Device & Acc"
+                            ? "Promo Acc & Berjalan"
                             : key === "PROMO_VAS"
                             ? "Promo VAS"
+                            : key === "SHEET_BANK_BNPL"
+                            ? "Sheet Bank & BNPL"
                             : key.replace("_", " ")}
                         </span>
                       </button>
@@ -1162,202 +1252,251 @@ export default function DataUploadModal({
                 </div>
               </div>
 
-              {/* Update Strategy Selector (Merge vs Replace) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/80 border border-slate-200">
-                <span className="text-xs font-semibold text-slate-700">
-                  Strategi Update Data:
-                </span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectUpdateMode("merge")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      updateMode === "merge"
-                        ? "bg-blue-600 text-white shadow-sm"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    Gabung &amp; Update SKU (Merge)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectUpdateMode("replace")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      updateMode === "replace"
-                        ? "bg-amber-600 text-white shadow-sm"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    Ganti Total Modul (Replace)
-                  </button>
-                </div>
-              </div>
-
-              {/* Info & Template Download */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {DATASET_META[selectedType].label}
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-1">
-                      {DATASET_META[selectedType].desc}
-                    </p>
+              {selectedMode === "SHEET_BANK_BNPL" ? (
+                <div
+                  className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3"
+                  data-testid="sheet-bank-bnpl-mode-panel"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-indigo-950">
+                      <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>Koneksi Google Spreadsheet Promo Bank (2B) &amp; BNPL (2C)</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                      <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
+                        Bank: {bankPromos.length} aktif
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
+                        BNPL: {bnplProviders.length} aktif
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 border border-slate-200 text-slate-600">
+                        <Lock className="w-3 h-3" />
+                        Dikelola Backend
+                      </span>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleDownloadTemplate}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Export Excel Saat Ini
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  <span className="font-semibold text-slate-700">Tab / Kolom Didukung:</span>{" "}
-                  {DATASET_META[selectedType].acceptedCols}
-                </p>
-              </div>
 
-              {/* Koneksi Google Spreadsheet Promo Bank & BNPL */}
-              <div
-                className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2.5"
-                data-testid="custom-sheet-links-panel"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
-                    <Link2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                    <span>Koneksi Google Spreadsheet Promo Bank (2B) &amp; BNPL (2C)</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="sheet-url-promo-bank"
+                        className="block text-[11px] font-semibold text-slate-700"
+                      >
+                        Link Google Spreadsheet Promo Bank (Menu 2B)
+                      </label>
+                      <input
+                        id="sheet-url-promo-bank"
+                        data-testid="sheet-url-promo-bank"
+                        type="url"
+                        readOnly
+                        aria-readonly="true"
+                        value={
+                          backendLinks.promoBankConfigured
+                            ? backendLinks.promoBankSheetUrl
+                            : ""
+                        }
+                        placeholder="Belum dikonfigurasi di backend (0 Promo Bank bawaan)"
+                        className="w-full rounded-lg border border-slate-200 bg-slate-100/90 px-2.5 py-1.5 text-[11px] font-mono text-slate-600 cursor-not-allowed focus:outline-none"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        {backendLinks.promoBankConfigured
+                          ? "URL Promo Bank terkunci & disinkronkan dari konfigurasi backend."
+                          : "Belum ada URL Promo Bank di backend (0 Promo Bank bawaan)."}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="sheet-url-bnpl"
+                        className="block text-[11px] font-semibold text-slate-700"
+                      >
+                        Link Google Spreadsheet BNPL (Menu 2C)
+                      </label>
+                      <input
+                        id="sheet-url-bnpl"
+                        data-testid="sheet-url-bnpl"
+                        type="url"
+                        readOnly
+                        aria-readonly="true"
+                        value={backendLinks.bnplSheetUrl}
+                        placeholder="Tab 5 Promo CC BNPL default dari backend"
+                        className="w-full rounded-lg border border-slate-200 bg-slate-100/90 px-2.5 py-1.5 text-[11px] font-mono text-slate-600 cursor-not-allowed focus:outline-none"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Mendukung tenor dinamis &amp; bunga 0% (link terkunci di backend).
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-                    <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
-                      Bank: {bankPromos.length} aktif
+
+                  {sheetLinksFeedback && (
+                    <div className="text-[11px] font-semibold text-indigo-800 bg-white/90 border border-indigo-200 rounded-lg px-2.5 py-1.5">
+                      {sheetLinksFeedback}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-200/70">
+                    <span className="text-[11px] text-slate-600 flex items-center gap-1">
+                      <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                      Perubahan link hanya dapat dilakukan lewat konfigurasi backend.
                     </span>
-                    <span className="rounded bg-white px-2 py-0.5 border border-indigo-200 text-indigo-700">
-                      BNPL: {bnplProviders.length} aktif
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="sheet-url-promo-bank"
-                      className="block text-[11px] font-semibold text-slate-700"
-                    >
-                      Link Google Spreadsheet Promo Bank (Menu 2B)
-                    </label>
-                    <input
-                      id="sheet-url-promo-bank"
-                      data-testid="sheet-url-promo-bank"
-                      type="url"
-                      value={sheetLinks.promoBankSheetUrl}
-                      onChange={(e) => {
-                        const next = { ...sheetLinks, promoBankSheetUrl: e.target.value };
-                        setSheetLinks(next);
-                        saveCustomSheetLinks(next);
-                      }}
-                      placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=..."
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
-                    />
-                    <p className="text-[10px] text-slate-500">
-                      {bankPromos.length === 0
-                        ? "0 Promo Bank bawaan — isi URL Google Spreadsheet jika ingin memuat Promo Bank."
-                        : "URL Google Spreadsheet Promo Bank terhubung."}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="sheet-url-bnpl"
-                      className="block text-[11px] font-semibold text-slate-700"
-                    >
-                      Link Google Spreadsheet BNPL (Menu 2C)
-                    </label>
-                    <input
-                      id="sheet-url-bnpl"
-                      data-testid="sheet-url-bnpl"
-                      type="url"
-                      value={sheetLinks.bnplSheetUrl}
-                      onChange={(e) => {
-                        const next = { ...sheetLinks, bnplSheetUrl: e.target.value };
-                        setSheetLinks(next);
-                        saveCustomSheetLinks(next);
-                      }}
-                      placeholder="Opsional — kosongkan untuk tab 5 Promo CC BNPL default"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-mono text-slate-800 focus:border-indigo-500 focus:outline-none"
-                    />
-                    <p className="text-[10px] text-slate-500">
-                      Mendukung tenor dinamis &amp; bunga 0% sesuai isi Google Spreadsheet BNPL.
-                    </p>
-                  </div>
-                </div>
-
-                {sheetLinksFeedback && (
-                  <div className="text-[11px] font-semibold text-indigo-800 bg-white/90 border border-indigo-200 rounded-lg px-2.5 py-1.5">
-                    {sheetLinksFeedback}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {(sheetLinks.promoBankSheetUrl || sheetLinks.bnplSheetUrl) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        const cleared = saveCustomSheetLinks({
-                          promoBankSheetUrl: "",
-                          bnplSheetUrl: "",
-                        });
-                        setSheetLinks(cleared);
-                        setSheetLinksFeedback("Link khusus dikosongkan. Klik Sync Sheets untuk menerapkan.");
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition"
+                      data-testid="sync-sheet-bank-bnpl-btn"
+                      disabled={isSyncingSheets}
+                      onClick={handleSyncBackendSheets}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white transition"
                     >
-                      Kosongkan Link
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isSyncingSheets ? "animate-spin" : ""}`}
+                      />
+                      <span>Sync Sheets Promo Bank &amp; BNPL</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    data-testid="save-sync-sheet-links-btn"
-                    disabled={isSyncingSheets}
-                    onClick={handleSaveAndSyncSheetLinks}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3 py-1.5 text-[11px] font-bold text-white transition"
-                  >
-                    <RefreshCw
-                      className={`w-3 h-3 ${isSyncingSheets ? "animate-spin" : ""}`}
-                    />
-                    <span>Simpan &amp; Sync Sheets</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Dropzone / Upload Box */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  2. Upload File Excel (.xlsx / .xls) atau CSV (.csv)
-                </label>
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 text-center cursor-pointer bg-slate-50/60 hover:bg-blue-50/40 transition"
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                  <div className="w-11 h-11 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
-                    <Upload className="w-5 h-5" />
                   </div>
-                  <p className="text-sm font-semibold text-slate-800">
-                    {fileName ? fileName : "Klik untuk memilih file Excel / CSV dari komputer"}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Mendukung workbook penuh Google Sheets maupun CSV pembaruan harga/item baru
-                  </p>
                 </div>
-              </div>
+              ) : (
+                <>
+                  {/* Update Strategy Selector (Merge vs Replace) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/80 border border-slate-200">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Strategi Update Data:
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectUpdateMode("merge")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          updateMode === "merge"
+                            ? "bg-blue-600 text-white shadow-sm"
+                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        Gabung &amp; Update SKU (Merge)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectUpdateMode("replace")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          updateMode === "replace"
+                            ? "bg-amber-600 text-white shadow-sm"
+                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        Ganti Total Modul (Replace)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Info & Template Download */}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {DATASET_META[selectedType].label}
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-1">
+                          {DATASET_META[selectedType].desc}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDownloadTemplate}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Export Excel Saat Ini
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      <span className="font-semibold text-slate-700">Tab / Kolom Didukung:</span>{" "}
+                      {DATASET_META[selectedType].acceptedCols}
+                    </p>
+
+                    {selectedType === "PROMO" && (
+                      <div
+                        className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                        data-testid="promo-mode-status-bar"
+                      >
+                        <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-bold text-slate-800 tabular-nums">
+                            {activePromos.length.toLocaleString("id-ID")} aturan promo aktif
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            {lastPromoUploadedAt
+                              ? `Terakhir diunggah: ${lastPromoUploadedAt}`
+                              : "Belum ada riwayat unggah"}
+                          </span>
+                        </p>
+                        {onClearPromos && (
+                          <button
+                            type="button"
+                            data-testid="promo-mode-reset-btn"
+                            disabled={activePromos.length === 0}
+                            onClick={() => setConfirmClearTarget("PROMO")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus / Reset Promo
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Dropzone / Upload Box */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                      2. Upload File Excel (.xlsx / .xls) atau CSV (.csv)
+                    </label>
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingStandard(true);
+                      }}
+                      onDragLeave={() => setIsDraggingStandard(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDraggingStandard(false);
+                        const dropped = e.dataTransfer.files?.[0];
+                        if (dropped) {
+                          void processUploadedFile(dropped);
+                        }
+                      }}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition ${
+                        isDraggingStandard
+                          ? "border-blue-600 bg-blue-50/70"
+                          : "border-slate-300 hover:border-blue-500 bg-slate-50/60 hover:bg-blue-50/40"
+                      }`}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        data-testid="standard-dropzone-file-input"
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={(e) => void handleFileChange(e)}
+                        className="hidden"
+                      />
+                      <div className="w-11 h-11 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm font-semibold text-slate-800">
+                        {fileName
+                          ? fileName
+                          : selectedType === "PROMO"
+                          ? "Seret & lepas atau pilih file Promo (.xlsx, .xls, .csv) hasil Gemini"
+                          : "Seret & lepas atau klik untuk memilih file Excel / CSV"}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {selectedType === "PROMO"
+                          ? "Otomatis membaca sheet Promo Berjalan (mengabaikan Ringkasan Sumber) dengan 9 kolom standar."
+                          : "Mendukung workbook penuh Google Sheets, SOH, Master Devices/Accessories, maupun Template Promo hasil Gemini (.xlsx)"}
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
 
               {errorMsg && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs text-rose-700">
@@ -1444,90 +1583,72 @@ export default function DataUploadModal({
             </>
           ) : (
             <>
-              {/* TAB 2: AI Promo Converter (Handoff ke Chat Gemini -> Sync Sheets) */}
-              {geminiToast && (
-                <div
-                  role="status"
-                  data-testid="gemini-prompt-copied-toast"
-                  className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2 text-xs font-bold text-emerald-900 shadow-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{geminiToast}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setGeminiToast("")}
-                    aria-label="Tutup notifikasi"
-                    className="text-emerald-700 hover:text-emerald-950 px-1"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
-
-              <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3.5 space-y-1.5">
+              {/* TAB 2: AI Promo Converter (Gemini Skill -> Unduh .xlsx) */}
+              <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3 space-y-1">
                 <div className="flex items-start gap-2.5 text-xs text-violet-950">
                   <Wand2 className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p className="font-bold">
-                      AI Promo Converter via Chat Gemini &amp; Google Sheets
-                    </p>
+                  <div className="space-y-0.5">
+                    <p className="font-bold">AI Promo Converter via Gemini Skill</p>
                     <p className="text-[11px] leading-relaxed text-violet-900">
-                      Konversi Excel promo mentah langsung melalui thread chat Gemini yang sudah terhubung ke Google Sheets{" "}
-                      <strong>Master Database - DigiChoice</strong> (tab{" "}
-                      <strong>10. Master Promo Acc</strong>), tanpa batas kuota API atau timeout di server website.
+                      Konversi file Excel/CSV promo mentah menjadi file template standar DigiChoice (.xlsx) menggunakan skill{" "}
+                      <strong>digichoice-promo-converter</strong>, lalu unggah file hasilnya melalui tab{" "}
+                      <strong>Sync Master Data / Template Standar</strong>.
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* Pengaturan Link Riwayat Chat Gemini Converter (Persistent URL) */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
+              {/* Pengaturan Link Gemini Skill Converter (Read-Only · Dikelola Backend) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="gemini-converter-url-input"
                     className="text-xs font-bold text-slate-800 flex items-center gap-1.5"
                   >
                     <Link2 className="w-3.5 h-3.5 text-violet-600 shrink-0" />
-                    Link Riwayat Chat Gemini Converter
+                    Link Gemini Skill Converter
                   </label>
-                  {resolvedGeminiUrl !== DEFAULT_GEMINI_CONVERTER_URL && (
-                    <button
-                      type="button"
-                      onClick={handleResetGeminiUrl}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-violet-700 transition"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset Default
-                    </button>
-                  )}
+                  <span
+                    data-testid="gemini-link-locked-badge"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600"
+                  >
+                    <Lock className="w-3 h-3 text-slate-500" />
+                    Terkunci · Dikelola Backend
+                  </span>
                 </div>
                 <input
                   id="gemini-converter-url-input"
                   data-testid="gemini-converter-url-input"
                   type="url"
-                  value={geminiUrlInput}
-                  onChange={(e) => handleGeminiUrlChange(e.target.value)}
-                  onBlur={handleGeminiUrlBlur}
-                  placeholder={DEFAULT_GEMINI_CONVERTER_URL}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-800 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
+                  value={resolvedGeminiUrl}
+                  readOnly
+                  aria-readonly="true"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-100/90 px-3 py-1.5 text-xs font-mono text-slate-600 cursor-not-allowed select-all focus:outline-none"
                 />
                 <p className="text-[11px] text-slate-500">
-                  Tempel URL spesifik thread chat Gemini yang sudah terhubung ke Google Sheets{" "}
-                  <span className="font-semibold text-slate-700">Master Database - DigiChoice</span>{" "}
-                  (tab <span className="font-semibold text-slate-700">10. Master Promo Acc</span>). Link otomatis tersimpan di browser ini.
+                  Link berbagi Gemini Skill{" "}
+                  <span className="font-semibold text-slate-700">digichoice-promo-converter</span>{" "}
+                  dikunci dan hanya dapat diubah melalui konfigurasi backend. Klik{" "}
+                  <span className="font-semibold text-slate-700">&quot;Add Skill&quot;</span> saat pertama kali membuka link di akun Gemini staf.
                 </p>
               </div>
 
               {/* Tombol Utama & Preview Prompt Tersalin */}
-              <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50/90 to-indigo-50/60 p-4 space-y-3">
+              <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50/90 to-indigo-50/60 p-3.5 space-y-2.5">
                 <div className="space-y-1">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-violet-700 flex items-center gap-1.5">
-                    <Copy className="w-3.5 h-3.5" />
-                    Prompt Instruksi Otomatis Tersalin saat Tombol Diklik
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-violet-700 flex items-center gap-1.5">
+                      <Copy className="w-3.5 h-3.5" />
+                      Prompt Instruksi Otomatis Tersalin saat Tombol Diklik
+                    </div>
+                    {promptCopiedFlag && (
+                      <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Prompt Tersalin
+                      </span>
+                    )}
                   </div>
-                  <p className="rounded-lg border border-violet-200/80 bg-white/90 px-3 py-2 text-xs font-medium text-slate-700 leading-relaxed select-all">
+                  <p className="rounded-lg border border-violet-200/80 bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-700 leading-relaxed select-all">
                     {GEMINI_CONVERTER_PROMPT_TEXT}
                   </p>
                 </div>
@@ -1538,7 +1659,7 @@ export default function DataUploadModal({
                   rel="noopener noreferrer"
                   data-testid="ai-open-gemini-btn"
                   onClick={handleOpenGeminiConverter}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-700 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-sm transition"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-700 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition"
                 >
                   <Sparkles className="w-4 h-4 shrink-0" />
                   <span>Konversi AI Promo (Buka Gemini)</span>
@@ -1546,9 +1667,9 @@ export default function DataUploadModal({
                 </a>
               </div>
 
-              {/* Panduan Alur 3 Langkah & Tombol Cepat Sync Sheets */}
+              {/* Panduan Alur 3 Langkah & Tombol Navigasi Bawah */}
               <div
-                className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+                className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
                 data-testid="gemini-3-step-guide"
               >
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900">
@@ -1560,7 +1681,10 @@ export default function DataUploadModal({
                       1
                     </span>
                     <span>
-                      Klik <strong>Konversi AI Promo (Buka Gemini)</strong> untuk masuk ke riwayat chat Gemini yang sama dan unggah file Excel promo mentah.
+                      Klik <strong>Konversi AI Promo (Buka Gemini)</strong> untuk membuka Gemini Skill (prompt otomatis tersalin).{" "}
+                      <em>
+                        Jika baru pertama kali menggunakan akun staf tersebut, klik <strong>Add Skill</strong> lalu buka chat baru.
+                      </em>
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -1568,9 +1692,8 @@ export default function DataUploadModal({
                       2
                     </span>
                     <span>
-                      Tunggu hingga Gemini selesai memasukkan hasil konversi ke tab{" "}
-                      <strong>10. Master Promo Acc</strong> di{" "}
-                      <strong>Master Database - DigiChoice</strong>.
+                      Unggah file Excel/CSV promo mentah ke chat Gemini, tekan <strong>Ctrl+V</strong> (paste prompt) lalu{" "}
+                      <strong>Enter</strong>, dan unduh file <strong>.xlsx</strong> hasil konversi dari Gemini.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -1578,36 +1701,27 @@ export default function DataUploadModal({
                       3
                     </span>
                     <span>
-                      Kembali ke website ini dan klik tombol <strong>Sync Sheets</strong> agar data promo terbaru langsung aktif.
+                      Kembali ke modal ini, buka tab <strong>Sync Master Data / Template Standar</strong>, lalu unggah file{" "}
+                      <strong>.xlsx</strong> hasil olahan tersebut sama seperti mengunggah SOH atau Pricelist.
                     </span>
                   </li>
                 </ol>
 
-                {syncStatusMsg && (
-                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{syncStatusMsg}</span>
-                  </div>
-                )}
-
                 <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500">
                     Promo aktif saat ini:{" "}
-                    <strong className="text-slate-700">
+                    <strong className="text-slate-700 tabular-nums">
                       {activePromos.length.toLocaleString("id-ID")} aturan promo
                     </strong>
                   </span>
                   <button
                     type="button"
-                    data-testid="ai-sync-sheets-btn"
-                    disabled={isSyncingSheets || !onSyncSheets}
-                    onClick={handleQuickSyncSheets}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
+                    data-testid="ai-next-to-standard-upload-btn"
+                    onClick={handleSwitchToPromoUploadTab}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-4 py-2 text-xs font-bold text-blue-700 transition"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isSyncingSheets ? "animate-spin" : ""}`}
-                    />
-                    <span>{isSyncingSheets ? "Syncing..." : "Sync Sheets"}</span>
+                    <span>Lanjut Upload File Hasil Konversi</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

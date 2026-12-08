@@ -19,6 +19,8 @@ import {
   normalizePromoPrice,
 } from "./promoImportConverter";
 import { parseActivePromoObjects, parseWorkbookSheetsBundle } from "./uploadParser";
+import { detectApplicableCartPromos } from "./promoEngine";
+import type { CartItem } from "@/types/ascg";
 
 test("normalizePromoPrice strips Rupiah/IDR formatting into pure numbers and rejects invalid text", () => {
   assert.equal(normalizePromoPrice("Rp 1.250.000"), 1250000);
@@ -249,3 +251,140 @@ test("buildStandardPromoWorkbook exports standard Excel template ('Promo Berjala
   assert.equal(backToRows[0]["Tipe Diskon"], "NOMINAL");
   assert.equal(backToRows[0]["Nominal Diskon"], 300000);
 });
+
+test("Gemini Skill .xlsx workbook prioritizes 'Promo Berjalan', ignores 'Ringkasan Sumber', normalizes SKUs, and triggers cart promo detection", () => {
+  const wb = XLSX.utils.book_new();
+  const promoSheet = XLSX.utils.aoa_to_sheet([
+    [
+      "Kode Promo",
+      "Nama Promo",
+      "Scope",
+      "Promo Type",
+      "Target SKU",
+      "Target Keyword",
+      "Tipe Diskon",
+      "Nominal Diskon",
+      "Required With Device",
+    ],
+    [
+      "96205 V.1",
+      "PWP Case Silicone iPhone 18 Pro",
+      "Accessory",
+      "PWP",
+      "  appmk8t4fe/a  ",
+      "IPHONE 18 PRO SILICONE CASE",
+      "NOMINAL",
+      500000,
+      " appmjrp4id/a , appmjru4id/a ",
+    ],
+    [
+      "96209 V.1",
+      "PWP Adapter 20W Persen",
+      "Accessory",
+      "Bundling",
+      "appmhje3za/a",
+      "20W USB-C POWER ADAPTER",
+      "PERSEN",
+      20,
+      "appmjrp4id/a",
+    ],
+  ]);
+  const summarySheet = XLSX.utils.aoa_to_sheet([
+    ["Ringkasan Sumber Konversi"],
+    ["Total Baris Diproses", 2],
+    ["Catatan Audit", "Semua baris valid tanpa error"],
+    ["Kolom Bermasalah", "TIDAK ADA"],
+  ]);
+
+  XLSX.utils.book_append_sheet(wb, promoSheet, "Promo Berjalan");
+  XLSX.utils.book_append_sheet(wb, summarySheet, "Ringkasan Sumber");
+
+  const sheets = wb.SheetNames.map((name) => {
+    const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], {
+      header: 1,
+      defval: "",
+    });
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[name], {
+      defval: "",
+    });
+    return { name, rows, rawMatrix };
+  });
+
+  const emptyContext = {
+    devices: [],
+    accessories: [],
+    qoalaTiers: [],
+    bankPromos: [],
+    bnplProviders: [],
+    tradeInDevices: [],
+    activePromos: [],
+  };
+
+  for (const mode of ["PROMO", "ALL_SHEETS"] as const) {
+    const res = parseWorkbookSheetsBundle(sheets, mode, emptyContext, "replace");
+    assert.ok(res.bundle?.activePromos, `Expected activePromos in ${mode} mode`);
+    assert.equal(res.errorMsg, undefined);
+    assert.equal(res.promoConversion?.rowErrors.length, 0);
+    assert.equal(res.bundle.activePromos.length, 2);
+
+    const caseRule = res.bundle.activePromos[0];
+    assert.deepEqual(caseRule.targetSkus, ["APPMK8T4FE/A"]);
+    assert.deepEqual(caseRule.requiredDeviceSkus, ["APPMJRP4ID/A", "APPMJRU4ID/A"]);
+    assert.equal(caseRule.discountType, "FIXED");
+    assert.equal(caseRule.discountValue, 500000);
+
+    const adapterRule = res.bundle.activePromos[1];
+    assert.deepEqual(adapterRule.targetSkus, ["APPMHJE3ZA/A"]);
+    assert.deepEqual(adapterRule.requiredDeviceSkus, ["APPMJRP4ID/A"]);
+    assert.equal(adapterRule.discountType, "PERCENT");
+    assert.equal(adapterRule.discountValue, 20);
+  }
+
+  const rules = parseWorkbookSheetsBundle(sheets, "PROMO", emptyContext, "replace").bundle!
+    .activePromos!;
+  const cartWithTrigger: CartItem[] = [
+    {
+      id: "c1",
+      sku: "APPMJRP4ID/A",
+      name: "iPhone 18 Pro 256GB",
+      category: "Device",
+      price: 24999000,
+      qty: 1,
+    },
+    {
+      id: "c2",
+      sku: "APPMK8T4FE/A",
+      name: "iPhone 18 Pro Silicone Case",
+      category: "Accessory",
+      price: 999000,
+      qty: 1,
+    },
+  ];
+  const matched = detectApplicableCartPromos({
+    items: cartWithTrigger,
+    activePromos: rules,
+    paymentMethod: "FULL",
+  });
+  assert.equal(matched.accessoryPromoTotal, 500000);
+  assert.equal(matched.matches.length, 1);
+
+  const cartWrongDevice: CartItem[] = [
+    {
+      id: "c1",
+      sku: "APPMAC99ID/A",
+      name: "MacBook Air M4",
+      category: "Device",
+      price: 18999000,
+      qty: 1,
+    },
+    cartWithTrigger[1],
+  ];
+  const unmatched = detectApplicableCartPromos({
+    items: cartWrongDevice,
+    activePromos: rules,
+    paymentMethod: "FULL",
+  });
+  assert.equal(unmatched.accessoryPromoTotal, 0);
+  assert.equal(unmatched.matches.length, 0);
+});
+

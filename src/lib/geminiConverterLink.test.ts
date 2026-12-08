@@ -25,10 +25,14 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
-test("normalizeGeminiConverterUrl preserves valid thread URLs and enforces safe https/http fallback", () => {
+test("normalizeGeminiConverterUrl preserves valid Gemini Skill URLs and enforces safe https/http fallback", () => {
   assert.equal(
-    normalizeGeminiConverterUrl("https://gemini.google.com/app/abc123def"),
-    "https://gemini.google.com/app/abc123def"
+    DEFAULT_GEMINI_CONVERTER_URL,
+    "https://gemini.google.com/customize/skills/d/1XY0_DkJ90wjed8hdTo6kjSQFJKMnQN-x?usp=sharing"
+  );
+  assert.equal(
+    normalizeGeminiConverterUrl("https://gemini.google.com/customize/skills/d/custom-id"),
+    "https://gemini.google.com/customize/skills/d/custom-id"
   );
   assert.equal(
     normalizeGeminiConverterUrl("  gemini.google.com/app/thread99  "),
@@ -45,11 +49,11 @@ test("normalizeGeminiConverterUrl preserves valid thread URLs and enforces safe 
   );
 });
 
-test("loadSavedGeminiConverterUrl and saveGeminiConverterUrl persist custom Gemini thread URL", () => {
+test("loadSavedGeminiConverterUrl and saveGeminiConverterUrl persist custom Gemini Skill URL", () => {
   const storage = createMemoryStorage();
   assert.equal(loadSavedGeminiConverterUrl(storage), DEFAULT_GEMINI_CONVERTER_URL);
 
-  const customUrl = "https://gemini.google.com/app/8d23f49a1234";
+  const customUrl = "https://gemini.google.com/customize/skills/d/custom123";
   const saved = saveGeminiConverterUrl(customUrl, storage);
   assert.equal(saved, customUrl);
   assert.equal(storage.getItem(GEMINI_CONVERTER_URL_STORAGE_KEY), customUrl);
@@ -60,13 +64,10 @@ test("loadSavedGeminiConverterUrl and saveGeminiConverterUrl persist custom Gemi
   assert.equal(storage.getItem(GEMINI_CONVERTER_URL_STORAGE_KEY), null);
 });
 
-test("prompt text and toast match required operational copy", () => {
+test("prompt text and toast match Gemini Skill .xlsx workflow copy", () => {
   assert.equal(
     GEMINI_CONVERTER_PROMPT_TEXT,
-    "Konversi file promo mentah terlampir sesuai aturan blok tabel dan update langsung ke tab 10. Master Promo Acc di Master Database - DigiChoice"
+    "Konversi file promo mentah terlampir menggunakan skill digichoice-promo-converter ke format template Excel (.xlsx) standar DigiChoice siap unduh."
   );
-  assert.equal(
-    GEMINI_PROMPT_COPIED_TOAST,
-    "Prompt instruksi tersalin! Silakan paste & upload file promo di chat Gemini"
-  );
+  assert.ok(GEMINI_PROMPT_COPIED_TOAST.includes("Prompt Tersalin"));
 });

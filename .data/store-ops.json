@@ -1,5 +1,5 @@
 {
-  "version": 68,
+  "version": 114,
   "batches": [],
   "nextBatchNumber": 1,
   "dailyOps": {
@@ -12625,7 +12625,53 @@
     }
   ],
   "sohDeductionLogs": [],
-  "activePromos": [],
+  "activePromos": [
+    {
+      "id": "PRM-96205 V.1-1",
+      "code": "96205 V.1",
+      "title": "PWP Case Silicone iPhone 18 Pro",
+      "scope": "Accessory",
+      "promoType": "PWP",
+      "targetSkus": [
+        "APPMK8T4FE/A"
+      ],
+      "targetKeywords": [
+        "IPHONE 18 PRO SILICONE CASE"
+      ],
+      "requiredWithDevice": true,
+      "requiredDeviceSkus": [
+        "APPMJRP4ID/A",
+        "APPMJRU4ID/A"
+      ],
+      "discountType": "FIXED",
+      "discountValue": 500000,
+      "minTransaction": 0,
+      "periodLabel": "Promo Berjalan",
+      "isActive": true
+    },
+    {
+      "id": "PRM-96209 V.1-2",
+      "code": "96209 V.1",
+      "title": "PWP Adapter 20W Persen",
+      "scope": "Accessory",
+      "promoType": "PWP",
+      "targetSkus": [
+        "APPMHJE3ZA/A"
+      ],
+      "targetKeywords": [
+        "20W USB-C POWER ADAPTER"
+      ],
+      "requiredWithDevice": true,
+      "requiredDeviceSkus": [
+        "APPMJRP4ID/A"
+      ],
+      "discountType": "PERCENT",
+      "discountValue": 20,
+      "minTransaction": 0,
+      "periodLabel": "Promo Berjalan",
+      "isActive": true
+    }
+  ],
   "staffPresets": [
     "WIJAYA",
     "RUSLI SIREGAR",
@@ -12642,7 +12688,7 @@
     "DWIMAS RAMADHAN"
   ],
   "sohExplicitlyCleared": false,
-  "promoExplicitlyCleared": true,
+  "promoExplicitlyCleared": false,
   "masterRevision": 0,
-  "updatedAt": "2026-12-06T17:51:14.671Z"
+  "updatedAt": "2026-12-08T13:21:47.961Z"
 }

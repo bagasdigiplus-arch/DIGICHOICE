@@ -103,7 +103,7 @@ import {
   parseCurrency,
 } from "@/utils/csvParser";
 import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
-import { loadCustomSheetLinks, normalizeGoogleSheetCsvUrl } from "@/lib/customSheetLinks";
+import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   fetchSyncedMasterBundle,
   publishSyncedMasterBundle,
@@ -833,10 +833,25 @@ export default function DigiChoiceHomePage() {
     async (showFeedback = false) => {
       setIsSyncingSheets(true);
       try {
-        const customLinks = loadCustomSheetLinks();
+        let backendLinks: Partial<BackendAppLinksConfig> | null = null;
+        try {
+          const res = await fetch("/api/app-links", { cache: "no-store" });
+          if (res.ok) {
+            const payload = (await res.json()) as { ok?: boolean; links?: BackendAppLinksConfig };
+            if (payload?.ok && payload.links) {
+              backendLinks = payload.links;
+            }
+          }
+        } catch {
+          // fallback to static config defaults inside loadAllAscgSheetData
+        }
         const sheetData = await loadAllAscgSheetData({
-          promoBankUrl: normalizeGoogleSheetCsvUrl(customLinks.promoBankSheetUrl),
-          bnplUrl: normalizeGoogleSheetCsvUrl(customLinks.bnplSheetUrl),
+          ...(backendLinks?.promoBankSheetUrl !== undefined
+            ? { promoBankUrl: backendLinks.promoBankSheetUrl }
+            : {}),
+          ...(backendLinks?.bnplSheetUrl !== undefined
+            ? { bnplUrl: backendLinks.bnplSheetUrl }
+            : {}),
         });
         const masterUpdates: Parameters<typeof persistMaster>[0] = {};
 
@@ -2169,7 +2184,7 @@ export default function DigiChoiceHomePage() {
                 );
               }
             });
-            summaryParts.push(`${uploadedPromos.length} Promo Berjalan`);
+            summaryParts.push(`${uploadedPromos.length} aturan Promo Berjalan`);
           }
 
           if (summaryParts.length === 0) {

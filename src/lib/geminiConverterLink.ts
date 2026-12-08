@@ -1,13 +1,14 @@
-export const DEFAULT_GEMINI_CONVERTER_URL = "https://gemini.google.com/app";
+export const DEFAULT_GEMINI_CONVERTER_URL =
+  "https://gemini.google.com/customize/skills/d/1XY0_DkJ90wjed8hdTo6kjSQFJKMnQN-x?usp=sharing";
 
 export const GEMINI_CONVERTER_URL_STORAGE_KEY =
-  "digichoice_gemini_converter_url_v1";
+  "digichoice_gemini_skill_converter_url_v2";
 
 export const GEMINI_CONVERTER_PROMPT_TEXT =
-  "Konversi file promo mentah terlampir sesuai aturan blok tabel dan update langsung ke tab 10. Master Promo Acc di Master Database - DigiChoice";
+  "Konversi file promo mentah terlampir menggunakan skill digichoice-promo-converter ke format template Excel (.xlsx) standar DigiChoice siap unduh.";
 
 export const GEMINI_PROMPT_COPIED_TOAST =
-  "Prompt instruksi tersalin! Silakan paste & upload file promo di chat Gemini";
+  "Prompt Tersalin! Paste (Ctrl+V) & unggah file promo mentah di Gemini, lalu unduh file .xlsx hasilnya.";
 
 export function normalizeGeminiConverterUrl(rawUrl: string): string {
   const trimmed = String(rawUrl || "").trim();
