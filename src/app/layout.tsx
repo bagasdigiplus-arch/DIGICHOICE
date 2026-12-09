@@ -15,11 +15,16 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DIGI CHOICE — Apple Smart Choice Guide & Bundling System | Digimap",
+  title: "DIGI CHOICE — Digimap Retail Suite",
   description:
     "Compare Smart, Bundle Right, Checkout Fast. Aplikasi web konsultasi ekosistem Apple, Tiered Casing Bundle, Trade-In Laku6, Proteksi Qoala, dan Simulasi Cicilan.",
+  icons: {
+    icon: "/assets/aistudio/Logo_DigiChoice_b10b7798.png",
+    shortcut: "/assets/aistudio/Logo_DigiChoice_b10b7798.png",
+    apple: "/assets/aistudio/Logo_DigiChoice_b10b7798.png",
+  },
   openGraph: {
-    title: "DIGI CHOICE — Apple Smart Choice Guide & Bundling System | Digimap",
+    title: "DIGI CHOICE — Digimap Retail Suite",
     description:
       "Compare Smart, Bundle Right, Checkout Fast. Aplikasi web konsultasi ekosistem Apple, Tiered Casing Bundle, Trade-In Laku6, Proteksi Qoala, dan Simulasi Cicilan.",
   },

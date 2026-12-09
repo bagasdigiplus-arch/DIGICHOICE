@@ -344,16 +344,41 @@ export function normalizeTradeInRows(rawRows: unknown): TradeInDevice[] {
   const out: TradeInDevice[] = [];
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
-    const model = pickField(r, ['Tipe_Device_Lama', 'Brand Tipe Lama', 'Model_Varian', 'Model', 'Tipe Device / Model']);
-    if (!model || isSpreadsheetHeaderText(model) || /TIPE SMARTPHONE POPULER/i.test(model)) return;
-    const harga = parseRupiahNumber(r.Harga_Grade_A ?? r['Estimasi Harga Grade A'] ?? r.Harga_TradeIn ?? r.Estimasi_Harga ?? r.Harga);
-    if (harga <= 0) return;
+    const model = pickField(r, [
+      'Tipe_Device_Lama',
+      'Brand Tipe Lama',
+      'Produk/Model',
+      'Produk',
+      'Model_Varian',
+      'Model',
+      'Tipe Device / Model',
+    ]);
+    if (!model || isSpreadsheetHeaderText(model) || /TIPE SMARTPHONE/i.test(model)) return;
+    const hargaA = parseRupiahNumber(
+      r.Harga_Grade_A ?? r['Estimasi Harga Grade A'] ?? r['Harga Grade A'] ?? r.Harga_TradeIn ?? r.Estimasi_Harga ?? r.Harga
+    );
+    if (hargaA <= 0) return;
+
+    const hargaB = parseRupiahNumber(
+      r.Harga_Grade_B ?? r['Estimasi Harga Grade B'] ?? r['Harga Grade B']
+    );
+    const hargaC = parseRupiahNumber(
+      r.Harga_Grade_C ?? r['Estimasi Harga Grade C'] ?? r['Harga Grade C']
+    );
+    const brand = pickField(r, ['Brand', 'Merek']);
+    const kategori = pickField(r, ['Kategori', 'Kategori Device']);
+    const storage = pickField(r, ['Storage', 'Penyimpanan', 'Kapasitas']);
 
     out.push({
-      TradeIn_ID: pickField(r, ['TradeIn_ID', 'TradeIn ID', 'Device_ID', 'ID']) || `TI-${idx + 1}`,
+      TradeIn_ID: pickField(r, ['TradeIn_ID', 'TradeIn ID', 'SKU/ID', 'SKU', 'Device_ID', 'ID']) || `TI-${idx + 1}`,
       Tipe_Device_Lama: model,
-      Harga_Grade_A: harga,
-      Bonus_TopUp: parseRupiahNumber(r.Bonus_TopUp ?? r['TopUp Subsidi Store'] ?? r.TopUp_Bonus) || 0,
+      ...(brand ? { Brand: brand } : {}),
+      ...(kategori ? { Kategori: kategori } : {}),
+      ...(storage ? { Storage: storage } : {}),
+      Harga_Grade_A: hargaA,
+      ...(hargaB > 0 ? { Harga_Grade_B: hargaB } : {}),
+      ...(hargaC > 0 ? { Harga_Grade_C: hargaC } : {}),
+      Bonus_TopUp: 0,
     });
   });
   return out;

@@ -130,6 +130,14 @@ import {
   normalizeSkuKey,
   shouldTriggerAutoEod,
 } from "@/lib/storeOperations";
+import {
+  BatchSyncGuardState,
+  INITIAL_BATCH_SYNC_GUARD_STATE,
+  beginBatchSyncRequest,
+  finishBatchSyncRequest,
+  recordLocalBatchMutation,
+  shouldApplyRemoteBatchState,
+} from "@/lib/batchSyncGuard";
 
 type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST" | "HISTORY";
 
@@ -534,6 +542,8 @@ export default function DigiChoiceHomePage() {
   // Multi-Staff Batch Cart State
   const [batchState, setBatchState] = useState<BatchCartState>(EMPTY_BATCH_CART_STATE);
   const batchStateRef = useRef<BatchCartState>(EMPTY_BATCH_CART_STATE);
+  const batchSyncGuardRef = useRef<BatchSyncGuardState>(INITIAL_BATCH_SYNC_GUARD_STATE);
+  const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -572,7 +582,10 @@ export default function DigiChoiceHomePage() {
   );
 
   const applyServerStoreOpsState = useCallback(
-    (state: SharedStoreOpsPayload, options?: { fromRemoteSync?: boolean }) => {
+    (
+      state: SharedStoreOpsPayload,
+      options?: { fromRemoteSync?: boolean; skipBatches?: boolean }
+    ) => {
       const todayKey = getOperationalDateParts().dateKey;
       const isFreshColdStartServer =
         Boolean(options?.fromRemoteSync) &&
@@ -617,41 +630,53 @@ export default function DigiChoiceHomePage() {
       setActivePromos(activePromosRef.current.items);
       setActivityHistory(activityHistoryRef.current);
 
-      let sessionActive: string | null = null;
-      try {
-        sessionActive =
-          batchStateRef.current.activeBatchId ||
-          window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
-      } catch {}
+      const shouldApplyBatches =
+        !options?.skipBatches &&
+        (!options?.fromRemoteSync ||
+          shouldApplyRemoteBatchState(batchSyncGuardRef.current, Date.now()));
 
-      const normalized = normalizeStoredBatchState({
-        batches: state.batches || [],
-        nextBatchNumber: state.nextBatchNumber || 1,
-        activeBatchId: sessionActive,
-      });
-      batchStateRef.current = normalized;
-      setBatchState(normalized);
+      let activeBatches = batchStateRef.current.batches;
+      let activeNextBatchNumber = batchStateRef.current.nextBatchNumber;
+
+      if (shouldApplyBatches) {
+        let sessionActive: string | null = null;
+        try {
+          sessionActive =
+            batchStateRef.current.activeBatchId ||
+            window.sessionStorage.getItem(ACTIVE_BATCH_SESSION_KEY);
+        } catch {}
+
+        const normalized = normalizeStoredBatchState({
+          batches: state.batches || [],
+          nextBatchNumber: state.nextBatchNumber || 1,
+          activeBatchId: sessionActive,
+        });
+        batchStateRef.current = normalized;
+        setBatchState(normalized);
+        activeBatches = normalized.batches;
+        activeNextBatchNumber = normalized.nextBatchNumber;
+
+        try {
+          window.localStorage.setItem(
+            BATCH_STORAGE_KEY,
+            JSON.stringify({
+              batches: normalized.batches,
+              nextBatchNumber: normalized.nextBatchNumber,
+            })
+          );
+          if (normalized.activeBatchId) {
+            window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, normalized.activeBatchId);
+          } else {
+            window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
+          }
+        } catch {}
+      }
 
       persistStoreOpsLocalCache({
         ...state,
-        batches: normalized.batches,
-        nextBatchNumber: normalized.nextBatchNumber,
+        batches: activeBatches,
+        nextBatchNumber: activeNextBatchNumber,
       });
-
-      try {
-        window.localStorage.setItem(
-          BATCH_STORAGE_KEY,
-          JSON.stringify({
-            batches: normalized.batches,
-            nextBatchNumber: normalized.nextBatchNumber,
-          })
-        );
-        if (normalized.activeBatchId) {
-          window.sessionStorage.setItem(ACTIVE_BATCH_SESSION_KEY, normalized.activeBatchId);
-        } else {
-          window.sessionStorage.removeItem(ACTIVE_BATCH_SESSION_KEY);
-        }
-      } catch {}
     },
     [buildLocalSnapshotPayload, persistStoreOpsLocalCache]
   );
@@ -710,8 +735,84 @@ export default function DigiChoiceHomePage() {
     }
   }, [applyServerStoreOpsState]);
 
+  const flushBatchSyncToServer = useCallback(() => {
+    if (batchSyncDebounceTimerRef.current) {
+      clearTimeout(batchSyncDebounceTimerRef.current);
+      batchSyncDebounceTimerRef.current = null;
+    }
+    const snapshot = batchStateRef.current;
+    const begun = beginBatchSyncRequest(batchSyncGuardRef.current);
+    batchSyncGuardRef.current = begun.nextState;
+    const reqSeq = begun.requestSeq;
+
+    persistStoreOpsLocalCache(
+      buildLocalSnapshotPayload({
+        batches: snapshot.batches,
+        nextBatchNumber: snapshot.nextBatchNumber,
+      })
+    );
+
+    void storeOpsApi
+      .replaceBatches(snapshot.batches, snapshot.nextBatchNumber)
+      .then((res) => {
+        const finished = finishBatchSyncRequest(batchSyncGuardRef.current, reqSeq);
+        batchSyncGuardRef.current = finished.nextState;
+
+        if (res.ok && res.state) {
+          applyServerStoreOpsState(res.state, {
+            skipBatches: !finished.shouldApplyResponse,
+          });
+          return;
+        }
+        const todayKey = getOperationalDateParts().dateKey;
+        if (
+          !res.ok &&
+          res.state &&
+          !res.state.dailyOps?.bodCompletedDate &&
+          dailyOpsRef.current.bodCompletedDate === todayKey
+        ) {
+          const syncBegun = beginBatchSyncRequest(batchSyncGuardRef.current);
+          batchSyncGuardRef.current = syncBegun.nextState;
+          const syncSeq = syncBegun.requestSeq;
+          const latest = batchStateRef.current;
+          void storeOpsApi
+            .syncClientSnapshot(
+              buildLocalSnapshotPayload({
+                batches: latest.batches,
+                nextBatchNumber: latest.nextBatchNumber,
+              })
+            )
+            .then((syncRes) => {
+              const syncFinished = finishBatchSyncRequest(
+                batchSyncGuardRef.current,
+                syncSeq
+              );
+              batchSyncGuardRef.current = syncFinished.nextState;
+              if (syncRes.ok && syncRes.state) {
+                applyServerStoreOpsState(syncRes.state, {
+                  skipBatches: !syncFinished.shouldApplyResponse,
+                });
+              }
+            });
+          return;
+        }
+        if (!res.ok && res.error) {
+          if (res.state) {
+            applyServerStoreOpsState(res.state, {
+              skipBatches: !finished.shouldApplyResponse,
+            });
+          }
+          setNotice({ type: "warn", text: res.error });
+        }
+      });
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, persistStoreOpsLocalCache]);
+
   const updateBatchState = useCallback(
-    (updater: (prev: BatchCartState) => BatchCartState, syncToServer = true) => {
+    (
+      updater: (prev: BatchCartState) => BatchCartState,
+      syncToServer = true,
+      debounceMs = 0
+    ) => {
       const next = updater(batchStateRef.current);
       batchStateRef.current = next;
       setBatchState(next);
@@ -730,50 +831,28 @@ export default function DigiChoiceHomePage() {
         }
       } catch {}
 
-      persistStoreOpsLocalCache(
-        buildLocalSnapshotPayload({
-          batches: next.batches,
-          nextBatchNumber: next.nextBatchNumber,
-        })
+      if (!syncToServer) return;
+
+      batchSyncGuardRef.current = recordLocalBatchMutation(
+        batchSyncGuardRef.current,
+        Date.now(),
+        { debounced: debounceMs > 0 }
       );
 
-      if (syncToServer) {
-        void storeOpsApi
-          .replaceBatches(next.batches, next.nextBatchNumber)
-          .then((res) => {
-            if (res.ok && res.state) {
-              applyServerStoreOpsState(res.state);
-              return;
-            }
-            const todayKey = getOperationalDateParts().dateKey;
-            if (
-              !res.ok &&
-              res.state &&
-              !res.state.dailyOps?.bodCompletedDate &&
-              dailyOpsRef.current.bodCompletedDate === todayKey
-            ) {
-              void storeOpsApi
-                .syncClientSnapshot(
-                  buildLocalSnapshotPayload({
-                    batches: next.batches,
-                    nextBatchNumber: next.nextBatchNumber,
-                  })
-                )
-                .then((syncRes) => {
-                  if (syncRes.ok && syncRes.state) {
-                    applyServerStoreOpsState(syncRes.state);
-                  }
-                });
-              return;
-            }
-            if (!res.ok && res.error) {
-              if (res.state) applyServerStoreOpsState(res.state);
-              setNotice({ type: "warn", text: res.error });
-            }
-          });
+      if (batchSyncDebounceTimerRef.current) {
+        clearTimeout(batchSyncDebounceTimerRef.current);
+        batchSyncDebounceTimerRef.current = null;
+      }
+
+      if (debounceMs > 0) {
+        batchSyncDebounceTimerRef.current = setTimeout(() => {
+          flushBatchSyncToServer();
+        }, debounceMs);
+      } else {
+        flushBatchSyncToServer();
       }
     },
-    [applyServerStoreOpsState, buildLocalSnapshotPayload, persistStoreOpsLocalCache]
+    [flushBatchSyncToServer]
   );
 
   // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback + localStorage cache)
@@ -1435,7 +1514,11 @@ export default function DigiChoiceHomePage() {
       paymentConfig?: Partial<BatchPaymentConfig>;
     }
   ) => {
-    updateBatchState((prev) => updateBatchMetadata(prev, batchId, patch));
+    updateBatchState(
+      (prev) => updateBatchMetadata(prev, batchId, patch),
+      true,
+      320
+    );
   };
 
   const handleDeleteBatch = (batchId: string) => {
@@ -1585,15 +1668,19 @@ export default function DigiChoiceHomePage() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {/* Top Sticky Glass Header */}
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Brand Identity */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 shrink-0 rounded-lg sm:rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
-              <Sparkles className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white p-1 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-md shadow-cyan-500/15">
+              <img
+                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                alt="Logo DigiChoice"
+                className="w-full h-full object-contain"
+              />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-extrabold tracking-tight text-sm sm:text-lg whitespace-nowrap">
+                <span className="font-extrabold tracking-tight text-[13px] sm:text-lg whitespace-nowrap">
                   DIGI CHOICE
                 </span>
                 <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
@@ -1969,16 +2056,15 @@ export default function DigiChoiceHomePage() {
             })}
             customTradeIn={safeTradeIn.map((t: any, i: number) => ({
               ID: asText(t.TradeIn_ID || t.Device_ID, `TI-${i + 1}`),
-              Brand: asText(t.Brand || t.Merek, "Apple"),
+              Brand: asText(t.Brand || t.Merek, ""),
+              Kategori: asText(t.Kategori, ""),
               Model: asText(t.Tipe_Device_Lama || t.Model || t.Model_Varian, "-"),
               Storage: asText(t.Storage),
               Estimasi_Harga: asNumber(
                 t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga
               ),
-              Kondisi:
-                asNumber(t.Bonus_TopUp) > 0
-                  ? `Bonus Top-Up: Rp ${asNumber(t.Bonus_TopUp).toLocaleString("id-ID")}`
-                  : asText(t.Kondisi || t.Grade),
+              Harga_Grade_B: asNumber(t.Harga_Grade_B),
+              Harga_Grade_C: asNumber(t.Harga_Grade_C),
             }))}
             isCartLocked={isCartLocked}
             sohItems={sohItems}

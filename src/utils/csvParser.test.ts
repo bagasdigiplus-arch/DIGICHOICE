@@ -114,17 +114,39 @@ test("parseBankAndBnplRows and parseTradeInRows parse 10-column Google Sheet lay
   assert.equal(bnplProviders[0].Bunga_Bulanan_Pct, 2.6);
 
   const tiRows: string[][] = [
-    ["MASTER BUYBACK TRADE-IN LAKU6 (MAU JUAL) & SUBSIDI STORE"],
-    ["TradeIn ID", "Brand Tipe Lama", "Brand", "Estimasi Harga Grade A", "Estimasi Harga Grade B", "Estimasi Harga Grade C", "TopUp Subsidi Store"],
-    ["TI-IP13-128", "iPhone 13 128GB", "Apple", "Rp7,800,000", "Rp6,630,000", "Rp5,460,000", "Rp800,000"],
-    ["RATA-RATA NILAI TRADE-IN", "18 Tipe Smartphone Populer", "", "Rp9,566,667", "", "", "Rp936,111"],
+    [
+      "MASTER BUYBACK TRADE-IN LAKU6 (MAU JUAL) & SUBSIDI STORE TradeIn ID",
+      "Brand Tipe Lama",
+      "Brand",
+      "Estimasi Harga Grade A",
+      "Estimasi Harga Grade B",
+      "Estimasi Harga Grade C",
+      "Kriteria Grade A",
+      "Kriteria Grade B",
+      "Kriteria Grade C",
+    ],
+    [
+      "TI-IP13-128",
+      "iPhone 13 128GB",
+      "Apple",
+      "Rp7,800,000",
+      "Rp6,825,000",
+      "Rp5,725,000",
+      "Layar & body 98-100% mulus",
+      "Lecet halus",
+      "Lecet terlihat",
+    ],
+    ["RATA-RATA NILAI TRADE-IN", "471 Tipe Smartphone & Gadget Populer", "", "Rp6,371,423", "Rp5,573,779", "Rp4,682,272", "", "", ""],
   ];
   const tradeIn = parseTradeInRows(tiRows);
   assert.equal(tradeIn.length, 1);
   assert.equal(tradeIn[0].TradeIn_ID, "TI-IP13-128");
+  assert.equal(tradeIn[0].Brand, "Apple");
   assert.equal(tradeIn[0].Tipe_Device_Lama, "iPhone 13 128GB");
   assert.equal(tradeIn[0].Harga_Grade_A, 7800000);
-  assert.equal(tradeIn[0].Bonus_TopUp, 800000);
+  assert.equal(tradeIn[0].Harga_Grade_B, 6825000);
+  assert.equal(tradeIn[0].Harga_Grade_C, 5725000);
+  assert.equal(tradeIn[0].Bonus_TopUp, 0);
 });
 
 test("normalizeDeviceRows and normalizeAccessoryRows reject header rows", () => {

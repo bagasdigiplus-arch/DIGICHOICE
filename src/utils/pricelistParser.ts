@@ -28,10 +28,12 @@ export interface NormalizedProviderItem {
 export interface NormalizedTradeInItem {
   id: string;
   brand: string;
+  kategori?: string;
   model: string;
   storage?: string;
   estimasiHarga: number;
-  bonusTopUp?: number;
+  hargaGradeB?: number;
+  hargaGradeC?: number;
   kondisi?: string;
 }
 
@@ -578,16 +580,42 @@ export function parseTradeInPricelistRows(
     const rowNo = idx + 1;
 
     const model = str(
-      pick(m, "Tipe_Device_Lama", "Tipe Device Lama", "Model", "Model_Varian", "Nama_Produk", "Device")
+      pick(
+        m,
+        "Tipe_Device_Lama",
+        "Tipe Device Lama",
+        "Brand Tipe Lama",
+        "Produk/Model",
+        "Produk",
+        "Model",
+        "Model_Varian",
+        "Nama_Produk",
+        "Device"
+      )
     );
-    const storage = str(pick(m, "Storage", "Kapasitas"));
+    const storage = str(pick(m, "Storage", "Penyimpanan", "Kapasitas"));
     const brand = str(pick(m, "Brand", "Merek")) || "Apple";
+    const kategori = str(pick(m, "Kategori", "Kategori Device"));
     const estimasi = parseNumericPrice(
-      pick(m, "Harga_Grade_A", "Harga Grade A", "Harga_TradeIn", "Estimasi_Harga", "Harga", "SRP")
+      pick(
+        m,
+        "Harga_Grade_A",
+        "Estimasi Harga Grade A",
+        "Harga Grade A",
+        "Harga_TradeIn",
+        "Estimasi_Harga",
+        "Harga",
+        "SRP"
+      )
     );
-    const bonus = parseNumericPrice(pick(m, "Bonus_TopUp", "Bonus TopUp", "TopUp", "Bonus"));
+    const hargaGradeB = parseNumericPrice(
+      pick(m, "Harga_Grade_B", "Estimasi Harga Grade B", "Harga Grade B")
+    );
+    const hargaGradeC = parseNumericPrice(
+      pick(m, "Harga_Grade_C", "Estimasi Harga Grade C", "Harga Grade C")
+    );
     const kondisi = str(pick(m, "Kondisi", "Grade"));
-    const id = str(pick(m, "TradeIn_ID", "ID")) || `TI-${idx + 1}`;
+    const id = str(pick(m, "TradeIn_ID", "TradeIn ID", "SKU/ID", "SKU", "ID")) || `TI-${idx + 1}`;
 
     if (!model) return;
     if (!estimasi) {
@@ -603,10 +631,12 @@ export function parseTradeInPricelistRows(
     items.push({
       id,
       brand,
+      kategori: kategori || undefined,
       model,
       storage: storage || undefined,
       estimasiHarga: estimasi,
-      bonusTopUp: bonus || undefined,
+      hargaGradeB: hargaGradeB || undefined,
+      hargaGradeC: hargaGradeC || undefined,
       kondisi: kondisi || undefined,
     });
   });

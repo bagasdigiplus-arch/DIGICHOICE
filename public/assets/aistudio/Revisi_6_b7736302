@@ -1,0 +1,78 @@
+﻿REVISI 6
+1. Perbarui modul Trade-In Laku6 pada aplikasi web DigiChoice (mencakup fitur "2A. Trade-In Laku6" di menu Simulasi Trade-In & ETP, sub-tab "Trade-In" di menu Price List -> Master Price List, serta parser sinkronisasi Google Sheets tab "6 TradeIn Laku6").
+
+
+Lakukan seluruh perubahan berikut secara presisi:
+
+
+====================================================================
+1. REVISI FITUR "2A. TRADE-IN LAKU6" (MENU SIMULASI TRADE-IN & ETP)
+====================================================================
+A. Tambahkan Filter Bertingkat (Cascading Filter) 3 Level:
+- Sebelum dropdown pemilihan unit Trade-In, tambahkan 3 level filter berjenjang:
+  - Level 1: Merk (misal: Apple, Samsung, dll.)
+  - Level 2: Kategori Device (misal: iPhone, iPad, MacBook, Galaxy S Series, dll.)
+  - Level 3: Penyimpanan (misal: 64GB, 128GB, 256GB, 512GB, 1TB)
+- Aturan Interaksi:
+  - Saat dropdown induk diubah (misal Merk diubah), otomatis reset dropdown turunannya (Kategori Device & Penyimpanan) ke "Semua" dan perbarui opsi dropdown pemilihan unit di bawahnya.
+  - Sediakan tombol ringkas "Reset" agar staf dapat mengosongkan filter dengan cepat.
+
+
+B. Hilangkan Teks Estimasi Harga di Belakang Nama Device:
+- Pada dropdown pemilihan unit Trade-In, hapus tulisan estimasi harga di belakang nama perangkat (contoh: ubah dari "iPhone 11 64GB (Est. Rp 2.850.000)" menjadi cukup "iPhone 11 64GB").
+- Pastikan tombol pilihan kondisi (Grade A, Grade B, Grade C) tetap menampilkan nominal estimasi harga masing-masing grade secara jelas di dalam tombol/kartu grade-nya agar staf tetap bisa membandingkan harga antar-grade.
+
+
+C. Hapus Fitur & Input "Top-Up Bonus":
+- Hapus sepenuhnya baris label dan input angka "Top-Up Bonus:" di bawah tombol Grade A / B / C.
+- Hapus seluruh perhitungan penambahan Top-Up Bonus / Subsidi Store pada nilai "Potongan Buyback", ringkasan keranjang, maupun layar ETP Kasir (set nilai top-up = 0 di seluruh state aplikasi).
+
+
+D. Tambahkan Fitur Input "Harga Manual":
+- Di bawah pilihan tombol Grade A / B / C, tambahkan kolom input baru bernama "Harga Manual (Opsional)" dengan placeholder "Masukkan nominal hasil cek Laku6..." (format angka Rupiah otomatis dengan pemisah ribuan, disertai tombol hapus/clear kecil jika ingin kembali ke harga grade).
+- Logika Perhitungan Potongan Buyback:
+  - Jika kolom "Harga Manual" diisi (nilai > 0), gunakan nominal Harga Manual tersebut sebagai nilai utama "Potongan Buyback" (menggantikan harga Grade A/B/C yang dipilih, dan tandai bahwa mode Harga Manual sedang aktif).
+  - Jika kolom "Harga Manual" kosong atau 0, gunakan harga sesuai Grade (A, B, atau C) yang sedang aktif dipilih.
+  - Pastikan nilai "Potongan Buyback" (baik dari Grade maupun Harga Manual) langsung terhubung ke kalkulasi Total Bayar di bagian Simulasi Pembayaran dan Keranjang ETP.
+
+
+====================================================================
+2. REVISI SUB-TAB "TRADE-IN" DI MENU PRICE LIST -> MASTER PRICE LIST
+====================================================================
+A. Tambahkan Filter Bertingkat 3 Level:
+- Ganti filter tunggal di bagian atas tabel sub-tab "Trade-In" menjadi filter bertingkat 3 level yang sama dengan menu Simulasi:
+  - Level 1: Merk -> Level 2: Kategori Device -> Level 3: Penyimpanan
+- Tetap pertahankan kolom pencarian cepat ("Cari SKU / Merek / Produk...") dan tombol "Reset Filter".
+- Setiap perubahan pada filter induk wajib me-reset filter anak ke "Semua".
+
+
+B. Bersihkan Sub-Teks "Bonus Top-Up" pada Daftar Produk:
+- Pada kolom "Produk" di tabel Master Price List -> Trade-In, hapus tulisan sub-teks kecil berwarna biru/abu-abu "Bonus Top-Up: Rp ..." di bawah setiap nama perangkat sehingga hanya menampilkan nama dan kapasitas perangkat dengan rapi.
+- Pastikan tabel hanya menampilkan kolom: SKU, Merek, Produk, Kategori, dan Estimasi Trade-In (Grade A, Grade B, Grade C).
+
+
+====================================================================
+3. PENYESUAIAN PARSER DATA TAB "6 TRADEIN LAKU6"
+====================================================================
+- Perbarui parser sinkronisasi Google Sheets (tab "6 TradeIn Laku6" di "Master Database - DigiChoice") serta parser upload Excel/CSV mode "TRADE IN" agar tidak mencari atau bergantung pada kolom "Top-Up Subsidi Store" maupun "Total Estimasi" (karena kedua kolom tersebut sudah dihapus dari spreadsheet sumber).
+- Petakan kolom yang tersedia saat ini (SKU/ID, Merek, Kategori, Produk/Model, Penyimpanan/Kapasitas, Harga Grade A, Harga Grade B, Harga Grade C) secara aman tanpa error jika kolom tambahan tidak ada.
+
+
+  
+  
+
+
+
+________________
+
+
+2. Perbarui identitas visual aplikasi web DigiChoice agar menampilkan logo resmi DigiChoice pada dua bagian utama saat website dibuka (gunakan asset logo DigiChoice yang terlampir atau yang sudah digunakan pada halaman Login):
+   1. Header / Navbar Utama Aplikasi (Setelah Login):
+* Ganti ikon kotak biru bersimbol bintang (sparkle) generik yang berada di sebelah kiri tulisan "DIGI CHOICE" (di samping badge "DIGIMAP RETAIL SUITE") dengan logo resmi DigiChoice.
+* Pastikan ukuran logo proporsional (sekitar 36x36 px hingga 40x40 px), rasio aspek terjaga (object-contain), memiliki sudut membulat/kontras yang menyatu rapi dengan latar header gelap, dan tetap responsif di layar desktop maupun tablet.
+
+
+   2. Favicon Tab Browser (index.html):
+* Ganti ikon bola dunia (globe) bawaan pada tab browser yang bertuliskan "DIGI CHOICE" dengan logo resmi DigiChoice melalui tag `<link rel="icon">` dan `<link rel="apple-touch-icon">` di file `index.html` (simpan file logo di folder `public/` jika belum tersedia).
+* Pastikan judul halaman (`<title>`) tetap tampil rapi sebagai "DigiChoice — Digimap Retail Suite" atau "DIGI CHOICE".
+        Dibawah ini adalah logonya

@@ -215,8 +215,13 @@ export interface BnplProvider {
 export interface TradeInDevice {
   TradeIn_ID: string;
   Tipe_Device_Lama: string;
+  Brand?: string;
+  Kategori?: string;
+  Storage?: string;
   Harga_Grade_A: number;
-  Bonus_TopUp: number;
+  Harga_Grade_B?: number;
+  Harga_Grade_C?: number;
+  Bonus_TopUp?: number;
 }
 
 export interface CartItem {
@@ -237,6 +242,7 @@ export interface BatchPaymentConfig {
   selectedTradeInId: string;
   tradeInGrade: "A" | "B" | "C";
   tradeInBonus: number;
+  tradeInManualPrice?: number;
   selectedBankId: string;
   manualBankDiscount: number;
   voucherAmount: number;

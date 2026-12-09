@@ -17,6 +17,10 @@ import {
   getMasterDeviceFilterOptions,
   getMasterVasFilterOptions,
 } from "@/lib/masterPricelistCascade";
+import {
+  deriveTradeInCascadeMeta,
+  getTradeInFilterOptions,
+} from "@/lib/tradeInCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
@@ -59,9 +63,12 @@ export interface MasterQoalaRow {
 export interface MasterTradeInRow {
   ID: string;
   Brand?: string;
+  Kategori?: string;
   Model: string;
   Storage?: string;
   Estimasi_Harga: number;
+  Harga_Grade_B?: number;
+  Harga_Grade_C?: number;
   Kondisi?: string;
 }
 
@@ -117,6 +124,12 @@ interface Row {
   accBrand?: string;
   accModel?: string;
   vasItem?: MasterVasItem;
+  tiBrand?: string;
+  tiCategory?: string;
+  tiStorage?: string;
+  gradeA?: number;
+  gradeB?: number;
+  gradeC?: number;
   srp: number;
   promo?: number;
   premi?: number;
@@ -250,6 +263,11 @@ function MasterPricelistContent({
   const [vasProvider, setVasProvider] = useState("Semua");
   const [vasCategory, setVasCategory] = useState("Semua");
   const [vasDuration, setVasDuration] = useState("Semua");
+
+  // 3-Level Cascading Filter States — Trade-In
+  const [tiBrand, setTiBrand] = useState("Semua");
+  const [tiCategory, setTiCategory] = useState("Semua");
+  const [tiStorage, setTiStorage] = useState("Semua");
 
   const [limit, setLimit] = useState(PAGE);
 
@@ -402,15 +420,37 @@ function MasterPricelistContent({
           const id = safeStr(t.ID, `TI-${i + 1}`);
           const model = safeStr(t.Model, "-");
           const storage = safeStr(t.Storage);
-          const brand = safeStr(t.Brand, "Apple");
+          const brand = safeStr(t.Brand, "");
+          const meta = deriveTradeInCascadeMeta(
+            {
+              TradeIn_ID: id,
+              Brand: brand,
+              Kategori: safeStr(t.Kategori, ""),
+              Tipe_Device_Lama:
+                storage && storage !== "-" && !model.toUpperCase().includes(storage.toUpperCase())
+                  ? `${model} ${storage}`
+                  : model,
+              Storage: storage,
+              Harga_Grade_A: safeNum(t.Estimasi_Harga, 0),
+              Harga_Grade_B: safeNum(t.Harga_Grade_B, 0),
+              Harga_Grade_C: safeNum(t.Harga_Grade_C, 0),
+            },
+            i
+          );
           return {
             key: `ti-${id}-${i}`,
             sku: id,
-            brand,
-            name: storage && storage !== "-" ? `${model} (${storage})` : model,
-            subInfo: safeStr(t.Kondisi) || undefined,
-            category: brand,
-            srp: safeNum(t.Estimasi_Harga, 0),
+            brand: meta.brand,
+            name: meta.cleanName,
+            subInfo: undefined,
+            category: meta.category,
+            tiBrand: meta.brand,
+            tiCategory: meta.category,
+            tiStorage: meta.storage,
+            gradeA: meta.gradeA,
+            gradeB: meta.gradeB,
+            gradeC: meta.gradeC,
+            srp: meta.gradeA,
             canAddToCart: false,
           };
         }),
@@ -463,6 +503,20 @@ function MasterPricelistContent({
     [customMasterVas, vasProvider, vasCategory]
   );
 
+  const tradeInCascadeOptions = useMemo(() => {
+    const tiMetaItems = data.TRADEIN.map((r) => ({
+      id: r.sku,
+      brand: r.tiBrand || r.brand || "Apple",
+      category: r.tiCategory || r.category || "Smartphone / Gadget",
+      storage: r.tiStorage || "Standar",
+      cleanName: r.name,
+      gradeA: r.gradeA || r.srp,
+      gradeB: r.gradeB || 0,
+      gradeC: r.gradeC || 0,
+    }));
+    return getTradeInFilterOptions(tiMetaItems, tiBrand, tiCategory);
+  }, [data.TRADEIN, tiBrand, tiCategory]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     return list.filter((r) => {
@@ -485,6 +539,10 @@ function MasterPricelistContent({
         if (vasDuration !== "Semua" && String(v?.durasiTenor || "").trim() !== vasDuration) {
           return false;
         }
+      } else if (tab === "TRADEIN") {
+        if (tiBrand !== "Semua" && r.tiBrand !== tiBrand) return false;
+        if (tiCategory !== "Semua" && r.tiCategory !== tiCategory) return false;
+        if (tiStorage !== "Semua" && r.tiStorage !== tiStorage) return false;
       } else if (cat !== "Semua" && r.category !== cat) {
         return false;
       }
@@ -496,7 +554,7 @@ function MasterPricelistContent({
           .toLowerCase()
           .includes(s);
       }
-      return `${r.sku} ${r.upc ?? ""} ${r.sn ?? ""} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""} ${r.variantLabel ?? ""}`
+      return `${r.sku} ${r.upc ?? ""} ${r.sn ?? ""} ${r.brand ?? ""} ${r.name} ${r.category ?? ""} ${r.subInfo ?? ""} ${r.benefit ?? ""} ${r.variantLabel ?? ""}`
         .toLowerCase()
         .includes(s);
     });
@@ -514,6 +572,9 @@ function MasterPricelistContent({
     vasProvider,
     vasCategory,
     vasDuration,
+    tiBrand,
+    tiCategory,
+    tiStorage,
   ]);
 
   useEffect(
@@ -531,6 +592,9 @@ function MasterPricelistContent({
       vasProvider,
       vasCategory,
       vasDuration,
+      tiBrand,
+      tiCategory,
+      tiStorage,
     ]
   );
 
@@ -560,6 +624,9 @@ function MasterPricelistContent({
     setVasProvider("Semua");
     setVasCategory("Semua");
     setVasDuration("Semua");
+    setTiBrand("Semua");
+    setTiCategory("Semua");
+    setTiStorage("Semua");
   };
 
   const switchTab = (t: Tab) => {
@@ -573,7 +640,8 @@ function MasterPricelistContent({
   const isAccessory = tab === "ACCESSORIES";
   const isDevice = tab === "DEVICES" || tab === "LEGACY";
   const isTradeIn = tab === "TRADEIN";
-  const usesCascade = tab === "DEVICES" || tab === "ACCESSORIES" || tab === "MASTER_VAS";
+  const usesCascade =
+    tab === "DEVICES" || tab === "ACCESSORIES" || tab === "MASTER_VAS" || tab === "TRADEIN";
 
   const hasActiveFilter =
     Boolean(q.trim()) ||
@@ -582,6 +650,8 @@ function MasterPricelistContent({
       (accCategory !== "Semua" || accBrand !== "Semua" || accModel !== "Semua")) ||
     (tab === "MASTER_VAS" &&
       (vasProvider !== "Semua" || vasCategory !== "Semua" || vasDuration !== "Semua")) ||
+    (tab === "TRADEIN" &&
+      (tiBrand !== "Semua" || tiCategory !== "Semua" || tiStorage !== "Semua")) ||
     (!usesCascade && cat !== "Semua");
 
   const totalAllItems =
@@ -737,6 +807,8 @@ function MasterPricelistContent({
                   placeholder={
                     isMasterVas
                       ? "Cari SKU / Nama Layanan VAS / Provider / Benefit…"
+                      : isTradeIn
+                      ? "Cari SKU / Merek / Produk..."
                       : "Cari cepat SKU / UPC / SN / Nama Produk…"
                   }
                   className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -982,6 +1054,82 @@ function MasterPricelistContent({
                   </div>
                 </div>
               )}
+              {tab === "TRADEIN" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-ti-brand"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      1. Merk
+                    </label>
+                    <select
+                      id="mp-ti-brand"
+                      value={tiBrand}
+                      onChange={(e) => {
+                        setTiBrand(e.target.value);
+                        setTiCategory("Semua");
+                        setTiStorage("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua</option>
+                      {tradeInCascadeOptions.brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-ti-category"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      2. Kategori Device
+                    </label>
+                    <select
+                      id="mp-ti-category"
+                      value={tiCategory}
+                      onChange={(e) => {
+                        setTiCategory(e.target.value);
+                        setTiStorage("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua</option>
+                      {tradeInCascadeOptions.categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-ti-storage"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      3. Penyimpanan
+                    </label>
+                    <select
+                      id="mp-ti-storage"
+                      value={tiStorage}
+                      onChange={(e) => setTiStorage(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua</option>
+                      {tradeInCascadeOptions.storages.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex gap-2">
@@ -1168,16 +1316,30 @@ function MasterPricelistContent({
                       </div>
 
                       <div className="shrink-0 flex flex-col items-end gap-1">
-                        <div className="text-right">
-                          <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
-                            {displayPrice}
-                          </div>
-                          {hasDiscount && (
-                            <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
-                              {rupiah(r.srp)}
+                        {isTradeIn ? (
+                          <div className="text-right space-y-0.5 text-[10px] font-mono">
+                            <div className="font-extrabold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                              Grade A: {rupiah(r.gradeA ?? r.srp)}
                             </div>
-                          )}
-                        </div>
+                            <div className="text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                              Grade B: {rupiah(r.gradeB ?? 0)}
+                            </div>
+                            <div className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              Grade C: {rupiah(r.gradeC ?? 0)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-right">
+                            <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                              {displayPrice}
+                            </div>
+                            {hasDiscount && (
+                              <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
+                                {rupiah(r.srp)}
+                              </div>
+                            )}
+                          </div>
+                        )}
                         {onAddToCart && !isTradeIn && r.canAddToCart && (
                           <button
                             type="button"
@@ -1397,7 +1559,19 @@ function MasterPricelistContent({
                             <td className="whitespace-nowrap p-2.5">{r.category}</td>
 
                             <td className="whitespace-nowrap p-2.5 text-right">
-                              {hasDiscount ? (
+                              {isTradeIn ? (
+                                <div className="inline-flex flex-col items-end gap-0.5 text-xs font-mono">
+                                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                    Grade A: {rupiah(r.gradeA ?? r.srp)}
+                                  </span>
+                                  <span className="text-slate-600 dark:text-slate-300">
+                                    Grade B: {rupiah(r.gradeB ?? 0)}
+                                  </span>
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    Grade C: {rupiah(r.gradeC ?? 0)}
+                                  </span>
+                                </div>
+                              ) : hasDiscount ? (
                                 <span className="text-slate-400 line-through">{rupiah(r.srp)}</span>
                               ) : (
                                 rupiah(r.srp)

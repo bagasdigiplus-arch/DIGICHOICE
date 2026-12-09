@@ -586,7 +586,10 @@ export function detectSheetDatasetType(
       "Tipe_Device_Lama",
       "Brand Tipe Lama",
       "Estimasi Harga Grade A",
+      "Estimasi Harga Grade B",
+      "Estimasi Harga Grade C",
       "Harga_Grade_A",
+      "Harga Grade A",
       "TopUp Subsidi Store",
       "Bonus_TopUp"
     )
@@ -1622,13 +1625,15 @@ export function parseTradeInObjects(
   rows.forEach((r, i) => {
     const ni = buildNormalizedRowIndex(r);
     const cols = Object.values(r);
-    const tiId = pickColStr(r, ni, "TradeIn ID", "TradeIn_ID", "ID");
+    const tiId = pickColStr(r, ni, "TradeIn ID", "TradeIn_ID", "SKU/ID", "SKU", "ID");
     const baseModel =
       pickColStr(
         r,
         ni,
         "Tipe_Device_Lama",
         "Brand Tipe Lama",
+        "Produk/Model",
+        "Produk",
         "Tipe Device / Model",
         "Tipe Device",
         "Model"
@@ -1644,27 +1649,31 @@ export function parseTradeInObjects(
         "Estimasi Trade-In"
       ) ?? cols[2]
     );
+    const gradeB = cleanUploadNum(
+      pickCol(r, ni, "Harga_Grade_B", "Estimasi Harga Grade B", "Harga Grade B")
+    );
+    const gradeC = cleanUploadNum(
+      pickCol(r, ni, "Harga_Grade_C", "Estimasi Harga Grade C", "Harga Grade C")
+    );
 
     if (
       !baseModel ||
       gradeA <= 0 ||
       isSpreadsheetHeaderOrJunk(tiId) ||
       isSpreadsheetHeaderOrJunk(baseModel) ||
-      /TIPE SMARTPHONE POPULER/i.test(baseModel)
+      /TIPE SMARTPHONE|RATA-RATA/i.test(baseModel)
     ) {
       return;
     }
 
-    const kap = pickColStr(r, ni, "Kapasitas", "Storage");
+    const brand = pickColStr(r, ni, "Brand", "Merek");
+    const kategori = pickColStr(r, ni, "Kategori", "Kategori Device");
+    const kap = pickColStr(r, ni, "Kapasitas", "Penyimpanan", "Storage");
     const fullModel =
       kap && !baseModel.toUpperCase().includes(kap.toUpperCase())
         ? `${baseModel} ${kap}`.trim()
         : baseModel;
 
-    const bonus = cleanUploadNum(
-      pickCol(r, ni, "Bonus_TopUp", "TopUp Subsidi Store", "Bonus Top-Up") ??
-        cols[4]
-    );
     const resolvedId = tiId || `TI-${i + 1}`;
     const key = (tiId || fullModel).toUpperCase();
     const prev = existingMap.get(key) || targetMap.get(key);
@@ -1672,22 +1681,28 @@ export function parseTradeInObjects(
     const record: TradeInDevice = {
       TradeIn_ID: prev?.TradeIn_ID || resolvedId,
       Tipe_Device_Lama: fullModel,
+      ...(brand ? { Brand: brand } : {}),
+      ...(kategori ? { Kategori: kategori } : {}),
+      ...(kap ? { Storage: kap } : {}),
       Harga_Grade_A: gradeA,
-      Bonus_TopUp: bonus,
+      ...(gradeB > 0 ? { Harga_Grade_B: gradeB } : {}),
+      ...(gradeC > 0 ? { Harga_Grade_C: gradeC } : {}),
+      Bonus_TopUp: 0,
     };
 
     if (prev) {
       matchedCount++;
       if (
         prev.Harga_Grade_A !== record.Harga_Grade_A ||
-        prev.Bonus_TopUp !== record.Bonus_TopUp
+        (prev.Harga_Grade_B || 0) !== (record.Harga_Grade_B || 0) ||
+        (prev.Harga_Grade_C || 0) !== (record.Harga_Grade_C || 0)
       ) {
         priceChangedCount++;
         changes.push({
           id: record.TradeIn_ID,
           name: record.Tipe_Device_Lama,
-          oldPrice: prev.Harga_Grade_A + prev.Bonus_TopUp,
-          newPrice: record.Harga_Grade_A + record.Bonus_TopUp,
+          oldPrice: prev.Harga_Grade_A,
+          newPrice: record.Harga_Grade_A,
           kind: "updated",
         });
       }
@@ -1696,7 +1711,7 @@ export function parseTradeInObjects(
       changes.push({
         id: record.TradeIn_ID,
         name: record.Tipe_Device_Lama,
-        newPrice: record.Harga_Grade_A + record.Bonus_TopUp,
+        newPrice: record.Harga_Grade_A,
         kind: "new",
       });
     }

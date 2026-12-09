@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Banknote,
   Calculator,
@@ -16,6 +16,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   ScanBarcode,
   ShieldCheck,
   ShoppingCart,
@@ -24,6 +25,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import type {
   ActivePromoRule,
@@ -57,6 +59,16 @@ import {
 } from "@/lib/promoEngine";
 import { buildEtpKasirItemBreakdown } from "@/lib/masterPricelistCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
+import {
+  computeTradeInBuybackValue,
+  deriveTradeInCascadeMeta,
+  filterTradeInCascadeItems,
+  formatIdrDigits,
+  getTradeInFilterOptions,
+  resolveTradeInId,
+  stripTradeInEstimateSuffix,
+} from "@/lib/tradeInCascade";
+import { applyFormattedIdrInputChange } from "@/lib/batchSyncGuard";
 import CopyableSku from "@/components/CopyableSku";
 
 interface PaymentSimulatorViewProps {
@@ -144,6 +156,9 @@ export default function PaymentSimulatorView({
   const [cascadeBrand, setCascadeBrand] = useState("");
   const [autoBundleGroupKey, setAutoBundleGroupKey] = useState("ALL");
   const [selectedAutoDeviceId, setSelectedAutoDeviceId] = useState("");
+  const [tiBrand, setTiBrand] = useState("Semua");
+  const [tiCategory, setTiCategory] = useState("Semua");
+  const [tiStorage, setTiStorage] = useState("Semua");
   const [manualName, setManualName] = useState("");
   const [manualSku, setManualSku] = useState("");
   const [manualPrice, setManualPrice] = useState(0);
@@ -153,6 +168,78 @@ export default function PaymentSimulatorView({
 
   const cart = useMemo(() => activeBatch?.items ?? [], [activeBatch]);
   const cfg: BatchPaymentConfig = activeBatch?.paymentConfig || localConfig;
+
+  const currentBatchId = activeBatch?.id ?? "__LOCAL__";
+  const [manualTradeInDraft, setManualTradeInDraft] = useState<{
+    batchId: string;
+    value: number;
+  } | null>(null);
+  const manualTradeInInputRef = useRef<HTMLInputElement | null>(null);
+  const manualTradeInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasPendingManualCommitRef = useRef(false);
+  const manualTradeInDraftRef = useRef<{ batchId: string; value: number } | null>(null);
+  manualTradeInDraftRef.current = manualTradeInDraft;
+  const prevBatchIdRef = useRef<string>(currentBatchId);
+
+  const flushManualTradeInDraft = useCallback(
+    (targetBatchId?: string) => {
+      if (manualTradeInTimerRef.current) {
+        clearTimeout(manualTradeInTimerRef.current);
+        manualTradeInTimerRef.current = null;
+      }
+      const draft = manualTradeInDraftRef.current;
+      if (!draft) {
+        hasPendingManualCommitRef.current = false;
+        return;
+      }
+      const commitBatchId = targetBatchId || draft.batchId;
+      hasPendingManualCommitRef.current = false;
+      if (commitBatchId === "__LOCAL__") {
+        setLocalConfig((prev) => ({
+          ...prev,
+          tradeInManualPrice: draft.value,
+          tradeInBonus: 0,
+        }));
+      } else {
+        onUpdateBatchMeta(commitBatchId, {
+          paymentConfig: {
+            tradeInManualPrice: draft.value,
+            tradeInBonus: 0,
+          },
+        });
+      }
+    },
+    [onUpdateBatchMeta]
+  );
+
+  useEffect(() => {
+    if (prevBatchIdRef.current !== currentBatchId) {
+      if (hasPendingManualCommitRef.current) {
+        flushManualTradeInDraft(prevBatchIdRef.current);
+      }
+      prevBatchIdRef.current = currentBatchId;
+      setManualTradeInDraft(null);
+    }
+  }, [currentBatchId, flushManualTradeInDraft]);
+
+  useEffect(() => {
+    if (
+      !hasPendingManualCommitRef.current &&
+      manualTradeInDraft &&
+      manualTradeInDraft.batchId === currentBatchId &&
+      Number(cfg.tradeInManualPrice || 0) === manualTradeInDraft.value
+    ) {
+      setManualTradeInDraft(null);
+    }
+  }, [cfg.tradeInManualPrice, currentBatchId, manualTradeInDraft]);
+
+  useEffect(() => {
+    return () => {
+      if (manualTradeInTimerRef.current) {
+        clearTimeout(manualTradeInTimerRef.current);
+      }
+    };
+  }, []);
 
   const updatePaymentCfg = (patch: Partial<BatchPaymentConfig>) => {
     if (activeBatch) {
@@ -277,36 +364,68 @@ export default function PaymentSimulatorView({
   const hasAcc = cart.some((i) => i.category === "Accessory");
   const hasQoala = cart.some((i) => i.category === "Qoala");
 
+  const tradeInPool = useMemo(
+    () =>
+      (Array.isArray(tradeInDevices) ? tradeInDevices : []).map((t: any, idx: number) => ({
+        raw: t,
+        meta: deriveTradeInCascadeMeta(t, idx),
+      })),
+    [tradeInDevices]
+  );
+
+  const tiCascadeOptions = useMemo(
+    () =>
+      getTradeInFilterOptions(
+        tradeInPool.map((x) => x.meta),
+        tiBrand,
+        tiCategory
+      ),
+    [tradeInPool, tiBrand, tiCategory]
+  );
+
+  const filteredTradeInPool = useMemo(() => {
+    const matchedIds = new Set(
+      filterTradeInCascadeItems(
+        tradeInPool.map((x) => x.meta),
+        tiBrand,
+        tiCategory,
+        tiStorage
+      ).map((m) => m.id)
+    );
+    return tradeInPool.filter((x) => matchedIds.has(x.meta.id));
+  }, [tradeInPool, tiBrand, tiCategory, tiStorage]);
+
   const selectedTradeIn = useMemo(
     () =>
       tradeInDevices.find(
-        (t: any, idx: number) =>
-          String(t.TradeIn_ID || t.Tipe_Device_Lama || t.Model_Lama || idx) ===
-          cfg.selectedTradeInId
+        (t: any, idx: number) => resolveTradeInId(t, idx) === cfg.selectedTradeInId
       ),
     [tradeInDevices, cfg.selectedTradeInId]
   );
 
   const handleSelectTradeIn = (id: string) => {
-    const found = tradeInDevices.find(
-      (t: any, idx: number) =>
-        String(t.TradeIn_ID || t.Tipe_Device_Lama || t.Model_Lama || idx) === id
-    );
     updatePaymentCfg({
       selectedTradeInId: id,
-      tradeInBonus: found ? Number(found.Bonus_TopUp ?? found.TopUp_Bonus ?? 0) : 0,
+      tradeInBonus: 0,
     });
   };
 
-  const tradeInValue = useMemo(() => {
-    if (!selectedTradeIn) return 0;
-    const baseA = Number(
-      selectedTradeIn.Harga_Grade_A ?? selectedTradeIn.Estimasi_Buyback ?? 0
-    );
-    const mult =
-      cfg.tradeInGrade === "A" ? 1 : cfg.tradeInGrade === "B" ? 0.85 : 0.7;
-    return Math.round(baseA * mult) + Number(cfg.tradeInBonus || 0);
-  }, [selectedTradeIn, cfg.tradeInGrade, cfg.tradeInBonus]);
+  const effectiveManualTradeInPrice =
+    manualTradeInDraft && manualTradeInDraft.batchId === currentBatchId
+      ? manualTradeInDraft.value
+      : Number(cfg.tradeInManualPrice || 0);
+
+  const tradeInCalc = useMemo(
+    () =>
+      computeTradeInBuybackValue({
+        item: selectedTradeIn,
+        grade: cfg.tradeInGrade,
+        manualPrice: effectiveManualTradeInPrice,
+      }),
+    [selectedTradeIn, cfg.tradeInGrade, effectiveManualTradeInPrice]
+  );
+  const tradeInValue = tradeInCalc.value;
+  const isManualTradeInActive = tradeInCalc.source === "manual";
 
   const selectedBank = useMemo(
     () =>
@@ -381,11 +500,12 @@ export default function PaymentSimulatorView({
     [cart, promoEval.matches]
   );
 
-  const tradeInDisplayName =
+  const tradeInDisplayName = stripTradeInEstimateSuffix(
     selectedTradeIn?.Tipe_Device_Lama ||
-    selectedTradeIn?.Model_Lama ||
-    selectedTradeIn?.Model ||
-    "";
+      selectedTradeIn?.Model_Lama ||
+      selectedTradeIn?.Model ||
+      (isManualTradeInActive ? "Input Manual Laku6" : "")
+  );
 
   const bankDiscount =
     selectedBank && subtotal >= Number(selectedBank.Min_Transaksi || 0)
@@ -501,10 +621,14 @@ export default function PaymentSimulatorView({
   };
 
   const handleCopyEtpSummary = () => {
-    const devName =
+    if (hasPendingManualCommitRef.current) {
+      flushManualTradeInDraft(currentBatchId);
+    }
+    const devName = stripTradeInEstimateSuffix(
       selectedTradeIn?.Tipe_Device_Lama ||
-      selectedTradeIn?.Model_Lama ||
-      "Device Lama";
+        selectedTradeIn?.Model_Lama ||
+        (isManualTradeInActive ? "Input Manual Laku6" : "Device Lama")
+    );
     const summaryText = buildEtpBatchSummary(activeBatch, {
       items: cart,
       subtotal,
@@ -512,7 +636,7 @@ export default function PaymentSimulatorView({
       promoLabels: promoEval.matches.map((m) => m.promo.title),
       tradeInValue,
       tradeInLabel: devName,
-      tradeInGrade: cfg.tradeInGrade,
+      tradeInGrade: isManualTradeInActive ? "Harga Manual" : cfg.tradeInGrade,
       bankDiscount,
       voucherAmount: cfg.voucherAmount,
       mapclubPoints: cfg.mapclubPoints,
@@ -1645,69 +1769,310 @@ export default function PaymentSimulatorView({
         {/* ZONA 2: TRADE-IN LAKU6, PROMO & SKEMA CICILAN */}
         <div className="xl:col-span-4 space-y-3 sm:space-y-4">
           <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
-            <div className="flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 text-emerald-500" />
-              <h3 className="text-xs sm:text-sm font-extrabold">2A. Trade-In Laku6</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-xs sm:text-sm font-extrabold">2A. Trade-In Laku6</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTiBrand("Semua");
+                  setTiCategory("Semua");
+                  setTiStorage("Semua");
+                }}
+                disabled={tiBrand === "Semua" && tiCategory === "Semua" && tiStorage === "Semua"}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset</span>
+              </button>
             </div>
-            <select
-              value={cfg.selectedTradeInId}
-              onChange={(e) => handleSelectTradeIn(e.target.value)}
-              aria-label="Pilih perangkat Trade-In"
-              className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium"
-            >
-              <option value="">-- Tanpa Trade-In --</option>
-              {tradeInDevices.map((t: any, idx: number) => {
-                const key = String(
-                  t.TradeIn_ID || t.Tipe_Device_Lama || t.Model_Lama || idx
-                );
-                const label =
-                  t.Tipe_Device_Lama ||
-                  t.Model_Lama ||
-                  t.Model ||
-                  `Device Lama #${idx + 1}`;
-                const estA = Number(t.Harga_Grade_A ?? t.Estimasi_Buyback ?? 0);
-                return (
-                  <option key={key} value={key}>
-                    {label} {estA > 0 ? `(Est. ${formatIDR(estA)})` : ""}
+
+            {/* Filter Bertingkat 3 Level */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="sim-ti-brand"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Merk
+                </label>
+                <select
+                  id="sim-ti-brand"
+                  value={tiBrand}
+                  onChange={(e) => {
+                    setTiBrand(e.target.value);
+                    setTiCategory("Semua");
+                    setTiStorage("Semua");
+                  }}
+                  className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <option value="Semua">Semua</option>
+                  {tiCascadeOptions.brands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="sim-ti-category"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Kategori Device
+                </label>
+                <select
+                  id="sim-ti-category"
+                  value={tiCategory}
+                  onChange={(e) => {
+                    setTiCategory(e.target.value);
+                    setTiStorage("Semua");
+                  }}
+                  className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <option value="Semua">Semua</option>
+                  {tiCascadeOptions.categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="sim-ti-storage"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Penyimpanan
+                </label>
+                <select
+                  id="sim-ti-storage"
+                  value={tiStorage}
+                  onChange={(e) => setTiStorage(e.target.value)}
+                  className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <option value="Semua">Semua</option>
+                  {tiCascadeOptions.storages.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <label htmlFor="sim-ti-unit">Unit Perangkat Trade-In</label>
+                <span>{filteredTradeInPool.length} unit</span>
+              </div>
+              <select
+                id="sim-ti-unit"
+                value={cfg.selectedTradeInId}
+                onChange={(e) => handleSelectTradeIn(e.target.value)}
+                aria-label="Pilih perangkat Trade-In"
+                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium"
+              >
+                <option value="">-- Tanpa Trade-In --</option>
+                {selectedTradeIn &&
+                  !filteredTradeInPool.some((x) => x.meta.id === cfg.selectedTradeInId) && (
+                    <option value={cfg.selectedTradeInId}>
+                      {stripTradeInEstimateSuffix(
+                        selectedTradeIn.Tipe_Device_Lama ||
+                          selectedTradeIn.Model_Lama ||
+                          selectedTradeIn.Model ||
+                          cfg.selectedTradeInId
+                      )}
+                    </option>
+                  )}
+                {filteredTradeInPool.map((item) => (
+                  <option key={item.meta.id} value={item.meta.id}>
+                    {item.meta.cleanName}
                   </option>
-                );
-              })}
-            </select>
+                ))}
+              </select>
+            </div>
 
             {selectedTradeIn && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["A", "B", "C"] as const).map((g) => (
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["A", "B", "C"] as const).map((g) => {
+                  const gradeNominal = tradeInCalc.gradePrices[g];
+                  const isActiveGrade = !isManualTradeInActive && cfg.tradeInGrade === g;
+                  return (
                     <button
                       key={g}
                       type="button"
-                      onClick={() => updatePaymentCfg({ tradeInGrade: g })}
-                      className={`py-1.5 rounded-lg text-xs font-bold border ${
-                        cfg.tradeInGrade === g
-                          ? "bg-emerald-600 text-white border-emerald-600"
-                          : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                      onClick={() =>
+                        updatePaymentCfg({ tradeInGrade: g, tradeInBonus: 0 })
+                      }
+                      className={`px-2 py-2 rounded-xl text-left border transition ${
+                        isActiveGrade
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                          : cfg.tradeInGrade === g && isManualTradeInActive
+                          ? "bg-slate-100 dark:bg-slate-800/80 border-amber-500/40 text-slate-600 dark:text-slate-300"
+                          : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50"
                       }`}
                     >
-                      Grade {g}
+                      <div className="text-[11px] font-extrabold leading-tight">
+                        Grade {g}
+                      </div>
+                      <div
+                        className={`text-[10px] font-mono font-semibold mt-0.5 truncate ${
+                          isActiveGrade
+                            ? "text-emerald-50"
+                            : "text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        {formatIDR(gradeNominal)}
+                      </div>
                     </button>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Top-Up Bonus:</span>
-                  <input
-                    type="number"
-                    step={100000}
-                    value={cfg.tradeInBonus || ""}
-                    onChange={(e) =>
-                      updatePaymentCfg({ tradeInBonus: Number(e.target.value) })
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Harga Manual (Opsional) */}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="sim-ti-manual-price"
+                  className="text-xs font-bold text-slate-600 dark:text-slate-300"
+                >
+                  Harga Manual (Opsional)
+                </label>
+                {isManualTradeInActive && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                    Mode Harga Manual Aktif
+                  </span>
+                )}
+              </div>
+              <div className="relative flex items-center">
+                <span className="absolute left-3 text-xs font-bold text-slate-400 pointer-events-none">
+                  Rp
+                </span>
+                <input
+                  ref={manualTradeInInputRef}
+                  id="sim-ti-manual-price"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Masukkan nominal hasil cek Laku6..."
+                  value={formatIdrDigits(effectiveManualTradeInPrice)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Backspace") return;
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    if (
+                      start === null ||
+                      end === null ||
+                      start !== end ||
+                      start <= 0
+                    ) {
+                      return;
                     }
-                    className="w-32 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-right font-semibold"
-                  />
-                </div>
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 flex justify-between text-xs font-bold text-emerald-500">
-                  <span>Potongan Buyback:</span>
-                  <span>-{formatIDR(tradeInValue)}</span>
-                </div>
+                    const currentVal = el.value;
+                    if (currentVal[start - 1] === ".") {
+                      e.preventDefault();
+                      const rawEdited =
+                        currentVal.slice(0, Math.max(0, start - 2)) +
+                        currentVal.slice(start);
+                      const { amount, nextCaretPos } = applyFormattedIdrInputChange(
+                        rawEdited,
+                        Math.max(0, start - 2)
+                      );
+                      hasPendingManualCommitRef.current = true;
+                      setManualTradeInDraft({ batchId: currentBatchId, value: amount });
+                      if (manualTradeInTimerRef.current) {
+                        clearTimeout(manualTradeInTimerRef.current);
+                      }
+                      manualTradeInTimerRef.current = setTimeout(() => {
+                        flushManualTradeInDraft(currentBatchId);
+                      }, 160);
+                      requestAnimationFrame(() => {
+                        if (
+                          manualTradeInInputRef.current &&
+                          document.activeElement === manualTradeInInputRef.current
+                        ) {
+                          manualTradeInInputRef.current.setSelectionRange(
+                            nextCaretPos,
+                            nextCaretPos
+                          );
+                        }
+                      });
+                    }
+                  }}
+                  onChange={(e) => {
+                    const { amount, nextCaretPos } = applyFormattedIdrInputChange(
+                      e.target.value,
+                      e.target.selectionStart
+                    );
+                    hasPendingManualCommitRef.current = true;
+                    setManualTradeInDraft({ batchId: currentBatchId, value: amount });
+                    if (manualTradeInTimerRef.current) {
+                      clearTimeout(manualTradeInTimerRef.current);
+                    }
+                    manualTradeInTimerRef.current = setTimeout(() => {
+                      flushManualTradeInDraft(currentBatchId);
+                    }, 160);
+                    requestAnimationFrame(() => {
+                      if (
+                        manualTradeInInputRef.current &&
+                        document.activeElement === manualTradeInInputRef.current
+                      ) {
+                        manualTradeInInputRef.current.setSelectionRange(
+                          nextCaretPos,
+                          nextCaretPos
+                        );
+                      }
+                    });
+                  }}
+                  onBlur={() => {
+                    if (hasPendingManualCommitRef.current) {
+                      flushManualTradeInDraft(currentBatchId);
+                    }
+                  }}
+                  className={`w-full rounded-xl bg-slate-100 dark:bg-slate-800 border pl-9 pr-9 py-2 text-xs font-semibold ${
+                    isManualTradeInActive
+                      ? "border-amber-500/60 ring-1 ring-amber-500/30"
+                      : "border-slate-200 dark:border-slate-700"
+                  }`}
+                />
+                {effectiveManualTradeInPrice > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Hapus Harga Manual"
+                    title="Hapus Harga Manual dan kembali ke harga Grade"
+                    onClick={() => {
+                      if (manualTradeInTimerRef.current) {
+                        clearTimeout(manualTradeInTimerRef.current);
+                        manualTradeInTimerRef.current = null;
+                      }
+                      hasPendingManualCommitRef.current = false;
+                      setManualTradeInDraft(null);
+                      updatePaymentCfg({ tradeInManualPrice: 0, tradeInBonus: 0 });
+                    }}
+                    className="absolute right-2 p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {(selectedTradeIn || tradeInValue > 0) && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <span>
+                  Potongan Buyback{" "}
+                  <span className="text-[10px] font-semibold opacity-80">
+                    ({isManualTradeInActive ? "Harga Manual" : `Grade ${cfg.tradeInGrade}`})
+                  </span>
+                  :
+                </span>
+                <span className="font-mono">-{formatIDR(tradeInValue)}</span>
               </div>
             )}
           </div>
@@ -1965,7 +2330,8 @@ export default function PaymentSimulatorView({
                         Trade-In
                       </span>
                       <span className="font-semibold text-emerald-100">
-                        {tradeInDisplayName || "Unit Lama"} (Grade {cfg.tradeInGrade})
+                        {tradeInDisplayName || "Unit Lama"} (
+                        {isManualTradeInActive ? "Harga Manual" : `Grade ${cfg.tradeInGrade}`})
                       </span>
                     </div>
                     <span className="font-mono font-bold text-emerald-300 shrink-0">
@@ -2029,7 +2395,9 @@ export default function PaymentSimulatorView({
             {tradeInValue > 0 && (
               <div className="flex items-start justify-between gap-2 text-emerald-400">
                 <div className="min-w-0">
-                  <div>Trade-In ({cfg.tradeInGrade})</div>
+                  <div>
+                    Trade-In ({isManualTradeInActive ? "Harga Manual" : `Grade ${cfg.tradeInGrade}`})
+                  </div>
                   {tradeInDisplayName && (
                     <div className="text-[10px] text-emerald-300/80 leading-snug">
                       {tradeInDisplayName}
@@ -2124,12 +2492,15 @@ export default function PaymentSimulatorView({
             {activeBatch && (
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  if (hasPendingManualCommitRef.current) {
+                    flushManualTradeInDraft(currentBatchId);
+                  }
                   onSetBatchStatus(
                     activeBatch.id,
                     activeBatch.status === "Hold" ? "Finish" : "Hold"
-                  )
-                }
+                  );
+                }}
                 className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
                   activeBatch.status === "Hold"
                     ? "bg-blue-600 hover:bg-blue-500 text-white"

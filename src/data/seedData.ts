@@ -1353,16 +1353,16 @@ export const SEED_BANK_PROMOS: BankPromo[] = [];
 export const SEED_BNPL_PROVIDERS: BnplProvider[] = [];
 
 export const SEED_TRADEIN_DEVICES: TradeInDevice[] = [
-  { TradeIn_ID: "TI-01", Tipe_Device_Lama: "iPhone 11 (128GB)", Harga_Grade_A: 3400000, Bonus_TopUp: 500000 },
-  { TradeIn_ID: "TI-02", Tipe_Device_Lama: "iPhone 12 (128GB)", Harga_Grade_A: 4600000, Bonus_TopUp: 750000 },
-  { TradeIn_ID: "TI-03", Tipe_Device_Lama: "iPhone 13 (128GB)", Harga_Grade_A: 6300000, Bonus_TopUp: 1000000 },
-  { TradeIn_ID: "TI-04", Tipe_Device_Lama: "iPhone 13 Pro (256GB)", Harga_Grade_A: 8200000, Bonus_TopUp: 1000000 },
-  { TradeIn_ID: "TI-05", Tipe_Device_Lama: "iPhone 14 Pro (256GB)", Harga_Grade_A: 10800000, Bonus_TopUp: 1250000 },
-  { TradeIn_ID: "TI-06", Tipe_Device_Lama: "iPhone 14 Pro Max (256GB)", Harga_Grade_A: 12400000, Bonus_TopUp: 1500000 },
-  { TradeIn_ID: "TI-07", Tipe_Device_Lama: "iPhone 15 Pro (256GB)", Harga_Grade_A: 14200000, Bonus_TopUp: 1500000 },
-  { TradeIn_ID: "TI-08", Tipe_Device_Lama: "iPhone 15 Pro Max (256GB)", Harga_Grade_A: 16500000, Bonus_TopUp: 1750000 },
-  { TradeIn_ID: "TI-09", Tipe_Device_Lama: "iPhone 16 Pro (256GB)", Harga_Grade_A: 17200000, Bonus_TopUp: 1500000 },
-  { TradeIn_ID: "TI-10", Tipe_Device_Lama: "Samsung Galaxy S23 / S24 Ultra", Harga_Grade_A: 10500000, Bonus_TopUp: 1000000 },
+  { TradeIn_ID: "TI-01", Brand: "Apple", Kategori: "iPhone", Storage: "128GB", Tipe_Device_Lama: "iPhone 11 128GB", Harga_Grade_A: 3400000, Harga_Grade_B: 2975000, Harga_Grade_C: 2500000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-02", Brand: "Apple", Kategori: "iPhone", Storage: "128GB", Tipe_Device_Lama: "iPhone 12 128GB", Harga_Grade_A: 4600000, Harga_Grade_B: 4025000, Harga_Grade_C: 3375000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-03", Brand: "Apple", Kategori: "iPhone", Storage: "128GB", Tipe_Device_Lama: "iPhone 13 128GB", Harga_Grade_A: 6300000, Harga_Grade_B: 5525000, Harga_Grade_C: 4625000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-04", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 13 Pro 256GB", Harga_Grade_A: 8200000, Harga_Grade_B: 7175000, Harga_Grade_C: 6025000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-05", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 14 Pro 256GB", Harga_Grade_A: 10800000, Harga_Grade_B: 9450000, Harga_Grade_C: 7950000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-06", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 14 Pro Max 256GB", Harga_Grade_A: 12400000, Harga_Grade_B: 10850000, Harga_Grade_C: 9125000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-07", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 15 Pro 256GB", Harga_Grade_A: 14200000, Harga_Grade_B: 12425000, Harga_Grade_C: 10450000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-08", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 15 Pro Max 256GB", Harga_Grade_A: 16500000, Harga_Grade_B: 14450000, Harga_Grade_C: 12150000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-09", Brand: "Apple", Kategori: "iPhone", Storage: "256GB", Tipe_Device_Lama: "iPhone 16 Pro 256GB", Harga_Grade_A: 17200000, Harga_Grade_B: 15050000, Harga_Grade_C: 12650000, Bonus_TopUp: 0 },
+  { TradeIn_ID: "TI-10", Brand: "Samsung", Kategori: "Galaxy S Series", Storage: "256GB", Tipe_Device_Lama: "Samsung Galaxy S24 Ultra 256GB", Harga_Grade_A: 12950000, Harga_Grade_B: 11325000, Harga_Grade_C: 9525000, Bonus_TopUp: 0 },
 ];
 
 export const SEED_PRICELIST_DEVICES: PricelistDeviceRow[] = [

@@ -158,9 +158,9 @@ const DATASET_META: Record<
     acceptedCols: "Metode Pembayaran, Nama Bank / Provider, Tenor Cicilan, Bunga / Admin",
   },
   TRADE_IN: {
-    label: "Trade-In Laku6 (Valuasi & Top-Up Bonus)",
-    desc: "Mendukung tab '6 TradeIn Laku6' maupun template TradeIn_ID, Tipe_Device_Lama, Harga_Grade_A, Bonus_TopUp.",
-    acceptedCols: "Tipe Device / Model, Kapasitas, Harga Grade A / Estimasi, Bonus Top-Up",
+    label: "Trade-In Laku6 (Estimasi Grade A, B, C)",
+    desc: "Mendukung tab '6 TradeIn Laku6' maupun template TradeIn ID, Brand Tipe Lama, Brand, Estimasi Harga Grade A/B/C.",
+    acceptedCols: "TradeIn ID / SKU, Merek, Kategori, Produk / Model, Penyimpanan, Harga Grade A, Grade B, Grade C",
   },
 };
 

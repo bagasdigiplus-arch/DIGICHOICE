@@ -1017,32 +1017,91 @@ export function parseBankAndBnplRows(
 export function parseTradeInRows(rows: string[][]): TradeInDevice[] {
   const list: TradeInDevice[] = [];
   let isExtendedSchema = false;
+  let colMap = {
+    id: 0,
+    model: 1,
+    brand: 2,
+    kategori: -1,
+    storage: -1,
+    gradeA: 3,
+    gradeB: 4,
+    gradeC: 5,
+  };
 
   rows.forEach((row, idx) => {
     const col0 = (row[0] || "").trim();
     const col1 = (row[1] || "").trim();
-    const joinedUpper = row.join(" ").toUpperCase();
+    const cells = row.map((c) => String(c || "").trim());
+    const cellsLower = cells.map((c) => c.toLowerCase());
+    const joinedUpper = cells.join(" ").toUpperCase();
 
-    if (col0 === "TradeIn ID" || col1 === "Brand Tipe Lama") {
+    const looksLikeTradeInHeader =
+      /(^|\s)TRADEIN\s+ID$/i.test(col0) ||
+      col0 === "SKU/ID" ||
+      col1 === "Brand Tipe Lama" ||
+      cellsLower.some(
+        (c) =>
+          c === "brand tipe lama" ||
+          c === "estimasi harga grade a" ||
+          c === "harga grade a" ||
+          c === "harga_grade_a"
+      );
+
+    if (looksLikeTradeInHeader) {
       isExtendedSchema = true;
+      const findCol = (...patterns: RegExp[]) =>
+        cellsLower.findIndex((c) => patterns.some((p) => p.test(c)));
+      const idIdx = findCol(/tradein\s*_?id$/i, /^sku\s*\/?\s*id$/i, /^id$/i);
+      const modelIdx = findCol(/brand\s+tipe\s+lama/i, /tipe[_\s]+device/i, /produk\s*\/?\s*model/i, /^produk$/i, /^model$/i);
+      const brandIdx = findCol(/^brand$/i, /^merek$/i);
+      const katIdx = findCol(/^kategori(\s+device)?$/i);
+      const storageIdx = findCol(/^penyimpanan$/i, /^kapasitas$/i, /^storage$/i);
+      const gAIdx = findCol(/grade\s*_?a$/i, /estimasi\s+harga\s+grade\s+a/i, /harga\s+grade\s+a/i);
+      const gBIdx = findCol(/grade\s*_?b$/i, /estimasi\s+harga\s+grade\s+b/i, /harga\s+grade\s+b/i);
+      const gCIdx = findCol(/grade\s*_?c$/i, /estimasi\s+harga\s+grade\s+c/i, /harga\s+grade\s+c/i);
+
+      colMap = {
+        id: idIdx >= 0 ? idIdx : 0,
+        model: modelIdx >= 0 ? modelIdx : 1,
+        brand: brandIdx >= 0 ? brandIdx : 2,
+        kategori: katIdx,
+        storage: storageIdx,
+        gradeA: gAIdx >= 0 ? gAIdx : 3,
+        gradeB: gBIdx >= 0 ? gBIdx : 4,
+        gradeC: gCIdx >= 0 ? gCIdx : 5,
+      };
       return;
     }
+
     if (
       !col0 ||
       isSpreadsheetHeaderOrJunk(col0) ||
-      /MASTER BUYBACK|TABEL NILAI|RATA-RATA|TIPE SMARTPHONE POPULER/i.test(joinedUpper)
+      /MASTER BUYBACK|TABEL NILAI|RATA-RATA|TIPE SMARTPHONE/i.test(joinedUpper)
     ) {
       return;
     }
 
     if (isExtendedSchema || /^TI-/i.test(col0)) {
-      const gradeA = parseCurrency(row[3]);
-      if (!col1 || gradeA <= 0) return;
+      const idVal = (row[colMap.id] || col0).trim();
+      const modelVal = (row[colMap.model] || col1).trim();
+      const gradeA = parseCurrency(row[colMap.gradeA]);
+      if (!modelVal || gradeA <= 0) return;
+      const gradeB = colMap.gradeB >= 0 ? parseCurrency(row[colMap.gradeB]) : 0;
+      const gradeC = colMap.gradeC >= 0 ? parseCurrency(row[colMap.gradeC]) : 0;
+      const brandVal = colMap.brand >= 0 ? (row[colMap.brand] || "").trim() : "";
+      const katVal = colMap.kategori >= 0 ? (row[colMap.kategori] || "").trim() : "";
+      const storageVal = colMap.storage >= 0 ? (row[colMap.storage] || "").trim() : "";
+
       list.push({
-        TradeIn_ID: col0,
-        Tipe_Device_Lama: col1,
+        TradeIn_ID: idVal || `TI-${idx + 1}`,
+        Tipe_Device_Lama: modelVal,
+        ...(brandVal ? { Brand: brandVal } : {}),
+        ...(katVal ? { Kategori: katVal } : {}),
+        ...(storageVal ? { Storage: storageVal } : {}),
         Harga_Grade_A: gradeA,
-        Bonus_TopUp: parseCurrency(row[6]),
+        ...(gradeB > 0 ? { Harga_Grade_B: gradeB } : {}),
+        ...(gradeC > 0 ? { Harga_Grade_C: gradeC } : {}),
+        Bonus_TopUp: 0,
       });
       return;
     }
@@ -1054,7 +1113,7 @@ export function parseTradeInRows(rows: string[][]): TradeInDevice[] {
       TradeIn_ID: `TI-${idx + 1}`,
       Tipe_Device_Lama: `${col0} ${col1}`.trim(),
       Harga_Grade_A: gradeA,
-      Bonus_TopUp: parseCurrency(row[4]),
+      Bonus_TopUp: 0,
     });
   });
   return list;

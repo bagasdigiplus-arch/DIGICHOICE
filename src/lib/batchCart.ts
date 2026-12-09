@@ -29,6 +29,7 @@ export const DEFAULT_BATCH_PAYMENT_CONFIG: BatchPaymentConfig = {
   selectedTradeInId: "",
   tradeInGrade: "A",
   tradeInBonus: 0,
+  tradeInManualPrice: 0,
   selectedBankId: "",
   manualBankDiscount: 0,
   voucherAmount: 0,
@@ -368,10 +369,16 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
           (it) => it && typeof it === "object" && typeof (it as CartItem).sku === "string"
         ) as CartItem[])
       : [];
-    const pc =
+    const rawPc =
       b.paymentConfig && typeof b.paymentConfig === "object"
-        ? { ...DEFAULT_BATCH_PAYMENT_CONFIG, ...(b.paymentConfig as Partial<BatchPaymentConfig>) }
-        : createInitialBatchPaymentConfig();
+        ? (b.paymentConfig as Partial<BatchPaymentConfig>)
+        : {};
+    const pc: BatchPaymentConfig = {
+      ...DEFAULT_BATCH_PAYMENT_CONFIG,
+      ...rawPc,
+      tradeInBonus: 0,
+      tradeInManualPrice: Math.max(0, Number(rawPc.tradeInManualPrice || 0)),
+    };
 
     batches.push({
       id,
@@ -454,7 +461,11 @@ export function buildEtpBatchSummary(
       ? `Promo Berjalan${promoNames}: -${formatIdrPlain(calc.promoDiscount)}`
       : "",
     calc.tradeInValue > 0
-      ? `Trade-In (${calc.tradeInLabel || "Device Lama"} - Grade ${calc.tradeInGrade || "A"}): -${formatIdrPlain(calc.tradeInValue)}`
+      ? `Trade-In (${calc.tradeInLabel || "Device Lama"} - ${
+          calc.tradeInGrade === "Harga Manual"
+            ? "Harga Manual"
+            : `Grade ${calc.tradeInGrade || "A"}`
+        }): -${formatIdrPlain(calc.tradeInValue)}`
       : "",
     calc.bankDiscount > 0 ? `Promo Bank: -${formatIdrPlain(calc.bankDiscount)}` : "",
     calc.voucherAmount > 0 ? `Voucher: -${formatIdrPlain(calc.voucherAmount)}` : "",

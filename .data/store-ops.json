@@ -1,5 +1,5 @@
 {
-  "version": 124,
+  "version": 146,
   "batches": [
     {
       "id": "BATCH-1",
@@ -31,14 +31,25 @@
           "category": "Manual",
           "price": 400000,
           "qty": 1
+        },
+        {
+          "id": "ACC-IBSIP2023843",
+          "sku": "IBSIP2023843",
+          "name": "Ibacks - Lavier V3 Sleeve 13 - Blue",
+          "category": "Accessory",
+          "brand": "Ibacks",
+          "bestSeller": true,
+          "price": 879000,
+          "qty": 1
         }
       ],
       "createdAt": "2026-12-09T08:32:38.366Z",
-      "updatedAt": "2026-12-09T08:34:54.158Z",
+      "updatedAt": "2026-12-09T09:58:22.631Z",
       "paymentConfig": {
         "selectedTradeInId": "TI-IP11-64",
-        "tradeInGrade": "A",
-        "tradeInBonus": 98,
+        "tradeInGrade": "B",
+        "tradeInBonus": 0,
+        "tradeInManualPrice": 4500000,
         "selectedBankId": "",
         "manualBankDiscount": 0,
         "voucherAmount": 0,
@@ -18623,5 +18634,5 @@
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
   "masterRevision": 0,
-  "updatedAt": "2026-12-09T08:34:54.167Z"
+  "updatedAt": "2026-12-09T09:58:22.972Z"
 }
