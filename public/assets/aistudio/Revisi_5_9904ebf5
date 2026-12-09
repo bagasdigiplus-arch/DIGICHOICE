@@ -1,0 +1,69 @@
+﻿REVISI 5 — Paket Pembaruan Aplikasi Web DigiChoice
+Terapkan paket pembaruan REVISI 5 pada aplikasi web DigiChoice secara menyeluruh dan presisi. Pastikan seluruh sumber data terhubung dengan Google Sheets Master Database - DigiChoice serta tetap mendukung unggah file Excel/CSV lokal.
+________________
+
+
+1. Penambahan "Master VAS" di Sub-Menu Master Pricelist & Sync Hub
+A. Sub-Tab Baru di Halaman Master Pricelist ("Master Price List & Database Lengkap")
+* Tambahkan sub-tab baru bernama Master VAS (<jumlah_item>) sejajar dengan sub-tab Master Devices, Master Accessories, Pricelist Qoala, dan Trade-In.
+  
+dibagian sini
+* Tarik data secara dinamis dari tab 12. Master VAS pada Google Sheets Master Database - DigiChoice dengan memetakan seluruh 16 kolom resminya:
+   1. SKU / Article Code
+   2. Article Mapemall
+   3. Provider / Brand
+   4. Kategori VAS
+   5. Nama Layanan VAS
+   6. Tipe Layanan & Kuota
+   7. Durasi / Tenor Kontrak
+   8. Kompatibilitas Device
+   9. Harga Normal (SRP)
+   10. Harga Jual Aktif
+   11. Nominal Diskon
+   12. Keterangan Promo & BR
+   13. Status Layanan
+   14. Tier Harga VAS
+   15. Benefit & Cakupan Layanan
+   16. Rekomendasi Bundling Store
+* Filter Bertingkat (Cascading Filter) Master VAS: Buat 3 level dropdown filter bertingkat yang otomatis me-reset filter anak saat filter induk berubah:
+   * Level 1: Provider / Brand
+   * Level 2: Kategori VAS
+   * Level 3: Durasi / Tenor Kontrak
+   * Sertakan pula kolom pencarian cepat berdasarkan SKU / Nama Layanan VAS dan tombol Reset Filter.
+________________
+
+
+2. Pemindahan & Pembaruan Tab "CC & BNPL" ke Menu Promo Berjalan
+* Hapus sub-tab Provider (Bank & BNPL) dari halaman/sub-menu Master Pricelist.
+*   * Pindahkan modul tersebut ke dalam halaman/menu utama Promo Berjalan sebagai sub-tab baru, dan ubah namanya menjadi CC & BNPL (tidak pakai Provider).
+* Sinkronkan seluruh data dan struktur kolomnya dengan tab 11 Promo CC BNPL di Google Sheets Master Database - DigiChoice.
+* Tampilkan seluruh kolom sesuai persis dengan header asli yang ada pada tab 11 Promo CC BNPL (jangan menghilangkan atau mengubah urutan kolom dari sheet sumber), rapikan tata letak tabelnya agar mudah dibaca staf toko, serta sediakan filter pencarian per Bank / Penyedia BNPL dan Tenor Cicilan.
+________________
+
+
+3. Filter Bertingkat pada Master Devices & Master Accessories
+Pada menu Pricelist -> sub-menu Master Pricelist, terapkan filter bertingkat (cascading dropdown) yang konsisten dengan mekanisme filter pada sub-menu Master Pricelist:
+   * Tab Master Devices (3 Level):
+   * Level 1: Kategori LOB (iPhone, iPad, MacBook, Apple Watch, AirPods)
+   * Level 2: Tipe Device
+   * Level 3: Warna & Penyimpanan
+   * Tab Master Accessories (3 Level):
+   * Level 1: Kategori Accessories
+   * Level 2: Merk / Brand
+   * Level 3: Produk Akhir / Model
+   * Aturan Interaksi: Setiap kali dropdown induk diubah, reset otomatis dropdown turunannya ke "Semua", sediakan tombol Reset Filter, dan pertahankan kolom pencarian cepat SKU / Nama Produk.
+________________
+
+
+4. Dropdown Pemilihan Staff Saat Memasukkan Keranjang / Buat Batch
+   * Pada alur pemilihan staf sebelum produk ke keranjang atau membuat batch konsultasi, ganti model listnya menjadi komponen Dropdown.
+________________
+
+
+5. Keterangan Produk Terpilih di Depan Harga pada "3. Layar ETP Kasir"
+   * Pada bagian 3. Layar ETP Kasir (di halaman Simulasi Pembayaran / Mini-ETP Cart), tepat di bagian depan/samping tampilan nominal harga, tambahkan label/daftar keterangan produk apa saja yang sedang dipilih di keranjang dan produk apa yang didiskon (menampilkan nama item & kuantitasnya, termasuk unit utama, aksesoris, proteksi/VAS, maupun trade-in) agar kasir dan staf langsung melihat rincian item yang sedang dihitung harganya.
+________________
+
+
+6. Penambahan Produk Fokus sebagai Best Seller
+________________

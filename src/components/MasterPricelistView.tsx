@@ -1,12 +1,22 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import type {
   ActivePromoRule,
   CartBatch,
+  MasterVasItem,
+  PromoCcBnplTable,
   SohDeductionLog,
   SohItem,
 } from "@/types/ascg";
+import {
+  deriveMasterAccessoryCascadeMeta,
+  deriveMasterDeviceCascadeMeta,
+  getMasterAccessoryFilterOptions,
+  getMasterDeviceFilterOptions,
+  getMasterVasFilterOptions,
+} from "@/lib/masterPricelistCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
@@ -18,9 +28,11 @@ export interface MasterDeviceRow {
   LOB: string;
   Model: string;
   Storage?: string;
+  Warna?: string;
   Segmen?: string;
   SRP: number;
   Promo?: number;
+  Badge?: string;
 }
 
 export interface MasterAccessoryRow {
@@ -44,17 +56,6 @@ export interface MasterQoalaRow {
   Premi?: number;
 }
 
-export interface MasterProviderRow {
-  ID: string;
-  Jenis: "Bank CC" | "BNPL";
-  Nama_Provider: string;
-  Program: string;
-  Tenor: string;
-  Benefit: string;
-  Min_Transaksi?: number;
-  Keterangan?: string;
-}
-
 export interface MasterTradeInRow {
   ID: string;
   Brand?: string;
@@ -74,11 +75,16 @@ export interface MasterPricelistViewProps {
   customDevices?: MasterDeviceRow[];
   customLegacyDevices?: MasterDeviceRow[];
   customAccessories?: MasterAccessoryRow[];
+  customMasterVas?: MasterVasItem[];
   customQoala?: MasterQoalaRow[];
-  customProviders?: MasterProviderRow[];
   customTradeIn?: MasterTradeInRow[];
-  onAddToCart?: (item: MasterCartPayload & { category?: "Device" | "Accessory" | "Qoala" }) => void;
-  onOpenUpload?: (presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO" | "PROMO_VAS") => void;
+  ccBnplTable?: PromoCcBnplTable;
+  onAddToCart?: (
+    item: MasterCartPayload & { category?: "Device" | "Accessory" | "Qoala" | "Manual" }
+  ) => void;
+  onOpenUpload?: (
+    presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO" | "PROMO_VAS" | "BNPL" | "MASTER_VAS"
+  ) => void;
   onSyncSheets?: () => void;
   isSyncing?: boolean;
   isCartLocked?: boolean;
@@ -93,7 +99,7 @@ export interface MasterPricelistViewProps {
 }
 
 type SubMenu = "MASTER" | "SOH" | "PROMO";
-type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "QOALA" | "PROVIDERS" | "TRADEIN";
+type Tab = "DEVICES" | "LEGACY" | "ACCESSORIES" | "MASTER_VAS" | "QOALA" | "TRADEIN";
 
 interface Row {
   key: string;
@@ -104,6 +110,13 @@ interface Row {
   name: string;
   subInfo?: string;
   category: string;
+  lobCat?: string;
+  deviceType?: string;
+  variantLabel?: string;
+  accCategory?: string;
+  accBrand?: string;
+  accModel?: string;
+  vasItem?: MasterVasItem;
   srp: number;
   promo?: number;
   premi?: number;
@@ -200,9 +213,10 @@ function MasterPricelistContent({
   customDevices = [],
   customLegacyDevices = [],
   customAccessories = [],
+  customMasterVas = [],
   customQoala = [],
-  customProviders = [],
   customTradeIn = [],
+  ccBnplTable,
   onAddToCart,
   onOpenUpload,
   onSyncSheets,
@@ -221,6 +235,22 @@ function MasterPricelistContent({
   const [tab, setTab] = useState<Tab>("DEVICES");
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Semua");
+
+  // 3-Level Cascading Filter States — Master Devices
+  const [devLob, setDevLob] = useState("Semua");
+  const [devType, setDevType] = useState("Semua");
+  const [devVariant, setDevVariant] = useState("Semua");
+
+  // 3-Level Cascading Filter States — Master Accessories
+  const [accCategory, setAccCategory] = useState("Semua");
+  const [accBrand, setAccBrand] = useState("Semua");
+  const [accModel, setAccModel] = useState("Semua");
+
+  // 3-Level Cascading Filter States — Master VAS
+  const [vasProvider, setVasProvider] = useState("Semua");
+  const [vasCategory, setVasCategory] = useState("Semua");
+  const [vasDuration, setVasDuration] = useState("Semua");
+
   const [limit, setLimit] = useState(PAGE);
 
   const masterPriceBySku = useMemo(() => {
@@ -235,8 +265,13 @@ function MasterPricelistContent({
       const price = safeNum(a.Promo, 0) || safeNum(a.SRP, 0);
       if (sku && price > 0) m.set(sku, price);
     });
+    customMasterVas.forEach((v) => {
+      const sku = normalizeSkuKey(safeStr(v.sku));
+      const price = safeNum(v.hargaJualAktif, 0) || safeNum(v.hargaNormal, 0);
+      if (sku && price > 0) m.set(sku, price);
+    });
     return m;
-  }, [customDevices, customAccessories]);
+  }, [customDevices, customAccessories, customMasterVas]);
 
   const toDevRows = (list: MasterDeviceRow[], prefix: string, requirePrice = true): Row[] =>
     (Array.isArray(list) ? list : [])
@@ -245,19 +280,33 @@ function MasterPricelistContent({
         const sku = safeStr(d.SKU).trim();
         const model = safeStr(d.Model, sku || "Produk Apple").trim();
         const storage = safeStr(d.Storage).trim();
+        const warna = safeStr(d.Warna).trim();
         const srp = safeNum(d.SRP, 0);
         const promo = safeNum(d.Promo, 0);
+        const badge = safeStr(d.Badge).trim();
         if (JUNK_ROW_RE.test(sku) || JUNK_ROW_RE.test(model)) return null;
         if (requirePrice && isJunkRow(sku, model, srp, promo)) return null;
+        const meta = deriveMasterDeviceCascadeMeta({
+          SKU: sku,
+          LOB: safeStr(d.LOB, "Lainnya"),
+          Model: model,
+          Storage: storage,
+          Warna: warna,
+          Segmen: safeStr(d.Segmen),
+        });
         return {
           key: `${prefix}-${sku}-${i}`,
           sku,
           upc: safeStr(d.UPC).trim() || undefined,
           name: storage && storage !== "-" ? `${model} (${storage})` : model,
           subInfo: safeStr(d.Segmen) || undefined,
-          category: safeStr(d.LOB, "Lainnya"),
+          category: meta.lob,
+          lobCat: meta.lob,
+          deviceType: meta.deviceType,
+          variantLabel: meta.variantLabel,
           srp,
           promo: promo > 0 ? promo : srp,
+          badge: badge && badge !== "Regular" ? badge : undefined,
           canAddToCart: srp > 0 || promo > 0,
         };
       })
@@ -276,13 +325,23 @@ function MasterPricelistContent({
           const badge = safeStr(a.Badge);
           const namaProduk = safeStr(a.Nama_Produk, sku || "Aksesoris").trim();
           if (isJunkRow(sku, namaProduk, srp, promo)) return null;
+          const tier = safeStr(a.Tier, "Aksesoris");
+          const brand = safeStr(a.Merk, "-");
+          const meta = deriveMasterAccessoryCascadeMeta({
+            Tier: tier,
+            Merk: brand,
+            Nama_Produk: namaProduk,
+          });
           return {
             key: `acc-${sku}-${i}`,
             sku,
             sn: safeStr(a.SN).trim() || undefined,
-            brand: safeStr(a.Merk, "-"),
+            brand: meta.accBrand,
             name: namaProduk,
-            category: safeStr(a.Tier, "Aksesoris"),
+            category: meta.accCategory,
+            accCategory: meta.accCategory,
+            accBrand: meta.accBrand,
+            accModel: meta.accModel,
             srp,
             promo: promo > 0 ? promo : srp,
             badge: badge && badge !== "Regular" ? badge : undefined,
@@ -290,6 +349,35 @@ function MasterPricelistContent({
           };
         })
         .filter((r): r is NonNullable<typeof r> => r !== null),
+      MASTER_VAS: (Array.isArray(customMasterVas) ? customMasterVas : [])
+        .filter((v) => v && typeof v === "object")
+        .map((v, i) => {
+          const sku = safeStr(v.sku).trim();
+          const nama = safeStr(v.namaLayananVas, sku || "Layanan VAS").trim();
+          const srp = safeNum(v.hargaNormal, 0);
+          const aktif = safeNum(v.hargaJualAktif, 0) || srp;
+          return {
+            key: `vas-${sku}-${i}`,
+            sku,
+            brand: safeStr(v.provider, "-"),
+            name: nama,
+            subInfo:
+              [safeStr(v.tipeLayananKuota), safeStr(v.benefitCakupan)]
+                .filter((x) => x && x !== "-")
+                .join(" • ") || undefined,
+            category: safeStr(v.kategoriVas, "VAS"),
+            srp: srp || aktif,
+            promo: aktif,
+            tenor: safeStr(v.durasiTenor, "-"),
+            benefit: safeStr(v.benefitCakupan, "-"),
+            badge:
+              safeStr(v.tierHargaVas) && safeStr(v.tierHargaVas) !== "-"
+                ? safeStr(v.tierHargaVas)
+                : undefined,
+            vasItem: v,
+            canAddToCart: aktif > 0 || srp > 0,
+          };
+        }),
       QOALA: (Array.isArray(customQoala) ? customQoala : [])
         .filter((x) => x && typeof x === "object")
         .map((x, i) => {
@@ -306,24 +394,6 @@ function MasterPricelistContent({
             premi,
             badge: safeStr(x.Tier) || undefined,
             canAddToCart: true,
-          };
-        }),
-      PROVIDERS: (Array.isArray(customProviders) ? customProviders : [])
-        .filter((p) => p && typeof p === "object")
-        .map((p, i) => {
-          const id = safeStr(p.ID, `PRV-${i + 1}`);
-          const jenis = safeStr(p.Jenis) === "BNPL" ? "BNPL" : "Bank CC";
-          return {
-            key: `prv-${id}-${i}`,
-            sku: id,
-            brand: safeStr(p.Nama_Provider, "-"),
-            name: safeStr(p.Program, "-"),
-            subInfo: safeStr(p.Keterangan) || undefined,
-            category: jenis,
-            srp: safeNum(p.Min_Transaksi, 0),
-            tenor: safeStr(p.Tenor, "—"),
-            benefit: safeStr(p.Benefit, "—"),
-            canAddToCart: false,
           };
         }),
       TRADEIN: (Array.isArray(customTradeIn) ? customTradeIn : [])
@@ -345,15 +415,22 @@ function MasterPricelistContent({
           };
         }),
     }),
-    [customDevices, customLegacyDevices, customAccessories, customQoala, customProviders, customTradeIn]
+    [
+      customDevices,
+      customLegacyDevices,
+      customAccessories,
+      customMasterVas,
+      customQoala,
+      customTradeIn,
+    ]
   );
 
   const tabs: { id: Tab; label: string; hide?: boolean }[] = [
     { id: "DEVICES", label: "Master Devices" },
     { id: "LEGACY", label: "Legacy", hide: data.LEGACY.length === 0 },
     { id: "ACCESSORIES", label: "Master Accessories" },
+    { id: "MASTER_VAS", label: "Master VAS" },
     { id: "QOALA", label: "Pricelist Qoala" },
-    { id: "PROVIDERS", label: "Provider (Bank & BNPL)" },
     { id: "TRADEIN", label: "Trade-In", hide: data.TRADEIN.length === 0 },
   ];
 
@@ -363,19 +440,99 @@ function MasterPricelistContent({
     [list]
   );
 
+  const deviceCascadeOptions = useMemo(() => {
+    const devMetaItems = data.DEVICES.map((r) => ({
+      lob: (r.lobCat || r.category || "Lainnya") as any,
+      deviceType: r.deviceType || r.name,
+      variantLabel: r.variantLabel || "Standar",
+    }));
+    return getMasterDeviceFilterOptions(devMetaItems, devLob, devType);
+  }, [data.DEVICES, devLob, devType]);
+
+  const accCascadeOptions = useMemo(() => {
+    const accMetaItems = data.ACCESSORIES.map((r) => ({
+      accCategory: r.accCategory || r.category || "Aksesoris",
+      accBrand: r.accBrand || r.brand || "-",
+      accModel: r.accModel || r.name,
+    }));
+    return getMasterAccessoryFilterOptions(accMetaItems, accCategory, accBrand);
+  }, [data.ACCESSORIES, accCategory, accBrand]);
+
+  const vasCascadeOptions = useMemo(
+    () => getMasterVasFilterOptions(customMasterVas, vasProvider, vasCategory),
+    [customMasterVas, vasProvider, vasCategory]
+  );
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return list.filter(
-      (r) =>
-        (cat === "Semua" || r.category === cat) &&
-        (!s ||
-          `${r.sku} ${r.upc ?? ""} ${r.sn ?? ""} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""}`
-            .toLowerCase()
-            .includes(s))
-    );
-  }, [list, q, cat]);
+    return list.filter((r) => {
+      if (tab === "DEVICES") {
+        if (devLob !== "Semua" && r.lobCat !== devLob) return false;
+        if (devType !== "Semua" && r.deviceType !== devType) return false;
+        if (devVariant !== "Semua" && r.variantLabel !== devVariant) return false;
+      } else if (tab === "ACCESSORIES") {
+        if (accCategory !== "Semua" && r.accCategory !== accCategory) return false;
+        if (accBrand !== "Semua" && r.accBrand !== accBrand) return false;
+        if (accModel !== "Semua" && r.accModel !== accModel) return false;
+      } else if (tab === "MASTER_VAS") {
+        const v = r.vasItem;
+        if (vasProvider !== "Semua" && String(v?.provider || "").trim() !== vasProvider) {
+          return false;
+        }
+        if (vasCategory !== "Semua" && String(v?.kategoriVas || "").trim() !== vasCategory) {
+          return false;
+        }
+        if (vasDuration !== "Semua" && String(v?.durasiTenor || "").trim() !== vasDuration) {
+          return false;
+        }
+      } else if (cat !== "Semua" && r.category !== cat) {
+        return false;
+      }
 
-  useEffect(() => setLimit(PAGE), [tab, q, cat]);
+      if (!s) return true;
+      if (tab === "MASTER_VAS" && r.vasItem) {
+        const v = r.vasItem;
+        return `${v.sku} ${v.articleMapemall} ${v.provider} ${v.kategoriVas} ${v.namaLayananVas} ${v.tipeLayananKuota} ${v.durasiTenor} ${v.kompatibilitasDevice} ${v.keteranganPromoBr} ${v.tierHargaVas} ${v.benefitCakupan} ${v.rekomendasiBundling}`
+          .toLowerCase()
+          .includes(s);
+      }
+      return `${r.sku} ${r.upc ?? ""} ${r.sn ?? ""} ${r.brand ?? ""} ${r.name} ${r.subInfo ?? ""} ${r.benefit ?? ""} ${r.variantLabel ?? ""}`
+        .toLowerCase()
+        .includes(s);
+    });
+  }, [
+    list,
+    tab,
+    q,
+    cat,
+    devLob,
+    devType,
+    devVariant,
+    accCategory,
+    accBrand,
+    accModel,
+    vasProvider,
+    vasCategory,
+    vasDuration,
+  ]);
+
+  useEffect(
+    () => setLimit(PAGE),
+    [
+      tab,
+      q,
+      cat,
+      devLob,
+      devType,
+      devVariant,
+      accCategory,
+      accBrand,
+      accModel,
+      vasProvider,
+      vasCategory,
+      vasDuration,
+    ]
+  );
 
   const quality = useMemo(() => {
     const seen = new Set<string>();
@@ -386,30 +543,53 @@ function MasterPricelistContent({
       if (!r.sku) noSku++;
       else if (seen.has(r.sku)) dup++;
       else seen.add(r.sku);
-      if (tab !== "PROVIDERS" && tab !== "LEGACY" && (!r.srp || r.srp <= 0)) noPrice++;
+      if (tab !== "LEGACY" && (!r.srp || r.srp <= 0)) noPrice++;
     }
     return { dup, noPrice, noSku };
   }, [list, tab]);
 
-  const switchTab = (t: Tab) => {
-    setTab(t);
+  const resetAllFilters = () => {
     setQ("");
     setCat("Semua");
+    setDevLob("Semua");
+    setDevType("Semua");
+    setDevVariant("Semua");
+    setAccCategory("Semua");
+    setAccBrand("Semua");
+    setAccModel("Semua");
+    setVasProvider("Semua");
+    setVasCategory("Semua");
+    setVasDuration("Semua");
+  };
+
+  const switchTab = (t: Tab) => {
+    setTab(t);
+    resetAllFilters();
   };
 
   const shown = filtered.slice(0, limit);
   const isQoala = tab === "QOALA";
-  const isProvider = tab === "PROVIDERS";
+  const isMasterVas = tab === "MASTER_VAS";
   const isAccessory = tab === "ACCESSORIES";
   const isDevice = tab === "DEVICES" || tab === "LEGACY";
   const isTradeIn = tab === "TRADEIN";
+  const usesCascade = tab === "DEVICES" || tab === "ACCESSORIES" || tab === "MASTER_VAS";
+
+  const hasActiveFilter =
+    Boolean(q.trim()) ||
+    (tab === "DEVICES" && (devLob !== "Semua" || devType !== "Semua" || devVariant !== "Semua")) ||
+    (tab === "ACCESSORIES" &&
+      (accCategory !== "Semua" || accBrand !== "Semua" || accModel !== "Semua")) ||
+    (tab === "MASTER_VAS" &&
+      (vasProvider !== "Semua" || vasCategory !== "Semua" || vasDuration !== "Semua")) ||
+    (!usesCascade && cat !== "Semua");
 
   const totalAllItems =
     data.DEVICES.length +
     data.LEGACY.length +
     data.ACCESSORIES.length +
+    data.MASTER_VAS.length +
     data.QOALA.length +
-    data.PROVIDERS.length +
     data.TRADEIN.length;
 
   return (
@@ -487,6 +667,7 @@ function MasterPricelistContent({
       ) : subMenu === "PROMO" ? (
         <PromoBerjalanView
           activePromos={activePromos}
+          ccBnplTable={ccBnplTable}
           onTogglePromo={(id) => onTogglePromo?.(id)}
           onOpenUploadPromo={(preset = "PROMO") => onOpenUpload?.(preset)}
           onClearPromos={() => onClearPromos?.()}
@@ -546,250 +727,458 @@ function MasterPricelistContent({
               ))}
           </div>
 
-      <div className="flex gap-2">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={
-            isProvider
-              ? "Cari bank / BNPL / program…"
-              : "Cari SKU / UPC / SN / merek / produk…"
-          }
-          className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-        />
-        <select
-          aria-label="Filter kategori pricelist"
-          value={cat}
-          onChange={(e) => setCat(e.target.value)}
-          className="w-28 sm:w-auto shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-        >
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </div>
+          {/* Search & Filter Toolbar */}
+          {usesCascade ? (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-2.5 sm:p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder={
+                    isMasterVas
+                      ? "Cari SKU / Nama Layanan VAS / Provider / Benefit…"
+                      : "Cari cepat SKU / UPC / SN / Nama Produk…"
+                  }
+                  className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  disabled={!hasActiveFilter}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 sm:py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Filter</span>
+                </button>
+              </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-        <span>
-          {shown.length.toLocaleString("id-ID")} / {filtered.length.toLocaleString("id-ID")} item (Tab: {list.length.toLocaleString("id-ID")})
-        </span>
-        {quality.noPrice > 0 && (
-          <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noPrice} harga 0</span>
-        )}
-        {quality.noSku > 0 && (
-          <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noSku} tanpa SKU</span>
-        )}
-        {quality.dup > 0 && (
-          <span className="text-amber-600 dark:text-amber-400">⚠ {quality.dup} SKU ganda</span>
-        )}
-      </div>
-
-      {list.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 p-6 sm:p-8 text-center text-xs sm:text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          Belum ada data untuk tab ini. Klik “Sync Sheets” atau “Upload Excel”.
-        </div>
-      ) : (
-        <>
-          {/* Compact Mobile List View (< md) — full readability without horizontal scroll */}
-          <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
-            {shown.map((r) => {
-              const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
-              const hasDiscount =
-                (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
-              const displayPrice =
-                isProvider && (!r.srp || r.srp <= 0)
-                  ? "Tanpa Min."
-                  : isQoala && r.premi
-                  ? rupiah(r.premi)
-                  : rupiah(activePrice);
-
-              return (
-                <div key={`mob-${r.key}`} className="p-2.5 flex items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                      <span className="font-bold text-slate-700 dark:text-slate-300">{r.category}</span>
-                      <span>•</span>
-                      {r.sku && !isProvider ? (
-                        <CopyableSku sku={r.sku} className="text-[10px]" />
-                      ) : (
-                        <span className="truncate">{r.sku || "—"}</span>
-                      )}
-                      {r.upc && isDevice && (
-                        <span className="text-blue-600 dark:text-blue-400">• UPC: {r.upc}</span>
-                      )}
-                      {r.sn && isAccessory && (
-                        <span className="text-amber-600 dark:text-amber-400">• SN: {r.sn}</span>
-                      )}
-                      {r.brand && (isAccessory || isProvider || isTradeIn) && (
-                        <>
-                          <span>•</span>
-                          <span className="truncate font-sans font-semibold">{r.brand}</span>
-                        </>
-                      )}
-                    </div>
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
-                      {r.name}
-                      {r.badge && (
-                        <span className="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                          {r.badge}
-                        </span>
-                      )}
-                    </div>
-                    {(r.subInfo || (isProvider && r.tenor) || (isProvider && r.benefit)) && (
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        {isProvider
-                          ? `${r.tenor || "—"} • ${r.benefit || "—"}`
-                          : r.subInfo}
-                      </div>
-                    )}
+              {tab === "DEVICES" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-dev-lob"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      1. Kategori LOB
+                    </label>
+                    <select
+                      id="mp-dev-lob"
+                      value={devLob}
+                      onChange={(e) => {
+                        setDevLob(e.target.value);
+                        setDevType("Semua");
+                        setDevVariant("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Kategori LOB</option>
+                      {deviceCascadeOptions.lobs.map((lob) => (
+                        <option key={lob} value={lob}>
+                          {lob}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
-                  <div className="shrink-0 flex flex-col items-end gap-1">
-                    <div className="text-right">
-                      <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
-                        {displayPrice}
-                      </div>
-                      {hasDiscount && (
-                        <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
-                          {rupiah(r.srp)}
-                        </div>
-                      )}
-                    </div>
-                    {onAddToCart && !isProvider && !isTradeIn && r.canAddToCart && (
-                      <button
-                        type="button"
-                        disabled={isCartLocked}
-                        onClick={() =>
-                          onAddToCart({
-                            name: r.name,
-                            sku: r.sku,
-                            price: isQoala && r.premi ? r.premi : activePrice,
-                            category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
-                          })
-                        }
-                        className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
-                      >
-                        {isCartLocked ? "BOD Lock" : "+ Cart"}
-                      </button>
-                    )}
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-dev-type"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      2. Tipe Device
+                    </label>
+                    <select
+                      id="mp-dev-type"
+                      value={devType}
+                      onChange={(e) => {
+                        setDevType(e.target.value);
+                        setDevVariant("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Tipe Device</option>
+                      {deviceCascadeOptions.deviceTypes.map((dt) => (
+                        <option key={dt} value={dt}>
+                          {dt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-dev-variant"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      3. Warna &amp; Penyimpanan
+                    </label>
+                    <select
+                      id="mp-dev-variant"
+                      value={devVariant}
+                      onChange={(e) => setDevVariant(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Warna &amp; Penyimpanan</option>
+                      {deviceCascadeOptions.variants.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
-              );
-            })}
+              )}
+
+              {tab === "ACCESSORIES" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-acc-cat"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      1. Kategori Accessories
+                    </label>
+                    <select
+                      id="mp-acc-cat"
+                      value={accCategory}
+                      onChange={(e) => {
+                        setAccCategory(e.target.value);
+                        setAccBrand("Semua");
+                        setAccModel("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Kategori Accessories</option>
+                      {accCascadeOptions.categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-acc-brand"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      2. Merk / Brand
+                    </label>
+                    <select
+                      id="mp-acc-brand"
+                      value={accBrand}
+                      onChange={(e) => {
+                        setAccBrand(e.target.value);
+                        setAccModel("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Merk / Brand</option>
+                      {accCascadeOptions.brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-acc-model"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      3. Produk Akhir / Model
+                    </label>
+                    <select
+                      id="mp-acc-model"
+                      value={accModel}
+                      onChange={(e) => setAccModel(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Produk Akhir / Model</option>
+                      {accCascadeOptions.models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {tab === "MASTER_VAS" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-vas-provider"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      1. Provider / Brand
+                    </label>
+                    <select
+                      id="mp-vas-provider"
+                      value={vasProvider}
+                      onChange={(e) => {
+                        setVasProvider(e.target.value);
+                        setVasCategory("Semua");
+                        setVasDuration("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Provider / Brand</option>
+                      {vasCascadeOptions.providers.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-vas-category"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      2. Kategori VAS
+                    </label>
+                    <select
+                      id="mp-vas-category"
+                      value={vasCategory}
+                      onChange={(e) => {
+                        setVasCategory(e.target.value);
+                        setVasDuration("Semua");
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Kategori VAS</option>
+                      {vasCascadeOptions.categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mp-vas-duration"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      3. Durasi / Tenor Kontrak
+                    </label>
+                    <select
+                      id="mp-vas-duration"
+                      value={vasDuration}
+                      onChange={(e) => setVasDuration(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="Semua">Semua Durasi / Tenor</option>
+                      {vasCascadeOptions.durations.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Cari SKU / UPC / SN / merek / produk…"
+                className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+              <select
+                aria-label="Filter kategori pricelist"
+                value={cat}
+                onChange={(e) => setCat(e.target.value)}
+                className="w-28 sm:w-auto shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Reset Filter</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              {shown.length.toLocaleString("id-ID")} / {filtered.length.toLocaleString("id-ID")} item (Tab:{" "}
+              {list.length.toLocaleString("id-ID")})
+            </span>
+            {quality.noPrice > 0 && (
+              <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noPrice} harga 0</span>
+            )}
+            {quality.noSku > 0 && (
+              <span className="text-amber-600 dark:text-amber-400">⚠ {quality.noSku} tanpa SKU</span>
+            )}
+            {quality.dup > 0 && (
+              <span className="text-amber-600 dark:text-amber-400">⚠ {quality.dup} SKU ganda</span>
+            )}
           </div>
 
-          {/* Full Desktop Table (>= md) */}
-          <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                <tr>
-                  <th className="p-2.5">{isProvider ? "Kode" : "SKU"}</th>
-                {(isAccessory || isProvider || isTradeIn) && (
-                  <th className="p-2.5">{isProvider ? "Provider" : "Merek"}</th>
-                )}
-                <th className="p-2.5">{isProvider ? "Program / Skema" : "Produk"}</th>
-                <th className="p-2.5">
-                  {isQoala ? "Durasi" : isProvider ? "Jenis" : isDevice ? "LOB" : "Kategori"}
-                </th>
-                {isProvider && <th className="p-2.5">Tenor</th>}
-                {isProvider && <th className="p-2.5">Benefit / Promo</th>}
-                <th className="p-2.5 text-right">
-                  {isQoala
-                    ? "SRP"
-                    : isProvider
-                    ? "Min. Transaksi"
-                    : isTradeIn
-                    ? "Estimasi Trade-In"
-                    : "Harga Normal (SRP)"}
-                </th>
-                {(isDevice || isAccessory) && (
-                  <th className="p-2.5 text-right">Harga Promo</th>
-                )}
-                {isQoala && <th className="p-2.5 text-right">Premi</th>}
-                {onAddToCart && !isProvider && !isTradeIn && <th className="p-2.5" />}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => {
-                const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
-                const hasDiscount =
-                  (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+          {list.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 sm:p-8 text-center text-xs sm:text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              {isMasterVas
+                ? 'Belum ada data Master VAS dari tab "12. Master VAS". Klik "Sync Sheets" atau unggah file melalui "Upload Excel & CSV".'
+                : 'Belum ada data untuk tab ini. Klik “Sync Sheets” atau “Upload Excel”.'}
+            </div>
+          ) : (
+            <>
+              {/* Compact Mobile List View (< md) */}
+              <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
+                {shown.map((r) => {
+                  if (isMasterVas && r.vasItem) {
+                    const v = r.vasItem;
+                    const activeVasPrice = v.hargaJualAktif > 0 ? v.hargaJualAktif : v.hargaNormal;
+                    const hasVasDiscount = v.hargaJualAktif > 0 && v.hargaJualAktif < v.hargaNormal;
+                    return (
+                      <div key={`mob-${r.key}`} className="p-3 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              <span className="font-bold text-blue-600 dark:text-blue-400">
+                                {v.provider}
+                              </span>
+                              <span>•</span>
+                              <span>{v.kategoriVas}</span>
+                              <span>•</span>
+                              <CopyableSku sku={v.sku} className="text-[10px]" />
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                              {v.namaLayananVas}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {v.tipeLayananKuota} • {v.durasiTenor} • Kompatibel: {v.kompatibilitasDevice}
+                            </div>
+                          </div>
 
-                return (
-                  <tr
-                    key={r.key}
-                    className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-900/40"
-                  >
-                    <td className="whitespace-nowrap p-2.5 font-mono text-xs">
-                      <div className="flex flex-col items-start gap-0.5">
-                        {r.sku && !isProvider ? (
-                          <CopyableSku sku={r.sku} className="text-xs" />
-                        ) : (
-                          <span>{r.sku || "—"}</span>
-                        )}
-                        {r.upc && isDevice && (
-                          <span className="text-[10px] text-blue-600 dark:text-blue-400">
-                            UPC: {r.upc}
-                          </span>
-                        )}
-                        {r.sn && isAccessory && (
-                          <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                            SN: {r.sn}
-                          </span>
+                          <div className="shrink-0 flex flex-col items-end gap-1">
+                            <div className="text-right">
+                              <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                                {rupiah(activeVasPrice)}
+                              </div>
+                              {hasVasDiscount && (
+                                <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
+                                  {rupiah(v.hargaNormal)}
+                                </div>
+                              )}
+                            </div>
+                            {onAddToCart && activeVasPrice > 0 && (
+                              <button
+                                type="button"
+                                disabled={isCartLocked}
+                                onClick={() =>
+                                  onAddToCart({
+                                    name: v.namaLayananVas,
+                                    sku: v.sku,
+                                    price: activeVasPrice,
+                                    category: "Manual",
+                                  })
+                                }
+                                className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                              >
+                                {isCartLocked ? "BOD Lock" : "+ Cart"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                          <div>
+                            <span className="text-slate-400">Mapemall:</span> {v.articleMapemall} •{" "}
+                            <span className="text-slate-400">Tier:</span> {v.tierHargaVas} •{" "}
+                            <span className="text-slate-400">Status:</span> {v.statusLayanan}
+                          </div>
+                          {v.nominalDiskon > 0 && (
+                            <div className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                              Diskon: {rupiah(v.nominalDiskon)}{" "}
+                              {v.keteranganPromoBr !== "-" ? `• ${v.keteranganPromoBr}` : ""}
+                            </div>
+                          )}
+                          <div>
+                            <span className="text-slate-400">Benefit:</span> {v.benefitCakupan}
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Bundling Store:</span> {v.rekomendasiBundling}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
+                  const hasDiscount =
+                    (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+                  const displayPrice =
+                    isQoala && r.premi ? rupiah(r.premi) : rupiah(activePrice);
+
+                  return (
+                    <div key={`mob-${r.key}`} className="p-2.5 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          <span className="font-bold text-slate-700 dark:text-slate-300">{r.category}</span>
+                          <span>•</span>
+                          {r.sku ? (
+                            <CopyableSku sku={r.sku} className="text-[10px]" />
+                          ) : (
+                            <span className="truncate">{r.sku || "—"}</span>
+                          )}
+                          {r.upc && isDevice && (
+                            <span className="text-blue-600 dark:text-blue-400">• UPC: {r.upc}</span>
+                          )}
+                          {r.sn && isAccessory && (
+                            <span className="text-amber-600 dark:text-amber-400">• SN: {r.sn}</span>
+                          )}
+                          {r.brand && (isAccessory || isTradeIn) && (
+                            <>
+                              <span>•</span>
+                              <span className="truncate font-sans font-semibold">{r.brand}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                          {r.name}
+                          {r.badge && (
+                            <span className="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                              {r.badge}
+                            </span>
+                          )}
+                        </div>
+                        {r.subInfo && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {r.subInfo}
+                          </div>
                         )}
                       </div>
-                    </td>
 
-                    {(isAccessory || isProvider || isTradeIn) && (
-                      <td className="whitespace-nowrap p-2.5 font-semibold">{r.brand || "—"}</td>
-                    )}
-
-                    <td className="p-2.5">
-                      <div className="font-medium text-slate-900 dark:text-slate-100">
-                        {r.name}
-                        {r.badge && (
-                          <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                            {r.badge}
-                          </span>
-                        )}
-                      </div>
-                      {r.subInfo && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400">{r.subInfo}</div>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap p-2.5">{r.category}</td>
-
-                    {isProvider && <td className="whitespace-nowrap p-2.5">{r.tenor || "—"}</td>}
-                    {isProvider && <td className="p-2.5">{r.benefit || "—"}</td>}
-
-                    <td className="whitespace-nowrap p-2.5 text-right">
-                      {isProvider && (!r.srp || r.srp <= 0) ? (
-                        "Tanpa Min."
-                      ) : hasDiscount ? (
-                        <span className="text-slate-400 line-through">{rupiah(r.srp)}</span>
-                      ) : (
-                        rupiah(r.srp)
-                      )}
-                    </td>
-
-                    {(isDevice || isAccessory) && (
-                      <td className="whitespace-nowrap p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400">
-                        {rupiah(activePrice)}
-                      </td>
-                    )}
-
-                    {isQoala && (
-                      <td className="whitespace-nowrap p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
-                        {r.premi ? rupiah(r.premi) : "—"}
-                      </td>
-                    )}
-
-                    {onAddToCart && !isProvider && !isTradeIn && (
-                      <td className="whitespace-nowrap p-2.5 text-right">
-                        {r.canAddToCart && (
+                      <div className="shrink-0 flex flex-col items-end gap-1">
+                        <div className="text-right">
+                          <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                            {displayPrice}
+                          </div>
+                          {hasDiscount && (
+                            <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
+                              {rupiah(r.srp)}
+                            </div>
+                          )}
+                        </div>
+                        {onAddToCart && !isTradeIn && r.canAddToCart && (
                           <button
                             type="button"
                             disabled={isCartLocked}
@@ -801,41 +1190,286 @@ function MasterPricelistContent({
                                 category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
                               })
                             }
-                            className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                            className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
                           >
-                            {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
+                            {isCartLocked ? "BOD Lock" : "+ Cart"}
                           </button>
                         )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        </>
-      )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
 
-      {filtered.length > shown.length && (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <button
-            type="button"
-            onClick={() => setLimit((l) => l + PAGE)}
-            className="flex-1 rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi (
-            {filtered.length - shown.length} tersisa)
-          </button>
-          <button
-            type="button"
-            onClick={() => setLimit(filtered.length)}
-            className="rounded-xl border border-blue-600/40 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
-          >
-            Tampilkan Semua ({filtered.length.toLocaleString("id-ID")})
-          </button>
-        </div>
-      )}
+              {/* Full Desktop Table (>= md) */}
+              {isMasterVas ? (
+                <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-100 text-left text-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                      <tr>
+                        <th className="p-2.5 whitespace-nowrap">1. SKU / Article Code</th>
+                        <th className="p-2.5 whitespace-nowrap">2. Article Mapemall</th>
+                        <th className="p-2.5 whitespace-nowrap">3. Provider / Brand</th>
+                        <th className="p-2.5 whitespace-nowrap">4. Kategori VAS</th>
+                        <th className="p-2.5 whitespace-nowrap">5. Nama Layanan VAS</th>
+                        <th className="p-2.5 whitespace-nowrap">6. Tipe Layanan &amp; Kuota</th>
+                        <th className="p-2.5 whitespace-nowrap">7. Durasi / Tenor Kontrak</th>
+                        <th className="p-2.5 whitespace-nowrap">8. Kompatibilitas Device</th>
+                        <th className="p-2.5 whitespace-nowrap text-right">9. Harga Normal (SRP)</th>
+                        <th className="p-2.5 whitespace-nowrap text-right">10. Harga Jual Aktif</th>
+                        <th className="p-2.5 whitespace-nowrap text-right">11. Nominal Diskon</th>
+                        <th className="p-2.5 whitespace-nowrap">12. Keterangan Promo &amp; BR</th>
+                        <th className="p-2.5 whitespace-nowrap">13. Status Layanan</th>
+                        <th className="p-2.5 whitespace-nowrap">14. Tier Harga VAS</th>
+                        <th className="p-2.5 whitespace-nowrap">15. Benefit &amp; Cakupan Layanan</th>
+                        <th className="p-2.5 whitespace-nowrap">16. Rekomendasi Bundling Store</th>
+                        {onAddToCart && <th className="p-2.5 whitespace-nowrap text-right">Aksi</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((r) => {
+                        const v = r.vasItem;
+                        if (!v) return null;
+                        const activeVasPrice = v.hargaJualAktif > 0 ? v.hargaJualAktif : v.hargaNormal;
+                        const hasVasDiscount =
+                          v.hargaJualAktif > 0 && v.hargaJualAktif < v.hargaNormal;
+
+                        return (
+                          <tr
+                            key={r.key}
+                            className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-900/40"
+                          >
+                            <td className="p-2.5 whitespace-nowrap font-mono">
+                              <CopyableSku sku={v.sku} className="text-xs" />
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap font-mono text-slate-500 dark:text-slate-400">
+                              {v.articleMapemall || "—"}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
+                              {v.provider || "—"}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">{v.kategoriVas || "—"}</td>
+                            <td className="p-2.5 min-w-[200px] font-semibold text-slate-900 dark:text-slate-100">
+                              {v.namaLayananVas || "—"}
+                            </td>
+                            <td className="p-2.5 min-w-[150px] text-slate-600 dark:text-slate-300">
+                              {v.tipeLayananKuota || "—"}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">{v.durasiTenor || "—"}</td>
+                            <td className="p-2.5 min-w-[140px] text-slate-600 dark:text-slate-300">
+                              {v.kompatibilitasDevice || "—"}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap text-right">
+                              {hasVasDiscount ? (
+                                <span className="text-slate-400 line-through">
+                                  {rupiah(v.hargaNormal)}
+                                </span>
+                              ) : (
+                                rupiah(v.hargaNormal)
+                              )}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap text-right font-bold text-blue-600 dark:text-blue-400">
+                              {rupiah(activeVasPrice)}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                              {v.nominalDiskon > 0 ? rupiah(v.nominalDiskon) : "—"}
+                            </td>
+                            <td className="p-2.5 min-w-[160px] text-slate-600 dark:text-slate-300">
+                              {v.keteranganPromoBr || "—"}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                {v.statusLayanan || "Active"}
+                              </span>
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">{v.tierHargaVas || "—"}</td>
+                            <td className="p-2.5 min-w-[200px] text-slate-600 dark:text-slate-300">
+                              {v.benefitCakupan || "—"}
+                            </td>
+                            <td className="p-2.5 min-w-[180px] text-slate-600 dark:text-slate-300">
+                              {v.rekomendasiBundling || "—"}
+                            </td>
+                            {onAddToCart && (
+                              <td className="p-2.5 whitespace-nowrap text-right">
+                                {activeVasPrice > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={isCartLocked}
+                                    onClick={() =>
+                                      onAddToCart({
+                                        name: v.namaLayananVas,
+                                        sku: v.sku,
+                                        price: activeVasPrice,
+                                        category: "Manual",
+                                      })
+                                    }
+                                    className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                                  >
+                                    {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-100 text-left text-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                      <tr>
+                        <th className="p-2.5">SKU</th>
+                        {(isAccessory || isTradeIn) && <th className="p-2.5">Merek</th>}
+                        <th className="p-2.5">Produk</th>
+                        <th className="p-2.5">
+                          {isQoala ? "Durasi" : isDevice ? "LOB" : "Kategori"}
+                        </th>
+                        <th className="p-2.5 text-right">
+                          {isQoala
+                            ? "SRP"
+                            : isTradeIn
+                            ? "Estimasi Trade-In"
+                            : "Harga Normal (SRP)"}
+                        </th>
+                        {(isDevice || isAccessory) && (
+                          <th className="p-2.5 text-right">Harga Promo</th>
+                        )}
+                        {isQoala && <th className="p-2.5 text-right">Premi</th>}
+                        {onAddToCart && !isTradeIn && <th className="p-2.5" />}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((r) => {
+                        const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
+                        const hasDiscount =
+                          (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+
+                        return (
+                          <tr
+                            key={r.key}
+                            className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-900/40"
+                          >
+                            <td className="whitespace-nowrap p-2.5 font-mono text-xs">
+                              <div className="flex flex-col items-start gap-0.5">
+                                {r.sku ? (
+                                  <CopyableSku sku={r.sku} className="text-xs" />
+                                ) : (
+                                  <span>{r.sku || "—"}</span>
+                                )}
+                                {r.upc && isDevice && (
+                                  <span className="text-[10px] text-blue-600 dark:text-blue-400">
+                                    UPC: {r.upc}
+                                  </span>
+                                )}
+                                {r.sn && isAccessory && (
+                                  <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                    SN: {r.sn}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {(isAccessory || isTradeIn) && (
+                              <td className="whitespace-nowrap p-2.5 font-semibold">
+                                {r.brand || "—"}
+                              </td>
+                            )}
+
+                            <td className="p-2.5">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">
+                                {r.name}
+                                {r.badge && (
+                                  <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                    {r.badge}
+                                  </span>
+                                )}
+                              </div>
+                              {r.subInfo && (
+                                <div className="text-xs text-slate-500 dark:text-slate-400">
+                                  {r.subInfo}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="whitespace-nowrap p-2.5">{r.category}</td>
+
+                            <td className="whitespace-nowrap p-2.5 text-right">
+                              {hasDiscount ? (
+                                <span className="text-slate-400 line-through">{rupiah(r.srp)}</span>
+                              ) : (
+                                rupiah(r.srp)
+                              )}
+                            </td>
+
+                            {(isDevice || isAccessory) && (
+                              <td className="whitespace-nowrap p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400">
+                                {rupiah(activePrice)}
+                              </td>
+                            )}
+
+                            {isQoala && (
+                              <td className="whitespace-nowrap p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                                {r.premi ? rupiah(r.premi) : "—"}
+                              </td>
+                            )}
+
+                            {onAddToCart && !isTradeIn && (
+                              <td className="whitespace-nowrap p-2.5 text-right">
+                                {r.canAddToCart && (
+                                  <button
+                                    type="button"
+                                    disabled={isCartLocked}
+                                    onClick={() =>
+                                      onAddToCart({
+                                        name: r.name,
+                                        sku: r.sku,
+                                        price: isQoala && r.premi ? r.premi : activePrice,
+                                        category: isQoala
+                                          ? "Qoala"
+                                          : isAccessory
+                                          ? "Accessory"
+                                          : "Device",
+                                      })
+                                    }
+                                    className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                                  >
+                                    {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+
+          {filtered.length > shown.length && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setLimit((l) => l + PAGE)}
+                className="flex-1 rounded-xl border border-slate-300 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi (
+                {filtered.length - shown.length} tersisa)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLimit(filtered.length)}
+                className="rounded-xl border border-blue-600/40 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
+              >
+                Tampilkan Semua ({filtered.length.toLocaleString("id-ID")})
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

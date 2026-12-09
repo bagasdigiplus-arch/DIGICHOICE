@@ -49,12 +49,14 @@ export default function StaffBatchModal({
   onReopenActiveBatchAndAdd,
 }: StaffBatchModalProps) {
   const [staffName, setStaffName] = useState("");
+  const [isCustomStaff, setIsCustomStaff] = useState(false);
   const [memberMapPhone, setMemberMapPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setStaffName("");
+    setIsCustomStaff(false);
     setMemberMapPhone("");
     setFormError(null);
   }, [isOpen, mode]);
@@ -177,47 +179,54 @@ export default function StaffBatchModal({
             </div>
           )}
 
-          {/* Pilihan Cepat Staf + Input Nama Staf */}
+          {/* Dropdown Pemilihan Staf */}
           <div className="space-y-2">
             <label
               htmlFor="modal-staff-name"
               className="block text-xs font-extrabold text-slate-700 dark:text-slate-200"
             >
-              Nama Staf Penanggung Jawab ({staffChoices.length} staf) <span className="text-red-500">*</span>
+              Pilih Staf Penanggung Jawab ({staffChoices.length} staf) <span className="text-red-500">*</span>
             </label>
 
-            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1">
-              {staffChoices.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setStaffName(preset);
-                    setFormError(null);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
-                    staffName === preset
-                      ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                      : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            <input
+            <select
               id="modal-staff-name"
-              type="text"
               autoFocus
-              value={staffName}
+              value={isCustomStaff ? "__CUSTOM__" : staffName}
               onChange={(e) => {
-                setStaffName(e.target.value);
+                const val = e.target.value;
+                if (val === "__CUSTOM__") {
+                  setIsCustomStaff(true);
+                  setStaffName("");
+                } else {
+                  setIsCustomStaff(false);
+                  setStaffName(val);
+                }
                 setFormError(null);
               }}
-              placeholder="Pilih nama staf di atas atau ketik manual"
-              className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm focus:border-blue-500 focus:outline-none"
-            />
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+            >
+              <option value="">-- Pilih Nama Staf --</option>
+              {staffChoices.map((preset) => (
+                <option key={preset} value={preset}>
+                  {preset}
+                </option>
+              ))}
+              <option value="__CUSTOM__">+ Input Nama Staf Lainnya...</option>
+            </select>
+
+            {isCustomStaff && (
+              <input
+                type="text"
+                aria-label="Nama Staf Manual"
+                value={staffName}
+                onChange={(e) => {
+                  setStaffName(e.target.value);
+                  setFormError(null);
+                }}
+                placeholder="Ketik nama staf penanggung jawab..."
+                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm focus:border-blue-500 focus:outline-none"
+              />
+            )}
           </div>
 
           {/* Input Member MAP (No. Telepon) */}

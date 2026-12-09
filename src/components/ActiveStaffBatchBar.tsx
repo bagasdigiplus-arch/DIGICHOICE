@@ -49,6 +49,7 @@ export default function ActiveStaffBatchBar({
   onOpenSimulator,
 }: ActiveStaffBatchBarProps) {
   const [quickStaff, setQuickStaff] = useState("");
+  const [isCustomQuickStaff, setIsCustomQuickStaff] = useState(false);
   const [quickPhone, setQuickPhone] = useState("");
   const [bodStaffName, setBodStaffName] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
@@ -76,6 +77,7 @@ export default function ActiveStaffBatchBar({
     }
     onStartQuickBatch(clean, phoneRes.normalized);
     setQuickStaff("");
+    setIsCustomQuickStaff(false);
     setQuickPhone("");
     setQuickError(null);
     setMobileExpanded(false);
@@ -166,46 +168,55 @@ export default function ActiveStaffBatchBar({
               mobileExpanded ? "flex mt-2 pt-2 border-t border-blue-200/60 dark:border-slate-800" : "hidden lg:flex"
             } flex-col lg:flex-row lg:items-center justify-between gap-2`}
           >
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 shrink-0">
                 <UserCheck className="w-4 h-4" />
-                <span>Staf ({staffOptions.length}):</span>
+                <span>Mulai Batch #{nextBatchNumber}:</span>
               </span>
-              <div className="flex flex-wrap items-center gap-1 max-h-24 overflow-y-auto pr-1 py-0.5">
+
+              <select
+                aria-label="Pilih Nama Staf Aktif"
+                disabled={isCartLocked}
+                value={isCustomQuickStaff ? "__CUSTOM__" : quickStaff}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "__CUSTOM__") {
+                    setIsCustomQuickStaff(true);
+                    setQuickStaff("");
+                  } else {
+                    setIsCustomQuickStaff(false);
+                    setQuickStaff(val);
+                  }
+                  setQuickError(null);
+                }}
+                className="w-full sm:w-56 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none disabled:opacity-60"
+              >
+                <option value="">-- Pilih Nama Staf ({staffOptions.length}) --</option>
                 {staffOptions.map((staf) => (
-                  <button
-                    key={staf}
-                    type="button"
-                    disabled={isCartLocked}
-                    onClick={() => {
-                      setQuickStaff(staf);
-                      setQuickError(null);
-                    }}
-                    className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-bold border transition disabled:opacity-50 ${
-                      quickStaff === staf
-                        ? "bg-blue-600 text-white border-blue-600"
-                        : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
-                    }`}
-                  >
+                  <option key={staf} value={staf}>
                     {staf}
-                  </button>
+                  </option>
                 ))}
-              </div>
+                <option value="__CUSTOM__">+ Input Staf Lainnya...</option>
+              </select>
+
+              {isCustomQuickStaff && (
+                <input
+                  type="text"
+                  aria-label="Nama Staf Manual"
+                  disabled={isCartLocked}
+                  value={quickStaff}
+                  onChange={(e) => {
+                    setQuickStaff(e.target.value);
+                    setQuickError(null);
+                  }}
+                  placeholder="Ketik Nama Staf"
+                  className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-              <input
-                type="text"
-                aria-label="Nama Staf Aktif"
-                disabled={isCartLocked}
-                value={quickStaff}
-                onChange={(e) => {
-                  setQuickStaff(e.target.value);
-                  setQuickError(null);
-                }}
-                placeholder="Nama Staf (Pilih / Ketik)"
-                className="w-full sm:w-40 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
-              />
               <input
                 type="tel"
                 inputMode="numeric"
@@ -217,7 +228,7 @@ export default function ActiveStaffBatchBar({
                   setQuickError(null);
                 }}
                 placeholder="Member MAP (No. HP)"
-                className="w-full sm:w-40 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none disabled:opacity-60"
               />
               <button
                 type="submit"

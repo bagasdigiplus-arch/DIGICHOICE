@@ -55,6 +55,7 @@ import {
   detectApplicableCartPromos,
   detectPwpPromoForAccessory,
 } from "@/lib/promoEngine";
+import { buildEtpKasirItemBreakdown } from "@/lib/masterPricelistCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import CopyableSku from "@/components/CopyableSku";
 
@@ -374,6 +375,17 @@ export default function PaymentSimulatorView({
       }),
     [cart, activePromos, cfg.paymentMethod, selectedBank, selectedBnpl]
   );
+
+  const etpBreakdown = useMemo(
+    () => buildEtpKasirItemBreakdown(cart, promoEval.matches),
+    [cart, promoEval.matches]
+  );
+
+  const tradeInDisplayName =
+    selectedTradeIn?.Tipe_Device_Lama ||
+    selectedTradeIn?.Model_Lama ||
+    selectedTradeIn?.Model ||
+    "";
 
   const bankDiscount =
     selectedBank && subtotal >= Number(selectedBank.Min_Transaksi || 0)
@@ -779,25 +791,27 @@ export default function PaymentSimulatorView({
                   >
                     Staf Menangani
                   </label>
-                  <input
+                  <select
                     id="sim-staff-name"
-                    type="text"
-                    list="digi-staff-presets"
                     value={activeBatch.staffName}
                     onChange={(e) =>
                       onUpdateBatchMeta(activeBatch.id, { staffName: e.target.value })
                     }
-                    placeholder="Nama Staf"
                     className="w-full rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold focus:border-blue-500 focus:outline-none"
-                  />
-                  <datalist id="digi-staff-presets">
-                    {(Array.isArray(staffPresets) && staffPresets.length > 0
-                      ? staffPresets
-                      : STAFF_PRESETS
+                  >
+                    {Array.from(
+                      new Set([
+                        ...(Array.isArray(staffPresets) && staffPresets.length > 0
+                          ? staffPresets
+                          : STAFF_PRESETS),
+                        ...(activeBatch.staffName ? [activeBatch.staffName] : []),
+                      ])
                     ).map((s) => (
-                      <option key={s} value={s} />
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
 
                 <div>
@@ -1889,6 +1903,80 @@ export default function PaymentSimulatorView({
             </div>
           )}
 
+          {/* Rincian Produk Terpilih & Item Diskon di depan nominal harga */}
+          <div className="p-2.5 rounded-xl bg-white/5 border border-slate-800 space-y-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-between gap-2">
+              <span>Produk Terpilih &amp; Status Diskon</span>
+              <span className="text-slate-300">
+                {etpBreakdown.itemLabels.reduce((s, it) => s + it.qty, 0)} item
+              </span>
+            </div>
+
+            {etpBreakdown.itemLabels.length === 0 && tradeInValue <= 0 ? (
+              <div className="text-[11px] text-slate-500">
+                Belum ada produk dipilih di keranjang.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                {etpBreakdown.itemLabels.map((it) => {
+                  const hasDiscount = it.discountAmount > 0 || it.discountNames.length > 0;
+                  return (
+                    <div
+                      key={it.id}
+                      className={`rounded-lg px-2 py-1.5 text-[11px] border ${
+                        hasDiscount
+                          ? "bg-emerald-500/10 border-emerald-500/35"
+                          : "bg-slate-950/40 border-slate-800/80"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-bold uppercase text-slate-300">
+                            {it.categoryLabel}
+                          </span>
+                          <span className="font-semibold text-slate-100 break-words">
+                            {it.name}
+                          </span>{" "}
+                          <span className="font-mono font-bold text-blue-300">
+                            x{it.qty}
+                          </span>
+                        </div>
+                        <span className="font-mono font-semibold text-slate-200 shrink-0">
+                          {formatIDR(it.lineTotal)}
+                        </span>
+                      </div>
+                      {hasDiscount && (
+                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-300">
+                          <span className="truncate">
+                            Diskon Item ({it.discountNames.join(", ") || "Promo Aktif"})
+                          </span>
+                          <span className="font-mono shrink-0">
+                            -{formatIDR(it.discountAmount)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {tradeInValue > 0 && (
+                  <div className="rounded-lg px-2 py-1.5 text-[11px] border bg-emerald-500/10 border-emerald-500/35 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-[9px] font-bold uppercase text-emerald-300">
+                        Trade-In
+                      </span>
+                      <span className="font-semibold text-emerald-100">
+                        {tradeInDisplayName || "Unit Lama"} (Grade {cfg.tradeInGrade})
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-300 shrink-0">
+                      -{formatIDR(tradeInValue)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Promo Berjalan Otomatis Terdeteksi */}
           {promoEval.matches.length > 0 && (
             <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-1">
@@ -1899,7 +1987,10 @@ export default function PaymentSimulatorView({
               <div className="space-y-0.5 text-[10px] text-emerald-100">
                 {promoEval.matches.map((m, i) => (
                   <div key={`${m.promo.id}-${i}`} className="flex justify-between gap-2">
-                    <span className="truncate">• {m.promo.title}</span>
+                    <span className="truncate">
+                      • {m.promo.title}
+                      {m.matchedItemName ? ` (${m.matchedItemName})` : ""}
+                    </span>
                     <span className="font-mono shrink-0">-{formatIDR(m.discountAmount)}</span>
                   </div>
                 ))}
@@ -1907,44 +1998,77 @@ export default function PaymentSimulatorView({
             </div>
           )}
 
-          <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between text-slate-400">
-              <span>Subtotal</span>
-              <span>{formatIDR(subtotal)}</span>
+          <div className="space-y-2 text-xs">
+            <div className="flex items-start justify-between gap-2 text-slate-300">
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-300">Subtotal</div>
+                {etpBreakdown.itemLabels.length > 0 && (
+                  <div className="text-[10px] text-slate-400 leading-snug">
+                    {etpBreakdown.cartSummaryText}
+                  </div>
+                )}
+              </div>
+              <span className="font-mono font-semibold shrink-0">{formatIDR(subtotal)}</span>
             </div>
             {promoDiscount > 0 && (
-              <div className="flex justify-between text-emerald-300 font-semibold">
-                <span>Promo Berjalan ({promoEval.matches.length})</span>
-                <span>-{formatIDR(promoDiscount)}</span>
+              <div className="flex items-start justify-between gap-2 text-emerald-300 font-semibold">
+                <div className="min-w-0">
+                  <div>Promo Berjalan ({promoEval.matches.length})</div>
+                  {etpBreakdown.discountedItemLabels.length > 0 && (
+                    <div className="text-[10px] font-normal text-emerald-200/85 leading-snug">
+                      Item didiskon:{" "}
+                      {etpBreakdown.discountedItemLabels
+                        .map((d) => `${d.name} (x${d.qty})`)
+                        .join(", ")}
+                    </div>
+                  )}
+                </div>
+                <span className="font-mono shrink-0">-{formatIDR(promoDiscount)}</span>
               </div>
             )}
             {tradeInValue > 0 && (
-              <div className="flex justify-between text-emerald-400">
-                <span>Trade-In ({cfg.tradeInGrade})</span>
-                <span>-{formatIDR(tradeInValue)}</span>
+              <div className="flex items-start justify-between gap-2 text-emerald-400">
+                <div className="min-w-0">
+                  <div>Trade-In ({cfg.tradeInGrade})</div>
+                  {tradeInDisplayName && (
+                    <div className="text-[10px] text-emerald-300/80 leading-snug">
+                      {tradeInDisplayName}
+                    </div>
+                  )}
+                </div>
+                <span className="font-mono shrink-0">-{formatIDR(tradeInValue)}</span>
               </div>
             )}
             {bankDiscount > 0 && (
               <div className="flex justify-between text-blue-400">
-                <span>Promo Bank</span>
-                <span>-{formatIDR(bankDiscount)}</span>
+                <span>
+                  Promo Bank{selectedBank?.Nama_Bank ? ` (${selectedBank.Nama_Bank})` : ""}
+                </span>
+                <span className="font-mono">-{formatIDR(bankDiscount)}</span>
               </div>
             )}
             {cfg.voucherAmount > 0 && (
               <div className="flex justify-between text-amber-400">
                 <span>Voucher</span>
-                <span>-{formatIDR(cfg.voucherAmount)}</span>
+                <span className="font-mono">-{formatIDR(cfg.voucherAmount)}</span>
               </div>
             )}
             {cfg.mapclubPoints > 0 && (
               <div className="flex justify-between text-purple-400">
                 <span>MAPCLUB</span>
-                <span>-{formatIDR(cfg.mapclubPoints)}</span>
+                <span className="font-mono">-{formatIDR(cfg.mapclubPoints)}</span>
               </div>
             )}
-            <div className="pt-2 border-t border-slate-800 flex justify-between items-baseline">
-              <span className="font-bold">Total Net</span>
-              <span className="text-lg font-extrabold text-emerald-400">
+            <div className="pt-2 border-t border-slate-800 flex justify-between items-baseline gap-2">
+              <div className="min-w-0">
+                <div className="font-bold">Total Net</div>
+                {etpBreakdown.itemLabels.length > 0 && (
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {etpBreakdown.itemLabels.map((it) => `${it.name} x${it.qty}`).join(" + ")}
+                  </div>
+                )}
+              </div>
+              <span className="text-lg font-extrabold text-emerald-400 shrink-0">
                 {formatIDR(netPayable)}
               </span>
             </div>

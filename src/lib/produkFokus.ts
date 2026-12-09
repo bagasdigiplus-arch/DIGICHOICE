@@ -163,7 +163,7 @@ export function isItemInProdukFokus(
 export function applyProdukFokusToAccessory<T extends Record<string, any>>(
   acc: T,
   fokusEntries: readonly string[]
-): T {
+): T & { Label_Best_Seller: "BEST SELLER" | "Regular"; isBestSeller: boolean } {
   const matched = isItemInProdukFokus(acc, fokusEntries);
   return {
     ...acc,
@@ -178,7 +178,7 @@ export function applyProdukFokusToAccessory<T extends Record<string, any>>(
 export function applyProdukFokusToDevice<T extends Record<string, any>>(
   dev: T,
   fokusEntries: readonly string[]
-): T {
+): T & { Label_Best_Seller: "BEST SELLER" | "Regular"; isBestSeller: boolean } {
   const matched = isItemInProdukFokus(dev, fokusEntries);
   return {
     ...dev,

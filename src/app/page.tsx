@@ -19,7 +19,7 @@ import {
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
 import PaymentSimulatorView from "@/components/PaymentSimulatorView";
-import MasterPricelistView, { MasterProviderRow } from "@/components/MasterPricelistView";
+import MasterPricelistView from "@/components/MasterPricelistView";
 import ActivityHistoryView from "@/components/ActivityHistoryView";
 import DataUploadModal, { type UploadDatasetType } from "@/components/DataUploadModal";
 import BarcodeModal from "@/components/BarcodeModal";
@@ -44,12 +44,14 @@ import {
 } from "@/data/seedData";
 import {
   MasterDevice,
+  MasterVasItem,
   AccessoryItem,
   ActivePromoRule,
   ActivityHistoryEntry,
   QoalaTier,
   BankPromo,
   BnplProvider,
+  PromoCcBnplTable,
   TradeInDevice,
   BatchCartState,
   BatchPaymentConfig,
@@ -65,8 +67,13 @@ import {
   normalizeBnplRows,
   normalizeDeviceRows,
   normalizeMasterBundle,
+  normalizeMasterVasRows,
   normalizeTradeInRows,
 } from "@/lib/dataNormalizer";
+import {
+  applyProdukFokusToAccessory,
+  applyProdukFokusToDevice,
+} from "@/lib/produkFokus";
 import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 import {
   clearMasterBundleIdb,
@@ -434,14 +441,31 @@ export default function DigiChoiceHomePage() {
   // Master Data States
   const [devices, setDevices] = useState<MasterDevice[]>(SEED_MASTER_DEVICES);
   const [accessories, setAccessories] = useState<AccessoryItem[]>(SEED_ACCESSORIES);
+  const [masterVas, setMasterVas] = useState<MasterVasItem[]>([]);
+  const [ccBnplTable, setCcBnplTable] = useState<PromoCcBnplTable | undefined>(undefined);
+  const [produkFokus, setProdukFokus] = useState<string[]>([]);
+  const [hasSyncedProdukFokus, setHasSyncedProdukFokus] = useState<boolean>(false);
   const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>(getInitialQoala);
   const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
   const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
 
-  const latestMasterRef = useRef({
+  const latestMasterRef = useRef<{
+    devices: MasterDevice[];
+    accessories: AccessoryItem[];
+    masterVas: MasterVasItem[];
+    ccBnplTable: PromoCcBnplTable | undefined;
+    produkFokus: string[];
+    qoalaTiers: LiveQoalaTier[];
+    bankPromos: BankPromo[];
+    bnplProviders: BnplProvider[];
+    tradeInDevices: TradeInDevice[];
+  }>({
     devices: SEED_MASTER_DEVICES,
     accessories: SEED_ACCESSORIES,
+    masterVas: [],
+    ccBnplTable: undefined,
+    produkFokus: [],
     qoalaTiers: getInitialQoala(),
     bankPromos: SEED_BANK_PROMOS,
     bnplProviders: SEED_BNPL_PROVIDERS,
@@ -452,12 +476,25 @@ export default function DigiChoiceHomePage() {
     latestMasterRef.current = {
       devices,
       accessories,
+      masterVas,
+      ccBnplTable,
+      produkFokus,
       qoalaTiers,
       bankPromos,
       bnplProviders,
       tradeInDevices,
     };
-  }, [devices, accessories, qoalaTiers, bankPromos, bnplProviders, tradeInDevices]);
+  }, [
+    devices,
+    accessories,
+    masterVas,
+    ccBnplTable,
+    produkFokus,
+    qoalaTiers,
+    bankPromos,
+    bnplProviders,
+    tradeInDevices,
+  ]);
 
   // Shared Store Operational States (Real-time synced across devices via /ws/sync + /api/store-ops)
   const [dailyOps, setDailyOps] = useState<DailyOpsState>(INITIAL_DAILY_OPS);
@@ -624,6 +661,9 @@ export default function DigiChoiceHomePage() {
       next: {
         devices?: MasterDevice[];
         accessories?: AccessoryItem[];
+        masterVas?: MasterVasItem[];
+        ccBnplTable?: PromoCcBnplTable;
+        produkFokus?: string[];
         qoalaTiers?: LiveQoalaTier[];
         bankPromos?: BankPromo[];
         bnplProviders?: BnplProvider[];
@@ -769,6 +809,16 @@ export default function DigiChoiceHomePage() {
             if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0) {
               setAccessories(parsed.accessories);
             }
+            if (Array.isArray(parsed.masterVas)) {
+              setMasterVas(parsed.masterVas);
+            }
+            if (parsed.ccBnplTable && parsed.ccBnplTable.headers.length > 0) {
+              setCcBnplTable(parsed.ccBnplTable);
+            }
+            if (Array.isArray(parsed.produkFokus) && parsed.produkFokus.length > 0) {
+              setProdukFokus(parsed.produkFokus);
+              setHasSyncedProdukFokus(true);
+            }
             if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
               setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
             }
@@ -866,6 +916,19 @@ export default function DigiChoiceHomePage() {
           setAccessories(sheetData.masterAccessories);
           masterUpdates.accessories = sheetData.masterAccessories;
         }
+        if (Array.isArray(sheetData.masterVas)) {
+          setMasterVas(sheetData.masterVas);
+          masterUpdates.masterVas = sheetData.masterVas;
+        }
+        if (sheetData.ccBnplTable && sheetData.ccBnplTable.headers.length > 0) {
+          setCcBnplTable(sheetData.ccBnplTable);
+          masterUpdates.ccBnplTable = sheetData.ccBnplTable;
+        }
+        if (Array.isArray(sheetData.produkFokus)) {
+          setProdukFokus(sheetData.produkFokus);
+          setHasSyncedProdukFokus(true);
+          masterUpdates.produkFokus = sheetData.produkFokus;
+        }
         // Revisi 3: Jika Google Spreadsheet Promo Bank kosong / 0 promo, timpa agar tidak ada promo bank bawaan
         if (Array.isArray(sheetData.bankPromos)) {
           setBankPromos(sheetData.bankPromos);
@@ -952,7 +1015,9 @@ export default function DigiChoiceHomePage() {
         if (showFeedback) {
           setNotice({
             type: "ok",
-            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories, ${resolvedQoala.length} Tier Qoala${
+            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories${
+              sheetData.masterVas.length > 0 ? `, ${sheetData.masterVas.length} Master VAS` : ""
+            }, ${resolvedQoala.length} Tier Qoala${
               syncedPromosCount > 0 ? `, ${syncedPromosCount} Promo Aktif` : ""
             } diterapkan.`,
           });
@@ -997,6 +1062,17 @@ export default function DigiChoiceHomePage() {
         if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0) {
           setAccessories(parsed.accessories);
           loadedAny = true;
+        }
+        if (Array.isArray(parsed.masterVas) && parsed.masterVas.length > 0) {
+          setMasterVas(parsed.masterVas);
+          loadedAny = true;
+        }
+        if (parsed.ccBnplTable && parsed.ccBnplTable.headers.length > 0) {
+          setCcBnplTable(parsed.ccBnplTable);
+        }
+        if (Array.isArray(parsed.produkFokus) && parsed.produkFokus.length > 0) {
+          setProdukFokus(parsed.produkFokus);
+          setHasSyncedProdukFokus(true);
         }
         if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
           setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
@@ -1084,20 +1160,25 @@ export default function DigiChoiceHomePage() {
     return map;
   }, [effectiveSohList]);
 
-  const safeDevices = useMemo(
-    () =>
+  const safeDevices = useMemo(() => {
+    const base =
       Array.isArray(devices) && devices.length > 0
         ? devices.filter(Boolean)
-        : SEED_MASTER_DEVICES,
-    [devices]
-  );
-  const safeAccessories = useMemo(
-    () =>
+        : SEED_MASTER_DEVICES;
+    return produkFokus.length > 0 || hasSyncedProdukFokus
+      ? base.map((d) => applyProdukFokusToDevice(d, produkFokus))
+      : base;
+  }, [devices, produkFokus, hasSyncedProdukFokus]);
+
+  const safeAccessories = useMemo(() => {
+    const base =
       Array.isArray(accessories) && accessories.length > 0
         ? accessories.filter(Boolean)
-        : SEED_ACCESSORIES,
-    [accessories]
-  );
+        : SEED_ACCESSORIES;
+    return produkFokus.length > 0 || hasSyncedProdukFokus
+      ? base.map((a) => applyProdukFokusToAccessory(a, produkFokus))
+      : base;
+  }, [accessories, produkFokus, hasSyncedProdukFokus]);
   const safeQoala = useMemo(
     () =>
       Array.isArray(qoalaTiers) && qoalaTiers.length > 0
@@ -1457,6 +1538,10 @@ export default function DigiChoiceHomePage() {
     void clearMasterBundleIdb();
     setDevices(SEED_MASTER_DEVICES);
     setAccessories(SEED_ACCESSORIES);
+    setMasterVas([]);
+    setCcBnplTable(undefined);
+    setProdukFokus([]);
+    setHasSyncedProdukFokus(false);
     setQoalaTiers(getInitialQoala());
     setBankPromos(SEED_BANK_PROMOS);
     setBnplProviders(SEED_BNPL_PROVIDERS);
@@ -1468,56 +1553,6 @@ export default function DigiChoiceHomePage() {
   const totalCartQty = countTotalBatchItems(batchState.batches);
   const knownStaffNames = collectKnownStaffNames(batchState.batches);
   const todayWib = getOperationalDateParts(new Date(wibMinuteTick));
-
-  const masterProviders: MasterProviderRow[] = [
-    ...safeBanks.map((b: any, i: number) => ({
-      ID: asText(b.Promo_ID || b.Bank_ID, `BANK-${i + 1}`),
-      Jenis: "Bank CC" as const,
-      Nama_Provider: asText(b.Nama_Bank || b.Bank || b.Provider, "-"),
-      Program: asText(
-        b.Kode_Voucher
-          ? `Voucher ${b.Kode_Voucher}`
-          : b.Nama_Program || b.Program || b.Jenis_Kartu,
-        "Cicilan 0% & Cashback Bank"
-      ),
-      Tenor: Array.isArray(b.Tenor_Tersedia)
-        ? b.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
-        : asText(b.Tenor || b.Tenor_Bulan, "3, 6, 12, 24 Bln"),
-      Benefit:
-        asNumber(b.Nominal_Diskon ?? b.Cashback) > 0 &&
-        !asText(b.Catatan_Promo).includes("Cashback")
-          ? `Cashback Rp ${asNumber(b.Nominal_Diskon ?? b.Cashback).toLocaleString("id-ID")}`
-          : asText(b.Benefit || b.Catatan_Promo || b.Promo, "Cicilan 0%"),
-      Min_Transaksi: asNumber(b.Min_Transaksi || b.Minimum_Transaksi, 0),
-      Keterangan: asText(b.Syarat_Ketentuan || b.Catatan),
-    })),
-    ...safeBnpl.map((p: any, i: number) => ({
-      ID: asText(p.Provider_ID || p.BNPL_ID || p.Bnpl_ID, `BNPL-${i + 1}`),
-      Jenis: "BNPL" as const,
-      Nama_Provider: asText(p.Nama_Provider || p.Provider, "-"),
-      Program: asText(
-        p.Kode_Voucher ? `Voucher ${p.Kode_Voucher}` : p.Nama_Program || p.Program,
-        "PayLater / Cicilan Tanpa Kartu"
-      ),
-      Tenor: Array.isArray(p.Tenor_Tersedia)
-        ? p.Tenor_Tersedia.map((t: any) => `${asText(t)} Bln`).join(", ")
-        : asText(p.Tenor || p.Tenor_Bulan, "1 - 12 Bln"),
-      Benefit:
-        p.Bunga_Bulanan_Pct !== undefined || p.Bunga_Persen !== undefined
-          ? `${
-              asNumber(p.Nominal_Diskon) > 0
-                ? `Cashback Rp ${asNumber(p.Nominal_Diskon).toLocaleString("id-ID")} • `
-                : ""
-            }Bunga ${asNumber(p.Bunga_Bulanan_Pct ?? p.Bunga_Persen)}%${
-              asNumber(p.Biaya_Admin ?? p.Admin_Fee) > 0
-                ? ` • Admin Rp ${asNumber(p.Biaya_Admin ?? p.Admin_Fee).toLocaleString("id-ID")}`
-                : ""
-            }`
-          : asText(p.Benefit || p.Promo, "Instan Approval"),
-      Min_Transaksi: asNumber(p.Min_Transaksi || p.Minimum_Transaksi, 0),
-      Keterangan: asText(p.Syarat_Ketentuan || p.Catatan),
-    })),
-  ];
 
   if (!authChecked) {
     return (
@@ -1862,9 +1897,11 @@ export default function DigiChoiceHomePage() {
               LOB: detectLob(d.Model_Varian, d.Kategori),
               Model: asText(d.Model_Varian),
               Storage: asText(d.Storage),
+              Warna: asText(d.Warna),
               Segmen: asText(d.Segmen_Target),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
+              Badge: asText(d.Label_Best_Seller),
             }))}
             customAccessories={safeAccessories.map((a: any) => ({
               SKU: asText(a.SAP_Article),
@@ -1879,6 +1916,8 @@ export default function DigiChoiceHomePage() {
               Promo: asNumber(a.Harga_Promo),
               Badge: asText(a.Label_Best_Seller),
             }))}
+            customMasterVas={masterVas}
+            ccBnplTable={ccBnplTable}
             customQoala={safeQoala.flatMap((q: any) => {
               const kodeTier = asText(q.Kode_Tier, "QOALA");
               const minH = asNumber(q.Min_Harga, -1);
@@ -1928,7 +1967,6 @@ export default function DigiChoiceHomePage() {
 
               return items;
             })}
-            customProviders={masterProviders}
             customTradeIn={safeTradeIn.map((t: any, i: number) => ({
               ID: asText(t.TradeIn_ID || t.Device_ID, `TI-${i + 1}`),
               Brand: asText(t.Brand || t.Merek, "Apple"),
@@ -2087,6 +2125,7 @@ export default function DigiChoiceHomePage() {
         initialDataset={uploadInitialDataset}
         devices={safeDevices}
         accessories={safeAccessories}
+        masterVas={masterVas}
         bankPromos={safeBanks}
         bnplProviders={safeBnpl}
         tradeInDevices={safeTradeIn}
@@ -2115,6 +2154,14 @@ export default function DigiChoiceHomePage() {
               setAccessories(normalized);
               nextPersist.accessories = normalized;
               summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Accessories`);
+            }
+          }
+          if (bundle.masterVas && bundle.masterVas.length > 0) {
+            const normalized = normalizeMasterVasRows(bundle.masterVas);
+            if (normalized.length > 0) {
+              setMasterVas(normalized);
+              nextPersist.masterVas = normalized;
+              summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Master VAS`);
             }
           }
           if (bundle.qoala && bundle.qoala.length > 0) {
@@ -2242,6 +2289,15 @@ export default function DigiChoiceHomePage() {
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { accessories: normalized }),
           }));
+        }}
+        onApplyMasterVas={(updated) => {
+          const normalized = normalizeMasterVasRows(updated);
+          if (!report("Master VAS", updated.length, normalized.length)) return;
+          try {
+            window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+          } catch {}
+          setMasterVas(normalized);
+          persistMaster({ masterVas: normalized }, true);
         }}
         onApplyBankPromos={(updated) => {
           const normalized = normalizeBankPromoRows(updated) as BankPromo[];
