@@ -1,7 +1,7 @@
 // src/components/AccessoriesCatalogView.tsx
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   GitCompare,
@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
 import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
+import {
+  filterAccessoriesForFocusedDevice,
+  type FocusedDeviceContext,
+} from '@/lib/deviceCatalogRules';
 import { normalizeSkuKey } from '@/lib/storeOperations';
 import CopyableSku from './CopyableSku';
 
@@ -29,6 +33,8 @@ interface AccessoriesCatalogViewProps {
   onAddQoalaToCart?: (tier: any, duration: 12 | 18 | 24) => void;
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
+  focusedDeviceContext?: FocusedDeviceContext | null;
+  onClearFocusedDeviceContext?: () => void;
 }
 
 const ITEMS_PER_PAGE = 90;
@@ -55,6 +61,8 @@ export default function AccessoriesCatalogView({
   onAddQoalaToCart,
   isCartLocked = false,
   sohQtyBySku,
+  focusedDeviceContext = null,
+  onClearFocusedDeviceContext,
 }: AccessoriesCatalogViewProps) {
   const accessories = useMemo<AccessoryArticle[]>(() => {
     return rawAccessories.map((raw) => {
@@ -125,6 +133,25 @@ export default function AccessoriesCatalogView({
   const [onlyBestSeller, setOnlyBestSeller] = useState<boolean>(false);
   const [visibleCount, setVisibleCount] = useState<number>(ITEMS_PER_PAGE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+  const [contextFilterDismissed, setContextFilterDismissed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setContextFilterDismissed(false);
+    setVisibleCount(ITEMS_PER_PAGE);
+  }, [focusedDeviceContext?.model, focusedDeviceContext?.lob]);
+
+  const contextMatchedResult = useMemo(() => {
+    if (!focusedDeviceContext || contextFilterDismissed) {
+      return { filtered: accessories, matchedBy: "none" as const };
+    }
+    return filterAccessoriesForFocusedDevice(accessories, focusedDeviceContext);
+  }, [accessories, focusedDeviceContext, contextFilterDismissed]);
+
+  const activeContextBanner = Boolean(
+    focusedDeviceContext &&
+      !contextFilterDismissed &&
+      contextMatchedResult.matchedBy !== "none"
+  );
 
   // Essential Bundles Filter State
   const [selectedBundleCategory, setSelectedBundleCategory] = useState<string>('ALL');
@@ -160,10 +187,11 @@ export default function AccessoriesCatalogView({
     return ['ALL', ...Array.from(set).sort()];
   }, [accessories]);
 
-  // Hasil Filter Seluruh Article Accessories
+  // Hasil Filter Seluruh Article Accessories (menghormati context carry-over bila aktif)
   const filteredAccessories = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return accessories.filter((item) => {
+    const basePool = activeContextBanner ? contextMatchedResult.filtered : accessories;
+    return basePool.filter((item) => {
       if (selectedBrand !== 'ALL' && item.brand !== selectedBrand) return false;
       if (selectedCategory !== 'ALL' && item.kategori !== selectedCategory) return false;
       if (selectedCompatibility !== 'ALL' && item.kompatibilitas !== selectedCompatibility) {
@@ -187,6 +215,8 @@ export default function AccessoriesCatalogView({
     });
   }, [
     accessories,
+    activeContextBanner,
+    contextMatchedResult.filtered,
     searchQuery,
     selectedBrand,
     selectedCategory,
@@ -204,7 +234,8 @@ export default function AccessoriesCatalogView({
   const hasActiveFilter =
     searchQuery.trim() !== '' ||
     activeDropdownFilterCount > 0 ||
-    onlyBestSeller;
+    onlyBestSeller ||
+    activeContextBanner;
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -213,6 +244,8 @@ export default function AccessoriesCatalogView({
     setSelectedCompatibility('ALL');
     setSelectedTierHarga('ALL');
     setOnlyBestSeller(false);
+    setContextFilterDismissed(true);
+    onClearFocusedDeviceContext?.();
     setVisibleCount(ITEMS_PER_PAGE);
   };
 
@@ -358,6 +391,49 @@ export default function AccessoriesCatalogView({
 
       {activeTab === 'all' ? (
         <>
+          {/* Context Carry-Over Banner dari Tab Komparasi */}
+          {activeContextBanner && focusedDeviceContext && (
+            <div
+              data-testid="acc-focused-context-banner"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl sm:rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/90 dark:bg-blue-950/30 px-3.5 py-2.5 sm:px-4 sm:py-3"
+            >
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 sm:mt-0" />
+                <div className="min-w-0 text-xs">
+                  <div className="font-bold text-blue-900 dark:text-blue-200 truncate">
+                    Rekomendasi Konteks Komparasi: {focusedDeviceContext.model}
+                  </div>
+                  <div className="text-[11px] text-blue-700 dark:text-blue-300">
+                    Menampilkan{' '}
+                    <span className="font-bold">
+                      {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
+                    </span>{' '}
+                    aksesoris cocok (LOB {focusedDeviceContext.lob} • pencocokan{' '}
+                    {contextMatchedResult.matchedBy === 'exact'
+                      ? 'model persis'
+                      : contextMatchedResult.matchedBy === 'series'
+                      ? 'seri perangkat'
+                      : 'kategori LOB'}
+                    ).
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="acc-reset-context-btn"
+                onClick={() => {
+                  setContextFilterDismissed(true);
+                  onClearFocusedDeviceContext?.();
+                  setVisibleCount(ITEMS_PER_PAGE);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset ke Semua Aksesoris</span>
+              </button>
+            </div>
+          )}
+
           {/* Filter Bar Lengkap (Search + Collapsible Mobile Dropdowns + Best Seller) */}
           <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 sm:space-y-3 shadow-sm">
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-2 sm:gap-3">

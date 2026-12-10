@@ -5,6 +5,7 @@ import type {
   CartItem,
   DetectedPromoMatch,
 } from "@/types/ascg";
+import { STORE_TIMEZONE, getOperationalDateParts } from "./storeOperations";
 
 export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
   {
@@ -94,6 +95,97 @@ export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
   },
 ];
 
+function normalizeIsoDateOnly(raw?: string): string {
+  const s = String(raw || "").trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : "";
+}
+
+/**
+ * Validasi apakah sebuah ActivePromoRule aktif dan masih dalam rentang
+ * tanggal operasional WIB hari ini (`YYYY-MM-DD`).
+ * Bila `startDate` dan `endDate` kosong, tetap dianggap berlaku selama `isActive === true`.
+ */
+export function isPromoRuleCurrentlyValid(
+  rule: ActivePromoRule,
+  operationalDateKey?: string
+): boolean {
+  if (!rule || !rule.isActive) return false;
+  const start = normalizeIsoDateOnly(rule.startDate);
+  const end = normalizeIsoDateOnly(rule.endDate);
+  if (!start && !end) return true;
+
+  const todayWib = operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
+  if (start && todayWib < start) return false;
+  if (end && todayWib > end) return false;
+  return true;
+}
+
+/**
+ * Menghapus duplikasi aturan promo (berdasarkan ID atau kombinasi kode/cakupan/tipe/nominal)
+ * dengan mempertahankan entri terbaru dan memastikan seluruh ID tetap unik.
+ */
+export function deduplicateActivePromos(promos: ActivePromoRule[]): ActivePromoRule[] {
+  if (!Array.isArray(promos) || promos.length === 0) return [];
+
+  const bySignature = new Map<string, ActivePromoRule>();
+  for (const raw of promos) {
+    if (!raw || (!raw.id && !raw.code)) continue;
+    const reqDevSig = (raw.requiredDeviceSkus || [])
+      .map((s) => String(s || "").trim().toUpperCase())
+      .filter(Boolean)
+      .sort()
+      .join(",");
+    const normCode = String(raw.code || raw.id || "").trim().toUpperCase();
+    const normTitle = String(raw.title || "").trim().toUpperCase();
+    const signature = [
+      normCode,
+      raw.scope,
+      raw.promoType,
+      raw.discountType,
+      String(Number(raw.discountValue || 0)),
+      normTitle,
+      reqDevSig,
+    ].join("::");
+
+    bySignature.set(signature, {
+      ...raw,
+      targetSkus: Array.from(
+        new Set((raw.targetSkus || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean))
+      ),
+      targetKeywords: Array.from(
+        new Set((raw.targetKeywords || []).map((k) => String(k || "").trim()).filter(Boolean))
+      ),
+      ...(raw.requiredDeviceSkus && raw.requiredDeviceSkus.length > 0
+        ? {
+            requiredDeviceSkus: Array.from(
+              new Set(raw.requiredDeviceSkus.map((d) => String(d || "").trim().toUpperCase()).filter(Boolean))
+            ),
+          }
+        : {}),
+    });
+  }
+
+  // Ensure unique IDs across distinct signatures as well
+  const usedIds = new Set<string>();
+  const finalList: ActivePromoRule[] = [];
+  for (const item of Array.from(bySignature.values())) {
+    const baseId = String(item.id || `PRM-${item.code || finalList.length + 1}`).trim();
+    let uniqueId = baseId;
+    if (usedIds.has(uniqueId.toUpperCase())) {
+      let suffix = 2;
+      while (usedIds.has(`${baseId}-${suffix}`.toUpperCase())) {
+        suffix += 1;
+      }
+      uniqueId = `${baseId}-${suffix}`;
+    }
+    usedIds.add(uniqueId.toUpperCase());
+    finalList.push(uniqueId === item.id ? item : { ...item, id: uniqueId });
+  }
+
+  return finalList;
+}
+
 function computeRuleDiscount(basePrice: number, rule: ActivePromoRule): number {
   if (basePrice <= 0 || !rule.isActive) return 0;
   if (rule.discountType === "FREE_GIFT") {
@@ -164,14 +256,25 @@ export function detectPwpPromoForAccessory(params: {
   deviceLob?: string;
   deviceSku?: string;
   activePromos: ActivePromoRule[];
+  operationalDateKey?: string;
 }): PwpOptionPromo | null {
-  const { sku, name, price, deviceLob = "", deviceSku = "", activePromos } = params;
+  const {
+    sku,
+    name,
+    price,
+    deviceLob = "",
+    deviceSku = "",
+    activePromos,
+    operationalDateKey,
+  } = params;
   if (!Array.isArray(activePromos) || price <= 0) return null;
 
+  const resolvedDateKey =
+    operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
   const normalizedDeviceSku = String(deviceSku || "").trim().toUpperCase();
   let best: PwpOptionPromo | null = null;
   for (const rule of activePromos) {
-    if (!rule.isActive || rule.scope !== "Accessory") continue;
+    if (!isPromoRuleCurrentlyValid(rule, resolvedDateKey) || rule.scope !== "Accessory") continue;
     if (
       rule.requiredDeviceSkus &&
       rule.requiredDeviceSkus.length > 0 &&
@@ -225,6 +328,7 @@ export function detectApplicableCartPromos(params: {
   paymentMethod: "FULL" | "CC_0" | "BNPL";
   selectedBank?: BankPromo | Record<string, any> | null;
   selectedBnpl?: BnplProvider | Record<string, any> | null;
+  operationalDateKey?: string;
 }): {
   matches: DetectedPromoMatch[];
   devicePromoTotal: number;
@@ -233,8 +337,14 @@ export function detectApplicableCartPromos(params: {
   vasPromoTotal: number;
   totalPromoDiscount: number;
 } {
-  const { items = [], activePromos = [], paymentMethod, selectedBank, selectedBnpl } =
-    params;
+  const {
+    items = [],
+    activePromos = [],
+    paymentMethod,
+    selectedBank,
+    selectedBnpl,
+    operationalDateKey,
+  } = params;
 
   if (!Array.isArray(items) || items.length === 0 || !Array.isArray(activePromos)) {
     return {
@@ -246,6 +356,12 @@ export function detectApplicableCartPromos(params: {
       totalPromoDiscount: 0,
     };
   }
+
+  const resolvedDateKey =
+    operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
+  const validPromos = activePromos.filter((r) =>
+    isPromoRuleCurrentlyValid(r, resolvedDateKey)
+  );
 
   const matches: DetectedPromoMatch[] = [];
   const cartDeviceSkus = new Set(
@@ -269,7 +385,7 @@ export function detectApplicableCartPromos(params: {
 
     let freeGiftRule: ActivePromoRule | null = null;
 
-    for (const rule of activePromos) {
+    for (const rule of validPromos) {
       if (!rule.isActive || rule.scope !== "Device") continue;
       if (
         rule.requiredDeviceSkus &&
@@ -322,7 +438,7 @@ export function detectApplicableCartPromos(params: {
 
     let freeGiftRule: ActivePromoRule | null = null;
 
-    for (const rule of activePromos) {
+    for (const rule of validPromos) {
       if (!rule.isActive || rule.scope !== "Accessory") continue;
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (
@@ -387,7 +503,7 @@ export function detectApplicableCartPromos(params: {
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
 
-    for (const rule of activePromos) {
+    for (const rule of validPromos) {
       if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
@@ -430,7 +546,7 @@ export function detectApplicableCartPromos(params: {
   if (!matches.some((m) => m.promo.scope === "VAS" || m.promo.scope === "Provider") && vasProviderContext.trim()) {
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
-    for (const rule of activePromos) {
+    for (const rule of validPromos) {
       if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;

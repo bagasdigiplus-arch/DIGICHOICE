@@ -10,7 +10,7 @@ import type {
   SohItem,
 } from "@/types/ascg";
 import { STAFF_PRESETS, normalizeStoredBatchState } from "./batchCart";
-import { SEED_ACTIVE_PROMOS } from "./promoEngine";
+import { SEED_ACTIVE_PROMOS, deduplicateActivePromos } from "./promoEngine";
 import {
   INITIAL_DAILY_OPS,
   executeBod,
@@ -26,11 +26,16 @@ function getPrimaryDataDir(): string {
 }
 
 const FALLBACK_DATA_DIR = path.join(os.tmpdir(), "digichoice-data");
+const KV_STORE_OPS_KEY = "digichoice:store-ops:v1";
+const KV_MASTER_BUNDLE_KEY = "digichoice:master-bundle:v1";
 
 type GlobalStoreHolder = typeof globalThis & {
   __digiChoiceStoreState?: SharedStoreOpsPayload;
   __digiChoiceMasterBundle?: Record<string, unknown> | null;
   __digiChoiceResolvedDataDir?: string;
+  __digiChoiceStoreOpsKvHydrated?: boolean;
+  __digiChoiceMasterBundleKvHydrated?: boolean;
+  __digiChoicePendingKvWrite?: Promise<void> | null;
 };
 
 const globalHolder = globalThis as GlobalStoreHolder;
@@ -39,6 +44,84 @@ export function resetServerStoreOpsForTest(): void {
   delete globalHolder.__digiChoiceStoreState;
   delete globalHolder.__digiChoiceMasterBundle;
   delete globalHolder.__digiChoiceResolvedDataDir;
+  delete globalHolder.__digiChoiceStoreOpsKvHydrated;
+  delete globalHolder.__digiChoiceMasterBundleKvHydrated;
+  delete globalHolder.__digiChoicePendingKvWrite;
+}
+
+export interface KvRestConfig {
+  url: string;
+  token: string;
+}
+
+export function resolveKvRestConfig(): KvRestConfig | null {
+  const upstashUrl = String(process.env.UPSTASH_REDIS_REST_URL || "").trim();
+  const upstashToken = String(process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  if (upstashUrl && upstashToken) {
+    return { url: upstashUrl.replace(/\/+$/, ""), token: upstashToken };
+  }
+
+  const kvUrl = String(process.env.KV_REST_API_URL || "").trim();
+  const kvToken = String(process.env.KV_REST_API_TOKEN || "").trim();
+  if (kvUrl && kvToken) {
+    return { url: kvUrl.replace(/\/+$/, ""), token: kvToken };
+  }
+
+  return null;
+}
+
+async function kvGetJson<T>(key: string): Promise<T | null> {
+  const cfg = resolveKvRestConfig();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(cfg.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["GET", key]),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { result?: unknown };
+    if (data?.result === null || data?.result === undefined) return null;
+    if (typeof data.result === "string") {
+      return JSON.parse(data.result) as T;
+    }
+    return data.result as T;
+  } catch (err) {
+    console.warn(`[kv-store] GET ${key} failed, using local fallback:`, err);
+    return null;
+  }
+}
+
+async function kvSetJson(key: string, payload: unknown): Promise<void> {
+  const cfg = resolveKvRestConfig();
+  if (!cfg) return;
+  try {
+    const res = await fetch(cfg.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["SET", key, JSON.stringify(payload)]),
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      console.warn(`[kv-store] SET ${key} HTTP ${res.status}`);
+    }
+  } catch (err) {
+    console.warn(`[kv-store] SET ${key} failed (local cache kept):`, err);
+  }
+}
+
+function enqueueKvWrite(key: string, payload: unknown): Promise<void> {
+  if (!resolveKvRestConfig()) return Promise.resolve();
+  const writePromise = kvSetJson(key, payload);
+  globalHolder.__digiChoicePendingKvWrite = writePromise;
+  return writePromise;
 }
 
 function resolveWritableDataDir(): string {
@@ -126,7 +209,7 @@ function hydrateStateFromParsed(
       ? parsed.sohDeductionLogs
       : [],
     activePromos: Array.isArray(parsed.activePromos)
-      ? parsed.activePromos
+      ? deduplicateActivePromos(parsed.activePromos)
       : promoCleared
       ? []
       : [...SEED_ACTIVE_PROMOS],
@@ -198,7 +281,47 @@ export function commitStoreOpsState(
   };
   globalHolder.__digiChoiceStoreState = committed;
   saveStoreOpsStateToDisk(committed);
+  void enqueueKvWrite(KV_STORE_OPS_KEY, committed);
   return committed;
+}
+
+export async function ensureStoreOpsHydratedAsync(): Promise<SharedStoreOpsPayload> {
+  if (!globalHolder.__digiChoiceStoreOpsKvHydrated && resolveKvRestConfig()) {
+    globalHolder.__digiChoiceStoreOpsKvHydrated = true;
+    const remote = await kvGetJson<Partial<SharedStoreOpsPayload>>(KV_STORE_OPS_KEY);
+    if (remote && typeof remote === "object") {
+      const hydrated = hydrateStateFromParsed(remote);
+      const localMem = globalHolder.__digiChoiceStoreState;
+      if (!localMem || hydrated.version >= localMem.version) {
+        globalHolder.__digiChoiceStoreState = hydrated;
+        saveStoreOpsStateToDisk(hydrated);
+      }
+    }
+  }
+  return loadStoreOpsState();
+}
+
+export async function checkAndRunAutoEodServerAsync(): Promise<{
+  triggered: boolean;
+  state: SharedStoreOpsPayload;
+}> {
+  await ensureStoreOpsHydratedAsync();
+  const result = checkAndRunAutoEodServer();
+  if (result.triggered) {
+    await enqueueKvWrite(KV_STORE_OPS_KEY, result.state);
+  }
+  return result;
+}
+
+export async function executeStoreOpsActionAsync(
+  body: Record<string, unknown>
+): Promise<StoreOpsActionResult> {
+  await ensureStoreOpsHydratedAsync();
+  const result = executeStoreOpsAction(body);
+  if (result.mutated) {
+    await enqueueKvWrite(KV_STORE_OPS_KEY, result.state);
+  }
+  return result;
 }
 
 export function checkAndRunAutoEodServer(): {
@@ -353,7 +476,7 @@ export function executeStoreOpsAction(
 
   if (action === "UPLOAD_PROMO") {
     const incomingPromos = Array.isArray(body?.activePromos)
-      ? (body.activePromos as ActivePromoRule[])
+      ? deduplicateActivePromos(body.activePromos as ActivePromoRule[])
       : [];
     const updated = commitStoreOpsState({
       ...currentAfterAutoEod,
@@ -519,9 +642,43 @@ export function saveMasterBundleServer(
     console.warn("[master-bundle] Disk persistence skipped (memory state kept):", err);
   }
 
+  void enqueueKvWrite(KV_MASTER_BUNDLE_KEY, bundle || null);
+
   const current = loadStoreOpsState();
   return commitStoreOpsState({
     ...current,
     masterRevision: (current.masterRevision || 0) + 1,
   });
+}
+
+export async function loadMasterBundleServerAsync(): Promise<Record<string, unknown> | null> {
+  if (!globalHolder.__digiChoiceMasterBundleKvHydrated && resolveKvRestConfig()) {
+    globalHolder.__digiChoiceMasterBundleKvHydrated = true;
+    const remote = await kvGetJson<Record<string, unknown> | null>(KV_MASTER_BUNDLE_KEY);
+    if (remote && typeof remote === "object") {
+      globalHolder.__digiChoiceMasterBundle = remote;
+      try {
+        const file = getMasterBundleFilePath();
+        const dir = path.dirname(file);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(remote), "utf8");
+      } catch {
+        // ignore read-only fs errors
+      }
+      return remote;
+    }
+  }
+  return loadMasterBundleServer();
+}
+
+export async function saveMasterBundleServerAsync(
+  bundle: Record<string, unknown> | null
+): Promise<SharedStoreOpsPayload> {
+  await ensureStoreOpsHydratedAsync();
+  const state = saveMasterBundleServer(bundle);
+  await Promise.all([
+    enqueueKvWrite(KV_MASTER_BUNDLE_KEY, bundle || null),
+    enqueueKvWrite(KV_STORE_OPS_KEY, state),
+  ]);
+  return state;
 }

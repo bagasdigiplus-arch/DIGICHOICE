@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   SEED_ACTIVE_PROMOS,
+  deduplicateActivePromos,
   detectApplicableCartPromos,
   detectPwpPromoForAccessory,
+  isPromoRuleCurrentlyValid,
 } from "./promoEngine";
 import type { CartItem } from "@/types/ascg";
 
@@ -162,5 +164,63 @@ test("detectPwpPromoForAccessory & detectApplicableCartPromos honor requiredDevi
     activePromos: [scopedRule],
   });
   assert.equal(unmatchedPwp, null);
+});
+
+test("isPromoRuleCurrentlyValid enforces WIB operationalDateKey bounds and deduplicateActivePromos collapses duplicates", () => {
+  const datedRule = {
+    id: "PRM-DATED",
+    code: "DATED-12",
+    title: "Promo Desember",
+    scope: "Device" as const,
+    promoType: "DISCOUNT" as const,
+    targetSkus: ["APPMG8G4ID/A"],
+    targetKeywords: ["IPHONE 17 PRO"],
+    requiredWithDevice: false,
+    discountType: "FIXED" as const,
+    discountValue: 1000000,
+    minTransaction: 0,
+    periodLabel: "2026-12-01 s/d 2026-12-10",
+    startDate: "2026-12-01",
+    endDate: "2026-12-10",
+    isActive: true,
+  };
+
+  assert.equal(isPromoRuleCurrentlyValid(datedRule, "2026-11-30"), false);
+  assert.equal(isPromoRuleCurrentlyValid(datedRule, "2026-12-01"), true);
+  assert.equal(isPromoRuleCurrentlyValid(datedRule, "2026-12-10"), true);
+  assert.equal(isPromoRuleCurrentlyValid(datedRule, "2026-12-11"), false);
+
+  // Cart promo calculation respects operationalDateKey
+  const expiredCheck = detectApplicableCartPromos({
+    items: [
+      {
+        id: "DEV-1",
+        sku: "APPMG8G4ID/A",
+        name: "iPhone 17 Pro 256GB",
+        category: "Device",
+        price: 23499000,
+        qty: 1,
+      },
+    ],
+    activePromos: [datedRule],
+    paymentMethod: "FULL",
+    operationalDateKey: "2026-12-15",
+  });
+  assert.equal(expiredCheck.totalPromoDiscount, 0);
+
+  // Empty start/end date stays active when isActive is true
+  assert.equal(
+    isPromoRuleCurrentlyValid({ ...datedRule, startDate: "", endDate: "" }, "2026-12-15"),
+    true
+  );
+
+  // Deduplication collapses identical promo signature & ensures unique IDs when titles differ
+  const deduped = deduplicateActivePromos([
+    datedRule,
+    { ...datedRule, id: "PRM-DATED-DUP" },
+    { ...datedRule, id: "PRM-DATED", title: "Promo Berbeda" },
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.notEqual(deduped[0].id, deduped[1].id);
 });
 

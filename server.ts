@@ -3,10 +3,12 @@ import next from "next";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   checkAndRunAutoEodServer,
-  executeStoreOpsAction,
-  loadMasterBundleServer,
+  checkAndRunAutoEodServerAsync,
+  ensureStoreOpsHydratedAsync,
+  executeStoreOpsActionAsync,
+  loadMasterBundleServerAsync,
   loadStoreOpsState,
-  saveMasterBundleServer,
+  saveMasterBundleServerAsync,
 } from "./src/lib/serverStoreOps";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -50,7 +52,7 @@ async function main() {
   const handle = app.getRequestHandler();
   await app.prepare();
 
-  loadStoreOpsState();
+  await ensureStoreOpsHydratedAsync();
   const wss = new WebSocketServer({ noServer: true });
 
   const broadcastState = () => {
@@ -104,14 +106,14 @@ async function main() {
     try {
       if (urlPath === "/api/store-ops") {
         if (req.method === "GET") {
-          const { triggered, state } = checkAndRunAutoEodServer();
+          const { triggered, state } = await checkAndRunAutoEodServerAsync();
           if (triggered) broadcastState();
           return sendJson(res, 200, { ok: true, state });
         }
 
         if (req.method === "POST") {
           const body = await readJsonBody(req, 4 * 1024 * 1024);
-          const result = executeStoreOpsAction(body || {});
+          const result = await executeStoreOpsActionAsync(body || {});
           if (result.mutated) {
             broadcastState();
           }
@@ -126,12 +128,12 @@ async function main() {
 
       if (urlPath === "/api/master-bundle") {
         if (req.method === "GET") {
-          const bundle = loadMasterBundleServer();
+          const bundle = await loadMasterBundleServerAsync();
           return sendJson(res, 200, { ok: true, bundle });
         }
         if (req.method === "POST") {
           const body = await readJsonBody(req, 15 * 1024 * 1024);
-          const updated = saveMasterBundleServer(body?.bundle || null);
+          const updated = await saveMasterBundleServerAsync(body?.bundle || null);
           broadcastState();
           return sendJson(res, 200, { ok: true, state: updated });
         }

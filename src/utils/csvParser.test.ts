@@ -12,7 +12,11 @@ import {
   parsePromoCcBnplTableRows,
   parseQoalaTiersRows,
   parseTradeInRows,
+  fetchSheetCsvRowsWithFallback,
+  isHtmlOrInvalidCsvPayload,
+  loadAllAscgSheetData,
 } from "./csvParser";
+import { getSheetCsvUrlCandidatesByKey } from "../config/sheets";
 import { parseQoalaCsvToTiers } from "../lib/qoalaSheetSync";
 import { normalizeAccessoryRows, normalizeDeviceRows } from "../lib/dataNormalizer";
 
@@ -362,5 +366,56 @@ test("parseMasterVasRows parses 16 official Master VAS columns cleanly", () => {
   assert.equal(vas[0].hargaJualAktif, 1500000);
   assert.equal(vas[0].nominalDiskon, 300000);
   assert.equal(vas[0].rekomendasiBundling, "iPhone 16e");
+});
+
+test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protected tabs and fetches fallback when HTML returns", async () => {
+  const bnplCandidates = getSheetCsvUrlCandidatesByKey("PROMO_CC_BNPL");
+  assert.equal(bnplCandidates.length >= 2, true);
+  assert.equal(bnplCandidates[0].source, "sheetName");
+  assert.equal(bnplCandidates[1].source, "gid");
+
+  const promoAccCandidates = getSheetCsvUrlCandidatesByKey("MASTER_PROMO_ACC");
+  assert.equal(promoAccCandidates[0].source, "sheetName");
+  assert.equal(promoAccCandidates[1].source, "gid");
+  assert.match(promoAccCandidates[1].url, /gid=107/);
+
+  assert.equal(isHtmlOrInvalidCsvPayload("<!doctype html><html><body>Login</body></html>"), true);
+  assert.equal(isHtmlOrInvalidCsvPayload("Col1,Col2\nVal1,Val2"), false);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const u = String(url);
+    if (u.includes("gviz/tq")) {
+      return new Response("<!doctype html><html><body>Google Auth</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    return new Response("ColA,ColB\nVal1,Val2", {
+      status: 200,
+      headers: { "content-type": "text/csv" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const fallbackRes = await fetchSheetCsvRowsWithFallback(promoAccCandidates, {
+      key: "MASTER_PROMO_ACC",
+      tabName: "10. Master Promo Acc",
+    });
+    assert.equal(fallbackRes.status.status, "fallback_gid");
+    assert.equal(fallbackRes.status.usedFallbackGid, true);
+    assert.equal(fallbackRes.status.rowCount, 2);
+
+    const quickRes = await loadAllAscgSheetData({ mode: "quick" });
+    assert.equal(quickRes.syncMode, "quick");
+    const devStatus = quickRes.tabStatuses.find((s) => s.key === "MASTER_DEVICES");
+    const accStatus = quickRes.tabStatuses.find((s) => s.key === "MASTER_ACCESSORIES");
+    const pfStatus = quickRes.tabStatuses.find((s) => s.key === "PRODUK_FOKUS");
+    assert.equal(devStatus?.status, "skipped");
+    assert.equal(accStatus?.status, "skipped");
+    assert.notEqual(pfStatus?.status, "skipped");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 

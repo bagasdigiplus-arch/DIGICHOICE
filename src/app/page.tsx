@@ -15,6 +15,11 @@ import {
   RefreshCw,
   History,
   LogOut,
+  ChevronDown,
+  Zap,
+  CheckCircle2,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import ComparisonMatrixView from "@/components/ComparisonMatrixView";
 import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
@@ -108,8 +113,10 @@ import {
   isSpreadsheetHeaderOrJunk,
   loadAllAscgSheetData,
   parseCurrency,
+  type SheetSyncMode,
+  type SheetTabSyncStatus,
 } from "@/utils/csvParser";
-import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import { normalizeAppleLob, type FocusedDeviceContext } from "@/lib/deviceCatalogRules";
 import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   fetchSyncedMasterBundle,
@@ -331,6 +338,27 @@ export default function DigiChoiceHomePage() {
     useState<UploadDatasetType>("ALL_SHEETS");
   const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
+  const [sheetSyncStatuses, setSheetSyncStatuses] = useState<SheetTabSyncStatus[]>([]);
+  const [lastSyncMode, setLastSyncMode] = useState<SheetSyncMode | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<string>("");
+  const [isSyncMenuOpen, setIsSyncMenuOpen] = useState<boolean>(false);
+  const [focusedDeviceContext, setFocusedDeviceContext] =
+    useState<FocusedDeviceContext | null>(null);
+  const handleFocusedDeviceChange = useCallback((ctx: FocusedDeviceContext | null) => {
+    setFocusedDeviceContext((prev) => {
+      if (!ctx && !prev) return prev;
+      if (
+        ctx &&
+        prev &&
+        prev.lob === ctx.lob &&
+        prev.model === ctx.model &&
+        prev.sku === ctx.sku
+      ) {
+        return prev;
+      }
+      return ctx;
+    });
+  }, []);
   const [notice, setNotice] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
@@ -957,10 +985,11 @@ export default function DigiChoiceHomePage() {
     }
   }, [darkMode]);
 
-  // Fungsi tarik seluruh data lengkap dari Google Sheets (Devices, Accessories, Qoala, Promo, Trade-In, & Nama Staff Aktif)
+  // Fungsi tarik data Google Sheets mendukung Sync Cepat (Operasional) & Sync Penuh (Full Master)
   const syncFromGoogleSheets = useCallback(
-    async (showFeedback = false) => {
+    async (showFeedback = false, mode: SheetSyncMode = "full") => {
       setIsSyncingSheets(true);
+      setIsSyncMenuOpen(false);
       try {
         let backendLinks: Partial<BackendAppLinksConfig> | null = null;
         try {
@@ -975,6 +1004,7 @@ export default function DigiChoiceHomePage() {
           // fallback to static config defaults inside loadAllAscgSheetData
         }
         const sheetData = await loadAllAscgSheetData({
+          mode,
           ...(backendLinks?.promoBankSheetUrl !== undefined
             ? { promoBankUrl: backendLinks.promoBankSheetUrl }
             : {}),
@@ -982,20 +1012,32 @@ export default function DigiChoiceHomePage() {
             ? { bnplUrl: backendLinks.bnplSheetUrl }
             : {}),
         });
+        setSheetSyncStatuses(sheetData.tabStatuses || []);
+        setLastSyncMode(mode);
+        setLastSyncAt(
+          new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+        );
+
+        const isFullSync = mode === "full";
         const masterUpdates: Parameters<typeof persistMaster>[0] = {};
 
-        if (Array.isArray(sheetData.masterDevices) && sheetData.masterDevices.length > 0) {
+        if (
+          isFullSync &&
+          Array.isArray(sheetData.masterDevices) &&
+          sheetData.masterDevices.length > 0
+        ) {
           setDevices(sheetData.masterDevices);
           masterUpdates.devices = sheetData.masterDevices;
         }
         if (
+          isFullSync &&
           Array.isArray(sheetData.masterAccessories) &&
           sheetData.masterAccessories.length > 0
         ) {
           setAccessories(sheetData.masterAccessories);
           masterUpdates.accessories = sheetData.masterAccessories;
         }
-        if (Array.isArray(sheetData.masterVas)) {
+        if (isFullSync && Array.isArray(sheetData.masterVas)) {
           setMasterVas(sheetData.masterVas);
           masterUpdates.masterVas = sheetData.masterVas;
         }
@@ -1007,6 +1049,20 @@ export default function DigiChoiceHomePage() {
           setProdukFokus(sheetData.produkFokus);
           setHasSyncedProdukFokus(true);
           masterUpdates.produkFokus = sheetData.produkFokus;
+
+          // Dalam Sync Cepat, perbarui badge BEST SELLER pada katalog existing tanpa menarik sheet katalog besar
+          if (!isFullSync && sheetData.produkFokus.length > 0) {
+            const reflaggedDevices = latestMasterRef.current.devices.map((d) =>
+              applyProdukFokusToDevice(d, sheetData.produkFokus)
+            );
+            const reflaggedAcc = latestMasterRef.current.accessories.map((a) =>
+              applyProdukFokusToAccessory(a, sheetData.produkFokus)
+            );
+            setDevices(reflaggedDevices);
+            setAccessories(reflaggedAcc);
+            masterUpdates.devices = reflaggedDevices;
+            masterUpdates.accessories = reflaggedAcc;
+          }
         }
         // Revisi 3: Jika Google Spreadsheet Promo Bank kosong / 0 promo, timpa agar tidak ada promo bank bawaan
         if (Array.isArray(sheetData.bankPromos)) {
@@ -1031,23 +1087,26 @@ export default function DigiChoiceHomePage() {
           );
         }
 
-        let resolvedQoala: LiveQoalaTier[] = [];
-        try {
-          const liveTiers = await fetchLiveQoalaTiers();
-          if (Array.isArray(liveTiers) && liveTiers.length > 0) {
-            resolvedQoala = liveTiers;
-          }
-        } catch {}
+        let resolvedQoala: LiveQoalaTier[] = latestMasterRef.current.qoalaTiers;
+        if (isFullSync) {
+          resolvedQoala = [];
+          try {
+            const liveTiers = await fetchLiveQoalaTiers();
+            if (Array.isArray(liveTiers) && liveTiers.length > 0) {
+              resolvedQoala = liveTiers;
+            }
+          } catch {}
 
-        if (resolvedQoala.length === 0) {
-          const tiersSource =
-            Array.isArray(sheetData.qoalaTiers) && sheetData.qoalaTiers.length > 0
-              ? sheetData.qoalaTiers
-              : DEFAULT_QOALA_TIERS;
-          resolvedQoala = tiersSource as LiveQoalaTier[];
+          if (resolvedQoala.length === 0) {
+            const tiersSource =
+              Array.isArray(sheetData.qoalaTiers) && sheetData.qoalaTiers.length > 0
+                ? sheetData.qoalaTiers
+                : DEFAULT_QOALA_TIERS;
+            resolvedQoala = tiersSource as LiveQoalaTier[];
+          }
+          setQoalaTiers(resolvedQoala);
+          masterUpdates.qoalaTiers = resolvedQoala;
         }
-        setQoalaTiers(resolvedQoala);
-        masterUpdates.qoalaTiers = resolvedQoala;
 
         if (Object.keys(masterUpdates).length > 0) {
           persistMaster(masterUpdates, showFeedback);
@@ -1092,13 +1151,24 @@ export default function DigiChoiceHomePage() {
         }
 
         if (showFeedback) {
+          const failedCount = (sheetData.tabStatuses || []).filter(
+            (s) => s.status === "failed"
+          ).length;
+          const fallbackCount = (sheetData.tabStatuses || []).filter(
+            (s) => s.status === "fallback_gid"
+          ).length;
+          const modeLabel = isFullSync ? "Sync Penuh" : "Sync Cepat (Operasional)";
           setNotice({
-            type: "ok",
-            text: `Sinkronisasi Google Sheets berhasil: ${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories${
-              sheetData.masterVas.length > 0 ? `, ${sheetData.masterVas.length} Master VAS` : ""
-            }, ${resolvedQoala.length} Tier Qoala${
-              syncedPromosCount > 0 ? `, ${syncedPromosCount} Promo Aktif` : ""
-            } diterapkan.`,
+            type: failedCount > 0 ? "warn" : "ok",
+            text: `${modeLabel} selesai: ${
+              isFullSync
+                ? `${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories${
+                    sheetData.masterVas.length > 0 ? `, ${sheetData.masterVas.length} Master VAS` : ""
+                  }, ${resolvedQoala.length} Tier Qoala`
+                : `${sheetData.produkFokus.length} Produk Fokus, ${sheetData.tradeInDevices.length} Trade-In`
+            }${syncedPromosCount > 0 ? `, ${syncedPromosCount} Promo Aktif` : ""}${
+              fallbackCount > 0 ? ` (${fallbackCount} tab via fallback GID)` : ""
+            }${failedCount > 0 ? ` • ${failedCount} tab gagal dimuat` : ""}.`,
           });
         }
       } catch {
@@ -1705,18 +1775,140 @@ export default function DigiChoiceHomePage() {
               <span className="hidden sm:inline">Scan Barcode</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => syncFromGoogleSheets(true)}
-              disabled={isSyncingSheets}
-              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
-              title="Tarik Ulang Seluruh Data dari Google Sheets"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
-              <span className="hidden lg:inline">
-                {isSyncingSheets ? "Syncing..." : "Sync Sheets"}
-              </span>
-            </button>
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                onClick={() => syncFromGoogleSheets(true, "full")}
+                disabled={isSyncingSheets}
+                className="inline-flex items-center gap-1.5 p-1.5 sm:pl-3 sm:pr-2 sm:py-2 rounded-l-lg sm:rounded-l-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
+                title="Sync Penuh Seluruh Data dari Google Sheets"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
+                <span className="hidden lg:inline">
+                  {isSyncingSheets ? "Syncing..." : "Sync Sheets"}
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="sync-status-menu-btn"
+                onClick={() => setIsSyncMenuOpen((prev) => !prev)}
+                aria-expanded={isSyncMenuOpen}
+                aria-label="Opsi Sync Cepat, Sync Penuh, & Status Per-Tab"
+                className="inline-flex items-center justify-center p-1.5 sm:px-1.5 sm:py-2 rounded-r-lg sm:rounded-r-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-l-0 border-indigo-500/30 transition"
+                title="Pilih Sync Cepat / Sync Penuh & Lihat Status Per-Tab"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+                {sheetSyncStatuses.some((s) => s.status === "failed") && (
+                  <span className="ml-0.5 w-2 h-2 rounded-full bg-rose-500" />
+                )}
+              </button>
+
+              {isSyncMenuOpen && (
+                <div
+                  data-testid="sync-status-popover"
+                  className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 z-50 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        Sinkronisasi Google Sheets
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {lastSyncAt
+                          ? `Terakhir: ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Sync Cepat" : "Sync Penuh"})`
+                          : "Pilih jalur sinkronisasi data"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsSyncMenuOpen(false)}
+                      aria-label="Tutup panel sync"
+                      className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      data-testid="sync-quick-btn"
+                      disabled={isSyncingSheets}
+                      onClick={() => syncFromGoogleSheets(true, "quick")}
+                      className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-left transition disabled:opacity-50"
+                    >
+                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                        <Zap className="w-3.5 h-3.5" />
+                        Sync Cepat
+                      </span>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                        Promo, CC/BNPL, Fokus, Trade-In, Staff
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sync-full-btn"
+                      disabled={isSyncingSheets}
+                      onClick={() => syncFromGoogleSheets(true, "full")}
+                      className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-left transition disabled:opacity-50"
+                    >
+                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Sync Penuh
+                      </span>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                        Seluruh Katalog Master &amp; Qoala
+                      </span>
+                    </button>
+                  </div>
+
+                  {sheetSyncStatuses.length > 0 && (
+                    <div className="space-y-1.5 border-t border-slate-200 dark:border-slate-800 pt-2.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Status Per-Tab Terakhir
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
+                        {sheetSyncStatuses.map((tab) => (
+                          <div
+                            key={tab.key}
+                            className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/70"
+                          >
+                            <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                              {tab.tabName}
+                            </span>
+                            {tab.status === "ok" && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {tab.rowCount} brs
+                              </span>
+                            )}
+                            {tab.status === "fallback_gid" && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                                <AlertTriangle className="w-3 h-3" />
+                                Fallback GID ({tab.rowCount})
+                              </span>
+                            )}
+                            {tab.status === "skipped" && (
+                              <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                                Dilewati
+                              </span>
+                            )}
+                            {(tab.status === "failed" || tab.status === "empty") && (
+                              <span
+                                className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0"
+                                title={tab.error || "Gagal dimuat"}
+                              >
+                                {tab.status === "empty" ? "Kosong" : "Gagal"}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1927,6 +2119,11 @@ export default function DigiChoiceHomePage() {
                 price: item.price,
               })
             }
+            onFocusedDeviceChange={handleFocusedDeviceChange}
+            onNavigateToCompatibleAccessories={(ctx) => {
+              handleFocusedDeviceChange(ctx);
+              setActiveTab("ACCESSORIES");
+            }}
           />
         )}
 
@@ -1936,6 +2133,8 @@ export default function DigiChoiceHomePage() {
             qoalaTiers={safeQoala}
             isCartLocked={isCartLocked}
             sohQtyBySku={sohQtyBySku}
+            focusedDeviceContext={focusedDeviceContext}
+            onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
             onAddAccToCart={handleAddAccToCart}
             onAddQoalaToCart={handleAddQoalaToCart}
           />
@@ -2092,8 +2291,11 @@ export default function DigiChoiceHomePage() {
               setUploadInitialDataset(preset);
               setIsUploadOpen(true);
             }}
-            onSyncSheets={() => syncFromGoogleSheets(true)}
+            onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
             isSyncing={isSyncingSheets}
+            sheetSyncStatuses={sheetSyncStatuses}
+            lastSyncMode={lastSyncMode}
+            lastSyncAt={lastSyncAt}
           />
         )}
 
@@ -2220,8 +2422,9 @@ export default function DigiChoiceHomePage() {
         activePromos={activePromos}
         onClearSoh={handleClearSoh}
         onClearPromos={handleClearPromos}
-        onSyncSheets={() => syncFromGoogleSheets(true)}
+        onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
         isSyncingSheets={isSyncingSheets}
+        sheetSyncStatuses={sheetSyncStatuses}
         onApplyBundle={(bundle: ParsedWorkbookBundle) => {
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];

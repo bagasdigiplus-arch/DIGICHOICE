@@ -905,4 +905,109 @@ export function formatSimplifiedVariantLabel(params: {
   return "Standar";
 }
 
+export interface FocusedDeviceContext {
+  lob: AppleLobCategory | string;
+  model: string;
+  sku?: string;
+}
+
+export function extractFocusedSeriesQueries(ctx: FocusedDeviceContext): {
+  exactPhrase: string;
+  seriesPhrase: string;
+  lobTerms: string[];
+} {
+  const cleanModel = String(ctx.model || "")
+    .replace(/\b\d+\s*(?:GB|TB|MM)\b/gi, " ")
+    .replace(/\((?:[^)]+)\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const lower = cleanModel.toLowerCase();
+  let seriesPhrase = lower;
+
+  const iphoneMatch = lower.match(/\biphone\s*(1[4-9]e?|air|se)\b/i);
+  if (iphoneMatch) {
+    seriesPhrase = `iphone ${iphoneMatch[1].toLowerCase()}`;
+  } else {
+    const ipadMatch = lower.match(/\bipad\s*(pro|air|mini)?\b/i);
+    if (ipadMatch) {
+      seriesPhrase = `ipad${ipadMatch[1] ? ` ${ipadMatch[1].toLowerCase()}` : ""}`;
+    } else {
+      const macMatch = lower.match(/\bmacbook\s*(neo|air|pro)?\b/i);
+      if (macMatch) {
+        seriesPhrase = `macbook${macMatch[1] ? ` ${macMatch[1].toLowerCase()}` : ""}`;
+      } else {
+        const watchMatch = lower.match(/\b(?:apple\s*)?watch\s*(ultra|series\s*\d+|se)?\b/i);
+        if (watchMatch) {
+          seriesPhrase = `watch${watchMatch[1] ? ` ${watchMatch[1].toLowerCase()}` : ""}`;
+        } else if (/\bairpods\b/i.test(lower)) {
+          seriesPhrase = "airpods";
+        }
+      }
+    }
+  }
+
+  const normLob = String(ctx.lob || "").toLowerCase();
+  const lobTerms: string[] = [];
+  if (normLob.includes("iphone") || lower.includes("iphone")) lobTerms.push("iphone");
+  else if (normLob.includes("ipad") || lower.includes("ipad")) lobTerms.push("ipad");
+  else if (normLob.includes("mac") || lower.includes("mac")) lobTerms.push("macbook", "mac");
+  else if (normLob.includes("watch") || lower.includes("watch")) lobTerms.push("watch", "apple watch");
+  else if (normLob.includes("airpods") || lower.includes("airpods")) lobTerms.push("airpods");
+
+  return {
+    exactPhrase: lower,
+    seriesPhrase: seriesPhrase.trim(),
+    lobTerms,
+  };
+}
+
+export function filterAccessoriesForFocusedDevice<
+  T extends {
+    namaProduk?: string;
+    kompatibilitas?: string;
+    kategori?: string;
+    brand?: string;
+    varian?: string;
+  }
+>(
+  items: T[],
+  ctx: FocusedDeviceContext | null | undefined
+): { filtered: T[]; matchedBy: "exact" | "series" | "lob" | "none" } {
+  if (!ctx || !ctx.model || !Array.isArray(items) || items.length === 0) {
+    return { filtered: items || [], matchedBy: "none" };
+  }
+
+  const { exactPhrase, seriesPhrase, lobTerms } = extractFocusedSeriesQueries(ctx);
+  const haystack = (item: T) =>
+    `${item.kompatibilitas || ""} ${item.namaProduk || ""} ${item.varian || ""} ${item.kategori || ""}`.toLowerCase();
+
+  if (exactPhrase) {
+    const exactMatches = items.filter((item) => haystack(item).includes(exactPhrase));
+    if (exactMatches.length > 0) {
+      return { filtered: exactMatches, matchedBy: "exact" };
+    }
+  }
+
+  if (seriesPhrase && seriesPhrase !== exactPhrase) {
+    const seriesMatches = items.filter((item) => haystack(item).includes(seriesPhrase));
+    if (seriesMatches.length > 0) {
+      return { filtered: seriesMatches, matchedBy: "series" };
+    }
+  }
+
+  if (lobTerms.length > 0) {
+    const lobMatches = items.filter((item) => {
+      const text = haystack(item);
+      return lobTerms.some((t) => text.includes(t));
+    });
+    if (lobMatches.length > 0) {
+      return { filtered: lobMatches, matchedBy: "lob" };
+    }
+  }
+
+  return { filtered: items, matchedBy: "none" };
+}
+
+
 

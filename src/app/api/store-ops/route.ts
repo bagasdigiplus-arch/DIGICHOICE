@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import {
-  checkAndRunAutoEodServer,
-  executeStoreOpsAction,
+  checkAndRunAutoEodServerAsync,
+  executeStoreOpsActionAsync,
 } from "@/lib/serverStoreOps";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const { state } = checkAndRunAutoEodServer();
+    const { state } = await checkAndRunAutoEodServerAsync();
     return NextResponse.json(
       { ok: true, state },
       { status: 200, headers: { "Cache-Control": "no-store" } }
@@ -25,7 +25,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const result = executeStoreOpsAction(body);
+    const result = await executeStoreOpsActionAsync(body);
     return NextResponse.json(
       {
         ok: result.ok,

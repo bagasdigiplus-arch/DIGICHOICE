@@ -10,6 +10,7 @@ import {
   parseWorkbookSheetsBundle,
   syncCartWithMasterData,
 } from "./uploadParser";
+import { normalizeTradeInRows } from "./dataNormalizer";
 import type {
   MasterDevice,
   AccessoryItem,
@@ -499,4 +500,45 @@ test("detectSheetDatasetType and parseWorkbookSheetsBundle support 12. Master VA
   assert.equal(singleRes.bundle.masterVas[0].hargaJualAktif, 2400000);
   assert.equal(singleRes.bundle.masterVas[0].nominalDiskon, 1200000);
   assert.equal(singleRes.bundle.masterVas[0].rekomendasiBundling, "iPhone 17 Pro");
+});
+
+test("parseActivePromoObjects deduplicates duplicate rows in replace mode and normalizeTradeInRows omits Bonus_TopUp", () => {
+  const promoRes = parseActivePromoObjects(
+    [
+      {
+        "Kode Promo": "PWP-DUP",
+        "Nama Promo": "PWP Duplikat",
+        Scope: "Accessory",
+        "Promo Type": "PWP",
+        "Target SKU": "ACC-1",
+        "Tipe Diskon": "FIXED",
+        "Nominal Diskon": "100000",
+      },
+      {
+        "Kode Promo": "PWP-DUP",
+        "Nama Promo": "PWP Duplikat",
+        Scope: "Accessory",
+        "Promo Type": "PWP",
+        "Target SKU": "ACC-1",
+        "Tipe Diskon": "FIXED",
+        "Nominal Diskon": "100000",
+      },
+    ],
+    [],
+    "replace"
+  );
+  assert.equal(promoRes.list.length, 1);
+
+  const normalizedTi = normalizeTradeInRows([
+    {
+      TradeIn_ID: "TI-17",
+      "Brand Tipe Lama": "iPhone 15 Pro",
+      Brand: "Apple",
+      "Estimasi Harga Grade A": "12000000",
+      Bonus_TopUp: 500000,
+    },
+  ]);
+  assert.equal(normalizedTi.length, 1);
+  assert.equal("Bonus_TopUp" in normalizedTi[0], false);
+  assert.equal(normalizedTi[0].Harga_Grade_A, 12000000);
 });

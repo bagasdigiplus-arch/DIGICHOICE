@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Headphones,
   Layers,
   Plus,
@@ -18,6 +20,7 @@ import {
   cleanUpgradeModelGroupName,
   formatSimplifiedVariantLabel,
   normalizeAppleLob,
+  type FocusedDeviceContext,
 } from "@/lib/deviceCatalogRules";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
@@ -39,6 +42,8 @@ interface ComparisonMatrixViewProps {
     price: number;
     qty: number;
   }) => void;
+  onFocusedDeviceChange?: (ctx: FocusedDeviceContext | null) => void;
+  onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
 }
 
 type LobCategory = "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
@@ -272,6 +277,8 @@ export default function ComparisonMatrixView({
   isCartLocked = false,
   sohQtyBySku,
   onAddToCart,
+  onFocusedDeviceChange,
+  onNavigateToCompatibleAccessories,
 }: ComparisonMatrixViewProps) {
   const [selectedLob, setSelectedLob] = useState<LobCategory>("iPhone");
   const [mode, setMode] = useState<"UPGRADE" | "HEAD_TO_HEAD">("UPGRADE");
@@ -279,6 +286,9 @@ export default function ComparisonMatrixView({
   const [activeBundleGroupKey, setActiveBundleGroupKey] = useState<string>("ALL");
   const [selectedBundleOptions, setSelectedBundleOptions] = useState<Record<string, boolean>>({});
   const [selectedQoalaDuration, setSelectedQoalaDuration] = useState<12 | 18 | 24>(24);
+  const [isGainsExpanded, setIsGainsExpanded] = useState<boolean>(true);
+  const [isMatrixExpanded, setIsMatrixExpanded] = useState<boolean>(true);
+  const [collapsedBundleGroups, setCollapsedBundleGroups] = useState<Record<string, boolean>>({});
 
   // Gabungkan data bawaan + Legacy + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
   const allDevices: ComparisonDeviceSpec[] = useMemo(() => {
@@ -626,6 +636,29 @@ export default function ComparisonMatrixView({
       : [];
     return safeVariants.find((d) => d.id === rightId) || safeVariants[0];
   }, [variantsForSelectedModel, rightId]);
+
+  const rightFocusModel = rightDevice?.model || "";
+  const rightFocusSku = rightDevice?.sku || "";
+  const onFocusedDeviceChangeRef = useRef(onFocusedDeviceChange);
+  onFocusedDeviceChangeRef.current = onFocusedDeviceChange;
+  const lastEmittedFocusKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const cb = onFocusedDeviceChangeRef.current;
+    if (!cb) return;
+    const nextKey = rightFocusModel ? `${selectedLob}::${rightFocusModel}::${rightFocusSku}` : "";
+    if (lastEmittedFocusKeyRef.current === nextKey) return;
+    lastEmittedFocusKeyRef.current = nextKey;
+    if (rightFocusModel) {
+      cb({
+        lob: selectedLob,
+        model: rightFocusModel,
+        sku: rightFocusSku,
+      });
+    } else {
+      cb(null);
+    }
+  }, [rightFocusModel, rightFocusSku, selectedLob]);
 
   // Kalkulasi "What You Gain If You Upgrade" secara dinamis
   const upgradeGains = useMemo(() => {
@@ -1094,18 +1127,38 @@ export default function ComparisonMatrixView({
           )}
 
           {rightDevice ? (
-            <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
-                <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
-                {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
-                {(() => {
-                  const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
-                  return q !== undefined ? <span>• SOH: {q}</span> : null;
-                })()}
+            <div className="mt-2.5 sm:mt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                  <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
+                  {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
+                  {(() => {
+                    const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
+                    return q !== undefined ? <span>• SOH: {q}</span> : null;
+                  })()}
+                </div>
+                <span className="font-bold text-blue-600 dark:text-blue-400">
+                  {formatIDR(rightDevice.promoPrice || rightDevice.price)}
+                </span>
               </div>
-              <span className="font-bold text-blue-600 dark:text-blue-400">
-                {formatIDR(rightDevice.promoPrice || rightDevice.price)}
-              </span>
+              {onNavigateToCompatibleAccessories && (
+                <button
+                  type="button"
+                  data-testid="compare-to-compatible-acc-btn"
+                  onClick={() =>
+                    onNavigateToCompatibleAccessories({
+                      lob: selectedLob,
+                      model: rightDevice.model,
+                      sku: rightDevice.sku,
+                    })
+                  }
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600/10 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white border border-blue-500/30 transition"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Lihat Aksesoris Kompatibel untuk {rightDevice.model}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-2.5 text-xs text-amber-600 dark:text-amber-400 font-semibold">
@@ -1115,24 +1168,39 @@ export default function ComparisonMatrixView({
         </div>
       </div>
 
-      {/* What You Gain If You Upgrade Banner */}
+      {/* What You Gain If You Upgrade Banner (Collapsible on Mobile/Tablet for Ergonomics) */}
       {rightDevice && (
         <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-2.5 mb-3 sm:mb-4">
-            <div className="p-1.5 sm:p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="flex items-center justify-between gap-2.5 mb-2.5 sm:mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-1.5 sm:p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold truncate">
+                  What You Gain: {rightDevice.model}
+                </h3>
+                <p className="text-[11px] sm:text-xs text-zinc-500 hidden sm:block">
+                  Poin nilai tambah utama untuk disampaikan saat konsultasi customer
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold truncate">
-                What You Gain: {rightDevice.model}
-              </h3>
-              <p className="text-[11px] sm:text-xs text-zinc-500 hidden sm:block">
-                Poin nilai tambah utama untuk disampaikan saat konsultasi customer
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsGainsExpanded((prev) => !prev)}
+              aria-expanded={isGainsExpanded}
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 shrink-0"
+            >
+              <span>{isGainsExpanded ? "Ringkas" : `Lihat (${upgradeGains.length})`}</span>
+              {isGainsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+          <div
+            className={`${
+              isGainsExpanded ? "grid" : "hidden lg:grid"
+            } grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5`}
+          >
             {upgradeGains.map((gain, idx) => (
               <div
                 key={idx}
@@ -1153,16 +1221,27 @@ export default function ComparisonMatrixView({
         </div>
       )}
 
-      {/* Side-by-Side Spec Matrix */}
+      {/* Side-by-Side Spec Matrix (Collapsible on Mobile/Tablet for Ergonomics) */}
       {leftDevice && rightDevice && (
         <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-sm">
-          <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-blue-600 shrink-0" />
-            <h3 className="text-xs sm:text-sm font-bold">
-              Matriks Perbandingan Spesifikasi Teknis
-            </h3>
+          <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-blue-600 shrink-0" />
+              <h3 className="text-xs sm:text-sm font-bold">
+                Matriks Perbandingan Spesifikasi Teknis
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsMatrixExpanded((prev) => !prev)}
+              aria-expanded={isMatrixExpanded}
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 shrink-0"
+            >
+              <span>{isMatrixExpanded ? "Tutup Tabel" : "Buka Spesifikasi"}</span>
+              {isMatrixExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
-          <div className="overflow-x-auto">
+          <div className={`${isMatrixExpanded ? "block" : "hidden lg:block"} overflow-x-auto`}>
             <table className="w-full text-xs sm:text-sm text-left">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-[11px] sm:text-xs uppercase text-zinc-500">
                 <tr>
@@ -1407,7 +1486,9 @@ export default function ComparisonMatrixView({
 
               {/* Grid Kategori Aksesoris Multi-Opsi + Badge BEST SELLER */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
-                {visibleGroups.map((group) => (
+                {visibleGroups.map((group) => {
+                  const isGroupCollapsed = Boolean(collapsedBundleGroups[group.key]);
+                  return (
                   <div
                     key={group.key}
                     className="rounded-xl bg-white/5 border border-white/10 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
@@ -1426,12 +1507,32 @@ export default function ComparisonMatrixView({
                       {group.description}
                     </p>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-300 whitespace-nowrap">
-                    {group.options.length} Opsi
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-300 whitespace-nowrap">
+                      {group.options.length} Opsi
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedBundleGroups((prev) => ({
+                          ...prev,
+                          [group.key]: !prev[group.key],
+                        }))
+                      }
+                      aria-expanded={!isGroupCollapsed}
+                      aria-label={`Toggle grup ${group.label}`}
+                      className="lg:hidden p-1 rounded bg-white/10 hover:bg-white/20 text-zinc-200"
+                    >
+                      {isGroupCollapsed ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className={`${isGroupCollapsed ? "hidden lg:block" : "block"} space-y-2`}>
                   {group.options.map((opt) => {
                     const isChecked = effectiveSelectedSkus.has(opt.sku);
                     const pwp = detectPwpPromoForAccessory({
@@ -1551,7 +1652,8 @@ export default function ComparisonMatrixView({
                   })}
                 </div>
               </div>
-            ))}
+                  );
+                })}
           </div>
             </>
           )}

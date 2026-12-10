@@ -1,6 +1,12 @@
 // src/utils/csvParser.ts
 import Papa from "papaparse";
-import { GOOGLE_SHEET_CSV_URLS } from "@/config/sheets";
+import {
+  GOOGLE_SHEET_CSV_URLS,
+  getSheetCsvUrlCandidatesByKey,
+  getSheetTabDisplayName,
+  type SheetCsvSourceType,
+  type SheetCsvUrlCandidate,
+} from "@/config/sheets";
 import {
   AccessoryCategory5,
   AccessoryItem,
@@ -216,17 +222,134 @@ export function getQoalaTierForPrice(
   return sorted.find((t) => price >= t.Min_Harga && price <= t.Max_Harga) || sorted[sorted.length - 1];
 }
 
-export async function fetchSheetCsvRows(csvUrl: string): Promise<string[][]> {
-  if (!csvUrl || !csvUrl.trim()) return [];
-  try {
-    const res = await fetch(csvUrl, { cache: "no-store" });
-    if (!res.ok) return [];
-    const text = await res.text();
-    const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
-    return parsed.data || [];
-  } catch {
-    return [];
+export type SheetSyncTabState = "ok" | "fallback_gid" | "empty" | "failed" | "skipped";
+
+export interface SheetTabSyncStatus {
+  key: string;
+  tabName: string;
+  status: SheetSyncTabState;
+  rowCount: number;
+  source?: SheetCsvSourceType;
+  usedFallbackGid?: boolean;
+  error?: string;
+}
+
+export type SheetSyncMode = "quick" | "full";
+
+export function isHtmlOrInvalidCsvPayload(text: string): boolean {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return true;
+  if (/^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|<script\b|<\?xml)/i.test(trimmed)) {
+    return true;
   }
+  // Google Sheets login/interstitial HTML pages sometimes start with comments before <html>
+  if (/^<!--[\s\S]*-->\s*<(?:!doctype|html)/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function hasAnyNonEmptyCsvCell(rows: string[][]): boolean {
+  return rows.some((row) =>
+    Array.isArray(row) && row.some((cell) => String(cell ?? "").trim() !== "")
+  );
+}
+
+export async function fetchSheetCsvRowsWithFallback(
+  candidatesOrUrl: string | SheetCsvUrlCandidate[],
+  meta?: { key?: string; tabName?: string }
+): Promise<{ rows: string[][]; status: SheetTabSyncStatus }> {
+  const candidates: SheetCsvUrlCandidate[] = Array.isArray(candidatesOrUrl)
+    ? candidatesOrUrl.filter((c) => Boolean(c && c.url && c.url.trim()))
+    : String(candidatesOrUrl || "").trim()
+    ? [{ url: String(candidatesOrUrl).trim(), source: "custom" }]
+    : [];
+
+  const key = meta?.key || "CUSTOM";
+  const tabName = meta?.tabName || key;
+
+  if (candidates.length === 0) {
+    return {
+      rows: [],
+      status: {
+        key,
+        tabName,
+        status: "skipped",
+        rowCount: 0,
+        error: "URL belum dikonfigurasi",
+      },
+    };
+  }
+
+  let sawNonEmptyError = false;
+  let lastError = "";
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    try {
+      const res = await fetch(candidate.url, { cache: "no-store" });
+      if (!res.ok) {
+        sawNonEmptyError = true;
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+
+      const contentType = String(res.headers?.get?.("content-type") || "").toLowerCase();
+      const text = await res.text();
+      if (contentType.includes("text/html") || isHtmlOrInvalidCsvPayload(text)) {
+        sawNonEmptyError = true;
+        lastError = contentType.includes("text/html") || /<html|<!doctype/i.test(text)
+          ? "Respons HTML (bukan CSV)"
+          : "CSV kosong";
+        continue;
+      }
+
+      const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
+      const rows = Array.isArray(parsed.data) ? parsed.data : [];
+      if (!hasAnyNonEmptyCsvCell(rows)) {
+        lastError = "Tidak ada baris data";
+        continue;
+      }
+
+      const nonEmptyRowCount = rows.filter(
+        (r) => Array.isArray(r) && r.some((cell) => String(cell ?? "").trim() !== "")
+      ).length;
+      const usedFallbackGid = i > 0 && candidate.source === "gid";
+
+      return {
+        rows,
+        status: {
+          key,
+          tabName,
+          status: usedFallbackGid ? "fallback_gid" : "ok",
+          rowCount: nonEmptyRowCount,
+          source: candidate.source,
+          usedFallbackGid,
+        },
+      };
+    } catch (err) {
+      sawNonEmptyError = true;
+      lastError = err instanceof Error ? err.message : "Network error";
+    }
+  }
+
+  return {
+    rows: [],
+    status: {
+      key,
+      tabName,
+      status: sawNonEmptyError ? "failed" : "empty",
+      rowCount: 0,
+      error: lastError || "Data kosong",
+    },
+  };
+}
+
+export async function fetchSheetCsvRows(
+  csvUrl: string | SheetCsvUrlCandidate[]
+): Promise<string[][]> {
+  const { rows } = await fetchSheetCsvRowsWithFallback(csvUrl);
+  return rows;
 }
 
 // ============================================================================
@@ -1380,52 +1503,125 @@ export function parsePromoCcBnplTableRows(rows: string[][]): PromoCcBnplTable {
 // 4. LOADER TERPADU SELURUH MASTER DATABASE
 // ============================================================================
 export async function loadAllAscgSheetData(options?: {
+  mode?: SheetSyncMode;
   promoBankUrl?: string;
   bnplUrl?: string;
 }) {
+  const mode: SheetSyncMode = options?.mode === "quick" ? "quick" : "full";
+  const isFull = mode === "full";
+
   const bankSheetUrl = String(
     options?.promoBankUrl ?? GOOGLE_SHEET_CSV_URLS.PROMO_BANK ?? ""
   ).trim();
   const customBnplUrl = String(
     options?.bnplUrl ?? GOOGLE_SHEET_CSV_URLS.BNPL_PROMO ?? ""
   ).trim();
-  const bnplSheetUrl = customBnplUrl || GOOGLE_SHEET_CSV_URLS.PROMO_CC_BNPL;
+
+  const fetchTabByKey = async (
+    key: keyof typeof GOOGLE_SHEET_CSV_URLS,
+    enabled: boolean,
+    customOverrideUrl?: string
+  ): Promise<{ rows: string[][]; status: SheetTabSyncStatus }> => {
+    const tabName = getSheetTabDisplayName(key);
+    if (!enabled) {
+      return {
+        rows: [],
+        status: {
+          key,
+          tabName,
+          status: "skipped",
+          rowCount: 0,
+        },
+      };
+    }
+    const candidates = getSheetCsvUrlCandidatesByKey(key, customOverrideUrl);
+    return fetchSheetCsvRowsWithFallback(candidates, { key, tabName });
+  };
 
   const [
-    plDeviceRows,
-    plAccRows,
-    plQoalaRows,
-    masterDevRows,
-    compMatrixRows,
-    masterAccRows,
-    bundlesRows,
-    proteksiQoalaRows,
-    bankPromoRows,
-    bnplSheetRows,
-    tradeInRows,
-    legacyRows,
-    staffRows,
-    masterPromoAccRows,
-    masterVasRows,
-    produkFokusRows,
+    plDeviceRes,
+    plAccRes,
+    plQoalaRes,
+    masterDevRes,
+    compMatrixRes,
+    masterAccRes,
+    bundlesRes,
+    proteksiQoalaRes,
+    bankPromoRes,
+    bnplSheetRes,
+    tradeInRes,
+    legacyRes,
+    staffRes,
+    masterPromoAccRes,
+    masterVasRes,
+    produkFokusRes,
   ] = await Promise.all([
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_APPLE_DEVICE),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_ACCESSORIES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRICE_LIST_QOALA),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_DEVICES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.COMPARISON_MATRIX),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_ACCESSORIES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.ESSENTIAL_BUNDLES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PROTEKSI_QOALA),
-    bankSheetUrl ? fetchSheetCsvRows(bankSheetUrl) : Promise.resolve([]),
-    fetchSheetCsvRows(bnplSheetUrl),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.TRADEIN_LAKU6),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.LEGACY_APPLE_DEVICES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.STAFF_SALES),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_PROMO_ACC),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.MASTER_VAS),
-    fetchSheetCsvRows(GOOGLE_SHEET_CSV_URLS.PRODUK_FOKUS),
+    fetchTabByKey("PRICE_LIST_APPLE_DEVICE", isFull),
+    fetchTabByKey("PRICE_LIST_ACCESSORIES", isFull),
+    fetchTabByKey("PRICE_LIST_QOALA", isFull),
+    fetchTabByKey("MASTER_DEVICES", isFull),
+    fetchTabByKey("COMPARISON_MATRIX", isFull),
+    fetchTabByKey("MASTER_ACCESSORIES", isFull),
+    fetchTabByKey("ESSENTIAL_BUNDLES", isFull),
+    fetchTabByKey("PROTEKSI_QOALA", isFull),
+    bankSheetUrl
+      ? fetchSheetCsvRowsWithFallback(
+          [{ url: bankSheetUrl, source: "custom" }],
+          { key: "PROMO_BANK", tabName: "Promo Bank (2B)" }
+        )
+      : Promise.resolve({
+          rows: [] as string[][],
+          status: {
+            key: "PROMO_BANK",
+            tabName: "Promo Bank (2B)",
+            status: "skipped" as const,
+            rowCount: 0,
+          },
+        }),
+    fetchTabByKey("PROMO_CC_BNPL", true, customBnplUrl || undefined),
+    fetchTabByKey("TRADEIN_LAKU6", true),
+    fetchTabByKey("LEGACY_APPLE_DEVICES", isFull),
+    fetchTabByKey("STAFF_SALES", true),
+    fetchTabByKey("MASTER_PROMO_ACC", true),
+    fetchTabByKey("MASTER_VAS", isFull),
+    fetchTabByKey("PRODUK_FOKUS", true),
   ]);
+
+  const plDeviceRows = plDeviceRes.rows;
+  const plAccRows = plAccRes.rows;
+  const plQoalaRows = plQoalaRes.rows;
+  const masterDevRows = masterDevRes.rows;
+  const compMatrixRows = compMatrixRes.rows;
+  const masterAccRows = masterAccRes.rows;
+  const bundlesRows = bundlesRes.rows;
+  const proteksiQoalaRows = proteksiQoalaRes.rows;
+  const bankPromoRows = bankPromoRes.rows;
+  const bnplSheetRows = bnplSheetRes.rows;
+  const tradeInRows = tradeInRes.rows;
+  const legacyRows = legacyRes.rows;
+  const staffRows = staffRes.rows;
+  const masterPromoAccRows = masterPromoAccRes.rows;
+  const masterVasRows = masterVasRes.rows;
+  const produkFokusRows = produkFokusRes.rows;
+
+  const tabStatuses: SheetTabSyncStatus[] = [
+    masterDevRes.status,
+    plDeviceRes.status,
+    masterAccRes.status,
+    plAccRes.status,
+    compMatrixRes.status,
+    bundlesRes.status,
+    proteksiQoalaRes.status,
+    plQoalaRes.status,
+    masterVasRes.status,
+    legacyRes.status,
+    masterPromoAccRes.status,
+    bnplSheetRes.status,
+    produkFokusRes.status,
+    tradeInRes.status,
+    staffRes.status,
+    ...(bankSheetUrl ? [bankPromoRes.status] : []),
+  ];
 
   const qoalaRows = proteksiQoalaRows.length > 0 ? proteksiQoalaRows : plQoalaRows;
   // Promo Bank: bila Google Spreadsheet Promo Bank kosong / belum terhubung -> 0 promo bank
@@ -1438,24 +1634,26 @@ export async function loadAllAscgSheetData(options?: {
   ).bnplProviders;
 
   const produkFokus = parseProdukFokusRows(produkFokusRows);
-  const rawDevices = parseMergedMasterDevices(masterDevRows, plDeviceRows);
-  const rawAccessories = parseMergedMasterAccessories(masterAccRows, plAccRows);
+  const rawDevices = isFull ? parseMergedMasterDevices(masterDevRows, plDeviceRows) : [];
+  const rawAccessories = isFull ? parseMergedMasterAccessories(masterAccRows, plAccRows) : [];
   const masterDevices = rawDevices.map((d) => applyProdukFokusToDevice(d, produkFokus));
   const masterAccessories = rawAccessories.map((a) =>
     applyProdukFokusToAccessory(a, produkFokus)
   );
   const ccBnplTable = parsePromoCcBnplTableRows(bnplSheetRows);
-  const masterVas = parseMasterVasRows(masterVasRows);
+  const masterVas = isFull ? parseMasterVasRows(masterVasRows) : [];
 
   return {
+    syncMode: mode,
+    tabStatuses,
     masterDevices,
-    pricelistDevices: parsePricelistDevicesRows(plDeviceRows),
-    comparisonItems: parseComparisonMatrixRows(compMatrixRows),
-    lobDevices: parseLobDevicesRows(legacyRows),
+    pricelistDevices: isFull ? parsePricelistDevicesRows(plDeviceRows) : [],
+    comparisonItems: isFull ? parseComparisonMatrixRows(compMatrixRows) : [],
+    lobDevices: isFull ? parseLobDevicesRows(legacyRows) : [],
     masterAccessories,
-    pricelistAccessories: parsePricelistAccessoriesRows(plAccRows),
-    essentialBundles: parseEssentialBundlesRows(bundlesRows),
-    qoalaTiers: parseQoalaTiersRows(qoalaRows),
+    pricelistAccessories: isFull ? parsePricelistAccessoriesRows(plAccRows) : [],
+    essentialBundles: isFull ? parseEssentialBundlesRows(bundlesRows) : [],
+    qoalaTiers: isFull ? parseQoalaTiersRows(qoalaRows) : [],
     bankPromos,
     bnplProviders,
     ccBnplTable,

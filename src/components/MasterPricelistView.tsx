@@ -78,6 +78,8 @@ export interface MasterCartPayload {
   price: number;
 }
 
+import type { SheetSyncMode, SheetTabSyncStatus } from "@/utils/csvParser";
+
 export interface MasterPricelistViewProps {
   customDevices?: MasterDeviceRow[];
   customLegacyDevices?: MasterDeviceRow[];
@@ -92,8 +94,11 @@ export interface MasterPricelistViewProps {
   onOpenUpload?: (
     presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO" | "PROMO_VAS" | "BNPL" | "MASTER_VAS"
   ) => void;
-  onSyncSheets?: () => void;
+  onSyncSheets?: (mode?: SheetSyncMode) => void;
   isSyncing?: boolean;
+  sheetSyncStatuses?: SheetTabSyncStatus[];
+  lastSyncMode?: SheetSyncMode | null;
+  lastSyncAt?: string;
   isCartLocked?: boolean;
   sohItems?: SohItem[];
   batches?: CartBatch[];
@@ -234,6 +239,9 @@ function MasterPricelistContent({
   onOpenUpload,
   onSyncSheets,
   isSyncing = false,
+  sheetSyncStatuses = [],
+  lastSyncMode = null,
+  lastSyncAt = "",
   isCartLocked = false,
   sohItems = [],
   batches = [],
@@ -755,16 +763,28 @@ function MasterPricelistContent({
                   : `Total ${totalAllItems.toLocaleString("id-ID")} item katalog induk (tidak dipotong SOH harian).`}
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {onSyncSheets && (
-                <button
-                  type="button"
-                  onClick={onSyncSheets}
-                  disabled={isSyncing}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {isSyncing ? "Syncing..." : "Sync Sheets"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSyncSheets("quick")}
+                    disabled={isSyncing}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-1.5 sm:py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 shadow-sm transition hover:bg-amber-500/25 disabled:opacity-50"
+                    title="Sync Cepat Promo, CC/BNPL, Produk Fokus, Trade-In, & Staff"
+                  >
+                    {isSyncing ? "Syncing..." : "Sync Cepat"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSyncSheets("full")}
+                    disabled={isSyncing}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                    title="Sync Penuh Seluruh Tab Master Database"
+                  >
+                    {isSyncing ? "Syncing..." : "Sync Penuh"}
+                  </button>
+                </>
               )}
               {onOpenUpload && (
                 <button
@@ -777,6 +797,56 @@ function MasterPricelistContent({
               )}
             </div>
           </div>
+
+          {sheetSyncStatuses.length > 0 && (
+            <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/40 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-semibold text-slate-700 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Status Sinkronisasi Per-Tab ({sheetSyncStatuses.filter((s) => s.status === "ok" || s.status === "fallback_gid").length}/{sheetSyncStatuses.length} berhasil
+                  {lastSyncAt ? ` • ${lastSyncAt} WIB` : ""}
+                  {lastSyncMode ? ` • ${lastSyncMode === "quick" ? "Sync Cepat" : "Sync Penuh"}` : ""})
+                </span>
+                {sheetSyncStatuses.some((s) => s.status === "failed") && (
+                  <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                    {sheetSyncStatuses.filter((s) => s.status === "failed").length} tab gagal
+                  </span>
+                )}
+              </summary>
+              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                {sheetSyncStatuses.map((tab) => (
+                  <div
+                    key={tab.key}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                      {tab.tabName}
+                    </span>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        tab.status === "ok"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : tab.status === "fallback_gid"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : tab.status === "skipped"
+                          ? "text-slate-400"
+                          : "text-rose-600 dark:text-rose-400"
+                      }`}
+                    >
+                      {tab.status === "ok"
+                        ? `${tab.rowCount} brs`
+                        : tab.status === "fallback_gid"
+                        ? `GID (${tab.rowCount})`
+                        : tab.status === "skipped"
+                        ? "Skip"
+                        : tab.status === "empty"
+                        ? "Kosong"
+                        : "Gagal"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
 
           <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             {tabs

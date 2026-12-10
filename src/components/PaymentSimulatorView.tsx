@@ -2230,7 +2230,10 @@ export default function PaymentSimulatorView({
         </div>
 
         {/* ZONA 3: LAYAR KASIR MINI-ETP */}
-        <div className="xl:col-span-3 bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4">
+        <div
+          id="etp-cashier-panel"
+          className="xl:col-span-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4"
+        >
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <Calculator className="w-5 h-5 text-blue-400" />
@@ -2535,6 +2538,83 @@ export default function PaymentSimulatorView({
               )}
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Tablet & Mobile Sticky Summary + Aksi Cepat Kasir ETP */}
+      <div
+        data-testid="mobile-etp-sticky-bar"
+        className="xl:hidden sticky bottom-14 md:bottom-2 z-30 rounded-xl sm:rounded-2xl bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 shadow-xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <span>Total Net ETP</span>
+            {activeBatch && (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                  activeBatch.status === "Finish"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "bg-amber-500 text-slate-950"
+                }`}
+              >
+                {activeBatch.status === "Finish" ? "FINISH" : "HOLD"}
+              </span>
+            )}
+          </div>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span className="text-sm sm:text-base font-extrabold text-emerald-400 tabular-nums">
+              {formatIDR(netPayable)}
+            </span>
+            <span className="text-[11px] font-semibold text-blue-300 tabular-nums">
+              {cfg.paymentMethod === "FULL"
+                ? "• Full Payment"
+                : `• ${formatIDR(monthlyInstallment)}/bln (${effectiveTenor}x)`}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 ml-auto">
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById("etp-cashier-panel")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-100 transition whitespace-nowrap"
+          >
+            Layar ETP
+          </button>
+          {activeBatch && (
+            <button
+              type="button"
+              onClick={() => {
+                if (hasPendingManualCommitRef.current) {
+                  flushManualTradeInDraft(currentBatchId);
+                }
+                onSetBatchStatus(
+                  activeBatch.id,
+                  activeBatch.status === "Hold" ? "Finish" : "Hold"
+                );
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap ${
+                activeBatch.status === "Hold"
+                  ? "bg-blue-600 hover:bg-blue-500 text-white"
+                  : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+              }`}
+            >
+              {activeBatch.status === "Hold" ? "Finish" : "Hold"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopyEtpSummary}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold transition whitespace-nowrap"
+          >
+            {copiedSummary ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedSummary ? "Tersalin" : "Salin ETP"}</span>
+          </button>
         </div>
       </div>
     </div>

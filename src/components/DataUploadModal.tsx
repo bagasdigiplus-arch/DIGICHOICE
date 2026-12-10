@@ -86,8 +86,9 @@ interface DataUploadModalProps {
   onApplyQoala: (updated: QoalaTier[]) => void;
   onClearSoh?: () => void;
   onClearPromos?: () => void;
-  onSyncSheets?: () => Promise<void> | void;
+  onSyncSheets?: (mode?: "quick" | "full") => Promise<void> | void;
   isSyncingSheets?: boolean;
+  sheetSyncStatuses?: Array<{ key: string; tabName: string; status: string; rowCount: number }>;
   onResetAllToDefault: () => void;
 }
 
@@ -219,6 +220,7 @@ export default function DataUploadModal({
   onClearPromos,
   onSyncSheets,
   isSyncingSheets = false,
+  sheetSyncStatuses = [],
   onResetAllToDefault,
 }: DataUploadModalProps) {
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
@@ -543,7 +545,7 @@ export default function DataUploadModal({
   const handleSyncBackendSheets = async () => {
     if (!onSyncSheets || isSyncingSheets) return;
     setSheetLinksFeedback("Menyinkronkan Promo Bank & BNPL dari Google Spreadsheet...");
-    await onSyncSheets();
+    await onSyncSheets("quick");
     setSheetLinksFeedback("Sinkronisasi Google Spreadsheet Promo Bank & BNPL selesai.");
   };
 
@@ -1387,6 +1389,29 @@ export default function DataUploadModal({
                   {sheetLinksFeedback && (
                     <div className="text-[11px] font-semibold text-indigo-800 bg-white/90 border border-indigo-200 rounded-lg px-2.5 py-1.5">
                       {sheetLinksFeedback}
+                    </div>
+                  )}
+
+                  {sheetSyncStatuses.filter((s) => s.key === "PROMO_CC_BNPL" || s.key === "PROMO_BANK").length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 text-[10px]">
+                      {sheetSyncStatuses
+                        .filter((s) => s.key === "PROMO_CC_BNPL" || s.key === "PROMO_BANK")
+                        .map((s) => (
+                          <span
+                            key={s.key}
+                            className={`rounded px-2 py-0.5 font-semibold border ${
+                              s.status === "ok"
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                                : s.status === "fallback_gid"
+                                ? "bg-amber-50 border-amber-200 text-amber-700"
+                                : s.status === "failed"
+                                ? "bg-rose-50 border-rose-200 text-rose-700"
+                                : "bg-slate-50 border-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {s.tabName}: {s.status} ({s.rowCount} baris)
+                          </span>
+                        ))}
                     </div>
                   )}
 

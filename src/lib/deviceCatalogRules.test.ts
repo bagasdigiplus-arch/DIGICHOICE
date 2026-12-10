@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   classifyDeviceEligibility,
   cleanUpgradeModelGroupName,
+  extractFocusedSeriesQueries,
+  filterAccessoriesForFocusedDevice,
   formatSimplifiedVariantLabel,
   getCascadingDeviceLobs,
   getCascadingDeviceTypes,
@@ -249,6 +251,43 @@ test("formatSimplifiedVariantLabel outputs only Color and Storage without repeat
     }),
     "Cosmic Orange — 256 GB"
   );
+});
+
+test("filterAccessoriesForFocusedDevice prioritizes exact model, then series, then LOB, then falls back cleanly", () => {
+  const q = extractFocusedSeriesQueries({
+    lob: "iPhone",
+    model: "iPhone 17 Pro Max 256GB",
+  });
+  assert.equal(q.exactPhrase, "iphone 17 pro max");
+  assert.equal(q.seriesPhrase, "iphone 17");
+  assert.deepEqual(q.lobTerms, ["iphone"]);
+
+  const items = [
+    { id: "1", namaProduk: "Case iPhone 17 Pro Max Kevlar", kompatibilitas: "iPhone 17 Pro Max" },
+    { id: "2", namaProduk: "Tempered Glass iPhone 17 Series", kompatibilitas: "iPhone 17" },
+    { id: "3", namaProduk: "Apple Watch Strap Sport", kompatibilitas: "Apple Watch" },
+  ];
+
+  const exactRes = filterAccessoriesForFocusedDevice(items, {
+    lob: "iPhone",
+    model: "iPhone 17 Pro Max",
+  });
+  assert.equal(exactRes.matchedBy, "exact");
+  assert.deepEqual(exactRes.filtered.map((x) => x.id), ["1"]);
+
+  const seriesRes = filterAccessoriesForFocusedDevice(items.slice(1), {
+    lob: "iPhone",
+    model: "iPhone 17 Pro Max",
+  });
+  assert.equal(seriesRes.matchedBy, "series");
+  assert.deepEqual(seriesRes.filtered.map((x) => x.id), ["2"]);
+
+  const noneRes = filterAccessoriesForFocusedDevice([items[2]], {
+    lob: "iPhone",
+    model: "iPhone 17 Pro Max",
+  });
+  assert.equal(noneRes.matchedBy, "none");
+  assert.equal(noneRes.filtered.length, 1);
 });
 
 

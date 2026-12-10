@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import {
-  loadMasterBundleServer,
-  saveMasterBundleServer,
+  loadMasterBundleServerAsync,
+  saveMasterBundleServerAsync,
 } from "@/lib/serverStoreOps";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const bundle = loadMasterBundleServer();
+    const bundle = await loadMasterBundleServerAsync();
     return NextResponse.json(
       { ok: true, bundle },
       { status: 200, headers: { "Cache-Control": "no-store" } }
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as {
       bundle?: Record<string, unknown> | null;
     };
-    const updated = saveMasterBundleServer(body?.bundle || null);
+    const updated = await saveMasterBundleServerAsync(body?.bundle || null);
     return NextResponse.json(
       { ok: true, state: updated },
       { status: 200, headers: { "Cache-Control": "no-store" } }

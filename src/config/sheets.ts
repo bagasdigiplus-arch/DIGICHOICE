@@ -28,15 +28,18 @@ export const SHEET_TAB_GIDS = {
   MASTER_ACCESSORIES: process.env.NEXT_PUBLIC_GID_MASTER_ACCESSORIES || "101",         // Tab: 3. Master Accessories
   ESSENTIAL_BUNDLES: process.env.NEXT_PUBLIC_GID_ESSENTIAL_BUNDLES || "103",           // Tab: 4 Essential Bundles
   PROTEKSI_QOALA: process.env.NEXT_PUBLIC_GID_PROTEKSI_QOALA || "102",                 // Tab: 5. Proteksi Qoala
-  PROMO_CC_BNPL: process.env.NEXT_PUBLIC_GID_PROMO_CC_BNPL || "104",                   // Tab: 5 Promo CC BNPL
+  PROMO_CC_BNPL: process.env.NEXT_PUBLIC_GID_PROMO_CC_BNPL || "104",                   // Tab: 11 Promo CC BNPL
   TRADEIN_LAKU6: process.env.NEXT_PUBLIC_GID_TRADEIN_LAKU6 || "105",                   // Tab: 6 TradeIn Laku6
   SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_GID_SIMULASI_ETP_TESTER || "106",       // Tab: 7 Simulasi ETP Tester
+  MASTER_PROMO_ACC: process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC || "107",             // Tab: 10. Master Promo Acc
+  MASTER_VAS: process.env.NEXT_PUBLIC_GID_MASTER_VAS || "108",                         // Tab: 12. Master VAS
+  PRODUK_FOKUS: process.env.NEXT_PUBLIC_GID_PRODUK_FOKUS || "109",                     // Tab: 13. Produk Fokus
   LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "1471052982",     // Tab: 8. Legacy Apple Devices
   STAFF_SALES: process.env.NEXT_PUBLIC_GID_STAFF_SALES || "1602587998",                       // Tab: Daftar Nama Sales Aktif
 };
 
 export interface SheetTabRegistryItem {
-  key: keyof typeof SHEET_TAB_GIDS | "MASTER_PROMO_ACC" | "MASTER_VAS" | "PRODUK_FOKUS";
+  key: keyof typeof SHEET_TAB_GIDS;
   tabName: string;
   description: string;
   layoutType: "vertical" | "horizontal-5-blocks";
@@ -121,6 +124,12 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
     layoutType: "horizontal-5-blocks",
   },
   {
+    key: "MASTER_PROMO_ACC",
+    tabName: "10. Master Promo Acc",
+    description: "Master promo aksesoris, PWP bundling, cashback perangkat & aturan promo berjalan",
+    layoutType: "vertical",
+  },
+  {
     key: "MASTER_VAS",
     tabName: "12. Master VAS",
     description: "Database lengkap layanan Value Added Services (16 kolom resmi)",
@@ -130,6 +139,12 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
     key: "PRODUK_FOKUS",
     tabName: "13. Produk Fokus",
     description: "Daftar eksklusif produk fokus penentu badge BEST SELLER",
+    layoutType: "vertical",
+  },
+  {
+    key: "STAFF_SALES",
+    tabName: "Daftar Nama Sales Aktif",
+    description: "Direktori NIK & nama staff sales / SPV aktif untuk login & batch cart",
     layoutType: "vertical",
   },
 ];
@@ -186,14 +201,107 @@ export const GOOGLE_SHEET_CSV_URLS = {
     sheetCsvUrl(SHEET_TAB_GIDS.STAFF_SALES),
   MASTER_PROMO_ACC:
     process.env.NEXT_PUBLIC_CSV_MASTER_PROMO_ACC ||
-    (process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC
-      ? sheetCsvUrl(process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC)
-      : sheetNameCsvUrl("10. Master Promo Acc")),
+    sheetNameCsvUrl("10. Master Promo Acc"),
   // Alias backward-compatible
   LOB_APPLE_DEVICES:
     process.env.NEXT_PUBLIC_CSV_LOB_DEVICES ||
     sheetCsvUrl(SHEET_TAB_GIDS.LEGACY_APPLE_DEVICES),
 };
+
+export type SheetCsvSourceType = "custom" | "sheetName" | "gid";
+
+export interface SheetCsvUrlCandidate {
+  url: string;
+  source: SheetCsvSourceType;
+}
+
+const SHEET_NAME_PRIMARY_KEYS = new Set<keyof typeof GOOGLE_SHEET_CSV_URLS>([
+  "PROMO_CC_BNPL",
+  "MASTER_VAS",
+  "PRODUK_FOKUS",
+  "MASTER_PROMO_ACC",
+]);
+
+const CUSTOM_ENV_CSV_BY_KEY: Partial<Record<keyof typeof GOOGLE_SHEET_CSV_URLS, string | undefined>> = {
+  PRICE_LIST_APPLE_DEVICE: process.env.NEXT_PUBLIC_CSV_PRICE_LIST_DEVICE,
+  PRICE_LIST_ACCESSORIES: process.env.NEXT_PUBLIC_CSV_PRICE_LIST_ACCESSORIES,
+  PRICE_LIST_QOALA: process.env.NEXT_PUBLIC_CSV_PRICE_LIST_QOALA,
+  MASTER_DEVICES: process.env.NEXT_PUBLIC_CSV_MASTER_DEVICES,
+  COMPARISON_MATRIX: process.env.NEXT_PUBLIC_CSV_COMPARISON_MATRIX,
+  MASTER_ACCESSORIES: process.env.NEXT_PUBLIC_CSV_MASTER_ACCESSORIES,
+  ESSENTIAL_BUNDLES: process.env.NEXT_PUBLIC_CSV_ESSENTIAL_BUNDLES,
+  PROTEKSI_QOALA: process.env.NEXT_PUBLIC_CSV_PROTEKSI_QOALA,
+  PROMO_CC_BNPL: process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL,
+  MASTER_VAS: process.env.NEXT_PUBLIC_CSV_MASTER_VAS,
+  PRODUK_FOKUS: process.env.NEXT_PUBLIC_CSV_PRODUK_FOKUS,
+  PROMO_BANK: process.env.NEXT_PUBLIC_CSV_PROMO_BANK,
+  BNPL_PROMO: process.env.NEXT_PUBLIC_CSV_BNPL,
+  TRADEIN_LAKU6: process.env.NEXT_PUBLIC_CSV_TRADEIN_LAKU6,
+  SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_CSV_SIMULASI_ETP_TESTER,
+  LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_CSV_LEGACY_APPLE_DEVICES,
+  STAFF_SALES: process.env.NEXT_PUBLIC_CSV_STAFF_SALES,
+  MASTER_PROMO_ACC: process.env.NEXT_PUBLIC_CSV_MASTER_PROMO_ACC,
+  LOB_APPLE_DEVICES: process.env.NEXT_PUBLIC_CSV_LOB_DEVICES,
+};
+
+const TAB_NAME_BY_KEY: Partial<Record<keyof typeof GOOGLE_SHEET_CSV_URLS, string>> =
+  Object.fromEntries(
+    SHEET_TAB_REGISTRY.map((item) => [item.key, item.tabName])
+  );
+
+export function getSheetTabDisplayName(key: keyof typeof GOOGLE_SHEET_CSV_URLS): string {
+  if (key === "PROMO_BANK") return "Promo Bank (2B)";
+  if (key === "BNPL_PROMO") return "BNPL Custom (2C)";
+  if (key === "LOB_APPLE_DEVICES") return "8. Legacy Apple Devices";
+  return TAB_NAME_BY_KEY[key] || String(key);
+}
+
+/**
+ * Menghasilkan daftar kandidat URL CSV berurutan (Multi-Fallback).
+ * Untuk PROMO_CC_BNPL, MASTER_VAS, PRODUK_FOKUS, MASTER_PROMO_ACC:
+ *   1. Custom URL dari env / parameter override
+ *   2. Fetch berbasis nama tab (`gviz/tq?tqx=out:csv&sheet=...`)
+ *   3. Fallback GID (`export?format=csv&gid=...`)
+ */
+export function getSheetCsvUrlCandidatesByKey(
+  key: keyof typeof GOOGLE_SHEET_CSV_URLS,
+  customOverrideUrl?: string
+): SheetCsvUrlCandidate[] {
+  const candidates: SheetCsvUrlCandidate[] = [];
+  const seen = new Set<string>();
+
+  const pushCandidate = (url: string | undefined, source: SheetCsvSourceType) => {
+    const clean = String(url || "").trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push({ url: clean, source });
+  };
+
+  // 1. Explicit override or NEXT_PUBLIC_CSV_* env var
+  pushCandidate(customOverrideUrl, "custom");
+  pushCandidate(CUSTOM_ENV_CSV_BY_KEY[key], "custom");
+
+  const tabName = TAB_NAME_BY_KEY[key];
+  const gidKey = (key === "LOB_APPLE_DEVICES" ? "LEGACY_APPLE_DEVICES" : key) as keyof typeof SHEET_TAB_GIDS;
+  const gidValue = SHEET_TAB_GIDS[gidKey];
+
+  if (SHEET_NAME_PRIMARY_KEYS.has(key)) {
+    // 2. Sheet name URL -> 3. Fallback GID URL
+    if (tabName) pushCandidate(sheetNameCsvUrl(tabName), "sheetName");
+    if (gidValue) pushCandidate(sheetCsvUrl(gidValue), "gid");
+  } else {
+    // Standard tabs: GID URL -> Sheet name fallback
+    if (gidValue) pushCandidate(sheetCsvUrl(gidValue), "gid");
+    if (tabName) pushCandidate(sheetNameCsvUrl(tabName), "sheetName");
+  }
+
+  // Fallback to legacy resolved static map if still empty
+  if (candidates.length === 0 && GOOGLE_SHEET_CSV_URLS[key]) {
+    pushCandidate(GOOGLE_SHEET_CSV_URLS[key], "custom");
+  }
+
+  return candidates;
+}
 
 export function getSheetCsvUrlByKey(
   key: keyof typeof GOOGLE_SHEET_CSV_URLS

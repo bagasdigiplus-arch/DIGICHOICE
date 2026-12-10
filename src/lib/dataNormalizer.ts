@@ -378,7 +378,6 @@ export function normalizeTradeInRows(rawRows: unknown): TradeInDevice[] {
       Harga_Grade_A: hargaA,
       ...(hargaB > 0 ? { Harga_Grade_B: hargaB } : {}),
       ...(hargaC > 0 ? { Harga_Grade_C: hargaC } : {}),
-      Bonus_TopUp: 0,
     });
   });
   return out;

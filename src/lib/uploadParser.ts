@@ -15,6 +15,7 @@ import type {
   TradeInDevice,
 } from "@/types/ascg";
 import { normalizeSkuKey } from "./storeOperations";
+import { deduplicateActivePromos } from "./promoEngine";
 import { normalizeAppleLob } from "./deviceCatalogRules";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
@@ -2238,11 +2239,20 @@ export function parseActivePromoObjects(
       return;
     }
 
-    const prevExisting =
-      existingByGroup.get(groupKey) || existingByCode.get(resolvedCode.trim().toUpperCase());
+    const prevExisting = existingByGroup.get(groupKey);
+    const fallbackCodeExisting =
+      !prevExisting &&
+      existingByCode.get(resolvedCode.trim().toUpperCase())?.scope === scope
+        ? existingByCode.get(resolvedCode.trim().toUpperCase())
+        : undefined;
+
+    const candidateRuleId =
+      prevExisting?.id ||
+      fallbackCodeExisting?.id ||
+      `PRM-${resolvedCode}-${idx + 1}`;
 
     const rule: ActivePromoRule = {
-      id: prevExisting?.id || `PRM-${resolvedCode}-${targetMap.size + 1}`,
+      id: candidateRuleId,
       code: resolvedCode,
       title: resolvedTitle,
       scope,
@@ -2267,14 +2277,14 @@ export function parseActivePromoObjects(
 
     if (!countedGroups.has(groupKey)) {
       countedGroups.add(groupKey);
-      if (prevExisting) matchedCount++;
+      if (prevExisting || fallbackCodeExisting) matchedCount++;
       else newCount++;
 
       changes.push({
         id: rule.code,
         name: `${rule.scope}: ${rule.title}`,
         newPrice: rule.discountValue,
-        kind: prevExisting ? "updated" : "new",
+        kind: prevExisting || fallbackCodeExisting ? "updated" : "new",
       });
     }
 
@@ -2282,7 +2292,7 @@ export function parseActivePromoObjects(
   });
 
   return {
-    list: Array.from(targetMap.values()),
+    list: deduplicateActivePromos(Array.from(targetMap.values())),
     matchedCount,
     newCount,
     changes: changes.slice(0, 8),
@@ -2901,7 +2911,7 @@ export function parseWorkbookSheetsBundle(
           )
         : { list: [], matchedCount: 0, newCount: 0, changes: [] };
 
-    const mergedFinalList =
+    const mergedFinalList = deduplicateActivePromos(
       updateMode === "replace"
         ? [...preservedOtherPromos, ...parsedSubset.list]
         : [
@@ -2911,7 +2921,8 @@ export function parseWorkbookSheetsBundle(
                 : p.scope === "VAS" || p.scope === "Provider"
             ),
             ...parsedSubset.list,
-          ];
+          ]
+    );
 
     if (conversion.rows.length === 0 || parsedSubset.list.length === 0) {
       return {

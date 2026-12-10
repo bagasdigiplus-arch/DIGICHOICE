@@ -5,8 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import {
   checkAndRunAutoEodServer,
+  ensureStoreOpsHydratedAsync,
   executeStoreOpsAction,
+  executeStoreOpsActionAsync,
+  loadMasterBundleServerAsync,
   resetServerStoreOpsForTest,
+  resolveKvRestConfig,
+  saveMasterBundleServerAsync,
 } from "./serverStoreOps";
 import { EMPTY_BATCH_CART_STATE, createBatch } from "./batchCart";
 import { getOperationalDateParts } from "./storeOperations";
@@ -66,6 +71,104 @@ test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES rejects before BOD
 
     fs.rmSync(coldDir, { recursive: true, force: true });
   } finally {
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("resolveKvRestConfig, mocked Upstash/Vercel KV REST round-trip persistence, and UPLOAD_PROMO deduplication", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-kv-test-"));
+  const origFetch = globalThis.fetch;
+  const kvStore = new Map<string, string>();
+
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  process.env.UPSTASH_REDIS_REST_URL = "https://mock-upstash.example.com/";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "mock-token-123";
+  resetServerStoreOpsForTest();
+
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body || "[]")) as string[];
+    const cmd = body[0];
+    const key = body[1];
+    if (cmd === "SET") {
+      kvStore.set(key, body[2]);
+      return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
+    }
+    if (cmd === "GET") {
+      return new Response(JSON.stringify({ result: kvStore.get(key) ?? null }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ error: "unknown" }), { status: 400 });
+  }) as typeof fetch;
+
+  try {
+    const cfg = resolveKvRestConfig();
+    assert.deepEqual(cfg, {
+      url: "https://mock-upstash.example.com",
+      token: "mock-token-123",
+    });
+
+    // Save BOD and duplicated promos via async action -> pushes to mocked KV REST
+    await executeStoreOpsActionAsync({ action: "BOD_START", staffName: "NADIVA" });
+    const promoRes = await executeStoreOpsActionAsync({
+      action: "UPLOAD_PROMO",
+      activePromos: [
+        {
+          id: "PRM-1",
+          code: "CODE-A",
+          title: "Promo Alpha",
+          scope: "Accessory",
+          promoType: "PWP",
+          targetSkus: ["SKU-1"],
+          targetKeywords: ["CASE"],
+          requiredWithDevice: true,
+          discountType: "FIXED",
+          discountValue: 100000,
+          minTransaction: 0,
+          periodLabel: "Promo",
+          isActive: true,
+        },
+        {
+          id: "PRM-1-DUP",
+          code: "CODE-A",
+          title: "Promo Alpha",
+          scope: "Accessory",
+          promoType: "PWP",
+          targetSkus: ["SKU-1"],
+          targetKeywords: ["CASE"],
+          requiredWithDevice: true,
+          discountType: "FIXED",
+          discountValue: 100000,
+          minTransaction: 0,
+          periodLabel: "Promo",
+          isActive: true,
+        },
+      ],
+    });
+    assert.equal(promoRes.state.activePromos.length, 1);
+
+    await saveMasterBundleServerAsync({
+      devices: [{ Device_ID: "DEV-KV", SAP_Article: "APP-KV", Model_Varian: "iPhone 17 Pro" }],
+    });
+
+    // Simulate cold start on a completely empty local directory; KV REST must hydrate everything
+    const coldDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-kv-cold-"));
+    process.env.DIGICHOICE_DATA_DIR = coldDir;
+    resetServerStoreOpsForTest();
+
+    const hydratedOps = await ensureStoreOpsHydratedAsync();
+    assert.equal(hydratedOps.dailyOps.bodStartedBy, "NADIVA");
+    assert.equal(hydratedOps.activePromos.length, 1);
+
+    const hydratedBundle = await loadMasterBundleServerAsync();
+    assert.ok(hydratedBundle);
+    assert.equal((hydratedBundle.devices as Array<{ Device_ID: string }>)[0].Device_ID, "DEV-KV");
+
+    fs.rmSync(coldDir, { recursive: true, force: true });
+  } finally {
+    globalThis.fetch = origFetch;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
     delete process.env.DIGICHOICE_DATA_DIR;
     resetServerStoreOpsForTest();
     fs.rmSync(tmpDir, { recursive: true, force: true });
