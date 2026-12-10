@@ -21,7 +21,6 @@ const DEFAULT_PASSCODE_HASH =
 export const AUTH_COOKIE_NAME = "dc_staff_session";
 
 const globalForAuth = globalThis as typeof globalThis & {
-  __digiChoiceAuthSecret?: string;
   __digiChoiceStaffCache?: {
     fetchedAt: number;
     directory: StaffDirectoryEntry[];
@@ -29,13 +28,11 @@ const globalForAuth = globalThis as typeof globalThis & {
 };
 
 function getAuthSigningSecret(): string {
-  const envSecret = process.env.AUTH_SESSION_SECRET?.trim();
-  if (envSecret) return envSecret;
-
-  if (!globalForAuth.__digiChoiceAuthSecret) {
-    globalForAuth.__digiChoiceAuthSecret = crypto.randomBytes(32).toString("hex");
-  }
-  return globalForAuth.__digiChoiceAuthSecret;
+  return (
+    process.env.AUTH_SESSION_SECRET?.trim() ||
+    process.env.STORE_STAFF_PASSCODE?.trim() ||
+    "digichoice-store-session-signing-key-v1"
+  );
 }
 
 export function verifyStorePasscode(submittedPassword: unknown): boolean {

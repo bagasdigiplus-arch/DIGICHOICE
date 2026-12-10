@@ -142,3 +142,27 @@ test("Daily WIB session persists same day until 23:59:59 WIB and auto-closes at 
   const tampered = `${token.slice(0, -4)}AAAA`;
   assert.equal(verifySignedSessionToken(tampered, morningWib).valid, false);
 });
+
+test("Session tokens remain valid across serverless cold-start state resets without AUTH_SESSION_SECRET", () => {
+  const origSecret = process.env.AUTH_SESSION_SECRET;
+  const origPass = process.env.STORE_STAFF_PASSCODE;
+  delete process.env.AUTH_SESSION_SECRET;
+  delete process.env.STORE_STAFF_PASSCODE;
+
+  try {
+    const now = new Date("2026-12-06T10:00:00+07:00");
+    const staff = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "22000134")!;
+    const { token } = createSignedSessionToken(staff, now);
+
+    // Token must still verify deterministically using built-in signing fallback
+    const verified = verifySignedSessionToken(token, new Date("2026-12-06T22:30:00+07:00"));
+    assert.equal(verified.valid, true);
+    assert.equal(verified.user?.nik, "22000134");
+    assert.equal(verified.user?.name, "WIJAYA");
+  } finally {
+    if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
+    else process.env.AUTH_SESSION_SECRET = origSecret;
+    if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;
+    else process.env.STORE_STAFF_PASSCODE = origPass;
+  }
+});

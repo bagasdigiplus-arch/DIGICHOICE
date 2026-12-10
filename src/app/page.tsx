@@ -153,6 +153,46 @@ const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
 const BATCH_STORAGE_KEY = "digi_choice_batches_v1";
 const ACTIVE_BATCH_SESSION_KEY = "digi_choice_active_batch_tab_v1";
 const STORE_OPS_LOCAL_KEY = "digi_choice_store_ops_v1";
+const STAFF_SESSION_STORAGE_KEY = "digi_choice_staff_session_v1";
+const THEME_STORAGE_KEY = "digi_choice_theme_mode_v1";
+
+function readCachedStaffSession(): StaffSessionUser | null {
+  try {
+    const raw = window.localStorage.getItem(STAFF_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StaffSessionUser>;
+    if (
+      !parsed ||
+      !parsed.nik ||
+      !parsed.name ||
+      (parsed.role !== "STAFF" && parsed.role !== "SPV") ||
+      !parsed.operationalDate ||
+      !parsed.expiresAt
+    ) {
+      return null;
+    }
+    const candidate = parsed as StaffSessionUser;
+    if (!isSessionValidForDate(candidate)) {
+      window.localStorage.removeItem(STAFF_SESSION_STORAGE_KEY);
+      return null;
+    }
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedStaffSession(user: StaffSessionUser | null): void {
+  try {
+    if (!user) {
+      window.localStorage.removeItem(STAFF_SESSION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(STAFF_SESSION_STORAGE_KEY, JSON.stringify(user));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function asText(val: unknown, fallback = ""): string {
   if (val === null || val === undefined) return fallback;
@@ -332,7 +372,7 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
 
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
-  const [darkMode, setDarkMode] = useState<boolean>(true);
+  const [darkMode, setDarkMode] = useState<boolean>(false);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [uploadInitialDataset, setUploadInitialDataset] =
     useState<UploadDatasetType>("ALL_SHEETS");
@@ -368,7 +408,36 @@ export default function DigiChoiceHomePage() {
   ]);
 
   useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === "dark") {
+        setDarkMode(true);
+      } else if (savedTheme === "light") {
+        setDarkMode(false);
+      }
+    } catch {
+      // default Light Mode
+    }
+  }, []);
+
+  const handleToggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
     let active = true;
+    const cachedSession = readCachedStaffSession();
+    if (cachedSession) {
+      setAuthUser(cachedSession);
+      setAuthExpiredNotice(false);
+    }
+
     fetch("/api/auth/session", { cache: "no-store" })
       .then((res) => res.json())
       .then(
@@ -380,17 +449,33 @@ export default function DigiChoiceHomePage() {
           if (!active) return;
           if (data?.authenticated && data.user && isSessionValidForDate(data.user)) {
             setAuthUser(data.user);
+            saveCachedStaffSession(data.user);
             setAuthExpiredNotice(false);
-          } else {
+          } else if (data?.expired) {
+            saveCachedStaffSession(null);
             setAuthUser(null);
-            if (data?.expired) {
-              setAuthExpiredNotice(true);
+            setAuthExpiredNotice(true);
+          } else {
+            const fallbackCached = readCachedStaffSession();
+            if (fallbackCached && isSessionValidForDate(fallbackCached)) {
+              setAuthUser(fallbackCached);
+              setAuthExpiredNotice(false);
+            } else {
+              saveCachedStaffSession(null);
+              setAuthUser(null);
             }
           }
         }
       )
       .catch(() => {
-        if (active) setAuthUser(null);
+        if (!active) return;
+        const fallbackCached = readCachedStaffSession();
+        if (fallbackCached && isSessionValidForDate(fallbackCached)) {
+          setAuthUser(fallbackCached);
+          setAuthExpiredNotice(false);
+        } else {
+          setAuthUser(null);
+        }
       })
       .finally(() => {
         if (active) setAuthChecked(true);
@@ -404,6 +489,7 @@ export default function DigiChoiceHomePage() {
     if (!authUser) return;
 
     const handleSessionExpired = () => {
+      saveCachedStaffSession(null);
       setAuthUser(null);
       setAuthExpiredNotice(true);
       void fetch("/api/auth/session", { cache: "no-store" }).catch(() => {});
@@ -442,6 +528,7 @@ export default function DigiChoiceHomePage() {
   }, [authUser]);
 
   const handleLogout = useCallback(async () => {
+    saveCachedStaffSession(null);
     try {
       await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
     } catch {
@@ -633,6 +720,12 @@ export default function DigiChoiceHomePage() {
       }
 
       hasHydratedStoreOpsRef.current = true;
+      if (!options?.fromRemoteSync) {
+        lastMasterRevisionRef.current = Math.max(
+          lastMasterRevisionRef.current,
+          Number(state.masterRevision || 0)
+        );
+      }
       dailyOpsRef.current = state.dailyOps || INITIAL_DAILY_OPS;
       sohStateRef.current = {
         items: Array.isArray(state.sohItems) ? state.sohItems : [],
@@ -737,10 +830,18 @@ export default function DigiChoiceHomePage() {
       }
       if (publishToServer) {
         lastMasterRevisionRef.current += 1;
-        void publishSyncedMasterBundle(merged);
+        void publishSyncedMasterBundle(merged).then((res) => {
+          if (res.ok && res.state) {
+            lastMasterRevisionRef.current = Math.max(
+              lastMasterRevisionRef.current,
+              Number(res.state.masterRevision || 0)
+            );
+            applyServerStoreOpsState(res.state, { skipBatches: true });
+          }
+        });
       }
     },
-    []
+    [applyServerStoreOpsState]
   );
 
   const maybeSeedDefaultSoh = useCallback(() => {
@@ -908,37 +1009,72 @@ export default function DigiChoiceHomePage() {
 
         if (shouldPullBundle) {
           void fetchSyncedMasterBundle().then((remoteBundle) => {
-            if (!remoteBundle) return;
+            if (!remoteBundle || typeof remoteBundle !== "object") return;
+            const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
+            const appliedPatch: Parameters<typeof persistMaster>[0] = {};
+
             if (Array.isArray(parsed.devices) && parsed.devices.length > 0) {
               setDevices(parsed.devices);
+              appliedPatch.devices = parsed.devices;
             }
             if (Array.isArray(parsed.accessories) && parsed.accessories.length > 0) {
               setAccessories(parsed.accessories);
+              appliedPatch.accessories = parsed.accessories;
             }
-            if (Array.isArray(parsed.masterVas)) {
+            if ("masterVas" in rawObj && Array.isArray(parsed.masterVas)) {
               setMasterVas(parsed.masterVas);
+              appliedPatch.masterVas = parsed.masterVas;
             }
             if (parsed.ccBnplTable && parsed.ccBnplTable.headers.length > 0) {
               setCcBnplTable(parsed.ccBnplTable);
+              appliedPatch.ccBnplTable = parsed.ccBnplTable;
             }
-            if (Array.isArray(parsed.produkFokus) && parsed.produkFokus.length > 0) {
+            if ("produkFokus" in rawObj && Array.isArray(parsed.produkFokus)) {
               setProdukFokus(parsed.produkFokus);
-              setHasSyncedProdukFokus(true);
+              appliedPatch.produkFokus = parsed.produkFokus;
+              if (parsed.produkFokus.length > 0) {
+                setHasSyncedProdukFokus(true);
+              }
             }
             if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
               setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
+              appliedPatch.qoalaTiers = parsed.qoalaTiers as LiveQoalaTier[];
             }
-            if (Array.isArray(parsed.bankPromos) && parsed.bankPromos.length > 0) {
+            if ("bankPromos" in rawObj && Array.isArray(parsed.bankPromos)) {
               setBankPromos(parsed.bankPromos);
+              appliedPatch.bankPromos = parsed.bankPromos;
             }
-            if (Array.isArray(parsed.bnplProviders) && parsed.bnplProviders.length > 0) {
+            if ("bnplProviders" in rawObj && Array.isArray(parsed.bnplProviders)) {
               setBnplProviders(parsed.bnplProviders);
+              appliedPatch.bnplProviders = parsed.bnplProviders;
             }
             if (Array.isArray(parsed.tradeInDevices) && parsed.tradeInDevices.length > 0) {
               setTradeInDevices(parsed.tradeInDevices);
+              appliedPatch.tradeInDevices = parsed.tradeInDevices;
             }
-            persistMaster(parsed, false);
+            if (Object.keys(appliedPatch).length > 0) {
+              persistMaster(appliedPatch, false);
+              if (
+                appliedPatch.devices ||
+                appliedPatch.accessories ||
+                appliedPatch.qoalaTiers
+              ) {
+                updateBatchState(
+                  (prev) => ({
+                    ...prev,
+                    batches: syncBatchesWithMasterData(prev.batches, {
+                      devices: appliedPatch.devices ?? latestMasterRef.current.devices,
+                      accessories:
+                        appliedPatch.accessories ?? latestMasterRef.current.accessories,
+                      qoalaTiers:
+                        appliedPatch.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
+                    }),
+                  }),
+                  false
+                );
+              }
+            }
           });
         }
       },
@@ -974,7 +1110,7 @@ export default function DigiChoiceHomePage() {
       unsubscribe();
       clearInterval(timer);
     };
-  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, persistMaster]);
+  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, persistMaster, updateBatchState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1584,11 +1720,7 @@ export default function DigiChoiceHomePage() {
       paymentConfig?: Partial<BatchPaymentConfig>;
     }
   ) => {
-    updateBatchState(
-      (prev) => updateBatchMetadata(prev, batchId, patch),
-      true,
-      320
-    );
+    updateBatchState((prev) => updateBatchMetadata(prev, batchId, patch), true, 0);
   };
 
   const handleDeleteBatch = (batchId: string) => {
@@ -1723,10 +1855,11 @@ export default function DigiChoiceHomePage() {
       <StaffLoginGate
         staffDirectory={staffDirectory}
         darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        onToggleDarkMode={handleToggleDarkMode}
         expiredNotice={authExpiredNotice}
         onDismissExpiredNotice={() => setAuthExpiredNotice(false)}
         onLoginSuccess={(user) => {
+          saveCachedStaffSession(user);
           setAuthUser(user);
           setAuthExpiredNotice(false);
         }}
@@ -1940,7 +2073,7 @@ export default function DigiChoiceHomePage() {
 
             <button
               type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
+              onClick={handleToggleDarkMode}
               aria-label="Toggle Dark/Light Mode"
               className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 hover:border-blue-500 transition"
             >

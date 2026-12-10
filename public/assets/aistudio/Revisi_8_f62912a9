@@ -1,0 +1,98 @@
+﻿REVISI 8
+# PROMPT PERBAIKAN APLIKASI DIGICHOICE — REVISI 8
+**(Fokus: Persistensi Login 1x Sehari, Sinkronisasi Real-Time Antar Device, Default Light Mode, Essential Bundling Apple & AirPods, Dropdown BNPL, dan Pembersihan Layar ETP Kasir)**
+
+
+Terapkan seluruh 8 poin perbaikan **Revisi 8** berikut pada repositori **DIGICHOICE** dengan prinsip wajib: **JANGAN menghapus fitur, tab, kalkulasi, maupun data operasional yang sudah ada** (tetap pertahankan Active Batch Cart, BOD/EOD otomatis 23:59 WIB, SOH deduction, Scan Barcode, Qoala, Trade-In dengan `Bonus_TopUp: 0`, Promo CC/BNPL, Master VAS, Produk Fokus, dan Activity History).
+
+
+---
+
+
+### 1. Persistensi Login 1x Sehari — Tidak Minta Login Ulang Saat Refresh (`src/lib/serverStaffAuth.ts` & `src/app/page.tsx`)
+- **Penyebab Bug Saat Ini:** Di `src/lib/serverStaffAuth.ts`, `getAuthSigningSecret()` menghasilkan random secret baru di memori (`crypto.randomBytes(32)`) setiap kali serverless cold start jika `AUTH_SESSION_SECRET` belum diset, sehingga cookie sesi `dc_staff_session` gagal diverifikasi saat halaman di-refresh.
+- **Perbaikan:**
+  1. Pada `src/lib/serverStaffAuth.ts`, ubah `getAuthSigningSecret()` agar menggunakan kunci deterministik berbasis `process.env.AUTH_SESSION_SECRET || process.env.STORE_STAFF_PASSCODE || "digichoice-store-session-signing-key-v1"` sehingga token sesi cookie tetap valid lintas cold start server maupun refresh browser hingga **23:59:59 WIB** pada hari operasional (`operationalDate`) yang sama.
+  2. Pada `src/app/page.tsx`, simpan juga sesi staf aktif (`StaffSessionUser`) ke `localStorage` (`digi_choice_staff_session_v1`) yang divalidasi dengan `isSessionValidForDate(user)` saat aplikasi dimuat/di-refresh. Selama masih di tanggal WIB yang sama dan pengguna belum menekan tombol **Logout**, website tidak boleh meminta login ulang saat dibuka kembali atau di-refresh (cukup login **1 kali sehari**).
+
+
+---
+
+
+### 2. Sinkronisasi Real-Time Antar Device untuk BOD (`src/lib/serverStoreOps.ts`, `src/lib/realtimeSyncClient.ts`, `src/app/page.tsx`)
+- **Perbaikan:**
+  1. **Backend Penyimpanan Bersama Persisten (`src/lib/serverStoreOps.ts`):** Hubungkan penyimpanan `store-ops` dan `master-bundle` ke database key-value persisten (mendukung `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` atau `KV_REST_API_URL` + `KV_REST_API_TOKEN` via HTTP REST API, dengan fallback otomatis ke file lokal `.data/*.json` jika dijalankan secara lokal via `tsx server.ts`) agar state tidak terisolasi atau hilang saat cold start di Vercel.
+  2. **Sinkronisasi Status BOD:** Ketika salah satu perangkat menyelesaikan **BOD (Mulai Operasional)**, status `bodCompletedDate`, `bodStartedAt`, dan `bodStartedBy` harus langsung tersimpan di server dan otomatis tersinkron ke semua perangkat lain yang terbuka (tanpa meminta BOD ulang dan tanpa error).
+  3. **Pencegahan Penimpaan State Basi:** Pastikan aksi `SYNC_CLIENT_SNAPSHOT` atau state lokal tidak pernah menimpa `bodCompletedDate` yang sudah aktif di server menjadi `null`, dan gunakan pengecekan `version` server secara ketat.
+
+
+---
+
+
+### 3. Sinkronisasi Real-Time Antar Device untuk Keranjang / Active Batch Cart (`src/app/page.tsx` & `src/lib/realtimeSyncClient.ts`)
+- **Perbaikan:**
+  1. Pastikan setiap perubahan pada keranjang transaksi (`createBatch`, `addItemsToBatch`, `updateBatchItemQty`, `removeBatchItem`, `clearBatchItems`, `setBatchStatus`, `updateBatchMetadata`, `deleteBatch`) langsung dikirim ke `/api/store-ops` dan langsung disiarkan ke perangkat lain.
+  2. Pada `src/lib/realtimeSyncClient.ts`, percepat polling HTTP fallback menjadi setiap **3 detik** saat tab aktif (jika WebSocket tidak tersedia di hosting serverless) serta picu sinkronisasi instan setiap kali event `window.focus` atau `document.visibilitychange` terjadi.
+  3. Dengan demikian, item dan batch yang dimasukkan dari Device A langsung muncul dan ter-update secara otomatis di Device B maupun perangkat staf lainnya.
+
+
+---
+
+
+### 4. Sinkronisasi Real-Time Antar Device untuk Semua Upload File Excel (`src/components/DataUploadModal.tsx`, `src/app/page.tsx`, `src/lib/serverStoreOps.ts`)
+- **Perbaikan:**
+  1. Pastikan **seluruh fitur upload file Excel/CSV** di `DataUploadModal.tsx` (termasuk **SOH Stok**, **Promo Berjalan**, **Master Devices**, **Master Accessories**, **Master VAS**, **Proteksi Qoala**, **Promo CC/BNPL**, **Trade-In Laku6**, maupun **All Sheets**) langsung menyimpan hasilnya ke backend persisten (`/api/store-ops` dan `/api/master-bundle`) serta menaikkan nilai `masterRevision` dan `version` di `store-ops`.
+  2. Pada `src/app/page.tsx`, ketika perangkat lain menerima pembaruan state dari server dengan nilai `masterRevision` yang lebih baru daripada `masterRevision` lokal, sistem harus **otomatis memanggil `fetchSyncedMasterBundle()`** dan memperbarui state katalog (`devices`, `accessories`, `masterVas`, `qoalaTiers`, `bankPromos`, `bnplProviders`, `ccBnplTable`, `produkFokus`, `tradeInDevices`), `sohItems`, serta `activePromos` secara live di semua perangkat tanpa perlu upload ulang atau refresh manual.
+
+
+---
+
+
+### 5. Ganti Tampilan Utama Menjadi Light Mode & Dark Mode Pilihan Kedua (`src/app/page.tsx`)
+- **Perbaikan:**
+  1. Ubah default state `darkMode` di `src/app/page.tsx` dari `true` menjadi `false` sehingga **Light Mode** menjadi tampilan utama default saat website pertama kali dibuka.
+  2. Jadikan **Dark Mode** sebagai pilihan kedua melalui tombol toggle tema di header (simpan preferensi pilihan tema pengguna di `localStorage` key `digi_choice_theme_mode_v1` jika pengguna menggantinya secara manual, namun default awal saat belum ada preferensi adalah Light Mode).
+
+
+---
+
+
+### 6. Rekomendasi Essential Bundling: Wajib Sertakan Produk Apple & Bagian "AirPods (Apple Ekosistem)" (`src/lib/essentialBundling.ts`)
+- **Perbaikan di `src/lib/essentialBundling.ts`:**
+  1. **Wajib Sertakan Produk Merek Apple (jika ada stok):** Pada fungsi `pickMultiOptions(...)`, untuk setiap grup kategori rekomendasi Essential Bundling (seperti Casing, Power Adapter, Kabel/Pendukung, MagSafe, dll.), periksa apakah terdapat item kompatibel dengan merek **Apple** (`brand.toUpperCase() === "APPLE"`) yang tersedia stoknya (`SOH > 0`). Jika tersedia, **wajib masukkan minimal 1 produk Apple** di dalam opsi rekomendasi berdampingan dengan merek-merek non-Apple lainnya (jangan sampai produk Apple tersingkir oleh urutan harga termurah merek pihak ketiga).
+  2. **Khusus Bagian AirPods:** Pada `getAirPodsGroup(...)`:
+     - Filter ketat agar **hanya menampilkan produk unit AirPods saja** (AirPods, AirPods Pro, AirPods Max yang benar-benar unit audio Apple, mengecualikan casing/cover AirPods, strap, cleaning kit, maupun TWS/earphones non-Apple).
+     - Ubah nama/label grup dari `"AirPods (Aksesoris Ekosistem)"` menjadi **`"AirPods (Apple Ekosistem)"`** (perbarui juga referensi label/test terkait bila ada).
+
+
+---
+
+
+### 7. Bagian Dropdown BNPL: Tampilkan Nama Partner Saja & Pilihan Bulan di Bawah Dropdown (`src/components/PaymentSimulatorView.tsx`)
+- **Penyebab Bug Saat Ini:** Data `bnplProviders` memuat nama seperti `"Kredivo (3 Bln)"`, `"Kredivo (6 Bln)"`, `"Kredivo (12 Bln)"` sebagai opsi terpisah di dalam `<select>`.
+- **Perbaikan di `src/components/PaymentSimulatorView.tsx`:**
+  1. Bersihkan nama partner BNPL dengan menghapus keterangan tenor/bulan di dalam tanda kurung (misalnya `"Kredivo (3 Bln)"` -> **`"Kredivo"`**, `"Indodana (12 Bln)"` -> **`"Indodana"`**) dan kelompokkan/deduplikasi opsi dropdown BNPL berdasarkan **nama partner unik** sehingga dropdown BNPL hanya menampilkan nama partnernya saja.
+  2. Saat suatu partner BNPL dipilih pada dropdown, gabungkan seluruh tenor/bulan yang tersedia untuk partner tersebut (misalnya `3 Bln`, `6 Bln`, `12 Bln`) dan tampilkan **tombol pilihan bulannya di bawah dropdown BNPL**.
+  3. Pastikan ketika staf memilih kombinasi Partner BNPL + Bulan di bawah dropdown, aturan diskon/voucher/admin fee dari entri `bnplProviders` yang sesuai dengan partner dan tenor tersebut tetap diterapkan secara akurat.
+  
+
+
+
+---
+
+
+### 8. Bagian Layar ETP Kasir: Hapus Teks Keterangan di Bawah Subtotal dan Total Net (`src/components/PaymentSimulatorView.tsx`)
+- **Perbaikan di `src/components/PaymentSimulatorView.tsx`:**
+  1. Pada panel **Layar Kasir Mini-ETP** (Zona 3), **hapus teks keterangan daftar item** (`etpBreakdown.cartSummaryText` di bawah label `Subtotal` dan `etpBreakdown.itemLabels...` di bawah label `Total Net`).
+  2. Pastikan baris **`Subtotal`** dan **`Total Net`** tetap menampilkan label dan nominal harganya dengan rapi tanpa teks keterangan kecil di bawahnya.
+  
+  
+
+
+
+---
+
+
+### Kriteria Verifikasi Akhir
+1. Jalankan `npm run build` dan seluruh unit test (`npm test` / vitest / jest jika ada) — pastikan **0 error TypeScript** dan semua test lulus (termasuk pembaruan test label `"AirPods (Apple Ekosistem)"` bila diuji di `essentialBundling.test.ts`).
+2. Verifikasi seluruh 8 poin Revisi 8 berfungsi penuh tanpa mengurangi satu pun fitur atau informasi penting yang sudah ada.

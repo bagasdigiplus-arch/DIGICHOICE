@@ -921,10 +921,43 @@ interface CategoryRule {
   excludeMatcher?: (item: NormalizedAccessorySource) => boolean;
 }
 
+export function isAppleBrandAccessory(brandRaw: string | undefined | null): boolean {
+  const normalized = String(brandRaw || "").trim().toUpperCase();
+  return normalized === "APPLE" || normalized === "APPLE ORIGINAL";
+}
+
+export function isAppleAirPodsAudioUnit(item: {
+  brand?: string;
+  name?: string;
+  rawCategory?: string;
+}): boolean {
+  if (!isAppleBrandAccessory(item.brand)) return false;
+  const name = String(item.name || "").trim();
+  const rawCat = String(item.rawCategory || "").trim();
+  if (!/\bAIRPODS\b/i.test(name)) return false;
+
+  // Strip legitimate unit suffixes like "(USB-C Charging Case)" / "Wireless Charging Case" before excluding cases/accessories
+  const sanitized = `${rawCat} ${name}`.replace(
+    /(?:USB-?C|WIRELESS|MAGSAFE|LIGHTNING)?\s*CHARGING\s*CASE/gi,
+    " "
+  );
+
+  if (
+    /\b(CASE|CASING|COVER|PROTECTIVE|SILICONE|LEATHER|ARMOR|SHELL|ELEMENTPROOF|KEYCHAIN|CARABINER|LANYARD|STRAP|CLEAN|CLEANING|KIT|GUARDIAN|EARHOOK|EARTIP|EAR\s*TIP|TIP|POUCH|BAG|CABLE|KABEL|CHARGER|ADAPTER|STAND|DOCK|SKIN|PROTECTOR|EARPODS|TWS|EARBUDS)\b/i.test(
+      sanitized
+    )
+  ) {
+    return false;
+  }
+
+  return /\bAIRPODS\b/i.test(name);
+}
+
 /**
  * Picks up to `limit` compatible, IN-STOCK accessories strictly from `pool`.
  * Never pads or backfills with out-of-stock or wrong-device fallback items:
  * if only 1 or 2 items exist in stock, only those 1 or 2 items are returned.
+ * If at least one in-stock Apple-brand item matches the category, guarantees at least 1 Apple option is included.
  */
 function pickMultiOptions(
   pool: NormalizedAccessorySource[],
@@ -950,6 +983,17 @@ function pickMultiOptions(
     return a.price - b.price;
   });
 
+  const toOption = (item: NormalizedAccessorySource): EssentialAccessoryOption => ({
+    sku: item.sku,
+    brand: item.brand,
+    name: item.name,
+    price: item.price,
+    normalPrice: item.normalPrice,
+    isBestSeller: item.isBestSeller,
+    categoryLabel: rule.label,
+    tierLabel: item.rawCategory,
+  });
+
   const picked: EssentialAccessoryOption[] = [];
   const usedSkus = new Set<string>();
   const usedNames = new Set<string>();
@@ -960,16 +1004,7 @@ function pickMultiOptions(
     if (usedNames.has(key)) continue;
     usedNames.add(key);
     usedSkus.add(item.sku.toUpperCase());
-    picked.push({
-      sku: item.sku,
-      brand: item.brand,
-      name: item.name,
-      price: item.price,
-      normalPrice: item.normalPrice,
-      isBestSeller: item.isBestSeller,
-      categoryLabel: rule.label,
-      tierLabel: item.rawCategory,
-    });
+    picked.push(toOption(item));
     if (picked.length >= limit) break;
   }
 
@@ -980,16 +1015,23 @@ function pickMultiOptions(
       const skuKey = item.sku.toUpperCase();
       if (usedSkus.has(skuKey)) continue;
       usedSkus.add(skuKey);
-      picked.push({
-        sku: item.sku,
-        brand: item.brand,
-        name: item.name,
-        price: item.price,
-        normalPrice: item.normalPrice,
-        isBestSeller: item.isBestSeller,
-        categoryLabel: rule.label,
-        tierLabel: item.rawCategory,
-      });
+      picked.push(toOption(item));
+    }
+  }
+
+  // Pass 3: Mandatory Apple product inclusion if available in compatible stock
+  if (rule.key !== "airpods" && limit > 0) {
+    const hasApplePicked = picked.some((opt) => isAppleBrandAccessory(opt.brand));
+    if (!hasApplePicked) {
+      const topAppleItem = sorted.find((item) => isAppleBrandAccessory(item.brand));
+      if (topAppleItem) {
+        const appleOption = toOption(topAppleItem);
+        if (picked.length < limit) {
+          picked.push(appleOption);
+        } else {
+          picked[picked.length - 1] = appleOption;
+        }
+      }
     }
   }
 
@@ -1003,13 +1045,9 @@ function getAirPodsGroup(
 ): EssentialBundlingGroup {
   const airpodsRule: CategoryRule = {
     key: "airpods",
-    label: "AirPods (Aksesoris Ekosistem)",
-    description: "Dikategorikan sebagai aksesoris ekosistem resmi Apple untuk melengkapi unit utama",
-    matcher: (a) =>
-      /\bAIRPODS\s*(4|5|PRO\s*3|PRO\s*2C|PRO|MAX)\b/i.test(a.name) &&
-      !/\b(CASE|CASING|PROTECTIVE|SILICONE|KEYCHAIN|CARABINER|STRAP|CLEAN|GUARDIAN)\b/i.test(
-        `${a.rawCategory} ${a.name}`
-      ),
+    label: "AirPods (Apple Ekosistem)",
+    description: "Unit audio resmi AirPods Apple untuk melengkapi ekosistem perangkat",
+    matcher: (a) => isAppleAirPodsAudioUnit(a),
   };
   return {
     key: airpodsRule.key,

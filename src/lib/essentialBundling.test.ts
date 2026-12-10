@@ -328,3 +328,111 @@ test("3-stage Cascading Dropdown dynamically filters brands strictly inside sele
   assert.equal(products.length, 1);
   assert.equal(products[0].sku, "TEST-PENCIL");
 });
+
+test("Essential Bundling mandates at least 1 in-stock Apple accessory alongside non-Apple brands and filters AirPods (Apple Ekosistem) strictly", () => {
+  const mixedAccessories = [
+    // 3 cheaper 3rd-party cases + 1 pricier Apple case for iPhone 17 Pro
+    {
+      SAP_Article: "CASE-3P-1",
+      Merek: "Skinarma",
+      Nama_Produk: "SKINARMA IPHONE 17 PRO CLEAR CASE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 299000,
+      Harga_Normal: 299000,
+    },
+    {
+      SAP_Article: "CASE-3P-2",
+      Merek: "UNIQ",
+      Nama_Produk: "UNIQ IPHONE 17 PRO HYBRID CASE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 349000,
+      Harga_Normal: 349000,
+    },
+    {
+      SAP_Article: "CASE-3P-3",
+      Merek: "ZAGG",
+      Nama_Produk: "ZAGG CRYSTAL IPHONE 17 PRO",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 449000,
+      Harga_Normal: 449000,
+    },
+    {
+      SAP_Article: "CASE-APPLE-1",
+      Merek: "APPLE",
+      Nama_Produk: "IPHONE 17 PRO SILICONE CASE MAGSAFE",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 949000,
+      Harga_Normal: 949000,
+    },
+    // Genuine Apple AirPods audio units (including Charging Case unit name)
+    {
+      SAP_Article: "APP-AP4-UNIT",
+      Merek: "Apple",
+      Nama_Produk: "AirPods 4 (USB-C Charging Case)",
+      Kategori_Aksesoris: "Audio",
+      Harga_Promo: 2249000,
+      Harga_Normal: 2499000,
+    },
+    {
+      SAP_Article: "APP-AP-PRO3",
+      Merek: "APPLE",
+      Nama_Produk: "AirPods Pro 3 USB-C",
+      Kategori_Aksesoris: "Audio",
+      Harga_Promo: 4299000,
+      Harga_Normal: 4499000,
+    },
+    // Items that MUST BE EXCLUDED from AirPods (Apple Ekosistem)
+    {
+      SAP_Article: "KYZAPP3-CASE",
+      Merek: "KEYBUDZ",
+      Nama_Produk: "KEYBUDZ ElementProof AirPods Pro 3rd Green",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 399000,
+      Harga_Normal: 399000,
+    },
+    {
+      SAP_Article: "APP-AP-CASE",
+      Merek: "APPLE",
+      Nama_Produk: "Apple AirPods Pro Silicone Case",
+      Kategori_Aksesoris: "CASE",
+      Harga_Promo: 499000,
+      Harga_Normal: 499000,
+    },
+    {
+      SAP_Article: "SUDIO-TWS",
+      Merek: "SUDIO",
+      Nama_Produk: "Sudio TWS AirPods Style Earbuds",
+      Kategori_Aksesoris: "Audio",
+      Harga_Promo: 699000,
+      Harga_Normal: 699000,
+    },
+  ];
+
+  const plan = buildEssentialBundlingPlan({
+    lob: "iPhone",
+    deviceName: "iPhone 17 Pro",
+    devicePrice: 21999000,
+    accessories: mixedAccessories,
+    qoalaTiers: SEED_QOALA_TIERS,
+  });
+
+  const casingGroup = plan.groups.find((g) => g.key === "casing");
+  assert.ok(casingGroup);
+  assert.equal(casingGroup.options.length, 3);
+  assert.ok(
+    casingGroup.options.some((o) => o.sku === "CASE-APPLE-1"),
+    "Apple accessory must not be crowded out by cheaper 3rd-party items"
+  );
+  assert.ok(
+    casingGroup.options.some((o) => o.brand !== "APPLE"),
+    "Non-Apple brands should still sit alongside Apple option"
+  );
+
+  const airpodsGroup = plan.groups.find((g) => g.key === "airpods");
+  assert.ok(airpodsGroup);
+  assert.equal(airpodsGroup.label, "AirPods (Apple Ekosistem)");
+  assert.deepEqual(
+    airpodsGroup.options.map((o) => o.sku).sort(),
+    ["APP-AP-PRO3", "APP-AP4-UNIT"]
+  );
+});

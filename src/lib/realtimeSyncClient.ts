@@ -75,16 +75,28 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
 
 export async function publishSyncedMasterBundle(
   bundle: Record<string, unknown>
-): Promise<boolean> {
+): Promise<SyncActionResponse> {
   try {
     const res = await fetch("/api/master-bundle", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ bundle }),
     });
-    return res.ok;
-  } catch {
-    return false;
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return { ok: res.ok };
+    }
+    const data = (await res.json()) as SyncActionResponse;
+    return {
+      ok: res.ok && data?.ok !== false,
+      state: data?.state,
+      error: data?.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Network error",
+    };
   }
 }
 
@@ -193,28 +205,50 @@ export function subscribeStoreOpsRealtime(params: {
     }, delay);
   };
 
-  // Bootstrap snapshot over HTTP & connect WebSocket
-  fetchStoreOpsSnapshot().then((snapshot) => {
-    if (snapshot && !closed) {
-      params.onState(snapshot);
+  const triggerImmediateSync = () => {
+    if (closed) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ type: "REQUEST_SYNC" }));
+      } catch {
+        // fall through to HTTP snapshot fetch
+      }
     }
-  });
+    void fetchStoreOpsSnapshot().then((snapshot) => {
+      if (snapshot && !closed) {
+        params.onState(snapshot);
+      }
+    });
+  };
+
+  // Bootstrap snapshot over HTTP & connect WebSocket
+  triggerImmediateSync();
   connect();
 
-  // Safety HTTP sync every 10s when tab visible in case WS is unavailable (serverless/Vercel) or sleeping
+  // Safety HTTP sync every 3s when tab visible in case WS is unavailable (serverless/Vercel) or sleeping
   pollFallbackTimer = setInterval(() => {
     if (document.visibilityState === "visible" && (!ws || ws.readyState !== WebSocket.OPEN)) {
-      fetchStoreOpsSnapshot().then((snapshot) => {
+      void fetchStoreOpsSnapshot().then((snapshot) => {
         if (snapshot && !closed) {
           params.onState(snapshot);
         }
       });
     }
-  }, 10_000);
+  }, 3_000);
+
+  const handleFocusOrVisible = () => {
+    if (closed || document.visibilityState === "hidden") return;
+    triggerImmediateSync();
+  };
+
+  window.addEventListener("focus", handleFocusOrVisible);
+  document.addEventListener("visibilitychange", handleFocusOrVisible);
 
   return () => {
     closed = true;
     clearTimers();
+    window.removeEventListener("focus", handleFocusOrVisible);
+    document.removeEventListener("visibilitychange", handleFocusOrVisible);
     try {
       if (ws) {
         if (ws.readyState === WebSocket.OPEN) {

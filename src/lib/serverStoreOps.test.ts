@@ -164,6 +164,45 @@ test("resolveKvRestConfig, mocked Upstash/Vercel KV REST round-trip persistence,
     assert.ok(hydratedBundle);
     assert.equal((hydratedBundle.devices as Array<{ Device_ID: string }>)[0].Device_ID, "DEV-KV");
 
+    // Warm-container check: another device updates KV directly; warm container MUST pick up higher version
+    const currentInKv = JSON.parse(kvStore.get("digichoice:store-ops:v1") || "{}");
+    const bumpedVersion = Number(currentInKv.version || 1) + 5;
+    kvStore.set(
+      "digichoice:store-ops:v1",
+      JSON.stringify({
+        ...currentInKv,
+        version: bumpedVersion,
+        masterRevision: Number(currentInKv.masterRevision || 0) + 1,
+        dailyOps: {
+          ...currentInKv.dailyOps,
+          bodStartedBy: "DEVICE-B-BOD",
+        },
+        updatedAt: new Date(Date.now() + 5000).toISOString(),
+      })
+    );
+    const warmRefreshed = await ensureStoreOpsHydratedAsync();
+    assert.equal(warmRefreshed.version, bumpedVersion);
+    assert.equal(warmRefreshed.dailyOps.bodStartedBy, "DEVICE-B-BOD");
+
+    // SOH upload increments both version and masterRevision
+    const beforeSohRev = warmRefreshed.masterRevision || 0;
+    const sohRes = await executeStoreOpsActionAsync({
+      action: "UPLOAD_SOH",
+      sohItems: [
+        {
+          sku: "APPM-TEST-1",
+          productName: "iPhone Test",
+          itemType: "Device",
+          category: "iPhone",
+          lob: "iPhone",
+          brand: "Apple",
+          onHandQty: 3,
+        },
+      ],
+    });
+    assert.equal(sohRes.ok, true);
+    assert.ok((sohRes.state.masterRevision || 0) > beforeSohRev);
+
     fs.rmSync(coldDir, { recursive: true, force: true });
   } finally {
     globalThis.fetch = origFetch;

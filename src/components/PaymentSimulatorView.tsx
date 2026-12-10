@@ -58,6 +58,7 @@ import {
   detectPwpPromoForAccessory,
 } from "@/lib/promoEngine";
 import { buildEtpKasirItemBreakdown } from "@/lib/masterPricelistCascade";
+import { resolveBnplSelection } from "@/lib/bnplCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import {
   computeTradeInBuybackValue,
@@ -458,30 +459,26 @@ export default function PaymentSimulatorView({
     });
   };
 
-  const selectedBnpl = useMemo(
-    () =>
-      bnplProviders.find(
-        (p: any, idx: number) =>
-          String(p.BNPL_ID || p.Nama_Provider || idx) === cfg.selectedBnplId
-      ) || bnplProviders[0],
-    [bnplProviders, cfg.selectedBnplId]
+  const bnplResolution = useMemo(
+    () => resolveBnplSelection(bnplProviders, cfg.selectedBnplId, cfg.tenor),
+    [bnplProviders, cfg.selectedBnplId, cfg.tenor]
   );
+
+  const selectedBnpl = bnplResolution.selectedEntry;
 
   const availableTenors = useMemo(() => {
     if (cfg.paymentMethod === "BNPL") {
-      const list = Array.isArray(selectedBnpl?.Tenor_Tersedia)
-        ? selectedBnpl.Tenor_Tersedia.map(Number).filter(
-            (n: number) => Number.isFinite(n) && n > 0
-          )
-        : [];
-      return list.length > 0 ? list : [3, 6, 12];
+      return bnplResolution.availableTenors;
     }
     return [3, 6, 12, 24];
-  }, [cfg.paymentMethod, selectedBnpl]);
+  }, [cfg.paymentMethod, bnplResolution.availableTenors]);
 
-  const effectiveTenor = availableTenors.includes(cfg.tenor)
-    ? cfg.tenor
-    : availableTenors[0] || cfg.tenor;
+  const effectiveTenor =
+    cfg.paymentMethod === "BNPL"
+      ? bnplResolution.effectiveTenor
+      : availableTenors.includes(cfg.tenor)
+      ? cfg.tenor
+      : availableTenors[0] || cfg.tenor;
 
   const promoEval = useMemo(
     () =>
@@ -2161,47 +2158,56 @@ export default function PaymentSimulatorView({
                 </button>
               ))}
             </div>
-            {cfg.paymentMethod === "BNPL" && bnplProviders.length > 0 && (
+            {cfg.paymentMethod === "BNPL" && bnplResolution.groups.length > 0 && (
               <select
-                value={cfg.selectedBnplId}
+                value={bnplResolution.activeGroup?.partnerKey || ""}
                 onChange={(e) => {
-                  const nextId = e.target.value;
-                  const nextProv = bnplProviders.find(
-                    (p: any, idx: number) =>
-                      String(p.BNPL_ID || p.Nama_Provider || idx) === nextId
+                  const nextPartnerKey = e.target.value;
+                  const resolved = resolveBnplSelection(
+                    bnplProviders,
+                    nextPartnerKey,
+                    cfg.tenor
                   );
-                  const nextTenors = Array.isArray(nextProv?.Tenor_Tersedia)
-                    ? nextProv.Tenor_Tersedia.map(Number).filter(
-                        (n: number) => Number.isFinite(n) && n > 0
-                      )
-                    : [];
                   updatePaymentCfg({
-                    selectedBnplId: nextId,
-                    ...(nextTenors.length > 0 && !nextTenors.includes(cfg.tenor)
-                      ? { tenor: nextTenors[0] }
-                      : {}),
+                    selectedBnplId: resolved.selectedEntryId,
+                    tenor: resolved.effectiveTenor,
                   });
                 }}
                 aria-label="Pilih Provider BNPL"
-                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs"
+                data-testid="bnpl-partner-select"
+                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
               >
-                {bnplProviders.map((p: any, idx: number) => (
-                  <option
-                    key={String(p.BNPL_ID || idx)}
-                    value={String(p.BNPL_ID || idx)}
-                  >
-                    {p.Nama_Provider || p.Provider}
+                {bnplResolution.groups.map((group) => (
+                  <option key={group.partnerKey} value={group.partnerKey}>
+                    {group.partnerName}
                   </option>
                 ))}
               </select>
             )}
             {cfg.paymentMethod !== "FULL" && (
-              <div className="grid grid-cols-4 gap-1.5">
+              <div
+                className="grid grid-cols-4 gap-1.5"
+                data-testid="payment-tenor-buttons"
+              >
                 {availableTenors.map((t: number) => (
                   <button
                     key={t}
                     type="button"
-                    onClick={() => updatePaymentCfg({ tenor: t })}
+                    onClick={() => {
+                      if (cfg.paymentMethod === "BNPL") {
+                        const resolved = resolveBnplSelection(
+                          bnplProviders,
+                          bnplResolution.activeGroup?.partnerKey || cfg.selectedBnplId,
+                          t
+                        );
+                        updatePaymentCfg({
+                          tenor: t,
+                          selectedBnplId: resolved.selectedEntryId,
+                        });
+                      } else {
+                        updatePaymentCfg({ tenor: t });
+                      }
+                    }}
                     className={`py-1.5 rounded-lg text-xs font-bold border ${
                       effectiveTenor === t
                         ? "bg-blue-600 text-white border-blue-600"
@@ -2368,15 +2374,8 @@ export default function PaymentSimulatorView({
           )}
 
           <div className="space-y-2 text-xs">
-            <div className="flex items-start justify-between gap-2 text-slate-300">
-              <div className="min-w-0">
-                <div className="font-semibold text-slate-300">Subtotal</div>
-                {etpBreakdown.itemLabels.length > 0 && (
-                  <div className="text-[10px] text-slate-400 leading-snug">
-                    {etpBreakdown.cartSummaryText}
-                  </div>
-                )}
-              </div>
+            <div className="flex items-center justify-between gap-2 text-slate-300">
+              <span className="font-semibold text-slate-300">Subtotal</span>
               <span className="font-mono font-semibold shrink-0">{formatIDR(subtotal)}</span>
             </div>
             {promoDiscount > 0 && (
@@ -2431,14 +2430,7 @@ export default function PaymentSimulatorView({
               </div>
             )}
             <div className="pt-2 border-t border-slate-800 flex justify-between items-baseline gap-2">
-              <div className="min-w-0">
-                <div className="font-bold">Total Net</div>
-                {etpBreakdown.itemLabels.length > 0 && (
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {etpBreakdown.itemLabels.map((it) => `${it.name} x${it.qty}`).join(" + ")}
-                  </div>
-                )}
-              </div>
+              <span className="font-bold">Total Net</span>
               <span className="text-lg font-extrabold text-emerald-400 shrink-0">
                 {formatIDR(netPayable)}
               </span>

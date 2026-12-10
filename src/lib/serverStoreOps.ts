@@ -286,17 +286,31 @@ export function commitStoreOpsState(
 }
 
 export async function ensureStoreOpsHydratedAsync(): Promise<SharedStoreOpsPayload> {
-  if (!globalHolder.__digiChoiceStoreOpsKvHydrated && resolveKvRestConfig()) {
-    globalHolder.__digiChoiceStoreOpsKvHydrated = true;
+  if (resolveKvRestConfig()) {
+    if (globalHolder.__digiChoicePendingKvWrite) {
+      await globalHolder.__digiChoicePendingKvWrite.catch(() => {});
+    }
     const remote = await kvGetJson<Partial<SharedStoreOpsPayload>>(KV_STORE_OPS_KEY);
     if (remote && typeof remote === "object") {
       const hydrated = hydrateStateFromParsed(remote);
       const localMem = globalHolder.__digiChoiceStoreState;
-      if (!localMem || hydrated.version >= localMem.version) {
+      const todayKey = getOperationalDateParts().dateKey;
+      const remoteHasFreshBod =
+        Boolean(localMem) &&
+        !localMem!.dailyOps.bodCompletedDate &&
+        hydrated.dailyOps.bodCompletedDate === todayKey &&
+        hydrated.version >= localMem!.version;
+      const remoteIsNewer =
+        !localMem ||
+        hydrated.version > localMem.version ||
+        (hydrated.version === localMem.version && hydrated.updatedAt > localMem.updatedAt) ||
+        remoteHasFreshBod;
+      if (remoteIsNewer) {
         globalHolder.__digiChoiceStoreState = hydrated;
         saveStoreOpsStateToDisk(hydrated);
       }
     }
+    globalHolder.__digiChoiceStoreOpsKvHydrated = true;
   }
   return loadStoreOpsState();
 }
@@ -461,6 +475,7 @@ export function executeStoreOpsAction(
       ...currentAfterAutoEod,
       sohItems: incomingSoh,
       sohExplicitlyCleared: false,
+      masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
     });
     return { statusCode: 200, ok: true, state: updated, mutated: true };
   }
@@ -470,6 +485,7 @@ export function executeStoreOpsAction(
       ...currentAfterAutoEod,
       sohItems: [],
       sohExplicitlyCleared: true,
+      masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
     });
     return { statusCode: 200, ok: true, state: updated, mutated: true };
   }
@@ -482,6 +498,7 @@ export function executeStoreOpsAction(
       ...currentAfterAutoEod,
       activePromos: incomingPromos,
       promoExplicitlyCleared: false,
+      masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
     });
     return { statusCode: 200, ok: true, state: updated, mutated: true };
   }
@@ -491,6 +508,7 @@ export function executeStoreOpsAction(
       ...currentAfterAutoEod,
       activePromos: [],
       promoExplicitlyCleared: true,
+      masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
     });
     return { statusCode: 200, ok: true, state: updated, mutated: true };
   }
@@ -503,6 +521,7 @@ export function executeStoreOpsAction(
     const updated = commitStoreOpsState({
       ...currentAfterAutoEod,
       activePromos: nextPromos,
+      masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
     });
     return { statusCode: 200, ok: true, state: updated, mutated: true };
   }
@@ -552,15 +571,18 @@ export function executeStoreOpsAction(
     const nextDaily: DailyOpsState = {
       ...currentAfterAutoEod.dailyOps,
       bodCompletedDate:
-        rawDaily.bodCompletedDate === todayKey ? todayKey : currentAfterAutoEod.dailyOps.bodCompletedDate,
+        currentAfterAutoEod.dailyOps.bodCompletedDate ||
+        (rawDaily.bodCompletedDate === todayKey ? todayKey : null),
       bodStartedAt:
-        rawDaily.bodCompletedDate === todayKey && rawDaily.bodStartedAt
+        currentAfterAutoEod.dailyOps.bodStartedAt ||
+        (rawDaily.bodCompletedDate === todayKey && rawDaily.bodStartedAt
           ? String(rawDaily.bodStartedAt)
-          : currentAfterAutoEod.dailyOps.bodStartedAt,
+          : null),
       bodStartedBy:
-        rawDaily.bodCompletedDate === todayKey && rawDaily.bodStartedBy
+        currentAfterAutoEod.dailyOps.bodStartedBy ||
+        (rawDaily.bodCompletedDate === todayKey && rawDaily.bodStartedBy
           ? String(rawDaily.bodStartedBy)
-          : currentAfterAutoEod.dailyOps.bodStartedBy,
+          : undefined),
     };
 
     const incomingSoh = Array.isArray(body?.sohItems) ? (body.sohItems as SohItem[]) : [];
@@ -652,7 +674,10 @@ export function saveMasterBundleServer(
 }
 
 export async function loadMasterBundleServerAsync(): Promise<Record<string, unknown> | null> {
-  if (!globalHolder.__digiChoiceMasterBundleKvHydrated && resolveKvRestConfig()) {
+  if (resolveKvRestConfig()) {
+    if (globalHolder.__digiChoicePendingKvWrite) {
+      await globalHolder.__digiChoicePendingKvWrite.catch(() => {});
+    }
     globalHolder.__digiChoiceMasterBundleKvHydrated = true;
     const remote = await kvGetJson<Record<string, unknown> | null>(KV_MASTER_BUNDLE_KEY);
     if (remote && typeof remote === "object") {
