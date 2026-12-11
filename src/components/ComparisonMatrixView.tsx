@@ -25,11 +25,22 @@ import {
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
 import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
-import type { ActivePromoRule } from "@/types/ascg";
+import type { ActivePromoRule, LobDevice } from "@/types/ascg";
+import {
+  type ComparisonSpecDevice,
+  compareDeviceModelsDescending,
+  deduplicateAndSortBaselineDevices,
+  formatBaselineDeviceTypeLabel,
+  mapLobDeviceToComparisonSpec,
+  normalizeBaselineDedupKey,
+  resolveFallbackSpecsByLob,
+  sanitizeComparisonSpecText,
+} from "@/lib/comparisonBaseline";
 import CopyableSku from "./CopyableSku";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
+  lobDevices?: LobDevice[];
   accessories?: any[];
   qoalaTiers?: any[];
   activePromos?: ActivePromoRule[];
@@ -47,7 +58,7 @@ interface ComparisonMatrixViewProps {
 }
 
 type LobCategory = "iPhone" | "iPad" | "MacBook" | "Apple Watch" | "AirPods";
-type ComparisonDeviceSpec = LobDeviceSpec & { barcode?: string; upc?: string };
+type ComparisonDeviceSpec = ComparisonSpecDevice;
 
 const formatIDR = (val: number) =>
   new Intl.NumberFormat("id-ID", {
@@ -71,7 +82,7 @@ const normalizeStorageKey = (storage: string, fallbackName = "") => {
   return m ? m[1].replace(/\s+/g, "").toLowerCase() : String(storage || "").toLowerCase().trim();
 };
 
-// Daftar lengkap Baseline Apple Devices (Seri Lama per LOB)
+// Daftar lengkap Baseline Apple Devices (Seri Lama per LOB, bersih per tipe perangkat tanpa warna/storage)
 const EXTRA_LEGACY_DEVICES: LobDeviceSpec[] = [
   // iPhone Baseline: Maksimal iPhone 14 Series ke bawah
   { id: "leg-ip14pm", sku: "LEG-IP14PM", lob: "iPhone", model: "iPhone 14 Pro Max", variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A16 Bionic", chipScore: 76, display: '6.7" Super Retina XDR', refreshRate: "120Hz ProMotion", camera: "48MP Pro RAW Triple", battery: "Hingga 29 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
@@ -80,45 +91,77 @@ const EXTRA_LEGACY_DEVICES: LobDeviceSpec[] = [
   { id: "leg-ip14", sku: "LEG-IP14", lob: "iPhone", model: "iPhone 14", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 67, display: '6.1" Super Retina XDR', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 20 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ip13pm", sku: "LEG-IP13PM", lob: "iPhone", model: "iPhone 13 Pro Max", variant: "Legacy", year: 2021, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A15 Bionic", chipScore: 66, display: '6.7" Super Retina XDR', refreshRate: "120Hz ProMotion", camera: "12MP Pro Triple", battery: "Hingga 28 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ip13p", sku: "LEG-IP13P", lob: "iPhone", model: "iPhone 13 Pro", variant: "Legacy", year: 2021, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A15 Bionic", chipScore: 65, display: '6.1" Super Retina XDR', refreshRate: "120Hz ProMotion", camera: "12MP Pro Triple", battery: "Hingga 22 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ip13", sku: "LEG-IP13", lob: "iPhone", model: "iPhone 13 / 13 mini", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 62, display: '6.1" / 5.4" OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 19 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ip12pro", sku: "LEG-IP12PRO", lob: "iPhone", model: "iPhone 12 Pro / 12 Pro Max", variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A14 Bionic", chipScore: 56, display: '6.1" / 6.7" OLED', refreshRate: "60Hz", camera: "12MP Triple + LiDAR", battery: "Hingga 17–20 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ip12", sku: "LEG-IP12", lob: "iPhone", model: "iPhone 12 / 12 mini", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "A14 Bionic", chipScore: 54, display: '6.1" / 5.4" OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 17 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ip11pro", sku: "LEG-IP11PRO", lob: "iPhone", model: "iPhone 11 Pro / 11 Pro Max", variant: "Legacy", year: 2019, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A13 Bionic", chipScore: 48, display: '5.8" / 6.5" OLED', refreshRate: "60Hz", camera: "12MP Triple Camera", battery: "Hingga 18–20 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip13", sku: "LEG-IP13", lob: "iPhone", model: "iPhone 13", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 62, display: '6.1" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 19 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip13mini", sku: "LEG-IP13MINI", lob: "iPhone", model: "iPhone 13 mini", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 61, display: '5.4" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 17 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipse3", sku: "LEG-IPSE3", lob: "iPhone", model: "iPhone SE (Gen 3)", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 60, display: '4.7" Retina HD LCD', refreshRate: "60Hz", camera: "12MP Single Camera", battery: "Hingga 15 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip12pm", sku: "LEG-IP12PM", lob: "iPhone", model: "iPhone 12 Pro Max", variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A14 Bionic", chipScore: 57, display: '6.7" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Triple + LiDAR", battery: "Hingga 20 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip12pro", sku: "LEG-IP12PRO", lob: "iPhone", model: "iPhone 12 Pro", variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A14 Bionic", chipScore: 56, display: '6.1" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Triple + LiDAR", battery: "Hingga 17 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip12", sku: "LEG-IP12", lob: "iPhone", model: "iPhone 12", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "A14 Bionic", chipScore: 54, display: '6.1" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 17 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip12mini", sku: "LEG-IP12MINI", lob: "iPhone", model: "iPhone 12 mini", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "A14 Bionic", chipScore: 53, display: '5.4" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 15 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip11pm", sku: "LEG-IP11PM", lob: "iPhone", model: "iPhone 11 Pro Max", variant: "Legacy", year: 2019, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A13 Bionic", chipScore: 49, display: '6.5" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Triple Camera", battery: "Hingga 20 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip11pro", sku: "LEG-IP11PRO", lob: "iPhone", model: "iPhone 11 Pro", variant: "Legacy", year: 2019, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A13 Bionic", chipScore: 48, display: '5.8" Super Retina XDR OLED', refreshRate: "60Hz", camera: "12MP Triple Camera", battery: "Hingga 18 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ip11", sku: "LEG-IP11", lob: "iPhone", model: "iPhone 11", variant: "Legacy", year: 2019, isActive: false, segment: "Base/Entry", price: 0, chip: "A13 Bionic", chipScore: 46, display: '6.1" Liquid Retina LCD', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 17 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ipse", sku: "LEG-IPSE", lob: "iPhone", model: "iPhone SE (Gen 2 / Gen 3)", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "A13 / A15 Bionic", chipScore: 52, display: '4.7" Retina HD LCD', refreshRate: "60Hz", camera: "12MP Single Camera", battery: "Hingga 15 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ipxr", sku: "LEG-IPXR", lob: "iPhone", model: "iPhone XR / XS / XS Max", variant: "Legacy", year: 2018, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 Bionic", chipScore: 40, display: '6.1" LCD / 5.8"-6.5" OLED', refreshRate: "60Hz", camera: "12MP Camera", battery: "Hingga 15 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipse2", sku: "LEG-IPSE2", lob: "iPhone", model: "iPhone SE (Gen 2)", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "A13 Bionic", chipScore: 45, display: '4.7" Retina HD LCD', refreshRate: "60Hz", camera: "12MP Single Camera", battery: "Hingga 13 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipxsm", sku: "LEG-IPXSM", lob: "iPhone", model: "iPhone XS Max", variant: "Legacy", year: 2018, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A12 Bionic", chipScore: 42, display: '6.5" Super Retina OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 15 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipxs", sku: "LEG-IPXS", lob: "iPhone", model: "iPhone XS", variant: "Legacy", year: 2018, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A12 Bionic", chipScore: 41, display: '5.8" Super Retina OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 14 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipxr", sku: "LEG-IPXR", lob: "iPhone", model: "iPhone XR", variant: "Legacy", year: 2018, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 Bionic", chipScore: 40, display: '6.1" Liquid Retina LCD', refreshRate: "60Hz", camera: "12MP Single Camera", battery: "Hingga 16 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipx", sku: "LEG-IPX", lob: "iPhone", model: "iPhone X", variant: "Legacy", year: 2017, isActive: false, segment: "Pro/Flagship", price: 0, chip: "A11 Bionic", chipScore: 36, display: '5.8" Super Retina OLED', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 13 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip8plus", sku: "LEG-IP8PLUS", lob: "iPhone", model: "iPhone 8 Plus", variant: "Legacy", year: 2017, isActive: false, segment: "Base/Entry", price: 0, chip: "A11 Bionic", chipScore: 35, display: '5.5" Retina HD LCD', refreshRate: "60Hz", camera: "12MP Dual Camera", battery: "Hingga 14 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ip8", sku: "LEG-IP8", lob: "iPhone", model: "iPhone 8", variant: "Legacy", year: 2017, isActive: false, segment: "Base/Entry", price: 0, chip: "A11 Bionic", chipScore: 34, display: '4.7" Retina HD LCD', refreshRate: "60Hz", camera: "12MP Single Camera", battery: "Hingga 13 jam video", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
 
-  // iPad Baseline: Generasi lama di bawah model terbaru (Gen 10 & bawah, Pro M4 & bawah, Air M2 & bawah, mini 6 & bawah)
-  { id: "leg-ipadpro-m4", sku: "LEG-IPADPRO-M4", lob: "iPad", model: 'iPad Pro 11" / 13" (M4)', variant: "Legacy", year: 2024, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M4", chipScore: 90, display: "Ultra Retina Tandem OLED", refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
-  { id: "leg-ipadpro-m2", sku: "LEG-IPADPRO-M2", lob: "iPad", model: 'iPad Pro 11" / 12.9" (M1 / M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1 / M2", chipScore: 80, display: "Liquid Retina / XDR", refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
-  { id: "leg-ipadair-m2", sku: "LEG-IPADAIR-M2", lob: "iPad", model: "iPad Air (Gen 5 M1 / M2 2024)", variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M1 / M2", chipScore: 76, display: '10.9" / 11" Liquid Retina', refreshRate: "60Hz", camera: "12MP Wide", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: true, keyHighlights: [] },
+  // iPad Baseline: Pro M4 & bawah, Air M2 & bawah, Gen 10 & bawah, mini 6 & bawah
+  { id: "leg-ipadpro13-m4", sku: "LEG-IPADPRO13-M4", lob: "iPad", model: 'iPad Pro 13" (M4)', variant: "Legacy", year: 2024, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M4", chipScore: 90, display: '13" Ultra Retina Tandem OLED', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadpro11-m4", sku: "LEG-IPADPRO11-M4", lob: "iPad", model: 'iPad Pro 11" (M4)', variant: "Legacy", year: 2024, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M4", chipScore: 89, display: '11" Ultra Retina Tandem OLED', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadpro129-m2", sku: "LEG-IPADPRO129-M2", lob: "iPad", model: 'iPad Pro 12.9" (M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M2", chipScore: 82, display: '12.9" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadpro11-m2", sku: "LEG-IPADPRO11-M2", lob: "iPad", model: 'iPad Pro 11" (M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M2", chipScore: 81, display: '11" Liquid Retina', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadair13-m2", sku: "LEG-IPADAIR13-M2", lob: "iPad", model: 'iPad Air 13" (M2)', variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M2", chipScore: 78, display: '13" Liquid Retina', refreshRate: "60Hz", camera: "12MP Landscape Wide", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadair11-m2", sku: "LEG-IPADAIR11-M2", lob: "iPad", model: 'iPad Air 11" (M2)', variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M2", chipScore: 77, display: '11" Liquid Retina', refreshRate: "60Hz", camera: "12MP Landscape Wide", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadpro129-m1", sku: "LEG-IPADPRO129-M1", lob: "iPad", model: 'iPad Pro 12.9" (M1)', variant: "Legacy", year: 2021, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1", chipScore: 75, display: '12.9" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadpro11-m1", sku: "LEG-IPADPRO11-M1", lob: "iPad", model: 'iPad Pro 11" (M1)', variant: "Legacy", year: 2021, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1", chipScore: 74, display: '11" Liquid Retina', refreshRate: "120Hz ProMotion", camera: "12MP Wide + LiDAR", battery: "Hingga 10 jam", port: "Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadair109-m1", sku: "LEG-IPADAIR109-M1", lob: "iPad", model: 'iPad Air 10.9" (M1)', variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M1", chipScore: 72, display: '10.9" Liquid Retina', refreshRate: "60Hz", camera: "12MP Wide", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-ipadmini6", sku: "LEG-IPADMINI6", lob: "iPad", model: "iPad mini (Gen 6)", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A15 Bionic", chipScore: 66, display: '8.3" Liquid Retina', refreshRate: "60Hz", camera: "12MP Wide", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ipad10", sku: "LEG-IPAD10", lob: "iPad", model: "iPad (Gen 10)", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "A14 Bionic", chipScore: 62, display: '10.9" Liquid Retina', refreshRate: "60Hz", camera: "12MP Landscape", battery: "Hingga 10 jam", port: "USB-C", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ipad9", sku: "LEG-IPAD9", lob: "iPad", model: "iPad (Gen 8 / Gen 9)", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 / A13 Bionic", chipScore: 48, display: '10.2" Retina Display', refreshRate: "60Hz", camera: "8MP Back / 12MP Front", battery: "Hingga 10 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ipadmini6", sku: "LEG-IPADMINI6", lob: "iPad", model: "iPad mini (Gen 5 / Gen 6)", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 / A15 Bionic", chipScore: 64, display: '7.9" / 8.3" Liquid Retina', refreshRate: "60Hz", camera: "12MP Wide", battery: "Hingga 10 jam", port: "Lightning / USB-C", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipad9", sku: "LEG-IPAD9", lob: "iPad", model: "iPad (Gen 9)", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "A13 Bionic", chipScore: 52, display: '10.2" Retina Display', refreshRate: "60Hz", camera: "8MP Back / 12MP Front", battery: "Hingga 10 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipad8", sku: "LEG-IPAD8", lob: "iPad", model: "iPad (Gen 8)", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 Bionic", chipScore: 46, display: '10.2" Retina Display', refreshRate: "60Hz", camera: "8MP Wide", battery: "Hingga 10 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ipadmini5", sku: "LEG-IPADMINI5", lob: "iPad", model: "iPad mini (Gen 5)", variant: "Legacy", year: 2019, isActive: false, segment: "Base/Entry", price: 0, chip: "A12 Bionic", chipScore: 45, display: '7.9" Retina Display', refreshRate: "60Hz", camera: "8MP Wide", battery: "Hingga 10 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
 
   // MacBook Baseline: Chip M3 ke bawah
-  { id: "leg-mbp-m3", sku: "LEG-MBP-M3", lob: "MacBook", model: 'MacBook Pro 14" / 16" (M3 / M3 Pro)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M3 / M3 Pro", chipScore: 86, display: "Liquid Retina XDR", refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 18–22 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
-  { id: "leg-mba-m3", sku: "LEG-MBA-M3", lob: "MacBook", model: 'MacBook Air 13" / 15" (M3)', variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M3", chipScore: 82, display: '13.6" / 15.3" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
-  { id: "leg-mba-m2", sku: "LEG-MBA-M2", lob: "MacBook", model: 'MacBook Air 13" / 15" (M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M2", chipScore: 76, display: '13.6" / 15.3" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp16-m3max", sku: "LEG-MBP16-M3MAX", lob: "MacBook", model: 'MacBook Pro 16" (M3 Max)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M3 Max", chipScore: 89, display: '16.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 22 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp16-m3pro", sku: "LEG-MBP16-M3PRO", lob: "MacBook", model: 'MacBook Pro 16" (M3 Pro)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M3 Pro", chipScore: 87, display: '16.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 22 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp14-m3pro", sku: "LEG-MBP14-M3PRO", lob: "MacBook", model: 'MacBook Pro 14" (M3 Pro)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M3 Pro", chipScore: 86, display: '14.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp14-m3", sku: "LEG-MBP14-M3", lob: "MacBook", model: 'MacBook Pro 14" (M3)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M3", chipScore: 84, display: '14.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 22 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mba15-m3", sku: "LEG-MBA15-M3", lob: "MacBook", model: 'MacBook Air 15" (M3)', variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M3", chipScore: 83, display: '15.3" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mba13-m3", sku: "LEG-MBA13-M3", lob: "MacBook", model: 'MacBook Air 13" (M3)', variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M3", chipScore: 82, display: '13.6" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp16-m2pro", sku: "LEG-MBP16-M2PRO", lob: "MacBook", model: 'MacBook Pro 16" (M2 Pro)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M2 Pro", chipScore: 80, display: '16.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 22 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp14-m2pro", sku: "LEG-MBP14-M2PRO", lob: "MacBook", model: 'MacBook Pro 14" (M2 Pro)', variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M2 Pro", chipScore: 79, display: '14.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mba15-m2", sku: "LEG-MBA15-M2", lob: "MacBook", model: 'MacBook Air 15" (M2)', variant: "Legacy", year: 2023, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M2", chipScore: 77, display: '15.3" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp13-m2", sku: "LEG-MBP13-M2", lob: "MacBook", model: 'MacBook Pro 13" (M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M2", chipScore: 76, display: '13.3" Retina Display', refreshRate: "60Hz", camera: "720p FaceTime HD", battery: "Hingga 20 jam", port: "2x Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mba13-m2", sku: "LEG-MBA13-M2", lob: "MacBook", model: 'MacBook Air 13" (M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M2", chipScore: 75, display: '13.6" Liquid Retina', refreshRate: "60Hz", camera: "1080p FaceTime HD", battery: "Hingga 18 jam", port: "MagSafe 3 + 2x Thunderbolt", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp14-m1pro", sku: "LEG-MBP14-M1PRO", lob: "MacBook", model: 'MacBook Pro 14" (M1 Pro)', variant: "Legacy", year: 2021, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1 Pro", chipScore: 74, display: '14.2" Liquid Retina XDR', refreshRate: "120Hz ProMotion", camera: "1080p FaceTime HD", battery: "Hingga 17 jam", port: "HDMI, SDXC, MagSafe 3", appleIntelligence: true, keyHighlights: [] },
+  { id: "leg-mbp13-m1", sku: "LEG-MBP13-M1", lob: "MacBook", model: 'MacBook Pro 13" (M1)', variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1", chipScore: 71, display: '13.3" Retina Display', refreshRate: "60Hz", camera: "720p FaceTime HD", battery: "Hingga 20 jam", port: "2x Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
   { id: "leg-mba-m1", sku: "LEG-MBA-M1", lob: "MacBook", model: 'MacBook Air 13" (M1)', variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple M1", chipScore: 70, display: '13.3" Retina Display', refreshRate: "60Hz", camera: "720p FaceTime HD", battery: "Hingga 18 jam", port: "2x Thunderbolt / USB 4", appleIntelligence: true, keyHighlights: [] },
-  { id: "leg-mbp-13", sku: "LEG-MBP-13", lob: "MacBook", model: 'MacBook Pro 13" / 14" / 16" (M1 / M2)', variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple M1 / M2 Pro", chipScore: 78, display: "Retina / Liquid Retina XDR", refreshRate: "60Hz / 120Hz", camera: "720p / 1080p HD", battery: "Hingga 18–20 jam", port: "Thunderbolt / MagSafe 3", appleIntelligence: true, keyHighlights: [] },
   { id: "leg-mac-intel", sku: "LEG-MAC-INTEL", lob: "MacBook", model: "MacBook Air / Pro (Intel Core i5 / i7)", variant: "Legacy", year: 2019, isActive: false, segment: "Base/Entry", price: 0, chip: "Intel Core i5 / i7", chipScore: 38, display: '13.3" / 16" Retina', refreshRate: "60Hz", camera: "720p HD", battery: "Hingga 10–11 jam", port: "USB-C Thunderbolt 3", appleIntelligence: false, keyHighlights: [] },
 
-  // Apple Watch Baseline: Seri di bawah generasi aktif (SE 1/2, Series 4-10, Ultra 1/2)
+  // Apple Watch Baseline: Seri di bawah generasi aktif (Series 10 -> Ultra 2 -> Series 9 -> Ultra 1 -> Series 8 -> SE 2 -> Series 7 -> Series 6 -> SE 1 -> Series 5 -> Series 4)
   { id: "leg-aw-s10", sku: "LEG-AW-S10", lob: "Apple Watch", model: "Apple Watch Series 10", variant: "Legacy", year: 2024, isActive: false, segment: "Base/Entry", price: 0, chip: "S10 SiP", chipScore: 80, display: "Wide-Angle Always-On OLED", refreshRate: "LTPO OLED", camera: "EKG & Sensor Suhu", battery: "Hingga 18 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-aw-u2", sku: "LEG-AW-U2", lob: "Apple Watch", model: "Apple Watch Ultra 2", variant: "Legacy", year: 2023, isActive: false, segment: "Pro/Flagship", price: 0, chip: "S9 SiP", chipScore: 84, display: "49mm Titanium 3000 nits", refreshRate: "LTPO OLED", camera: "Dual-Freq GPS + Depth", battery: "Hingga 36 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-aw-s9", sku: "LEG-AW-S9", lob: "Apple Watch", model: "Apple Watch Series 9", variant: "Legacy", year: 2023, isActive: false, segment: "Base/Entry", price: 0, chip: "S9 SiP (Double Tap)", chipScore: 76, display: "Always-On Retina 2000 nits", refreshRate: "LTPO OLED", camera: "Sensor Oksigen & EKG", battery: "Hingga 18 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-aw-s8", sku: "LEG-AW-S8", lob: "Apple Watch", model: "Apple Watch Series 8 / Series 7", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "S8 / S7 SiP", chipScore: 68, display: "Always-On Retina 1000 nits", refreshRate: "LTPO OLED", camera: "Sensor Suhu & EKG", battery: "Hingga 18 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-aw-se", sku: "LEG-AW-SE", lob: "Apple Watch", model: "Apple Watch SE (Gen 1 / Gen 2)", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "S5 / S8 SiP", chipScore: 62, display: "Retina LTPO 1000 nits", refreshRate: "60Hz", camera: "Deteksi Jatuh & Tabrakan", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-aw-s6", sku: "LEG-AW-S6", lob: "Apple Watch", model: "Apple Watch Series 6 / Series 5 / Series 4", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "S6 / S5 / S4 SiP", chipScore: 52, display: "Retina OLED", refreshRate: "60Hz", camera: "Monitor Detak Jantung", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-aw-u1", sku: "LEG-AW-U1", lob: "Apple Watch", model: "Apple Watch Ultra (Gen 1)", variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "S8 SiP", chipScore: 72, display: "49mm Titanium 2000 nits", refreshRate: "LTPO OLED", camera: "Dual-Freq GPS + Depth", battery: "Hingga 36 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-s8", sku: "LEG-AW-S8", lob: "Apple Watch", model: "Apple Watch Series 8", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "S8 SiP", chipScore: 68, display: "Always-On Retina 1000 nits", refreshRate: "LTPO OLED", camera: "Sensor Suhu & EKG", battery: "Hingga 18 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-se2", sku: "LEG-AW-SE2", lob: "Apple Watch", model: "Apple Watch SE (Gen 2)", variant: "Legacy", year: 2022, isActive: false, segment: "Base/Entry", price: 0, chip: "S8 SiP", chipScore: 64, display: "Retina LTPO 1000 nits", refreshRate: "60Hz", camera: "Deteksi Jatuh & Tabrakan", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-s7", sku: "LEG-AW-S7", lob: "Apple Watch", model: "Apple Watch Series 7", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "S7 SiP", chipScore: 60, display: "Always-On Retina OLED", refreshRate: "LTPO OLED", camera: "Sensor Oksigen & EKG", battery: "Hingga 18 jam", port: "Magnetic Fast Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-s6", sku: "LEG-AW-S6", lob: "Apple Watch", model: "Apple Watch Series 6", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "S6 SiP", chipScore: 54, display: "Always-On Retina OLED", refreshRate: "LTPO OLED", camera: "Sensor Oksigen & EKG", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-se1", sku: "LEG-AW-SE1", lob: "Apple Watch", model: "Apple Watch SE (Gen 1)", variant: "Legacy", year: 2020, isActive: false, segment: "Base/Entry", price: 0, chip: "S5 SiP", chipScore: 50, display: "Retina LTPO OLED", refreshRate: "60Hz", camera: "Monitor Detak Jantung", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-s5", sku: "LEG-AW-S5", lob: "Apple Watch", model: "Apple Watch Series 5", variant: "Legacy", year: 2019, isActive: false, segment: "Base/Entry", price: 0, chip: "S5 SiP", chipScore: 46, display: "Always-On Retina OLED", refreshRate: "LTPO OLED", camera: "Kompas & Detak Jantung", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-aw-s4", sku: "LEG-AW-S4", lob: "Apple Watch", model: "Apple Watch Series 4", variant: "Legacy", year: 2018, isActive: false, segment: "Base/Entry", price: 0, chip: "S4 SiP", chipScore: 42, display: "Retina OLED", refreshRate: "60Hz", camera: "Monitor Detak Jantung", battery: "Hingga 18 jam", port: "Magnetic Charger", appleIntelligence: false, keyHighlights: [] },
 
-  // AirPods Baseline: Seri di bawah generasi aktif
-  { id: "leg-ap-pro2", sku: "LEG-AP-PRO2", lob: "AirPods", model: "AirPods Pro (Gen 2 Lightning / USB-C)", variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple H2 Chip", chipScore: 80, display: "In-Ear Silicone Tips", refreshRate: "Adaptive EQ", camera: "2x Active Noise Cancellation", battery: "Hingga 6 jam (30j dengan case)", port: "Lightning / USB-C", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ap-max1", sku: "LEG-AP-MAX1", lob: "AirPods", model: "AirPods Max (Gen 1 Lightning)", variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Dual Apple H1 Chip", chipScore: 74, display: "Over-Ear Mesh Canopy", refreshRate: "Computational Audio", camera: "Active Noise Cancellation", battery: "Hingga 20 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
-  { id: "leg-ap-pro1", sku: "LEG-AP-PRO1", lob: "AirPods", model: "AirPods Pro (Gen 1)", variant: "Legacy", year: 2019, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple H1 Chip", chipScore: 64, display: "In-Ear Silicone Tips", refreshRate: "Adaptive EQ", camera: "Active Noise Cancellation", battery: "Hingga 4.5 jam (24j dengan case)", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  // AirPods Baseline: Pro 2 -> 3 -> Max Gen 1 -> Pro 1 -> 2 -> 1
+  { id: "leg-ap-pro2", sku: "LEG-AP-PRO2", lob: "AirPods", model: "AirPods Pro (Gen 2)", variant: "Legacy", year: 2022, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple H2 Chip", chipScore: 80, display: "In-Ear Silicone Tips", refreshRate: "Adaptive EQ", camera: "2x Active Noise Cancellation", battery: "Hingga 6 jam (30j dengan case)", port: "Lightning / USB-C", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ap-3", sku: "LEG-AP-3", lob: "AirPods", model: "AirPods (Gen 3)", variant: "Legacy", year: 2021, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple H1 Chip", chipScore: 66, display: "Open-Ear Contoured", refreshRate: "Adaptive EQ", camera: "Personalized Spatial Audio", battery: "Hingga 6 jam (30j dengan case)", port: "Lightning / MagSafe", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ap-max1", sku: "LEG-AP-MAX1", lob: "AirPods", model: "AirPods Max (Gen 1)", variant: "Legacy", year: 2020, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Dual Apple H1 Chip", chipScore: 74, display: "Over-Ear Mesh Canopy", refreshRate: "Computational Audio", camera: "Active Noise Cancellation", battery: "Hingga 20 jam", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ap-pro1", sku: "LEG-AP-PRO1", lob: "AirPods", model: "AirPods Pro (Gen 1)", variant: "Legacy", year: 2019, isActive: false, segment: "Pro/Flagship", price: 0, chip: "Apple H1 Chip", chipScore: 64, display: "In-Ear Silicone Tips", refreshRate: "Adaptive EQ", camera: "Active Noise Cancellation", battery: "Hingga 4.5 jam (24j dengan case)", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
   { id: "leg-ap-2", sku: "LEG-AP-2", lob: "AirPods", model: "AirPods (Gen 2)", variant: "Legacy", year: 2019, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple H1 Chip", chipScore: 54, display: "Classic Stem Design", refreshRate: "Standard Audio", camera: "Dual Beamforming Mics", battery: "Hingga 5 jam (24j dengan case)", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
+  { id: "leg-ap-1", sku: "LEG-AP-1", lob: "AirPods", model: "AirPods (Gen 1)", variant: "Legacy", year: 2016, isActive: false, segment: "Base/Entry", price: 0, chip: "Apple W1 Chip", chipScore: 44, display: "Classic Stem Design", refreshRate: "Standard Audio", camera: "Optical Sensor & Motion", battery: "Hingga 5 jam (24j dengan case)", port: "Lightning", appleIntelligence: false, keyHighlights: [] },
 ];
 
 // Model aktif AirPods: AirPods 4 Series, AirPods 5 Series, AirPods Pro 3, AirPods Max (Gen 2)
@@ -271,6 +314,7 @@ const FALLBACK_ACTIVE_AIRPODS: LobDeviceSpec[] = [
 
 export default function ComparisonMatrixView({
   customDevices = [],
+  lobDevices = [],
   accessories = [],
   qoalaTiers = [],
   activePromos = [],
@@ -290,9 +334,10 @@ export default function ComparisonMatrixView({
   const [isMatrixExpanded, setIsMatrixExpanded] = useState<boolean>(true);
   const [collapsedBundleGroups, setCollapsedBundleGroups] = useState<Record<string, boolean>>({});
 
-  // Gabungkan data bawaan + Legacy + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
+  // Gabungkan data bawaan + Tab 8 Legacy Apple Devices + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
   const allDevices: ComparisonDeviceSpec[] = useMemo(() => {
     const safeCustom = Array.isArray(customDevices) ? customDevices : [];
+    const safeLobDevices = Array.isArray(lobDevices) ? lobDevices : [];
     const safeStatic = Array.isArray(LOB_APPLE_DEVICES) ? LOB_APPLE_DEVICES : [];
     const safeAcc = Array.isArray(accessories) ? accessories : [];
 
@@ -301,6 +346,10 @@ export default function ComparisonMatrixView({
       ...EXTRA_LEGACY_DEVICES,
       ...FALLBACK_ACTIVE_AIRPODS,
     ];
+
+    const mappedLobDevices: ComparisonDeviceSpec[] = safeLobDevices
+      .map((d) => mapLobDeviceToComparisonSpec(d, referenceCatalog))
+      .filter((x): x is ComparisonDeviceSpec => x !== null);
 
     const mappedCustom: ComparisonDeviceSpec[] =
       safeCustom.length > 0
@@ -341,7 +390,12 @@ export default function ComparisonMatrixView({
               const isUpgrade = eligibility === "upgrade";
               const groupModelName = isUpgrade
                 ? cleanUpgradeModelGroupName(rawModelName, detectedLob)
-                : rawModelName;
+                : formatBaselineDeviceTypeLabel(
+                    rawModelName,
+                    detectedLob,
+                    chipRaw,
+                    d.Year
+                  );
 
               const isPro = /pro|max|ultra/i.test(`${rawModelName} ${groupModelName}`);
               const normTarget = normalizeModelKey(groupModelName);
@@ -351,32 +405,32 @@ export default function ComparisonMatrixView({
                   ref.lob === detectedLob &&
                   normalizeModelKey(ref.model) === normTarget
               );
+              const lobDefaults = resolveFallbackSpecsByLob(detectedLob, groupModelName, isPro);
 
               const resolvedChip =
-                chipRaw && chipRaw !== "-"
-                  ? chipRaw
-                  : matchedRef?.chip || (detectedLob === "MacBook" ? "Apple Silicon" : "Apple Chip");
+                sanitizeComparisonSpecText(chipRaw) ||
+                sanitizeComparisonSpecText(matchedRef?.chip) ||
+                lobDefaults.chip;
               const resolvedDisplay =
-                d.Display && d.Display !== "-"
-                  ? String(d.Display)
-                  : matchedRef?.display || "Retina Display";
-              const resolvedRefresh = String(
-                d.RefreshRate ||
-                  d.refreshRate ||
-                  matchedRef?.refreshRate ||
-                  (isPro ? "120Hz ProMotion" : "60Hz")
-              );
+                sanitizeComparisonSpecText(d.Display) ||
+                sanitizeComparisonSpecText(matchedRef?.display) ||
+                lobDefaults.display;
+              const resolvedRefresh =
+                sanitizeComparisonSpecText(d.RefreshRate || d.refreshRate) ||
+                sanitizeComparisonSpecText(matchedRef?.refreshRate) ||
+                lobDefaults.refreshRate;
               const resolvedCamera =
-                d.Camera && d.Camera !== "-"
-                  ? String(d.Camera)
-                  : matchedRef?.camera || "Advanced Apple Camera";
+                sanitizeComparisonSpecText(d.Camera) ||
+                sanitizeComparisonSpecText(matchedRef?.camera) ||
+                lobDefaults.camera;
               const resolvedBattery =
-                d.Battery && d.Battery !== "-"
-                  ? String(d.Battery)
-                  : matchedRef?.battery || "All-Day Battery Life";
-              const resolvedPort = String(
-                d.Port || d.port || matchedRef?.port || "USB-C"
-              );
+                sanitizeComparisonSpecText(d.Battery) ||
+                sanitizeComparisonSpecText(matchedRef?.battery) ||
+                lobDefaults.battery;
+              const resolvedPort =
+                sanitizeComparisonSpecText(d.Port || d.port) ||
+                sanitizeComparisonSpecText(matchedRef?.port) ||
+                lobDefaults.port;
               const resolvedAi =
                 typeof d.appleIntelligence === "boolean"
                   ? d.appleIntelligence
@@ -459,9 +513,11 @@ export default function ComparisonMatrixView({
         });
         if (eligibility !== "upgrade") return null;
         const groupName = cleanUpgradeModelGroupName(rawName, "AirPods");
+        const isPro = /pro|max/i.test(groupName);
         const matchedRef = FALLBACK_ACTIVE_AIRPODS.find(
           (f) => normalizeModelKey(f.model) === normalizeModelKey(groupName)
         );
+        const apDefaults = resolveFallbackSpecsByLob("AirPods", groupName, isPro);
         return {
           id: `live-ap-${sku}`,
           sku,
@@ -475,16 +531,16 @@ export default function ComparisonMatrixView({
           }),
           year: matchedRef?.year || 2025,
           isActive: true,
-          segment: /pro|max/i.test(groupName) ? "Pro/Flagship" : "Base/Entry",
+          segment: isPro ? "Pro/Flagship" : "Base/Entry",
           price: normalPrice,
           promoPrice: price,
-          chip: matchedRef?.chip || "Apple H2 / H3 Chip",
+          chip: sanitizeComparisonSpecText(matchedRef?.chip) || apDefaults.chip,
           chipScore: matchedRef?.chipScore || 90,
-          display: matchedRef?.display || "Apple Spatial Audio",
-          refreshRate: matchedRef?.refreshRate || "Adaptive EQ",
-          camera: matchedRef?.camera || "Active Noise Cancellation",
-          battery: matchedRef?.battery || "Hingga 30 jam total",
-          port: matchedRef?.port || "USB-C",
+          display: sanitizeComparisonSpecText(matchedRef?.display) || apDefaults.display,
+          refreshRate: sanitizeComparisonSpecText(matchedRef?.refreshRate) || apDefaults.refreshRate,
+          camera: sanitizeComparisonSpecText(matchedRef?.camera) || apDefaults.camera,
+          battery: sanitizeComparisonSpecText(matchedRef?.battery) || apDefaults.battery,
+          port: sanitizeComparisonSpecText(matchedRef?.port) || apDefaults.port,
           appleIntelligence: false,
           keyHighlights: matchedRef?.keyHighlights || [
             "Resmi dikategorikan sebagai aksesoris audio Apple ekosistem",
@@ -494,14 +550,36 @@ export default function ComparisonMatrixView({
       })
       .filter((x): x is ComparisonDeviceSpec => x !== null);
 
-    const basePool: ComparisonDeviceSpec[] = [...mappedCustom, ...mappedAirpodsFromAcc];
+    const basePool: ComparisonDeviceSpec[] = [
+      ...mappedLobDevices,
+      ...mappedCustom,
+      ...mappedAirpodsFromAcc,
+    ];
 
     safeStatic.forEach((st) => {
       if (!st) return;
       const stEligibility = classifyDeviceEligibility(st);
       if (stEligibility === "exclude") return;
       const expectedActive = stEligibility === "upgrade";
-      const normalizedSt: LobDeviceSpec = { ...st, isActive: expectedActive };
+      // Lewati entri gabungan "/" pada baseline statis karena sudah digantikan model individual yang bersih
+      if (!expectedActive && /\//.test(st.model)) return;
+      // Lewati fallback statis iPad Air (M3/M4) jika data live sudah menyediakan varian spesifik M3 atau M4
+      if (
+        expectedActive &&
+        st.lob === "iPad" &&
+        /\(M3\/M4\)/i.test(st.model)
+      ) {
+        const sizePrefix = /\b13"/i.test(st.model) ? 'iPad Air 13"' : 'iPad Air 11"';
+        const hasSpecificAir = basePool.some(
+          (b) =>
+            b.isActive &&
+            b.lob === "iPad" &&
+            b.model.startsWith(sizePrefix) &&
+            /\((?:M3|M4)\)/i.test(b.model)
+        );
+        if (hasSpecificAir) return;
+      }
+      const normalizedSt: ComparisonDeviceSpec = { ...st, isActive: expectedActive };
       const stModelKey = normalizeModelKey(st.model);
       const stStorageKey = normalizeStorageKey(st.variant, st.model);
       const alreadyExists = basePool.some((b) => {
@@ -509,6 +587,9 @@ export default function ComparisonMatrixView({
         if (b.isActive !== expectedActive || b.lob !== st.lob) return false;
         const bModelKey = normalizeModelKey(b.model);
         const bStorageKey = normalizeStorageKey(b.variant, b.model);
+        if (!expectedActive) {
+          return normalizeBaselineDedupKey(b.model) === normalizeBaselineDedupKey(st.model);
+        }
         return (
           bModelKey === stModelKey &&
           (!stStorageKey || !bStorageKey || bStorageKey === stStorageKey)
@@ -526,7 +607,7 @@ export default function ComparisonMatrixView({
           (b) =>
             !b.isActive &&
             b.lob === leg.lob &&
-            normalizeModelKey(b.model) === normalizeModelKey(leg.model)
+            normalizeBaselineDedupKey(b.model) === normalizeBaselineDedupKey(leg.model)
         )
       ) {
         basePool.push({ ...leg, isActive: false });
@@ -547,7 +628,7 @@ export default function ComparisonMatrixView({
     });
 
     return basePool;
-  }, [customDevices, accessories]);
+  }, [customDevices, accessories, lobDevices]);
 
   // Filter Rekomendasi Upgrade Unit (Model B & HEAD_TO_HEAD Model A) agar hanya unit ber-SOH Available > 0 yang muncul
   const activeList = useMemo(
@@ -565,27 +646,27 @@ export default function ComparisonMatrixView({
     [allDevices, selectedLob, sohQtyBySku]
   );
 
-  // Baseline Customer (Seri Lama) TIDAK terkena filter SOH agar tetap lengkap untuk konsultasi trade-in/upgrade
+  // Baseline Customer (Seri Lama dari Tab 8. Legacy Apple Devices + fallback) tanpa filter SOH, deduplikasi bersih 1x per tipe & urut terbaru -> terlama
   const baselineList = useMemo(() => {
     if (mode === "HEAD_TO_HEAD") return activeList;
-    const seenNames = new Set<string>();
-    return (Array.isArray(allDevices) ? allDevices : []).filter((d) => {
+    const eligible = (Array.isArray(allDevices) ? allDevices : []).filter((d) => {
       if (!d || d.lob !== selectedLob) return false;
-      if (classifyDeviceEligibility(d) !== "baseline") return false;
-      const key = `${normalizeModelKey(d.model)}::${d.variant === "Legacy" ? "legacy" : normalizeStorageKey(d.variant, d.model)}`;
-      if (seenNames.has(key)) return false;
-      seenNames.add(key);
-      return true;
+      return classifyDeviceEligibility(d) === "baseline";
     });
+    // Prioritaskan data dari Tab 8. Legacy Apple Devices sebelum deduplikasi
+    eligible.sort((a, b) => Number(Boolean(b.fromLegacyTab)) - Number(Boolean(a.fromLegacyTab)));
+    return deduplicateAndSortBaselineDevices(eligible, selectedLob);
   }, [allDevices, selectedLob, mode, activeList]);
 
-  // Daftar nama model unik untuk dropdown Model A (HEAD_TO_HEAD) & Model B (TANPA storage & harga)
+  // Daftar nama model unik untuk dropdown Model A (HEAD_TO_HEAD) & Model B (TANPA storage & harga, urut terbaru -> terlama)
   const uniqueActiveModels = useMemo(() => {
     const safeActive = Array.isArray(activeList) ? activeList : [];
     return Array.from(
       new Set(safeActive.map((d) => String(d.model || "").trim()))
-    ).filter(Boolean);
-  }, [activeList]);
+    )
+      .filter(Boolean)
+      .sort((a, b) => compareDeviceModelsDescending(a, b, selectedLob));
+  }, [activeList, selectedLob]);
 
   const [leftModel, setLeftModel] = useState<string>("");
   const [leftId, setLeftId] = useState<string>("");
@@ -596,7 +677,7 @@ export default function ComparisonMatrixView({
     if (leftModel && uniqueActiveModels.includes(leftModel)) {
       return leftModel;
     }
-    return uniqueActiveModels[1] || uniqueActiveModels[0] || "";
+    return "";
   }, [leftModel, uniqueActiveModels]);
 
   const variantsForLeftModel = useMemo(
@@ -609,17 +690,19 @@ export default function ComparisonMatrixView({
 
   const leftDevice = useMemo(() => {
     if (mode === "HEAD_TO_HEAD") {
+      if (!selectedLeftModelName) return undefined;
       return variantsForLeftModel.find((d) => d.id === leftId) || variantsForLeftModel[0];
     }
+    if (!leftId) return undefined;
     const safeBaseline = Array.isArray(baselineList) ? baselineList : [];
-    return safeBaseline.find((d) => d.id === leftId) || safeBaseline[0];
-  }, [mode, variantsForLeftModel, baselineList, leftId]);
+    return safeBaseline.find((d) => d.id === leftId);
+  }, [mode, selectedLeftModelName, variantsForLeftModel, baselineList, leftId]);
 
   const selectedRightModelName = useMemo(() => {
     if (rightModel && uniqueActiveModels.includes(rightModel)) {
       return rightModel;
     }
-    return uniqueActiveModels[0] || "";
+    return "";
   }, [rightModel, uniqueActiveModels]);
 
   const variantsForSelectedModel = useMemo(
@@ -631,11 +714,12 @@ export default function ComparisonMatrixView({
   );
 
   const rightDevice = useMemo(() => {
+    if (!selectedRightModelName) return undefined;
     const safeVariants = Array.isArray(variantsForSelectedModel)
       ? variantsForSelectedModel
       : [];
     return safeVariants.find((d) => d.id === rightId) || safeVariants[0];
-  }, [variantsForSelectedModel, rightId]);
+  }, [selectedRightModelName, variantsForSelectedModel, rightId]);
 
   const rightFocusModel = rightDevice?.model || "";
   const rightFocusSku = rightDevice?.sku || "";
@@ -985,11 +1069,14 @@ export default function ComparisonMatrixView({
                 {uniqueActiveModels.length === 0 ? (
                   <option value="">Belum ada stok SOH tersedia di LOB {selectedLob}</option>
                 ) : (
-                  uniqueActiveModels.map((modelName) => (
-                    <option key={modelName} value={modelName}>
-                      {modelName}
-                    </option>
-                  ))
+                  <>
+                    <option value="">-- Pilih Perangkat --</option>
+                    {uniqueActiveModels.map((modelName) => (
+                      <option key={modelName} value={modelName}>
+                        {modelName}
+                      </option>
+                    ))}
+                  </>
                 )}
               </select>
 
@@ -1036,10 +1123,10 @@ export default function ComparisonMatrixView({
                 onChange={(e) => setLeftId(e.target.value)}
                 className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
+                <option value="">-- Pilih Perangkat --</option>
                 {baselineList.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.model}{" "}
-                    {d.variant !== "Legacy" ? `(${d.variant})` : `• Rilis ${d.year}`}
+                    {formatBaselineDeviceTypeLabel(d.model, selectedLob)}
                   </option>
                 ))}
               </select>
@@ -1096,11 +1183,14 @@ export default function ComparisonMatrixView({
             {uniqueActiveModels.length === 0 ? (
               <option value="">Belum ada unit SOH tersedia di LOB {selectedLob}</option>
             ) : (
-              uniqueActiveModels.map((modelName) => (
-                <option key={modelName} value={modelName}>
-                  {modelName}
-                </option>
-              ))
+              <>
+                <option value="">-- Pilih Perangkat --</option>
+                {uniqueActiveModels.map((modelName) => (
+                  <option key={modelName} value={modelName}>
+                    {modelName}
+                  </option>
+                ))}
+              </>
             )}
           </select>
 
@@ -1160,9 +1250,13 @@ export default function ComparisonMatrixView({
                 </button>
               )}
             </div>
-          ) : (
+          ) : uniqueActiveModels.length === 0 ? (
             <div className="mt-2.5 text-xs text-amber-600 dark:text-amber-400 font-semibold">
               Stok SOH untuk LOB {selectedLob} kosong (0). Upload SOH di Master Pricelist &gt; Stock On Hand.
+            </div>
+          ) : (
+            <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Pilih perangkat pada dropdown di atas untuk melihat spesifikasi, keunggulan, matriks komparasi, dan Essential Bundling.
             </div>
           )}
         </div>
@@ -1222,7 +1316,31 @@ export default function ComparisonMatrixView({
       )}
 
       {/* Side-by-Side Spec Matrix (Collapsible on Mobile/Tablet for Ergonomics) */}
-      {leftDevice && rightDevice && (
+      {leftDevice && rightDevice && (() => {
+        const leftFallbacks = resolveFallbackSpecsByLob(
+          leftDevice.lob,
+          leftDevice.model,
+          leftDevice.segment === "Pro/Flagship"
+        );
+        const rightFallbacks = resolveFallbackSpecsByLob(
+          rightDevice.lob,
+          rightDevice.model,
+          rightDevice.segment === "Pro/Flagship"
+        );
+        const lChip = sanitizeComparisonSpecText(leftDevice.chip) || leftFallbacks.chip;
+        const rChip = sanitizeComparisonSpecText(rightDevice.chip) || rightFallbacks.chip;
+        const lDisplay = sanitizeComparisonSpecText(leftDevice.display) || leftFallbacks.display;
+        const rDisplay = sanitizeComparisonSpecText(rightDevice.display) || rightFallbacks.display;
+        const lRefresh = sanitizeComparisonSpecText(leftDevice.refreshRate) || leftFallbacks.refreshRate;
+        const rRefresh = sanitizeComparisonSpecText(rightDevice.refreshRate) || rightFallbacks.refreshRate;
+        const lCamera = sanitizeComparisonSpecText(leftDevice.camera) || leftFallbacks.camera;
+        const rCamera = sanitizeComparisonSpecText(rightDevice.camera) || rightFallbacks.camera;
+        const lBattery = sanitizeComparisonSpecText(leftDevice.battery) || leftFallbacks.battery;
+        const rBattery = sanitizeComparisonSpecText(rightDevice.battery) || rightFallbacks.battery;
+        const lPort = sanitizeComparisonSpecText(leftDevice.port) || leftFallbacks.port;
+        const rPort = sanitizeComparisonSpecText(rightDevice.port) || rightFallbacks.port;
+
+        return (
         <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-sm">
           <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1257,9 +1375,9 @@ export default function ComparisonMatrixView({
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Chipset &amp; Performa
                   </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.chip}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lChip}</td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rightDevice.chip}
+                    {rChip}
                   </td>
                 </tr>
                 <tr>
@@ -1267,37 +1385,37 @@ export default function ComparisonMatrixView({
                     Layar &amp; Refresh Rate
                   </td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
-                    {leftDevice.display} ({leftDevice.refreshRate})
+                    {lDisplay} ({lRefresh})
                   </td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rightDevice.display} ({rightDevice.refreshRate})
+                    {rDisplay} ({rRefresh})
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Kamera / Sensor
                   </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.camera}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lCamera}</td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rightDevice.camera}
+                    {rCamera}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Baterai
                   </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.battery}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lBattery}</td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rightDevice.battery}
+                    {rBattery}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
                     Port &amp; Koneksi
                   </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{leftDevice.port}</td>
+                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lPort}</td>
                   <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rightDevice.port}
+                    {rPort}
                   </td>
                 </tr>
                 <tr>
@@ -1319,7 +1437,8 @@ export default function ComparisonMatrixView({
             </table>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Essential Bundling per LOB (Qoala 12B / 18B / Rekomendasi 24B + Stock-Only Compatible Accessories + AirPods) */}
       {rightDevice && bundlingPlan && activeQoalaOption && (

@@ -4,6 +4,7 @@ import {
   isSpreadsheetHeaderOrJunk,
   normalizeLob,
   parseBankAndBnplRows,
+  parseLobDevicesRows,
   parseMasterVasRows,
   parseMergedMasterAccessories,
   parseMergedMasterDevices,
@@ -418,4 +419,94 @@ test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protect
     globalThis.fetch = origFetch;
   }
 });
+
+test("parseLobDevicesRows maps all 5 LOB horizontal blocks cleanly without column shift or N/A", () => {
+  const row: string[] = new Array(70).fill("");
+  // Block 0: LOB iPhone (col 0..14)
+  row[0] = "LOB-IP-14";
+  row[1] = "iPhone 13 Series";
+  row[2] = "iPhone 13 Pro";
+  row[3] = "2021";
+  row[4] = "128GB, 256GB";
+  row[5] = '6.1" Super Retina XDR OLED, 120Hz ProMotion';
+  row[6] = "A15 Bionic, 6GB RAM";
+  row[7] = "Tidak Mendukung";
+  row[8] = "Triple 12MP (3x Optical Zoom) + LiDAR";
+  row[9] = "12MP TrueDepth";
+  row[10] = "Video 22 jam, Lightning, MagSafe 15W";
+  row[13] = "Masih notch & Lightning";
+  row[14] = "iPhone 17 Pro";
+
+  // Block 1: LOB iPad (col 16..28)
+  row[16] = "LOB-IPD-08";
+  row[17] = "iPad Air";
+  row[18] = 'iPad Air 10.9" (M1)';
+  row[19] = "2022";
+  row[20] = "64GB, 256GB";
+  row[21] = '10.9" Liquid Retina Laminated, 60Hz';
+  row[22] = "Apple M1 (8-core), 8GB RAM";
+  row[23] = "Mendukung Penuh";
+  row[24] = "Apple Pencil (Gen 2)";
+  row[25] = "USB-C (10Gbps), Magic Keyboard";
+  row[26] = "12MP Belakang / 12MP Portrait Center Stage";
+
+  // Block 2: LOB MacBook (col 30..42)
+  row[30] = "LOB-MAC-01";
+  row[31] = "MacBook Air";
+  row[32] = 'MacBook Air 13" (M1)';
+  row[33] = "2020";
+  row[35] = '13.3" Retina IPS, 60Hz, 400 nits';
+  row[36] = "Apple M1 (8-core CPU, 7/8-core GPU)";
+  row[37] = "Mendukung Penuh";
+  row[38] = "Fanless (Tanpa Kipas)";
+  row[39] = "2x Thunderbolt/USB 4, Jack 3.5mm";
+  row[40] = "Video 18 jam, 1.29 kg";
+
+  // Block 3: LOB Apple Watch (col 44..55)
+  row[44] = "LOB-AW-01";
+  row[45] = "Apple Watch SE";
+  row[46] = "Apple Watch SE (Gen 1)";
+  row[47] = "2020";
+  row[48] = "40mm / 44mm Aluminium";
+  row[49] = "Retina LTPO OLED, 1000 nits";
+  row[50] = "S5 SiP (Dual-core), Tanpa Double Tap";
+  row[51] = "Detak jantung optik, Fall Detection";
+  row[52] = "WR50 (Tahan air 50m)";
+  row[53] = "18 jam, Pengisian standar";
+
+  // Block 4: LOB AirPods (col 57..68)
+  row[57] = "LOB-AP-01";
+  row[58] = "AirPods (Open-Ear)";
+  row[59] = "AirPods (Gen 1)";
+  row[60] = "2016";
+  row[61] = "Open-ear tangkai panjang, universal fit";
+  row[62] = "Apple W1";
+  row[63] = "Tidak Ada (Open-ear pasif)";
+  row[64] = "Tanpa Spatial Audio, Dual Optical Sensor";
+  row[65] = "Tidak bersertifikat tahan air";
+  row[66] = "5 jam dengar (24 jam + Lightning Case)";
+
+  const parsed = parseLobDevicesRows([row]);
+  assert.equal(parsed.length, 5);
+
+  const ipad = parsed.find((d) => d.Kategori_LOB === "LOB iPad")!;
+  assert.equal(ipad.Port_dan_Koneksi, "USB-C (10Gbps), Magic Keyboard");
+  assert.equal(ipad.Kamera_Sensor, "12MP Belakang / 12MP Portrait Center Stage");
+
+  const mac = parsed.find((d) => d.Kategori_LOB === "LOB MacBook")!;
+  assert.equal(mac.Port_dan_Koneksi, "2x Thunderbolt/USB 4, Jack 3.5mm");
+  assert.equal(mac.Baterai, "Video 18 jam, 1.29 kg");
+
+  const watch = parsed.find((d) => d.Kategori_LOB === "LOB Apple Watch")!;
+  assert.equal(watch.Apple_Intelligence, "Tidak Mendukung");
+  assert.match(watch.Kamera_Sensor || "", /Fall Detection/);
+  assert.equal(watch.Baterai, "18 jam, Pengisian standar");
+
+  const airpods = parsed.find((d) => d.Kategori_LOB === "LOB AirPods")!;
+  assert.equal(airpods.Chipset_dan_Spec, "Apple W1");
+  assert.equal(airpods.Layar_atau_Desain, "Open-ear tangkai panjang, universal fit");
+  assert.equal(airpods.Apple_Intelligence, "Tidak Mendukung");
+  assert.match(airpods.Baterai || "", /24 jam/);
+});
+
 

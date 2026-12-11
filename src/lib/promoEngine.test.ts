@@ -224,3 +224,47 @@ test("isPromoRuleCurrentlyValid enforces WIB operationalDateKey bounds and dedup
   assert.notEqual(deduped[0].id, deduped[1].id);
 });
 
+test("detectApplicableCartPromos enforces maxPromos=1 (no double promo) and supports promoDisabled (Hapus Promo)", () => {
+  const multiCart: CartItem[] = [
+    {
+      id: "DEV-1",
+      sku: "APPMG8G4ID/A",
+      name: "iPhone 17 Pro (256GB)",
+      category: "Device",
+      price: 23499000,
+      qty: 1,
+    },
+    {
+      id: "ACC-ADP",
+      sku: "APPMHJE3ZA/A",
+      name: "Apple - Apple 20W USB-C Power Adapter",
+      category: "Accessory",
+      price: 449000,
+      qty: 1,
+    },
+  ];
+
+  // With maxPromos: 1, only the single highest-value promo (750k Device, not 750k + 150k) applies
+  const singleRes = detectApplicableCartPromos({
+    items: multiCart,
+    activePromos: SEED_ACTIVE_PROMOS,
+    paymentMethod: "FULL",
+    maxPromos: 1,
+  });
+  assert.equal(singleRes.matches.length, 1);
+  assert.equal(singleRes.matches[0].promo.scope, "Device");
+  assert.equal(singleRes.totalPromoDiscount, 750000);
+
+  // When promoDisabled: true (user clicked Hapus Promo), discount and matches clear to 0
+  const clearedRes = detectApplicableCartPromos({
+    items: multiCart,
+    activePromos: SEED_ACTIVE_PROMOS,
+    paymentMethod: "FULL",
+    maxPromos: 1,
+    promoDisabled: true,
+  });
+  assert.equal(clearedRes.matches.length, 0);
+  assert.equal(clearedRes.totalPromoDiscount, 0);
+});
+
+

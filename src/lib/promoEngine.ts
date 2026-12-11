@@ -319,6 +319,29 @@ export function detectPwpPromoForAccessory(params: {
   return best;
 }
 
+const PROMO_SCOPE_TIE_ORDER: Record<ActivePromoRule["scope"], number> = {
+  Device: 0,
+  Accessory: 1,
+  VAS: 2,
+  Provider: 3,
+};
+
+export function selectSingleBestPromoMatches(
+  matches: DetectedPromoMatch[]
+): DetectedPromoMatch[] {
+  if (!Array.isArray(matches) || matches.length <= 1) return matches || [];
+  const sorted = [...matches].sort((a, b) => {
+    if (b.discountAmount !== a.discountAmount) {
+      return b.discountAmount - a.discountAmount;
+    }
+    const orderA = PROMO_SCOPE_TIE_ORDER[a.promo.scope] ?? 9;
+    const orderB = PROMO_SCOPE_TIE_ORDER[b.promo.scope] ?? 9;
+    if (orderA !== orderB) return orderA - orderB;
+    return String(a.promo.id || "").localeCompare(String(b.promo.id || ""));
+  });
+  return [sorted[0]];
+}
+
 /**
  * Deteksi otomatis seluruh Promo Berjalan yang berlaku pada keranjang & metode bayar di Simulator.
  */
@@ -329,6 +352,8 @@ export function detectApplicableCartPromos(params: {
   selectedBank?: BankPromo | Record<string, any> | null;
   selectedBnpl?: BnplProvider | Record<string, any> | null;
   operationalDateKey?: string;
+  maxPromos?: number;
+  promoDisabled?: boolean;
 }): {
   matches: DetectedPromoMatch[];
   devicePromoTotal: number;
@@ -344,9 +369,11 @@ export function detectApplicableCartPromos(params: {
     selectedBank,
     selectedBnpl,
     operationalDateKey,
+    maxPromos,
+    promoDisabled = false,
   } = params;
 
-  if (!Array.isArray(items) || items.length === 0 || !Array.isArray(activePromos)) {
+  if (promoDisabled || !Array.isArray(items) || items.length === 0 || !Array.isArray(activePromos)) {
     return {
       matches: [],
       devicePromoTotal: 0,
@@ -575,18 +602,27 @@ export function detectApplicableCartPromos(params: {
     }
   }
 
-  const devicePromoTotal = matches
+  const finalMatches =
+    typeof maxPromos === "number" && maxPromos > 0
+      ? maxPromos === 1
+        ? selectSingleBestPromoMatches(matches)
+        : [...matches]
+            .sort((a, b) => b.discountAmount - a.discountAmount)
+            .slice(0, maxPromos)
+      : matches;
+
+  const devicePromoTotal = finalMatches
     .filter((m) => m.promo.scope === "Device")
     .reduce((s, m) => s + m.discountAmount, 0);
-  const accessoryPromoTotal = matches
+  const accessoryPromoTotal = finalMatches
     .filter((m) => m.promo.scope === "Accessory")
     .reduce((s, m) => s + m.discountAmount, 0);
-  const vasPromoTotal = matches
+  const vasPromoTotal = finalMatches
     .filter((m) => m.promo.scope === "VAS" || m.promo.scope === "Provider")
     .reduce((s, m) => s + m.discountAmount, 0);
 
   return {
-    matches,
+    matches: finalMatches,
     devicePromoTotal,
     accessoryPromoTotal,
     providerPromoTotal: vasPromoTotal,

@@ -4,6 +4,7 @@ import type {
   AppleLobCategory,
   BankPromo,
   BnplProvider,
+  LobDevice,
   MasterDevice,
   MasterVasItem,
   PromoCcBnplTable,
@@ -421,6 +422,55 @@ export function normalizeMasterVasRows(rawRows: unknown): MasterVasItem[] {
   return out;
 }
 
+export function normalizeLobDeviceRows(rawRows: unknown): LobDevice[] {
+  if (!Array.isArray(rawRows)) return [];
+  const validLobs = new Set<LobDevice['Kategori_LOB']>([
+    'LOB iPhone',
+    'LOB iPad',
+    'LOB MacBook',
+    'LOB Apple Watch',
+    'LOB AirPods',
+  ]);
+  const out: LobDevice[] = [];
+  rawRows.forEach((r: any, idx: number) => {
+    if (!r || typeof r !== 'object') return;
+    const model = pickField(r, ['Model_Varian', 'Model Varian', 'model']);
+    if (!model || isSpreadsheetHeaderText(model)) return;
+    const rawCat = pickField(r, ['Kategori_LOB', 'Kategori LOB', 'kategori']) as LobDevice['Kategori_LOB'];
+    const kategoriLob: LobDevice['Kategori_LOB'] = validLobs.has(rawCat)
+      ? rawCat
+      : /ipad/i.test(model)
+      ? 'LOB iPad'
+      : /mac/i.test(model)
+      ? 'LOB MacBook'
+      : /watch/i.test(model)
+      ? 'LOB Apple Watch'
+      : /airpods/i.test(model)
+      ? 'LOB AirPods'
+      : 'LOB iPhone';
+
+    out.push({
+      LOB_ID: pickField(r, ['LOB_ID', 'LOB ID']) || `LOB-LEG-${idx + 1}`,
+      Kategori_LOB: kategoriLob,
+      Seri_atau_Lini: pickField(r, ['Seri_atau_Lini', 'Seri Generasi', 'Lini']),
+      Model_Varian: model,
+      Tahun_Rilis: pickField(r, ['Tahun_Rilis', 'Tahun Rilis']),
+      Opsi_Storage: pickField(r, ['Opsi_Storage', 'Opsi Storage']),
+      Layar_atau_Desain: pickField(r, ['Layar_atau_Desain', 'Layar dan Refresh Rate']),
+      Chipset_dan_Spec: pickField(r, ['Chipset_dan_Spec', 'Chipset dan RAM']),
+      Apple_Intelligence: pickField(r, ['Apple_Intelligence', 'Apple Intelligence']),
+      Fitur_Utama: pickField(r, ['Fitur_Utama', 'Fitur Utama']),
+      Baterai_dan_Port: pickField(r, ['Baterai_dan_Port', 'Baterai dan Port']),
+      ...(pickField(r, ['Kamera_Sensor']) ? { Kamera_Sensor: pickField(r, ['Kamera_Sensor']) } : {}),
+      ...(pickField(r, ['Port_dan_Koneksi']) ? { Port_dan_Koneksi: pickField(r, ['Port_dan_Koneksi']) } : {}),
+      ...(pickField(r, ['Baterai']) ? { Baterai: pickField(r, ['Baterai']) } : {}),
+      Gap_vs_Seri_Baru_Toko: pickField(r, ['Gap_vs_Seri_Baru_Toko', 'Gap vs Seri Baru Toko']),
+      Rekomendasi_Upgrade_Terdekat: pickField(r, ['Rekomendasi_Upgrade_Terdekat', 'Rekomendasi Upgrade Terdekat']),
+    });
+  });
+  return out;
+}
+
 export function normalizeMasterBundle(raw: unknown): {
   devices: MasterDevice[];
   accessories: AccessoryItem[];
@@ -431,6 +481,7 @@ export function normalizeMasterBundle(raw: unknown): {
   bankPromos: BankPromo[];
   bnplProviders: BnplProvider[];
   tradeInDevices: TradeInDevice[];
+  lobDevices: LobDevice[];
 } {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rawTable = obj.ccBnplTable as PromoCcBnplTable | undefined;
@@ -455,5 +506,6 @@ export function normalizeMasterBundle(raw: unknown): {
     bankPromos: normalizeBankPromoRows(obj.bankPromos),
     bnplProviders: normalizeBnplRows(obj.bnplProviders),
     tradeInDevices: normalizeTradeInRows(obj.tradeInDevices),
+    lobDevices: normalizeLobDeviceRows(obj.lobDevices),
   };
 }

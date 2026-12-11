@@ -38,6 +38,7 @@ export const DEFAULT_BATCH_PAYMENT_CONFIG: BatchPaymentConfig = {
   tenor: 12,
   selectedBnplId: "",
   splitDpCash: 0,
+  promoDisabled: false,
 };
 
 export const EMPTY_BATCH_CART_STATE: BatchCartState = {
@@ -235,7 +236,16 @@ export function clearBatchItems(
   return {
     ...state,
     batches: state.batches.map((batch) =>
-      batch.id === batchId ? { ...batch, items: [], updatedAt: now } : batch
+      batch.id === batchId
+        ? {
+            ...batch,
+            items: [],
+            updatedAt: now,
+            paymentConfig: batch.paymentConfig
+              ? { ...batch.paymentConfig, promoDisabled: false }
+              : batch.paymentConfig,
+          }
+        : batch
     ),
   };
 }
@@ -378,6 +388,7 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
       ...rawPc,
       tradeInBonus: 0,
       tradeInManualPrice: Math.max(0, Number(rawPc.tradeInManualPrice || 0)),
+      promoDisabled: Boolean(rawPc.promoDisabled),
     };
 
     batches.push({

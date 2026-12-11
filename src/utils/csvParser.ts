@@ -854,18 +854,26 @@ export function parseQoalaTiersRows(rows: string[][]): QoalaTier[] {
   return DEFAULT_QOALA_TIERS.map((def) => byCode.get(def.Kode_Tier) || def);
 }
 
+function cleanLobSpecCell(raw: unknown): string {
+  const txt = String(raw || "").trim();
+  if (!txt) return "";
+  if (/^(?:#?n\/?a|#error!|#ref!|#value!|-+|—|none|null|undefined)$/i.test(txt)) {
+    return "";
+  }
+  return txt;
+}
+
 export function parseLobDevicesRows(rows: string[][]): LobDevice[] {
   const results: LobDevice[] = [];
   const blocks: {
     kategori: LobDevice["Kategori_LOB"];
     startCol: number;
-    isIphone: boolean;
   }[] = [
-    { kategori: "LOB iPhone", startCol: 0, isIphone: true },
-    { kategori: "LOB iPad", startCol: 16, isIphone: false },
-    { kategori: "LOB MacBook", startCol: 30, isIphone: false },
-    { kategori: "LOB Apple Watch", startCol: 44, isIphone: false },
-    { kategori: "LOB AirPods", startCol: 57, isIphone: false },
+    { kategori: "LOB iPhone", startCol: 0 },
+    { kategori: "LOB iPad", startCol: 16 },
+    { kategori: "LOB MacBook", startCol: 30 },
+    { kategori: "LOB Apple Watch", startCol: 44 },
+    { kategori: "LOB AirPods", startCol: 57 },
   ];
 
   for (const row of rows) {
@@ -874,37 +882,148 @@ export function parseLobDevicesRows(rows: string[][]): LobDevice[] {
       const lobId = (row[c] || "").trim();
       if (!lobId || lobId === "LOB ID" || !lobId.startsWith("LOB-")) continue;
 
-      if (blk.isIphone) {
+      const seri = cleanLobSpecCell(row[c + 1]);
+      const modelVarian = cleanLobSpecCell(row[c + 2]);
+      if (!modelVarian) continue;
+      const tahun = cleanLobSpecCell(row[c + 3]);
+
+      if (blk.kategori === "LOB iPhone") {
+        const camRear = cleanLobSpecCell(row[c + 8]);
+        const camFront = cleanLobSpecCell(row[c + 9]);
+        const kameraCombined =
+          camRear && camFront
+            ? `${camRear} | Depan: ${camFront}`
+            : camRear || (camFront ? `Depan: ${camFront}` : "");
+        const batPort = cleanLobSpecCell(row[c + 10]);
+
         results.push({
           LOB_ID: lobId,
           Kategori_LOB: blk.kategori,
-          Seri_atau_Lini: (row[c + 1] || "").trim(),
-          Model_Varian: (row[c + 2] || "").trim(),
-          Tahun_Rilis: (row[c + 3] || "").trim(),
-          Opsi_Storage: (row[c + 4] || "").trim(),
-          Layar_atau_Desain: (row[c + 5] || "").trim(),
-          Chipset_dan_Spec: (row[c + 6] || "").trim(),
-          Apple_Intelligence: (row[c + 7] || "").trim(),
-          Fitur_Utama: `${row[c + 8] || ""} | Depan: ${row[c + 9] || ""}`.trim(),
-          Baterai_dan_Port: (row[c + 10] || "").trim(),
-          Gap_vs_Seri_Baru_Toko: (row[c + 13] || "").trim(),
-          Rekomendasi_Upgrade_Terdekat: (row[c + 14] || "").trim(),
+          Seri_atau_Lini: seri,
+          Model_Varian: modelVarian,
+          Tahun_Rilis: tahun,
+          Opsi_Storage: cleanLobSpecCell(row[c + 4]),
+          Layar_atau_Desain: cleanLobSpecCell(row[c + 5]),
+          Chipset_dan_Spec: cleanLobSpecCell(row[c + 6]),
+          Apple_Intelligence: cleanLobSpecCell(row[c + 7]) || "Tidak Mendukung",
+          Fitur_Utama: kameraCombined,
+          Baterai_dan_Port: batPort,
+          Kamera_Sensor: kameraCombined,
+          Port_dan_Koneksi: /usb-c/i.test(batPort)
+            ? "USB-C, MagSafe & 5G"
+            : /lightning/i.test(batPort)
+            ? "Lightning"
+            : batPort,
+          Baterai: batPort,
+          Gap_vs_Seri_Baru_Toko: cleanLobSpecCell(row[c + 13]),
+          Rekomendasi_Upgrade_Terdekat: cleanLobSpecCell(row[c + 14]),
+        });
+      } else if (blk.kategori === "LOB iPad") {
+        const pencil = cleanLobSpecCell(row[c + 8]);
+        const portKb = cleanLobSpecCell(row[c + 9]);
+        const camAudio = cleanLobSpecCell(row[c + 10]);
+
+        results.push({
+          LOB_ID: lobId,
+          Kategori_LOB: blk.kategori,
+          Seri_atau_Lini: seri,
+          Model_Varian: modelVarian,
+          Tahun_Rilis: tahun,
+          Opsi_Storage: cleanLobSpecCell(row[c + 4]),
+          Layar_atau_Desain: cleanLobSpecCell(row[c + 5]),
+          Chipset_dan_Spec: cleanLobSpecCell(row[c + 6]),
+          Apple_Intelligence: cleanLobSpecCell(row[c + 7]) || "Tidak Mendukung",
+          Fitur_Utama: [camAudio, pencil].filter(Boolean).join(" • "),
+          Baterai_dan_Port: portKb || "Hingga 10 jam",
+          Kamera_Sensor: camAudio || "12MP Wide Camera",
+          Port_dan_Koneksi: portKb || "USB-C / Smart Connector",
+          Baterai: "Hingga 10 jam penggunaan nirkabel",
+          Gap_vs_Seri_Baru_Toko: cleanLobSpecCell(row[c + 11]),
+          Rekomendasi_Upgrade_Terdekat: cleanLobSpecCell(row[c + 12]),
+        });
+      } else if (blk.kategori === "LOB MacBook") {
+        const cooling = cleanLobSpecCell(row[c + 8]);
+        const portDisplay = cleanLobSpecCell(row[c + 9]);
+        const bateraiBobot = cleanLobSpecCell(row[c + 10]);
+
+        results.push({
+          LOB_ID: lobId,
+          Kategori_LOB: blk.kategori,
+          Seri_atau_Lini: seri,
+          Model_Varian: modelVarian,
+          Tahun_Rilis: tahun,
+          Opsi_Storage: cleanLobSpecCell(row[c + 4]),
+          Layar_atau_Desain: cleanLobSpecCell(row[c + 5]),
+          Chipset_dan_Spec: cleanLobSpecCell(row[c + 6]),
+          Apple_Intelligence: cleanLobSpecCell(row[c + 7]) || "Mendukung Penuh",
+          Fitur_Utama: cooling,
+          Baterai_dan_Port: [bateraiBobot, portDisplay].filter(Boolean).join(" • "),
+          Kamera_Sensor: /m3|m2\s*pro|14|16|15/i.test(modelVarian)
+            ? "1080p FaceTime HD Camera"
+            : "720p / 1080p FaceTime HD",
+          Port_dan_Koneksi: portDisplay || "Thunderbolt / USB 4",
+          Baterai: bateraiBobot || "Hingga 18 jam",
+          Gap_vs_Seri_Baru_Toko: cleanLobSpecCell(row[c + 11]),
+          Rekomendasi_Upgrade_Terdekat: cleanLobSpecCell(row[c + 12]),
+        });
+      } else if (blk.kategori === "LOB Apple Watch") {
+        const ukuranMat = cleanLobSpecCell(row[c + 4]);
+        const layar = cleanLobSpecCell(row[c + 5]);
+        const chipSip = cleanLobSpecCell(row[c + 6]);
+        const sensor = cleanLobSpecCell(row[c + 7]);
+        const ketahanan = cleanLobSpecCell(row[c + 8]);
+        const batCharge = cleanLobSpecCell(row[c + 9]);
+
+        results.push({
+          LOB_ID: lobId,
+          Kategori_LOB: blk.kategori,
+          Seri_atau_Lini: seri,
+          Model_Varian: modelVarian,
+          Tahun_Rilis: tahun,
+          Opsi_Storage: ukuranMat,
+          Layar_atau_Desain: layar || ukuranMat,
+          Chipset_dan_Spec: chipSip,
+          Apple_Intelligence: "Tidak Mendukung",
+          Fitur_Utama: [sensor, ketahanan].filter(Boolean).join(" • "),
+          Baterai_dan_Port: batCharge,
+          Kamera_Sensor: [sensor, ketahanan].filter(Boolean).join(" • "),
+          Port_dan_Koneksi: /fast charge/i.test(batCharge)
+            ? "Magnetic Fast Charger + Bluetooth"
+            : "Magnetic Charger + Bluetooth",
+          Baterai: batCharge || "Hingga 18 jam",
+          Gap_vs_Seri_Baru_Toko: cleanLobSpecCell(row[c + 10]),
+          Rekomendasi_Upgrade_Terdekat: cleanLobSpecCell(row[c + 11]),
         });
       } else {
+        // LOB AirPods
+        const desainFit = cleanLobSpecCell(row[c + 4]);
+        const chipAudio = cleanLobSpecCell(row[c + 5]);
+        const anc = cleanLobSpecCell(row[c + 6]);
+        const spatialSensor = cleanLobSpecCell(row[c + 7]);
+        const ipRating = cleanLobSpecCell(row[c + 8]);
+        const batCase = cleanLobSpecCell(row[c + 9]);
+
         results.push({
           LOB_ID: lobId,
           Kategori_LOB: blk.kategori,
-          Seri_atau_Lini: (row[c + 1] || "").trim(),
-          Model_Varian: (row[c + 2] || "").trim(),
-          Tahun_Rilis: (row[c + 3] || "").trim(),
-          Opsi_Storage: (row[c + 4] || "").trim(),
-          Layar_atau_Desain: (row[c + 5] || "").trim(),
-          Chipset_dan_Spec: (row[c + 6] || "").trim(),
-          Apple_Intelligence: (row[c + 7] || "").trim(),
-          Fitur_Utama: `${row[c + 8] || ""} | ${row[c + 9] || ""}`.trim(),
-          Baterai_dan_Port: (row[c + 10] || "").trim(),
-          Gap_vs_Seri_Baru_Toko: (row[c + 11] || "").trim(),
-          Rekomendasi_Upgrade_Terdekat: (row[c + 12] || "").trim(),
+          Seri_atau_Lini: seri,
+          Model_Varian: modelVarian,
+          Tahun_Rilis: tahun,
+          Opsi_Storage: desainFit,
+          Layar_atau_Desain: desainFit || "Desain Audio Apple",
+          Chipset_dan_Spec: chipAudio || "Apple Audio Chip",
+          Apple_Intelligence: "Tidak Mendukung",
+          Fitur_Utama: [anc, spatialSensor, ipRating].filter(Boolean).join(" • "),
+          Baterai_dan_Port: batCase,
+          Kamera_Sensor: [anc, spatialSensor].filter(Boolean).join(" • "),
+          Port_dan_Koneksi: /usb-c/i.test(batCase) && /lightning/i.test(batCase)
+            ? "Lightning / USB-C + Bluetooth"
+            : /usb-c/i.test(batCase)
+            ? "USB-C + MagSafe / Bluetooth"
+            : "Lightning + Bluetooth",
+          Baterai: batCase || "Hingga 24 jam (dengan case)",
+          Gap_vs_Seri_Baru_Toko: cleanLobSpecCell(row[c + 10]),
+          Rekomendasi_Upgrade_Terdekat: cleanLobSpecCell(row[c + 11]),
         });
       }
     }
@@ -1580,7 +1699,7 @@ export async function loadAllAscgSheetData(options?: {
         }),
     fetchTabByKey("PROMO_CC_BNPL", true, customBnplUrl || undefined),
     fetchTabByKey("TRADEIN_LAKU6", true),
-    fetchTabByKey("LEGACY_APPLE_DEVICES", isFull),
+    fetchTabByKey("LEGACY_APPLE_DEVICES", true),
     fetchTabByKey("STAFF_SALES", true),
     fetchTabByKey("MASTER_PROMO_ACC", true),
     fetchTabByKey("MASTER_VAS", isFull),
@@ -1649,7 +1768,7 @@ export async function loadAllAscgSheetData(options?: {
     masterDevices,
     pricelistDevices: isFull ? parsePricelistDevicesRows(plDeviceRows) : [],
     comparisonItems: isFull ? parseComparisonMatrixRows(compMatrixRows) : [],
-    lobDevices: isFull ? parseLobDevicesRows(legacyRows) : [],
+    lobDevices: parseLobDevicesRows(legacyRows),
     masterAccessories,
     pricelistAccessories: isFull ? parsePricelistAccessoriesRows(plAccRows) : [],
     essentialBundles: isFull ? parseEssentialBundlesRows(bundlesRows) : [],

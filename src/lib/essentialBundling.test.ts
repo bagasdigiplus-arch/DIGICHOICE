@@ -4,10 +4,12 @@ import {
   buildEssentialBundlingPlan,
   doesAccessoryMatchDevice,
   extractIphoneVariantKeys,
+  getBundlingBrandPriorityRank,
   getCascadingBrands,
   getCascadingCategories,
   getCascadingProducts,
   normalizeAccessoriesForCascade,
+  resolveCompatibleAccessoriesForContext,
   resolveQoala24TierOption,
   resolveQoalaOptionsForPrice,
 } from "./essentialBundling";
@@ -436,3 +438,138 @@ test("Essential Bundling mandates at least 1 in-stock Apple accessory alongside 
     ["APP-AP-PRO3", "APP-AP4-UNIT"]
   );
 });
+
+test("Essential Bundling prioritizes Apple > Mutuall Best Seller > Ibacks Best Seller > other Best Seller and resolves multi-category context", () => {
+  assert.equal(getBundlingBrandPriorityRank("APPLE", false), 0);
+  assert.equal(getBundlingBrandPriorityRank("MUTUALL", true), 1);
+  assert.equal(getBundlingBrandPriorityRank("MUTURAL", true), 1);
+  assert.equal(getBundlingBrandPriorityRank("IBACKS", true), 2);
+  assert.equal(getBundlingBrandPriorityRank("UNIQ", true), 3);
+  assert.equal(getBundlingBrandPriorityRank("UNIQ", false), 5);
+
+  const prioritizedAccs = [
+    {
+      SAP_Article: "CASE-UNIQ-BS",
+      Merek: "UNIQ",
+      Nama_Produk: "UNIQ Combat Case iPhone 17 Pro",
+      Kategori_Aksesoris: "Casing",
+      Kompatibilitas_Segmen: "iPhone 17 Pro",
+      Label_Best_Seller: "BEST SELLER",
+      Harga_Promo: 399000,
+      Harga_Normal: 399000,
+    },
+    {
+      SAP_Article: "CASE-IBACKS-BS",
+      Merek: "IBACKS",
+      Nama_Produk: "iBacks Clear Case iPhone 17 Pro",
+      Kategori_Aksesoris: "Casing",
+      Kompatibilitas_Segmen: "iPhone 17 Pro",
+      Label_Best_Seller: "BEST SELLER",
+      Harga_Promo: 299000,
+      Harga_Normal: 299000,
+    },
+    {
+      SAP_Article: "CASE-MUTUALL-BS",
+      Merek: "MUTUALL",
+      Nama_Produk: "Mutuall Shield Case iPhone 17 Pro",
+      Kategori_Aksesoris: "Casing",
+      Kompatibilitas_Segmen: "iPhone 17 Pro",
+      Label_Best_Seller: "BEST SELLER",
+      Harga_Promo: 249000,
+      Harga_Normal: 249000,
+    },
+    {
+      SAP_Article: "CASE-APPLE-MAG",
+      Merek: "APPLE",
+      Nama_Produk: "iPhone 17 Pro Silicone Case MagSafe",
+      Kategori_Aksesoris: "Casing",
+      Kompatibilitas_Segmen: "iPhone 17 Pro",
+      Harga_Promo: 949000,
+      Harga_Normal: 949000,
+    },
+    {
+      SAP_Article: "ADP-APPLE-20W",
+      Merek: "APPLE",
+      Nama_Produk: "Apple 20W USB-C Power Adapter",
+      Kategori_Aksesoris: "Power Adapter",
+      Kompatibilitas_Segmen: "Universal Apple",
+      Harga_Promo: 449000,
+      Harga_Normal: 449000,
+    },
+    {
+      SAP_Article: "PB-ANKER-10K",
+      Merek: "ANKER",
+      Nama_Produk: "Anker MagGo Powerbank 10000mAh Qi2",
+      Kategori_Aksesoris: "Powerbank",
+      Kompatibilitas_Segmen: "Universal iPhone MagSafe",
+      Label_Best_Seller: "BEST SELLER",
+      Harga_Promo: 999000,
+      Harga_Normal: 999000,
+    },
+    {
+      SAP_Article: "SP-PANZ-17P",
+      Merek: "PANZERGLASS",
+      Nama_Produk: "PanzerGlass Tempered Glass iPhone 17 Pro",
+      Kategori_Aksesoris: "Screen Protector",
+      Kompatibilitas_Segmen: "iPhone 17 Pro",
+      Harga_Promo: 499000,
+      Harga_Normal: 499000,
+    },
+    {
+      SAP_Article: "AP-PRO3-UNIT",
+      Merek: "APPLE",
+      Nama_Produk: "AirPods Pro 3 USB-C",
+      Kategori_Aksesoris: "Audio",
+      Kompatibilitas_Segmen: "Universal Apple",
+      Harga_Promo: 4899000,
+      Harga_Normal: 4899000,
+    },
+  ];
+
+  const plan = buildEssentialBundlingPlan({
+    lob: "iPhone",
+    deviceName: "iPhone 17 Pro",
+    devicePrice: 23499000,
+    accessories: prioritizedAccs,
+    qoalaTiers: SEED_QOALA_TIERS,
+  });
+
+  const casingGroup = plan.groups.find((g) => g.key === "casing");
+  assert.ok(casingGroup);
+  assert.deepEqual(
+    casingGroup.options.map((o) => o.sku),
+    ["CASE-APPLE-MAG", "CASE-MUTUALL-BS", "CASE-IBACKS-BS"]
+  );
+
+  // Context recommendation must include ALL compatible categories (not only Casing!)
+  const ctxRes = resolveCompatibleAccessoriesForContext(prioritizedAccs, {
+    lob: "iPhone",
+    model: "iPhone 17 Pro",
+  });
+  assert.equal(ctxRes.matchedBy, "multi_category");
+  assert.ok(ctxRes.filtered.some((x) => x.SAP_Article === "CASE-APPLE-MAG"));
+  assert.ok(ctxRes.filtered.some((x) => x.SAP_Article === "ADP-APPLE-20W"));
+  assert.ok(ctxRes.filtered.some((x) => x.SAP_Article === "PB-ANKER-10K"));
+  assert.ok(ctxRes.filtered.some((x) => x.SAP_Article === "SP-PANZ-17P"));
+  assert.ok(ctxRes.filtered.some((x) => x.SAP_Article === "AP-PRO3-UNIT"));
+  assert.ok(ctxRes.matchedCategories.length >= 4);
+
+  // When a non-empty store SOH map is provided, absent or zero-qty SKUs must be excluded
+  const sohStrictMap = new Map<string, number>([
+    ["CASE-APPLE-MAG", 2],
+    ["ADP-APPLE-20W", 0],
+    ["8888888888", 3], // barcode lookup for AP-PRO3-UNIT
+  ]);
+  const ctxWithSoh = resolveCompatibleAccessoriesForContext(
+    prioritizedAccs.map((item) =>
+      item.SAP_Article === "AP-PRO3-UNIT" ? { ...item, Barcode_EAN: "8888888888" } : item
+    ),
+    { lob: "iPhone", model: "iPhone 17 Pro" },
+    sohStrictMap
+  );
+  assert.deepEqual(
+    ctxWithSoh.filtered.map((x) => x.SAP_Article).sort(),
+    ["AP-PRO3-UNIT", "CASE-APPLE-MAG"]
+  );
+});
+

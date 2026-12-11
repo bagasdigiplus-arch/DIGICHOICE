@@ -13,13 +13,24 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
-import { AccessoryItem, MasterDevice } from "@/types/ascg";
+import { AccessoryItem, AppleLobCategory, MasterDevice } from "@/types/ascg";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import {
   formatBarcodeAccOptionLabel,
   formatBarcodeDeviceOptionLabel,
 } from "@/lib/barcodeDropdownFormat";
+import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import { compareDeviceModelsDescending } from "@/lib/deviceSorting";
+import { formatBaselineDeviceTypeLabel } from "@/lib/comparisonBaseline";
 import CopyableSku from "./CopyableSku";
+
+const BARCODE_LOB_ORDER: AppleLobCategory[] = [
+  "iPhone",
+  "iPad",
+  "MacBook",
+  "Apple Watch",
+  "AirPods",
+];
 
 interface BarcodeModalProps {
   isOpen: boolean;
@@ -113,6 +124,7 @@ export default function BarcodeModal({
       setCameraError(null);
       return;
     }
+    setSelectedItemId("");
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         stopCamera();
@@ -218,7 +230,12 @@ export default function BarcodeModal({
   // Opsi Kategori Device / Kategori Acc
   const categoryOptions = useMemo(() => {
     if (productGroup === "DEVICE") {
-      return Array.from(new Set(devices.map((d) => detectDeviceCategory(d))));
+      const cats = Array.from(new Set(devices.map((d) => detectDeviceCategory(d))));
+      return cats.sort(
+        (a, b) =>
+          BARCODE_LOB_ORDER.indexOf(a as AppleLobCategory) -
+          BARCODE_LOB_ORDER.indexOf(b as AppleLobCategory)
+      );
     }
     return Array.from(new Set(accessories.map((a) => detectAccCategory(a))));
   }, [productGroup, devices, accessories]);
@@ -236,12 +253,27 @@ export default function BarcodeModal({
     );
   }, [productGroup, accessories, selectedCategory]);
 
-  // Opsi Tipe Device / Tipe Acc sesuai pilihan bertingkat
+  // Opsi Tipe Device / Tipe Acc sesuai pilihan bertingkat (urut terbaru -> terlama untuk Device)
   const filteredDropdownItems = useMemo(() => {
     if (productGroup === "DEVICE") {
-      return devices.filter(
-        (d) => selectedCategory === "ALL" || detectDeviceCategory(d) === selectedCategory
-      );
+      return devices
+        .filter(
+          (d) => selectedCategory === "ALL" || detectDeviceCategory(d) === selectedCategory
+        )
+        .slice()
+        .sort((a: any, b: any) => {
+          const lobA = normalizeAppleLob(String(a.Kategori || a.LOB || ""), String(a.Model_Varian || ""));
+          const lobB = normalizeAppleLob(String(b.Kategori || b.LOB || ""), String(b.Model_Varian || ""));
+          const idxA = lobA === "Other" ? 99 : BARCODE_LOB_ORDER.indexOf(lobA);
+          const idxB = lobB === "Other" ? 99 : BARCODE_LOB_ORDER.indexOf(lobB);
+          if (idxA !== idxB) return idxA - idxB;
+          const resolvedLob: AppleLobCategory = lobA === "Other" ? "iPhone" : lobA;
+          const labelA = formatBaselineDeviceTypeLabel(String(a.Model_Varian || ""), resolvedLob);
+          const labelB = formatBaselineDeviceTypeLabel(String(b.Model_Varian || ""), resolvedLob);
+          const cmp = compareDeviceModelsDescending(labelA, labelB, resolvedLob);
+          if (cmp !== 0) return cmp;
+          return Number(a.Harga_SRP_Promo || 0) - Number(b.Harga_SRP_Promo || 0);
+        });
     }
     return accessories.filter((a) => {
       const catOk =
@@ -254,17 +286,15 @@ export default function BarcodeModal({
   }, [productGroup, devices, accessories, selectedCategory, selectedBrand]);
 
   const selectedDropdownObject = useMemo(() => {
-    if (!selectedItemId) return filteredDropdownItems[0] || null;
+    if (!selectedItemId) return null;
     if (productGroup === "DEVICE") {
       return (
         filteredDropdownItems.find((d: any) => d.Device_ID === selectedItemId) ||
-        filteredDropdownItems[0] ||
         null
       );
     }
     return (
       filteredDropdownItems.find((a: any) => a.Acc_ID === selectedItemId) ||
-      filteredDropdownItems[0] ||
       null
     );
   }, [selectedItemId, filteredDropdownItems, productGroup]);
@@ -603,6 +633,11 @@ export default function BarcodeModal({
                 onChange={(e) => setSelectedItemId(e.target.value)}
                 className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
               >
+                <option value="">
+                  {productGroup === "DEVICE"
+                    ? "-- Pilih Tipe Device --"
+                    : "-- Pilih Tipe Acc --"}
+                </option>
                 {productGroup === "DEVICE"
                   ? filteredDropdownItems.map((d: any) => (
                       <option key={d.Device_ID} value={d.Device_ID}>

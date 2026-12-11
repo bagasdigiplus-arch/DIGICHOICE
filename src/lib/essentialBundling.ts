@@ -1,6 +1,6 @@
 import type { AppleLobCategory, SegmenTarget } from "@/types/ascg";
-import { normalizeAppleLob } from "./deviceCatalogRules";
-import { lookupSohQty } from "./storeOperations";
+import { extractFocusedSeriesQueries, normalizeAppleLob, type FocusedDeviceContext } from "./deviceCatalogRules";
+import { lookupSohQty, normalizeSkuKey } from "./storeOperations";
 
 export interface EssentialQoalaOption {
   sku: string;
@@ -953,11 +953,26 @@ export function isAppleAirPodsAudioUnit(item: {
   return /\bAIRPODS\b/i.test(name);
 }
 
+export function getBundlingBrandPriorityRank(brand: string, isBestSeller: boolean): number {
+  const b = String(brand || "").trim();
+  if (isAppleBrandAccessory(b)) return 0;
+  const isMutuall = /\bMUTU(?:A?LL|RAL)\b/i.test(b);
+  if (isMutuall && isBestSeller) return 1;
+  const isIbacks = /\bIBACKS\b/i.test(b);
+  if (isIbacks && isBestSeller) return 2;
+  if (isBestSeller) return 3;
+  if (isMutuall || isIbacks) return 4;
+  return 5;
+}
+
 /**
  * Picks up to `limit` compatible, IN-STOCK accessories strictly from `pool`.
- * Never pads or backfills with out-of-stock or wrong-device fallback items:
- * if only 1 or 2 items exist in stock, only those 1 or 2 items are returned.
- * If at least one in-stock Apple-brand item matches the category, guarantees at least 1 Apple option is included.
+ * Ranking order (Revisi 10):
+ * 1. Brand Apple (official Apple accessories)
+ * 2. Brand Mutuall / Mutural with BEST SELLER label
+ * 3. Brand Ibacks with BEST SELLER label
+ * 4. Other compatible accessories (BEST SELLER first, then preferredTerms & price)
+ * Never pads or backfills with out-of-stock or wrong-device fallback items.
  */
 function pickMultiOptions(
   pool: NormalizedAccessorySource[],
@@ -976,10 +991,13 @@ function pickMultiOptions(
   if (matched.length === 0) return [];
 
   const sorted = [...matched].sort((a, b) => {
+    const rankA = getBundlingBrandPriorityRank(a.brand, a.isBestSeller);
+    const rankB = getBundlingBrandPriorityRank(b.brand, b.isBestSeller);
+    if (rankA !== rankB) return rankA - rankB;
+    if (a.isBestSeller !== b.isBestSeller) return a.isBestSeller ? -1 : 1;
     const aPref = preferredTerms && preferredTerms.test(`${a.name} ${a.compatibility}`) ? 1 : 0;
     const bPref = preferredTerms && preferredTerms.test(`${b.name} ${b.compatibility}`) ? 1 : 0;
     if (aPref !== bPref) return bPref - aPref;
-    if (a.isBestSeller !== b.isBestSeller) return a.isBestSeller ? -1 : 1;
     return a.price - b.price;
   });
 
@@ -1526,4 +1544,163 @@ export function getCascadingProducts(
       if (a.isBestSeller !== b.isBestSeller) return a.isBestSeller ? -1 : 1;
       return a.name.localeCompare(b.name, "id");
     });
+}
+
+/**
+ * Mengembalikan seluruh aksesoris lintas kategori yang kompatibel dengan perangkat fokus dari tab Komparasi
+ * (Casing, Power Adapter, Screen Protector, Lens Protector, Powerbank, Kabel/MagSafe, Audio/AirPods, dll.)
+ * agar tidak hanya menampilkan Casing saja saat pencocokan nama model persis.
+ */
+export function resolveCompatibleAccessoriesForContext<
+  T extends {
+    sku?: string;
+    SAP_Article?: string;
+    brand?: string;
+    Merek?: string;
+    namaProduk?: string;
+    Nama_Produk?: string;
+    kategori?: string;
+    Kategori_Aksesoris?: string;
+    kompatibilitas?: string;
+    Kompatibilitas_Segmen?: string;
+    hargaNormal?: number;
+    Harga_Normal?: number;
+    hargaAktif?: number;
+    Harga_Promo?: number;
+    isBestSeller?: boolean;
+    labelBestSeller?: string;
+    Label_Best_Seller?: string;
+    varian?: string;
+  }
+>(
+  items: T[],
+  ctx: FocusedDeviceContext | null | undefined,
+  sohQtyBySku?: Map<string, number>
+): {
+  filtered: T[];
+  matchedBy: "multi_category" | "none";
+  matchedCategories: string[];
+} {
+  if (!ctx || !ctx.model || !Array.isArray(items) || items.length === 0) {
+    return { filtered: items || [], matchedBy: "none", matchedCategories: [] };
+  }
+
+  const lobNorm = normalizeAppleLob(String(ctx.lob || "iPhone"), ctx.model);
+  const resolvedLob: AppleLobCategory = lobNorm === "Other" ? "iPhone" : lobNorm;
+  const isPro = /\b(PRO|MAX|ULTRA)\b/i.test(ctx.model);
+  const { rules, preferred } = getRulesForLob(resolvedLob, isPro, ctx.model);
+  const { exactPhrase, seriesPhrase } = extractFocusedSeriesQueries(ctx);
+
+  const scored: { item: T; categoryLabel: string; rank: number; isBestSeller: boolean; isPref: boolean; price: number }[] = [];
+  const seenSkus = new Set<string>();
+  const enforceSohMap = sohQtyBySku instanceof Map && sohQtyBySku.size > 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const raw = items[i];
+    if (!raw || typeof raw !== "object") continue;
+
+    const sku = String(raw.SAP_Article ?? raw.sku ?? `IDX-${i}`).trim();
+    const skuNorm = normalizeSkuKey(sku);
+    if (enforceSohMap) {
+      const avail =
+        lookupSohQty(
+          sohQtyBySku,
+          sku,
+          (raw as any).Barcode_EAN ?? (raw as any).barcode ?? (raw as any).ean
+        ) ?? 0;
+      if (avail <= 0) continue;
+    }
+
+    const brand = String(raw.Merek ?? raw.brand ?? "APPLE").trim() || "APPLE";
+    const name = String(raw.Nama_Produk ?? raw.namaProduk ?? sku).trim();
+    const rawCategory = String(raw.Kategori_Aksesoris ?? raw.kategori ?? "Aksesoris").trim();
+    const compatibility = String(raw.Kompatibilitas_Segmen ?? raw.kompatibilitas ?? "Universal").trim();
+    const price = Number(raw.Harga_Promo ?? raw.hargaAktif ?? raw.Harga_Normal ?? raw.hargaNormal ?? 0) || 0;
+    const normalPrice = Number(raw.Harga_Normal ?? raw.hargaNormal ?? price) || price;
+    const isBestSeller =
+      raw.isBestSeller === true ||
+      String(raw.Label_Best_Seller ?? raw.labelBestSeller ?? "")
+        .toUpperCase()
+        .includes("BEST");
+
+    if (!name || price <= 0) continue;
+    if (/\b(QOALA|PROTEKSI)\b/i.test(`${rawCategory} ${name}`)) continue;
+
+    const normSrc: NormalizedAccessorySource = {
+      id: sku,
+      sku,
+      brand,
+      name,
+      rawCategory,
+      normCategory: normalizeAccessoryCategoryLabel(rawCategory, name),
+      compatibility,
+      price,
+      normalPrice,
+      isBestSeller,
+    };
+
+    let matchedRule: CategoryRule | null = null;
+    for (const rule of rules) {
+      if (rule.excludeMatcher && rule.excludeMatcher(normSrc)) continue;
+      if (!rule.matcher(normSrc)) continue;
+      if (doesAccessoryMatchDevice(normSrc, resolvedLob, ctx.model, rule.key)) {
+        matchedRule = rule;
+        break;
+      }
+    }
+
+    const matchesAirPods =
+      !matchedRule &&
+      resolvedLob !== "AirPods" &&
+      isAppleAirPodsAudioUnit(normSrc);
+
+    const haystack = `${compatibility} ${name} ${raw.varian || ""} ${rawCategory}`.toLowerCase();
+    const matchesExplicitDevice =
+      !matchedRule &&
+      !matchesAirPods &&
+      ((exactPhrase && haystack.includes(exactPhrase)) ||
+        (seriesPhrase && haystack.includes(seriesPhrase))) &&
+      doesAccessoryMatchDevice(normSrc, resolvedLob, ctx.model);
+
+    if (!matchedRule && !matchesAirPods && !matchesExplicitDevice) {
+      continue;
+    }
+
+    const dedupKey = skuNorm || `idx-${i}`;
+    if (seenSkus.has(dedupKey)) continue;
+    seenSkus.add(dedupKey);
+
+    const categoryLabel = matchedRule
+      ? matchedRule.label
+      : matchesAirPods
+      ? "Audio / AirPods"
+      : normSrc.normCategory;
+
+    scored.push({
+      item: raw,
+      categoryLabel,
+      rank: getBundlingBrandPriorityRank(brand, isBestSeller),
+      isBestSeller,
+      isPref: Boolean(preferred && preferred.test(`${name} ${compatibility}`)),
+      price,
+    });
+  }
+
+  if (scored.length === 0) {
+    return { filtered: [], matchedBy: "none", matchedCategories: [] };
+  }
+
+  scored.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.isBestSeller !== b.isBestSeller) return a.isBestSeller ? -1 : 1;
+    if (a.isPref !== b.isPref) return a.isPref ? -1 : 1;
+    return a.price - b.price;
+  });
+
+  const matchedCategories = Array.from(new Set(scored.map((s) => s.categoryLabel)));
+  return {
+    filtered: scored.map((s) => s.item),
+    matchedBy: "multi_category",
+    matchedCategories,
+  };
 }

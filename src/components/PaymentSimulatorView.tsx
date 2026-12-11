@@ -480,7 +480,7 @@ export default function PaymentSimulatorView({
       ? cfg.tenor
       : availableTenors[0] || cfg.tenor;
 
-  const promoEval = useMemo(
+  const rawPromoEval = useMemo(
     () =>
       detectApplicableCartPromos({
         items: cart,
@@ -488,8 +488,24 @@ export default function PaymentSimulatorView({
         paymentMethod: cfg.paymentMethod,
         selectedBank: cfg.paymentMethod === "CC_0" ? selectedBank : null,
         selectedBnpl: cfg.paymentMethod === "BNPL" ? selectedBnpl : null,
+        maxPromos: 1,
       }),
     [cart, activePromos, cfg.paymentMethod, selectedBank, selectedBnpl]
+  );
+
+  const promoEval = useMemo(
+    () =>
+      cfg.promoDisabled
+        ? {
+            matches: [],
+            devicePromoTotal: 0,
+            accessoryPromoTotal: 0,
+            providerPromoTotal: 0,
+            vasPromoTotal: 0,
+            totalPromoDiscount: 0,
+          }
+        : rawPromoEval,
+    [cfg.promoDisabled, rawPromoEval]
   );
 
   const etpBreakdown = useMemo(
@@ -2352,12 +2368,24 @@ export default function PaymentSimulatorView({
             )}
           </div>
 
-          {/* Promo Berjalan Otomatis Terdeteksi */}
-          {promoEval.matches.length > 0 && (
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-1">
-              <div className="text-[11px] font-extrabold text-emerald-300 flex items-center justify-between">
+          {/* Promo Berjalan Otomatis Terdeteksi (Maks. 1 Promo per Transaksi) */}
+          {promoEval.matches.length > 0 ? (
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-1.5">
+              <div className="text-[11px] font-extrabold text-emerald-300 flex items-center justify-between gap-2">
                 <span>Promo Berjalan Aktif ({promoEval.matches.length})</span>
-                <span>-{formatIDR(promoDiscount)}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span>-{formatIDR(promoDiscount)}</span>
+                  <button
+                    type="button"
+                    data-testid="etp-hapus-promo-btn"
+                    onClick={() => updatePaymentCfg({ promoDisabled: true })}
+                    aria-label="Hapus Promo"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[10px] font-bold text-rose-200 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus Promo</span>
+                  </button>
+                </div>
               </div>
               <div className="space-y-0.5 text-[10px] text-emerald-100">
                 {promoEval.matches.map((m, i) => (
@@ -2371,7 +2399,22 @@ export default function PaymentSimulatorView({
                 ))}
               </div>
             </div>
-          )}
+          ) : cfg.promoDisabled && rawPromoEval.matches.length > 0 ? (
+            <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300 truncate">
+                Promo Berjalan dihapus untuk transaksi ini.
+              </span>
+              <button
+                type="button"
+                data-testid="etp-pulihkan-promo-btn"
+                onClick={() => updatePaymentCfg({ promoDisabled: false })}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 shrink-0 transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Aktifkan Promo</span>
+              </button>
+            </div>
+          ) : null}
 
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2 text-slate-300">

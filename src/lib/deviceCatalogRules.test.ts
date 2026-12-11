@@ -164,6 +164,54 @@ test("cleanUpgradeModelGroupName strips storage and colors from live SKUs", () =
     cleanUpgradeModelGroupName("MBN 13 SLV/8GB/256GB-IND", "MacBook"),
     'MacBook Neo 13"'
   );
+  assert.equal(
+    cleanUpgradeModelGroupName("MBP 16 SL/M5/MAX/18C/40CGPU/48GB/2T-IND", "MacBook"),
+    'MacBook Pro 16" (M5 Max)'
+  );
+  assert.equal(
+    cleanUpgradeModelGroupName("MBP 14 SB/M4/PRO/12C/16CGPU/24GB/512GB-IND", "MacBook"),
+    'MacBook Pro 14" (M4 Pro)'
+  );
+});
+
+test("getCascadingDeviceTypes sorts device types descending newest-to-oldest", () => {
+  const pool = normalizeDevicesForCascade([
+    {
+      Device_ID: "D1",
+      SAP_Article: "APP-IP15",
+      Kategori: "iPhone",
+      Model_Varian: "iPhone 15 128GB Black",
+      Harga_SRP_Promo: 11499000,
+    },
+    {
+      Device_ID: "D2",
+      SAP_Article: "APP-IP17PM",
+      Kategori: "iPhone",
+      Model_Varian: "iPhone 17 Pro Max 256GB Cosmic Orange",
+      Harga_SRP_Promo: 24999000,
+    },
+    {
+      Device_ID: "D3",
+      SAP_Article: "APP-IPAIR",
+      Kategori: "iPhone",
+      Model_Varian: "iPhone Air 256GB Sky Blue",
+      Harga_SRP_Promo: 16999000,
+    },
+    {
+      Device_ID: "D4",
+      SAP_Article: "APP-IP16E",
+      Kategori: "iPhone",
+      Model_Varian: "iPhone 16e 128GB White",
+      Harga_SRP_Promo: 8999000,
+    },
+  ]);
+
+  assert.deepEqual(getCascadingDeviceTypes(pool, "iPhone"), [
+    "iPhone 17 Pro Max",
+    "iPhone Air",
+    "iPhone 16e",
+    "iPhone 15",
+  ]);
 });
 
 test("3-stage Cascading Device Filter resolves LOB -> Tipe Device -> Warna & Penyimpanan", () => {

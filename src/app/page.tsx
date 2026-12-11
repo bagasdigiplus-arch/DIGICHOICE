@@ -73,6 +73,7 @@ import {
   AccessoryItem,
   ActivePromoRule,
   ActivityHistoryEntry,
+  LobDevice,
   QoalaTier,
   BankPromo,
   BnplProvider,
@@ -592,6 +593,7 @@ export default function DigiChoiceHomePage() {
   const [bankPromos, setBankPromos] = useState<BankPromo[]>(SEED_BANK_PROMOS);
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>(SEED_BNPL_PROVIDERS);
   const [tradeInDevices, setTradeInDevices] = useState<TradeInDevice[]>(SEED_TRADEIN_DEVICES);
+  const [lobDevices, setLobDevices] = useState<LobDevice[]>([]);
 
   const latestMasterRef = useRef<{
     devices: MasterDevice[];
@@ -603,6 +605,7 @@ export default function DigiChoiceHomePage() {
     bankPromos: BankPromo[];
     bnplProviders: BnplProvider[];
     tradeInDevices: TradeInDevice[];
+    lobDevices: LobDevice[];
   }>({
     devices: SEED_MASTER_DEVICES,
     accessories: SEED_ACCESSORIES,
@@ -613,6 +616,7 @@ export default function DigiChoiceHomePage() {
     bankPromos: SEED_BANK_PROMOS,
     bnplProviders: SEED_BNPL_PROVIDERS,
     tradeInDevices: SEED_TRADEIN_DEVICES,
+    lobDevices: [],
   });
 
   useEffect(() => {
@@ -626,6 +630,7 @@ export default function DigiChoiceHomePage() {
       bankPromos,
       bnplProviders,
       tradeInDevices,
+      lobDevices,
     };
   }, [
     devices,
@@ -637,6 +642,7 @@ export default function DigiChoiceHomePage() {
     bankPromos,
     bnplProviders,
     tradeInDevices,
+    lobDevices,
   ]);
 
   // Shared Store Operational States (Real-time synced across devices via /ws/sync + /api/store-ops)
@@ -834,6 +840,7 @@ export default function DigiChoiceHomePage() {
         bankPromos?: BankPromo[];
         bnplProviders?: BnplProvider[];
         tradeInDevices?: TradeInDevice[];
+        lobDevices?: LobDevice[];
       },
       publishToServer = true
     ) => {
@@ -1073,6 +1080,10 @@ export default function DigiChoiceHomePage() {
               setTradeInDevices(parsed.tradeInDevices);
               appliedPatch.tradeInDevices = parsed.tradeInDevices;
             }
+            if (Array.isArray(parsed.lobDevices) && parsed.lobDevices.length > 0) {
+              setLobDevices(parsed.lobDevices);
+              appliedPatch.lobDevices = parsed.lobDevices;
+            }
             if (Object.keys(appliedPatch).length > 0) {
               persistMaster(appliedPatch, false);
               if (
@@ -1233,6 +1244,10 @@ export default function DigiChoiceHomePage() {
           setTradeInDevices(sheetData.tradeInDevices);
           masterUpdates.tradeInDevices = sheetData.tradeInDevices;
         }
+        if (Array.isArray(sheetData.lobDevices) && sheetData.lobDevices.length > 0) {
+          setLobDevices(sheetData.lobDevices);
+          masterUpdates.lobDevices = sheetData.lobDevices;
+        }
         if (Array.isArray(sheetData.staffNames) && sheetData.staffNames.length > 0) {
           setStaffPresets(sheetData.staffNames);
           void storeOpsApi.updateStaffPresets(sheetData.staffNames);
@@ -1354,6 +1369,7 @@ export default function DigiChoiceHomePage() {
     (async () => {
       let hasManualUpload = false;
       let loadedAny = false;
+      let loadedLobDevices = false;
       try {
         hasManualUpload = window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
       } catch {}
@@ -1394,6 +1410,10 @@ export default function DigiChoiceHomePage() {
           setTradeInDevices(parsed.tradeInDevices);
           loadedAny = true;
         }
+        if (Array.isArray(parsed.lobDevices) && parsed.lobDevices.length > 0) {
+          setLobDevices(parsed.lobDevices);
+          loadedLobDevices = true;
+        }
       };
 
       try {
@@ -1421,6 +1441,8 @@ export default function DigiChoiceHomePage() {
       if (!cancelled) {
         if (!hasManualUpload || !loadedAny) {
           syncFromGoogleSheets(false);
+        } else if (!loadedLobDevices) {
+          syncFromGoogleSheets(false, "quick");
         } else {
           maybeSeedDefaultSoh();
         }
@@ -1851,6 +1873,7 @@ export default function DigiChoiceHomePage() {
     setBankPromos(SEED_BANK_PROMOS);
     setBnplProviders(SEED_BNPL_PROVIDERS);
     setTradeInDevices(SEED_TRADEIN_DEVICES);
+    setLobDevices([]);
     syncFromGoogleSheets(true);
   };
 
@@ -2253,6 +2276,7 @@ export default function DigiChoiceHomePage() {
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
             }))}
+            lobDevices={lobDevices}
             accessories={sohAvailableAccessories}
             qoalaTiers={safeQoala}
             activePromos={activePromos}

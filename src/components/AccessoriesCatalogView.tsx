@@ -18,10 +18,8 @@ import {
 } from 'lucide-react';
 import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
 import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
-import {
-  filterAccessoriesForFocusedDevice,
-  type FocusedDeviceContext,
-} from '@/lib/deviceCatalogRules';
+import { type FocusedDeviceContext } from '@/lib/deviceCatalogRules';
+import { resolveCompatibleAccessoriesForContext } from '@/lib/essentialBundling';
 import { normalizeSkuKey } from '@/lib/storeOperations';
 import CopyableSku from './CopyableSku';
 
@@ -142,10 +140,18 @@ export default function AccessoriesCatalogView({
 
   const contextMatchedResult = useMemo(() => {
     if (!focusedDeviceContext || contextFilterDismissed) {
-      return { filtered: accessories, matchedBy: "none" as const };
+      return {
+        filtered: accessories,
+        matchedBy: 'none' as const,
+        matchedCategories: [] as string[],
+      };
     }
-    return filterAccessoriesForFocusedDevice(accessories, focusedDeviceContext);
-  }, [accessories, focusedDeviceContext, contextFilterDismissed]);
+    return resolveCompatibleAccessoriesForContext(
+      accessories,
+      focusedDeviceContext,
+      sohQtyBySku
+    );
+  }, [accessories, focusedDeviceContext, contextFilterDismissed, sohQtyBySku]);
 
   const activeContextBanner = Boolean(
     focusedDeviceContext &&
@@ -408,13 +414,12 @@ export default function AccessoriesCatalogView({
                     <span className="font-bold">
                       {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
                     </span>{' '}
-                    aksesoris cocok (LOB {focusedDeviceContext.lob} • pencocokan{' '}
-                    {contextMatchedResult.matchedBy === 'exact'
-                      ? 'model persis'
-                      : contextMatchedResult.matchedBy === 'series'
-                      ? 'seri perangkat'
-                      : 'kategori LOB'}
-                    ).
+                    aksesoris kompatibel lintas{' '}
+                    <span className="font-bold">
+                      {contextMatchedResult.matchedCategories.length} kategori
+                    </span>{' '}
+                    ({contextMatchedResult.matchedCategories.slice(0, 4).join(', ')}
+                    {contextMatchedResult.matchedCategories.length > 4 ? ', dll.' : ''}).
                   </div>
                 </div>
               </div>

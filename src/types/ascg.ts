@@ -89,6 +89,9 @@ export interface LobDevice {
   Apple_Intelligence: string;
   Fitur_Utama: string;
   Baterai_dan_Port: string;
+  Kamera_Sensor?: string;
+  Port_dan_Koneksi?: string;
+  Baterai?: string;
   Gap_vs_Seri_Baru_Toko: string;
   Rekomendasi_Upgrade_Terdekat: string;
 }
@@ -251,6 +254,7 @@ export interface BatchPaymentConfig {
   tenor: number;
   selectedBnplId: string;
   splitDpCash: number;
+  promoDisabled?: boolean;
 }
 
 export interface CartBatch {

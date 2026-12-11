@@ -1,4 +1,5 @@
 import type { AppleLobCategory } from "@/types/ascg";
+import { compareDeviceModelsDescending, stripDeviceNoiseTokens } from "./deviceSorting";
 
 export interface ClassifiableDevice {
   id?: string;
@@ -184,11 +185,12 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
   if (lob === "iPhone") {
     s = s
       .replace(/\b(32GB|64GB|128GB|256GB|512GB|1TB|2TB)\b/gi, "")
-      .replace(/\(\s*PRODUCT\s*\)\s*RED|\bPRODUCT\s+RED\b/gi, "")
+      .replace(/\(\s*PRODUCT\s*\)\s*RED|\bPRODUCT\s*\(?\s*RED\s*\)?/gi, "")
       .replace(
-        /\b(BLACK TITANIUM|WHITE TITANIUM|NATURAL TITANIUM|DESERT TITANIUM|COSMIC ORANGE|CLOUD WHITE|LIGHT GOLD|SOFT PINK|DEEP BLUE|MIST BLUE|NIGHT SKY|STAR WHITE|SKY BLUE|SPACE GREY|SPACE GRAY|SPACE BLACK|ROSE GOLD|JET BLACK|DARK TEAL|SAGE GREEN|ALPINE GREEN|SIERRA BLUE|GRAPHITE|ULTRAMARINE|BURGUNDY|GLACIER|TEAL|STARLIGHT|MIDNIGHT|SILVER|GOLD|BLUE|PINK|PURPLE|GREEN|SAGE|LAVENDER|YELLOW|BLACK|WHITE|CLOUD|LIGHT|SOFT|PRODUCT|RED|BASE)\b/gi,
+        /\b(BLACK TITANIUM|WHITE TITANIUM|NATURAL TITANIUM|DESERT TITANIUM|BLUE TITANIUM|COSMIC ORANGE|CLOUD WHITE|LIGHT GOLD|SOFT PINK|DEEP BLUE|MIST BLUE|NIGHT SKY|STAR WHITE|SKY BLUE|SPACE GREY|SPACE GRAY|SPACE BLACK|ROSE GOLD|JET BLACK|DARK TEAL|SAGE GREEN|ALPINE GREEN|SIERRA BLUE|GRAPHITE|ULTRAMARINE|BURGUNDY|GLACIER|TITANIUM|TEAL|STARLIGHT|MIDNIGHT|SILVER|GOLD|BLUE|PINK|PURPLE|GREEN|SAGE|LAVENDER|YELLOW|ORANGE|CORAL|BLACK|WHITE|CLOUD|LIGHT|SOFT|PRODUCT|RED|BASE)\b/gi,
         ""
       )
+      .replace(/\(\s*\)/g, "")
       .replace(/\s+/g, " ")
       .trim();
     // Kapitalisasi rapi bila uppercase penuh
@@ -216,15 +218,22 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
 
   if (lob === "MacBook") {
     const upper = s.toUpperCase();
-    const chipMatch = upper.match(/\b(M[4-9](?:\s*(?:PRO|MAX))?)\b/);
+    const chipMatch = upper.match(/\b(M[4-9])(?:\s*\/\s*|\s+)?(ULTRA|MAX|PRO)?\b/);
+    const formattedChip = chipMatch
+      ? `${chipMatch[1]}${
+          chipMatch[2]
+            ? ` ${chipMatch[2].charAt(0)}${chipMatch[2].slice(1).toLowerCase()}`
+            : ""
+        }`
+      : "";
     if (/\bMBN\b|\bMACBOOK\s*NEO\b/.test(upper)) return 'MacBook Neo 13"';
     if (/\bMBA\b|\bMACBOOK\s*AIR\b/.test(upper)) {
-      const size = /\b15(\.3)?\b/.test(upper) ? '15"' : '13"';
-      return chipMatch ? `MacBook Air ${size} (${chipMatch[1]})` : `MacBook Air ${size}`;
+      const size = /\b15(?:\.3)?\b/.test(upper) ? '15"' : '13"';
+      return formattedChip ? `MacBook Air ${size} (${formattedChip})` : `MacBook Air ${size}`;
     }
     if (/\bMBP\b|\bMACBOOK\s*PRO\b/.test(upper)) {
-      const size = /\b16(\.2)?\b/.test(upper) ? '16"' : '14"';
-      return chipMatch ? `MacBook Pro ${size} (${chipMatch[1]})` : `MacBook Pro ${size}`;
+      const size = /\b16(?:\.2)?\b/.test(upper) ? '16"' : '14"';
+      return formattedChip ? `MacBook Pro ${size} (${formattedChip})` : `MacBook Pro ${size}`;
     }
   }
 
@@ -238,7 +247,7 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
     if (/\bIPAD\s*AIR\b/.test(upper)) {
       const size = /\b13\b/.test(upper) ? '13"' : '11"';
       const chipM = upper.match(/\b(M[3-9])\b/);
-      return `iPad Air ${size} (${chipM ? chipM[1] : "M3/M4"})`;
+      return `iPad Air ${size} (${chipM ? chipM[1] : "M3"})`;
     }
     if (/\bIPAD\s*MINI\b/.test(upper)) {
       return "iPad mini (Gen 7)";
@@ -639,25 +648,41 @@ export function extractCascadeDeviceTypeLabel(
 
   if (lob === "iPhone") {
     return cleanUpgradeModelGroupName(
-      stripped.replace(/\bSE\s*(?:2|3|GEN\s*[23])?\b/i, (m) => m.toUpperCase()),
+      stripDeviceNoiseTokens(stripped).replace(
+        /\bSE\s*(?:2|3|GEN\s*[23])?\b/i,
+        (m) => m.toUpperCase()
+      ),
       "iPhone"
     );
   }
 
   if (lob === "iPad") {
     if (/\bIPAD\s*PRO\b/.test(upperWithSeries)) {
-      const size = /\b13|12\.9\b/.test(upperWithSeries)
-        ? /\b12\.9\b/.test(upperWithSeries)
-          ? '12.9"'
-          : '13"'
+      const size = /\b13\b/.test(upperWithSeries)
+        ? '13"'
+        : /\b12\.9\b/.test(upperWithSeries)
+        ? '12.9"'
         : '11"';
-      const chip = upperWithSeries.match(/\b(M[1-9])\b/);
-      return chip ? `iPad Pro ${size} (${chip[1]})` : `iPad Pro ${size}`;
+      let chip = upperWithSeries.match(/\b(M[1-9])\b/)?.[1] || "";
+      if (!chip) {
+        if (/\b2022\b|\b6TH\b|\b5TH\b/.test(upperWithSeries)) chip = "M2";
+        else if (/\b2021\b|\b3RD\b/.test(upperWithSeries)) chip = "M1";
+        else chip = "M4";
+      }
+      return `iPad Pro ${size} (${chip})`;
     }
     if (/\bIPAD\s*AIR\b/.test(upperWithSeries)) {
-      const size = /\b13\b/.test(upperWithSeries) ? '13"' : '11"';
-      const chip = upperWithSeries.match(/\b(M[1-9])\b/);
-      return chip ? `iPad Air ${size} (${chip[1]})` : `iPad Air ${size}`;
+      const isGen5 = /\b5TH\b|\bGEN\s*5\b|\bM1\b/.test(upperWithSeries);
+      const size = /\b13\b/.test(upperWithSeries)
+        ? '13"'
+        : isGen5 || /\b10\.9\b/.test(upperWithSeries)
+        ? '10.9"'
+        : '11"';
+      let chip = upperWithSeries.match(/\b(M[1-9])\b/)?.[1] || "";
+      if (!chip) {
+        chip = isGen5 ? "M1" : /\b-PAC\b/i.test(rawModel) ? "M2" : "M3";
+      }
+      return `iPad Air ${size} (${chip})`;
     }
     if (/\bIPAD\s*MINI\b/.test(upperWithSeries)) {
       const gen = upperWithSeries.match(/\b(?:MINI|GEN)\s*([5-9])\b/);
@@ -673,22 +698,29 @@ export function extractCascadeDeviceTypeLabel(
     if (/\bMAC\s*MINI\b/.test(upperWithSeries)) return "Mac mini";
     if (/\bMAC\s*STUDIO\b/.test(upperWithSeries)) return "Mac Studio";
     if (/\bSTUDIO\s*DISPLAY\b/.test(upperWithSeries)) return "Studio Display";
-    const chipMatch = upperWithSeries.match(/\b(M[1-9](?:\s*(?:PRO|MAX|ULTRA))?)\b/);
+    const chipRaw = stripped.toUpperCase().match(/\b(M[1-9])(?:\s*\/\s*|\s+)?(MAX|PRO|ULTRA)?\b/) ||
+      upperWithSeries.match(/\b(M[1-9])(?:\s*\/\s*|\s+)?(MAX|PRO|ULTRA)?\b/);
+    let chipLbl = chipRaw
+      ? `${chipRaw[1]}${
+          chipRaw[2]
+            ? ` ${chipRaw[2].charAt(0)}${chipRaw[2].slice(1).toLowerCase()}`
+            : ""
+        }`
+      : "";
+    if (!chipLbl && /\bMBA\s*13\.3\b|\b7C\s*GPU\b/i.test(upperWithSeries)) chipLbl = "M1";
+    else if (!chipLbl && /\bMBA\s*13\.6\b/i.test(upperWithSeries)) chipLbl = "M2";
+
     if (/\bMBA\b|\bMACBOOK\s*AIR\b/.test(upperWithSeries)) {
-      const size = /\b15(\.3)?\b/.test(upperWithSeries)
-        ? '15"'
-        : /\b13\.3\b/.test(upperWithSeries)
-        ? '13.3"'
-        : '13.6"';
-      return chipMatch ? `MacBook Air ${size} (${chipMatch[1]})` : `MacBook Air ${size}`;
+      const size = /\b15(?:\.3)?\b/.test(upperWithSeries) ? '15"' : '13"';
+      return chipLbl ? `MacBook Air ${size} (${chipLbl})` : `MacBook Air ${size}`;
     }
     if (/\bMBP\b|\bMACBOOK\s*PRO\b/.test(upperWithSeries)) {
-      const size = /\b16(\.2)?\b/.test(upperWithSeries)
+      const size = /\b16(?:\.2)?\b/.test(upperWithSeries)
         ? '16"'
-        : /\b13\b/.test(upperWithSeries)
-        ? '13"'
-        : '14"';
-      return chipMatch ? `MacBook Pro ${size} (${chipMatch[1]})` : `MacBook Pro ${size}`;
+        : /\b14(?:\.2)?\b/.test(upperWithSeries)
+        ? '14"'
+        : '13"';
+      return chipLbl ? `MacBook Pro ${size} (${chipLbl})` : `MacBook Pro ${size}`;
     }
   }
 
@@ -696,8 +728,12 @@ export function extractCascadeDeviceTypeLabel(
     const ultraM = upperWithSeries.match(/\bULTRA\s*([1-9])\b/);
     if (ultraM) return `Apple Watch Ultra ${ultraM[1]}`;
     const seM = upperWithSeries.match(/\bSE\s*([1-9])\b/);
-    if (seM) return `Apple Watch SE ${seM[1]}`;
-    if (/\bSE\b/.test(upperWithSeries)) return "Apple Watch SE";
+    if (seM) return `Apple Watch SE (Gen ${seM[1]})`;
+    if (/\bSE\b/.test(upperWithSeries)) {
+      return /\b(ST|STAR|MI|INK|LG|DN|BC|IND|SOA)\b/i.test(rawModel)
+        ? "Apple Watch SE (Gen 2)"
+        : "Apple Watch SE (Gen 1)";
+    }
     const sMatch = upperWithSeries.match(/\b(?:SERIES|WATCH|S)\s*(\d+)\b/);
     if (sMatch) return `Apple Watch Series ${sMatch[1]}`;
   }
@@ -834,9 +870,13 @@ export function getCascadingDeviceTypes(
       prev.isActive = true;
     }
   }
+  const resolvedLob = normalizeAppleLob(selectedLob, selectedLob);
   return Array.from(meta.entries())
     .sort((a, b) => {
       if (a[1].isActive !== b[1].isActive) return a[1].isActive ? -1 : 1;
+      if (resolvedLob !== "Other") {
+        return compareDeviceModelsDescending(a[0], b[0], resolvedLob);
+      }
       return a[0].localeCompare(b[0], "id");
     })
     .map(([type]) => type);
