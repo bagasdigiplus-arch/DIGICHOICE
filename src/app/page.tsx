@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Layers,
   ShieldCheck,
@@ -21,16 +22,35 @@ import {
   AlertTriangle,
   X,
 } from "lucide-react";
-import ComparisonMatrixView from "@/components/ComparisonMatrixView";
-import AccessoriesCatalogView from "@/components/AccessoriesCatalogView";
-import PaymentSimulatorView from "@/components/PaymentSimulatorView";
-import MasterPricelistView from "@/components/MasterPricelistView";
-import ActivityHistoryView from "@/components/ActivityHistoryView";
-import DataUploadModal, { type UploadDatasetType } from "@/components/DataUploadModal";
-import BarcodeModal from "@/components/BarcodeModal";
-import StaffBatchModal, { StaffModalMode } from "@/components/StaffBatchModal";
+import type { UploadDatasetType } from "@/components/DataUploadModal";
+import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import StaffLoginGate from "@/components/StaffLoginGate";
+
+const ComparisonMatrixView = dynamic(() => import("@/components/ComparisonMatrixView"), {
+  ssr: false,
+});
+const AccessoriesCatalogView = dynamic(() => import("@/components/AccessoriesCatalogView"), {
+  ssr: false,
+});
+const PaymentSimulatorView = dynamic(() => import("@/components/PaymentSimulatorView"), {
+  ssr: false,
+});
+const MasterPricelistView = dynamic(() => import("@/components/MasterPricelistView"), {
+  ssr: false,
+});
+const ActivityHistoryView = dynamic(() => import("@/components/ActivityHistoryView"), {
+  ssr: false,
+});
+const DataUploadModal = dynamic(() => import("@/components/DataUploadModal"), {
+  ssr: false,
+});
+const BarcodeModal = dynamic(() => import("@/components/BarcodeModal"), {
+  ssr: false,
+});
+const StaffBatchModal = dynamic(() => import("@/components/StaffBatchModal"), {
+  ssr: false,
+});
 import {
   DEFAULT_STAFF_DIRECTORY,
   StaffDirectoryEntry,

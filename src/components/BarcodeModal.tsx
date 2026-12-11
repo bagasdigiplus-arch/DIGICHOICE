@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   CameraOff,
@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { AccessoryItem, MasterDevice } from "@/types/ascg";
 import { normalizeSkuKey } from "@/lib/storeOperations";
+import {
+  formatBarcodeAccOptionLabel,
+  formatBarcodeDeviceOptionLabel,
+} from "@/lib/barcodeDropdownFormat";
 import CopyableSku from "./CopyableSku";
 
 interface BarcodeModalProps {
@@ -82,8 +86,12 @@ export default function BarcodeModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
 
-  const stopCamera = () => {
+  const stopCamera = useCallback(() => {
     if (scanTimerRef.current) {
       window.clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
@@ -96,18 +104,19 @@ export default function BarcodeModal({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
-  };
+  }, []);
 
+  // Lifecycle kamera hanya bergantung pada isOpen (bukan referensi inline onClose)
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
       setCameraError(null);
-      return () => stopCamera();
+      return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         stopCamera();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -115,7 +124,45 @@ export default function BarcodeModal({
       window.removeEventListener("keydown", handleKeyDown);
       stopCamera();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, stopCamera]);
+
+  // Pasang stream ke videoRef dan jalankan loop BarcodeDetector secara deterministik saat cameraActive === true
+  useEffect(() => {
+    if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.srcObject = streamRef.current;
+    videoEl.play().catch(() => {});
+
+    const DetectorClass = (window as any).BarcodeDetector;
+    if (DetectorClass) {
+      if (scanTimerRef.current) {
+        window.clearInterval(scanTimerRef.current);
+        scanTimerRef.current = null;
+      }
+      const detector = new DetectorClass({
+        formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
+      });
+      scanTimerRef.current = window.setInterval(async () => {
+        if (!videoRef.current || videoRef.current.readyState < 2) return;
+        try {
+          const barcodes = await detector.detect(videoRef.current);
+          if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+            setQuery(String(barcodes[0].rawValue).trim());
+            stopCamera();
+          }
+        } catch {
+          // Abaikan frame blur
+        }
+      }, 350);
+    }
+
+    return () => {
+      if (scanTimerRef.current) {
+        window.clearInterval(scanTimerRef.current);
+        scanTimerRef.current = null;
+      }
+    };
+  }, [cameraActive, stopCamera]);
 
   // Reset filter bertingkat saat ganti Device / Acc
   useEffect(() => {
@@ -139,38 +186,25 @@ export default function BarcodeModal({
       setCameraError("Browser tidak mendukung kamera. Gunakan scanner Bluetooth atau fitur pilihan di bawah.");
       return;
     }
+    // Bersihkan stream lama sebelum meminta stream baru
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false,
       });
+      if (!isOpenRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       setCameraActive(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 100);
 
       const DetectorClass = (window as any).BarcodeDetector;
-      if (DetectorClass) {
-        const detector = new DetectorClass({
-          formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
-        });
-        scanTimerRef.current = window.setInterval(async () => {
-          if (!videoRef.current || videoRef.current.readyState < 2) return;
-          try {
-            const barcodes = await detector.detect(videoRef.current);
-            if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-              setQuery(String(barcodes[0].rawValue).trim());
-              stopCamera();
-            }
-          } catch {
-            // Abaikan frame blur
-          }
-        }, 350);
-      } else {
+      if (!DetectorClass) {
         setCameraError(
           "Kamera aktif sebagai viewfinder. Auto-scan barcode mendukung Chrome/Edge; pada Safari silakan gunakan scanner Bluetooth atau pilihan produk di bawah."
         );
@@ -313,7 +347,13 @@ export default function BarcodeModal({
         <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto">
           {cameraActive && (
             <div className="relative rounded-xl overflow-hidden bg-black aspect-video border-2 border-blue-500">
-              <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="w-64 h-28 border-2 border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center">
                   <div className="w-full h-0.5 bg-red-500 animate-pulse" />
@@ -566,19 +606,12 @@ export default function BarcodeModal({
                 {productGroup === "DEVICE"
                   ? filteredDropdownItems.map((d: any) => (
                       <option key={d.Device_ID} value={d.Device_ID}>
-                        {d.Model_Varian} ({d.Storage}) — SKU: {d.SAP_Article}
-                        {d.UPC || d.Barcode_EAN ? ` | UPC: ${d.UPC || d.Barcode_EAN}` : ""}
+                        {formatBarcodeDeviceOptionLabel(d)}
                       </option>
                     ))
                   : filteredDropdownItems.map((a: any) => (
                       <option key={a.Acc_ID} value={a.Acc_ID}>
-                        {a.Merek} — {a.Nama_Produk} (SKU: {a.SAP_Article}
-                        {a.Serial_Number
-                          ? ` | SN: ${a.Serial_Number}`
-                          : a.Barcode_EAN
-                          ? ` | Barcode: ${a.Barcode_EAN}`
-                          : ""}
-                        )
+                        {formatBarcodeAccOptionLabel(a)}
                       </option>
                     ))}
               </select>

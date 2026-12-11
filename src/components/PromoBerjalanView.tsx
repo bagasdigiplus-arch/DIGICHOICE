@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   Headphones,
   Landmark,
@@ -13,12 +15,19 @@ import {
   Upload,
 } from "lucide-react";
 import type { ActivePromoRule, PromoCcBnplTable, PromoScope } from "@/types/ascg";
+import {
+  resolvePromoUnitDetails,
+  type PromoCatalogAccessory,
+  type PromoCatalogDevice,
+} from "@/lib/promoUnitResolver";
 import { formatRupiah } from "@/utils/formatters";
 import CopyableSku from "./CopyableSku";
 
 interface PromoBerjalanViewProps {
   activePromos: ActivePromoRule[];
   ccBnplTable?: PromoCcBnplTable;
+  devices?: PromoCatalogDevice[];
+  accessories?: PromoCatalogAccessory[];
   onTogglePromo: (id: string) => void;
   onOpenUploadPromo: (preset?: "PROMO" | "PROMO_VAS" | "BNPL") => void;
   onClearPromos: () => void;
@@ -71,6 +80,8 @@ function extractTenorTokens(rawValue: string): string[] {
 export default function PromoBerjalanView({
   activePromos,
   ccBnplTable,
+  devices = [],
+  accessories = [],
   onTogglePromo,
   onOpenUploadPromo,
   onClearPromos,
@@ -80,6 +91,11 @@ export default function PromoBerjalanView({
   const [selectedBankBnpl, setSelectedBankBnpl] = useState("Semua");
   const [selectedTenor, setSelectedTenor] = useState("Semua");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [expandedPromoIds, setExpandedPromoIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpandedPromo = (id: string) => {
+    setExpandedPromoIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const ccHeaders = useMemo(
     () => (Array.isArray(ccBnplTable?.headers) ? ccBnplTable.headers : []),
@@ -527,8 +543,13 @@ export default function PromoBerjalanView({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
               {scopedPromos.map((rule) => {
+                const isUnitScoped = rule.scope === "Device" || rule.scope === "Accessory";
+                const resolvedUnits = isUnitScoped
+                  ? resolvePromoUnitDetails(rule, { devices, accessories })
+                  : [];
+                const isExpanded = Boolean(expandedPromoIds[rule.id]);
                 const visibleSkus = rule.targetSkus.slice(0, 10);
                 const extraSkus = Math.max(0, rule.targetSkus.length - visibleSkus.length);
                 const visibleKeywords = rule.targetKeywords.slice(0, 6);
@@ -537,6 +558,7 @@ export default function PromoBerjalanView({
                 return (
                   <div
                     key={rule.id}
+                    data-testid={`promo-card-${rule.id}`}
                     className={`rounded-xl border p-3.5 sm:p-4 transition ${
                       rule.isActive
                         ? "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60"
@@ -591,9 +613,26 @@ export default function PromoBerjalanView({
                     </div>
 
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 border border-slate-100 dark:bg-slate-800/50 dark:border-slate-800">
-                      <span className="text-xs font-extrabold text-blue-700 dark:text-blue-400">
-                        {formatBenefit(rule)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-blue-700 dark:text-blue-400">
+                          {formatBenefit(rule)}
+                        </span>
+                        {isUnitScoped && resolvedUnits.length > 0 && (
+                          <button
+                            type="button"
+                            data-testid={`promo-detail-toggle-${rule.id}`}
+                            onClick={() => toggleExpandedPromo(rule.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/50 transition"
+                          >
+                            <span>{isExpanded ? "Sembunyikan" : "Selengkapnya…"}</span>
+                            {isExpanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                       <span className="text-[11px] text-slate-500">
                         {rule.minTransaction > 0
                           ? `Min. Belanja ${formatRupiah(rule.minTransaction)}`
@@ -607,7 +646,65 @@ export default function PromoBerjalanView({
                       </p>
                     )}
 
-                    {(rule.targetSkus.length > 0 || rule.targetKeywords.length > 0) && (
+                    {/* Detail Unit Promo bergaya SOH saat "Selengkapnya…" dibuka (khusus Device & Accessory) */}
+                    {isUnitScoped && isExpanded && resolvedUnits.length > 0 && (
+                      <div
+                        data-testid={`promo-detail-table-${rule.id}`}
+                        className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60"
+                      >
+                        <table className="w-full text-sm">
+                          <thead className="bg-slate-100 text-left text-xs uppercase text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                            <tr>
+                              <th className="p-2.5">SKU</th>
+                              <th className="p-2.5">Tipe &amp; Produk</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {resolvedUnits.map((unitRow) => (
+                              <tr
+                                key={unitRow.key}
+                                className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800"
+                              >
+                                <td className="p-2.5 font-mono text-xs whitespace-nowrap">
+                                  {unitRow.sku && unitRow.sku !== "—" ? (
+                                    <CopyableSku sku={unitRow.sku} className="text-xs" />
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+                                <td className="p-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                        unitRow.itemType === "Device"
+                                          ? "bg-blue-50 text-blue-700"
+                                          : "bg-indigo-50 text-indigo-700"
+                                      }`}
+                                    >
+                                      {unitRow.itemType}
+                                    </span>
+                                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                      {unitRow.productName}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span>
+                                      {unitRow.categoryLabel}
+                                      {unitRow.unitPrice > 0
+                                        ? ` • ${formatRupiah(unitRow.unitPrice)}`
+                                        : ""}
+                                    </span>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Segmen VAS tetap menampilkan badge SKU/keyword */}
+                    {!isUnitScoped && (rule.targetSkus.length > 0 || rule.targetKeywords.length > 0) && (
                       <div className="mt-2.5 flex flex-wrap gap-1">
                         {visibleSkus.map((sku) => (
                           <CopyableSku

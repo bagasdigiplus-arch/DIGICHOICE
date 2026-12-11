@@ -746,6 +746,8 @@ function MasterPricelistContent({
         <PromoBerjalanView
           activePromos={activePromos}
           ccBnplTable={ccBnplTable}
+          devices={customDevices}
+          accessories={customAccessories}
           onTogglePromo={(id) => onTogglePromo?.(id)}
           onOpenUploadPromo={(preset = "PROMO") => onOpenUpload?.(preset)}
           onClearPromos={() => onClearPromos?.()}

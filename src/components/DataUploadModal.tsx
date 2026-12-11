@@ -1267,9 +1267,34 @@ export default function DataUploadModal({
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {(
-                    [...(Object.keys(DATASET_META) as UploadDatasetType[]), "SHEET_BANK_BNPL"] as SyncHubMode[]
+                    [
+                      ...(Object.keys(DATASET_META) as UploadDatasetType[]).filter(
+                        (k) => k !== "PROMO_CC"
+                      ),
+                      "SHEET_BANK_BNPL",
+                    ] as SyncHubMode[]
                   ).map((key) => {
                     const active = selectedMode === key;
+                    const modeLabel =
+                      key === "ALL_SHEETS"
+                        ? "FULL WORKBOOK / AUTO-DETECT (Semua Tab & CSV)"
+                        : key === "SOH"
+                        ? "SOH"
+                        : key === "PROMO"
+                        ? "PROMO DEVICE & ACC"
+                        : key === "PROMO_VAS"
+                        ? "PROMO VAS"
+                        : key === "DEVICES"
+                        ? "PL DEVICE"
+                        : key === "ACCESSORIES"
+                        ? "PL ACCESSORIES"
+                        : key === "QOALA"
+                        ? "PL QOALA"
+                        : key === "MASTER_VAS"
+                        ? "PL VAS"
+                        : key === "SHEET_BANK_BNPL"
+                        ? "Sheet Bank & BNPL"
+                        : key.replace("_", " ");
                     return (
                       <button
                         key={key}
@@ -1291,19 +1316,7 @@ export default function DataUploadModal({
                         ) : (
                           <Layers className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <span className="leading-tight text-[11px]">
-                          {key === "ALL_SHEETS"
-                            ? "FULL WORKBOOK / AUTO-DETECT (Semua Tab & CSV)"
-                            : key === "SOH"
-                            ? "Upload SOH"
-                            : key === "PROMO"
-                            ? "Promo Acc & Berjalan"
-                            : key === "PROMO_VAS"
-                            ? "Promo VAS"
-                            : key === "SHEET_BANK_BNPL"
-                            ? "Sheet Bank & BNPL"
-                            : key.replace("_", " ")}
-                        </span>
+                        <span className="leading-tight text-[11px]">{modeLabel}</span>
                       </button>
                     );
                   })}

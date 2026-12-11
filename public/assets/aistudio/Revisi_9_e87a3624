@@ -1,0 +1,83 @@
+﻿REVISI 9
+# PROMPT PERBAIKAN APLIKASI DIGICHOICE — REVISI 9
+**(Fokus: Stabilitas Kamera Scan, Penyederhanaan Dropdown Pilihan Bertingkat, Perapihan Label Upload, dan Tabel Detail "Selengkapnya…" pada Promo Berjalan)**
+
+
+Terapkan seluruh perbaikan **Revisi 9** berikut pada repositori **DIGICHOICE** dengan prinsip wajib: **JANGAN menghapus fitur, kalkulasi, tab, maupun data operasional yang sudah ada** (tetap pertahankan Active Batch Cart, BOD/EOD 23:59 WIB, SOH deduction, pencarian barcode/UPC/SN/SKU, Qoala, Trade-In, dan Activity History).
+
+
+---
+
+
+### 1. Perbaikan Fitur Scan & Pilihan Produk Bertingkat (`src/components/BarcodeModal.tsx`)
+
+
+#### A. Perbaiki Kamera Scan yang Tiba-Tiba Keluar Sendiri (~1 Detik)
+- **Akar Masalah:** Pada `BarcodeModal.tsx`, `useEffect` pengatur siklus hidup kamera memiliki dependency `[isOpen, onClose]`. Karena `onClose` diteruskan sebagai fungsi inline dari `page.tsx`, setiap kali `page.tsx` melakukan re-render (misalnya saat polling sinkronisasi real-time), fungsi *cleanup* `stopCamera()` ikut terpanggil dan langsung mematikan kamera dalam ~1 detik.
+- **Perbaikan Wajib:**
+  1. Simpan `onClose` ke dalam `useRef` (`const onCloseRef = useRef(onClose); onCloseRef.current = onClose;`) dan ubah dependency `useEffect` lifecycle menjadi **`[isOpen]` saja** sehingga `stopCamera()` hanya dijalankan ketika modal benar-benar ditutup (`isOpen === false`) atau komponen di-unmount.
+  2. Pasang `streamRef.current` ke `videoRef.current.srcObject` secara deterministik melalui `useEffect` terpisah ketika `cameraActive` bernilai `true` (bukan mengandalkan `setTimeout(..., 100)`), pastikan elemen `<video autoPlay playsInline muted />` memiliki atribut lengkap, serta kelola interval/loop `BarcodeDetector` dengan aman agar kamera tetap menyala stabil sampai barcode terdeteksi atau tombol **Tutup** ditekan pengguna.
+
+
+#### B. Sederhanakan Tampilan Dropdown Device pada "Pilihan Produk Bertingkat (SOH Ready)"
+- Pada dropdown **4. Tipe Device** di bagian **Pilihan Produk Bertingkat (SOH Ready)**, ubah teks `<option>` agar **hanya menampilkan nama model/varian sampai sebelum tanda kurung pertama `(` saja** (contoh: `MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND`).
+- **Jangan tampilkan** bagian dalam tanda kurung seperti `(13.6)` / `(Storage)`, `SKU`, maupun `UPC` di dalam daftar `<option>` dropdown.
+- **Catatan Penting:** Saat staf mengetik atau memindai menggunakan **SKU** (`SAP_Article`) dan/atau **UPC** (`UPC`, `Barcode_EAN`, `UPC_EAN`, `EAN`) pada kolom pencarian di atasnya, pencarian **harus tetap berfungsi penuh**, dan kartu pratinjau produk terpilih di bawah dropdown tetap menampilkan detail SKU/UPC/SOH/Harga secara lengkap.
+
+
+#### C. Sederhanakan Tampilan Dropdown Acc pada "Pilihan Produk Bertingkat (SOH Ready)"
+- Pada dropdown **4. Tipe Acc** di bagian **Pilihan Produk Bertingkat (SOH Ready)**, ubah teks `<option>` agar **hanya menampilkan tipe/nama aksesorisnya saja** (contoh: `AEL CASA HUB 360 USB-C 8 IN 1 GY`, dipotong sebelum tanda kurung `(` jika ada).
+- **Jangan tampilkan** nama merek (`Merek —`), `SKU`, maupun `S/N` di dalam daftar `<option>` dropdown.
+- **Catatan Penting:** Pencarian melalui kolom pencarian/scanner berdasarkan **SKU** (`SAP_Article`) dan/atau **S/N** (`Serial_Number`, `SN`, `Barcode_EAN`) **harus tetap berfungsi penuh**, dan detail lengkap tetap tampil pada kartu pratinjau di bawah dropdown.
+
+
+---
+
+
+### 2. Perapihan Tombol Mode pada Fitur Upload (`src/components/DataUploadModal.tsx`)
+Perbarui daftar tombol mode sinkronisasi pada tab utama `DataUploadModal.tsx` agar labelnya ringkas, konsisten, dan tidak duplikat:
+1. `SOH` (sebelumnya `"Upload SOH"`) → ubah label tombol menjadi **`SOH`**
+2. `PROMO` (sebelumnya `"Promo Acc & Berjalan"`) → ubah label tombol menjadi **`PROMO DEVICE & ACC`**
+3. `PROMO_VAS` (sebelumnya `"Promo VAS"`) → ubah label tombol menjadi **`PROMO VAS`**
+4. `DEVICES` (sebelumnya `"DEVICES"`) → ubah label tombol menjadi **`PL DEVICE`**
+5. `ACCESSORIES` (sebelumnya `"ACCESSORIES"`) → ubah label tombol menjadi **`PL ACCESSORIES`**
+6. `QOALA` (sebelumnya `"QOALA"`) → ubah label tombol menjadi **`PL QOALA`**
+7. `MASTER_VAS` (sebelumnya `"MASTER VAS"`) → ubah label tombol menjadi **`PL VAS`**
+8. **`PROMO_CC` ("PROMO CC dan BNPL"):** **Hapus tombol mode `PROMO_CC`** dari deretan tombol mode upload karena sudah tersedia tombol/panel **`Sheet Bank & BNPL`** (tetap pertahankan logic auto-detect internal di `uploadParser.ts` agar kompatibilitas parser workbook penuh tidak terganggu).
+9. **`TRADE_IN` ("TRADE IN"):** Pertahankan tanpa perubahan.
+
+
+---
+
+
+### 3. Perbaikan Tampilan Detail Unit pada Bagian Promo Berjalan (`src/components/PromoBerjalanView.tsx` & `src/components/MasterPricelistView.tsx`)
+
+
+#### A. Sembunyikan SKU & Nama Unit Langsung di Kartu Promo + Tambahkan Tombol `"Selengkapnya"`
+- Pada segmen **`Promo Device / Unit`** (`scope === "Device"`) dan **`Promo Aksesoris & PWP`** (`scope === "Accessory"`):
+  - **Sembunyikan** deretan badge SKU dan keyword/nama unit yang selama ini tampil langsung di bagian bawah kartu promo.
+  - Di samping/bawah baris teks nominal diskon (misalnya `Potongan Rp ...` / `Diskon ...%`), tampilkan tombol **`Selengkapnya…`** (dan berubah menjadi **`Sembunyikan`** atau tombol tutup saat detail dibuka) untuk melihat daftar unit yang tercakup dalam aturan promo tersebut.
+
+
+#### B. Format Tampilan Detail `"Selengkapnya…"` Seperti Tabel Stock On Hand (`SohStockView.tsx`)
+- Teruskan data master `devices` dan `accessories` dari `MasterPricelistView.tsx` ke `PromoBerjalanView.tsx` agar setiap aturan promo dapat mencocokkan `targetSkus` (dan `targetKeywords`) ke master katalog secara akurat beserta harga (`SRP`) dan kategori/mereknya.
+- Saat tombol **`Selengkapnya…`** diklik, tampilkan rincian unit dalam format **tabel bergaya Stock On Hand (`SohStockView.tsx`)** (`<table className="w-full text-sm">` dengan `<thead className="bg-slate-100 text-left text-xs uppercase text-slate-600 dark:bg-slate-900 dark:text-slate-300">` dan baris `<tr className="border-t border-slate-200 hover:bg-slate-50/80 dark:border-slate-800">`) yang terdiri dari **2 kolom**:
+  1. **Kolom 1 — `SKU`:**
+     - Menampilkan komponen `<CopyableSku sku={...} className="text-xs" />` di dalam `<td className="p-2.5 font-mono text-xs whitespace-nowrap">`.
+  2. **Kolom 2 — `TIPE & PRODUK`:**
+     - **Baris atas (`div className="flex items-center gap-2"`):**
+       - Badge tipe produk: **`Device`** (`rounded px-1.5 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700`) untuk segmen **Promo Device / Unit**, atau **`Accessory`** (`rounded px-1.5 py-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700`) untuk segmen **Promo Aksesoris & PWP**.
+       - Nama lengkap produk sesuai master database (`font-semibold text-slate-900 dark:text-slate-100`) — jika ada SKU/keyword promo yang belum terdaftar di master katalog, tetap tampilkan nama/keyword fallback-nya agar tidak ada data yang terlewat.
+     - **Baris bawah (`div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5"`):**
+       - Menampilkan kategori **`LOB`** (untuk Device, misalnya `SMARTPHONES`, `TABLETS`, `LAPTOPS`, `WATCH`, `AIRPODS`) atau **`Merk`** (untuk Aksesoris, misalnya `Apple`, `PanzerGlass`, `Zagg`, `Uniq`), diikuti harga bila tersedia (` • ${formatRupiah(unitPrice)}`).
+       - **Jangan tampilkan** badge kode lokasi toko seperti `L001` atau `L002`.
+
+
+
+
+---
+
+
+### Kriteria Verifikasi Akhir
+1. Jalankan `npm run build` dan seluruh unit test yang ada — pastikan **0 error TypeScript** dan semua test lulus.
+2. Pastikan kamera pada modal **Scan Barcode** tetap aktif stabil tanpa menutup otomatis dalam 1 detik, dropdown **SOH Ready** menampilkan nama ringkas tanpa kehilangan fungsi pencarian SKU/UPC/SN, label tombol **Fitur Upload** sesuai daftar Revisi 9 tanpa tombol `PROMO CC dan BNPL`, dan tombol **`Selengkapnya`** pada **Promo Berjalan** menampilkan tabel 3 kolom (`SKU` | `LOB` / `Merk` | `Produk`) bergaya Master Device.

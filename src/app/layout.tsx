@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
@@ -45,7 +46,15 @@ export default function RootLayout({
         suppressHydrationWarning
         className="min-h-screen bg-slate-50 font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100"
       >
-        {children}
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 dark:bg-slate-950 dark:text-slate-300 text-sm font-medium">
+              Memuat DIGI CHOICE...
+            </div>
+          }
+        >
+          {children}
+        </Suspense>
       </body>
     </html>
   );
