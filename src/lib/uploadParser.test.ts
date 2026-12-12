@@ -542,3 +542,140 @@ test("parseActivePromoObjects deduplicates duplicate rows in replace mode and no
   assert.equal("Bonus_TopUp" in normalizedTi[0], false);
   assert.equal(normalizedTi[0].Harga_Grade_A, 12000000);
 });
+
+test("parseDeviceObjects syncs strictly by exact SKU so color variants keep distinct prices and curated Master attributes", () => {
+  const existingMaster: MasterDevice[] = [
+    {
+      Device_ID: "DEV-IP18P-BLK",
+      SAP_Article: "APP18P256-BLK",
+      Barcode_EAN: "1990001",
+      Kategori: "iPhone",
+      Seri_Keluarga: "iPhone 18 Pro",
+      Model_Varian: "iPhone 18 Pro",
+      Segmen_Target: "Pro/Flagship",
+      Storage: "256GB",
+      Warna: "Hitam",
+      MSRP_Normal: 24999000,
+      Harga_SRP_Promo: 24999000,
+      Casing_Compatibility_Tier: "Tier 5 Pro",
+      Layar_Refresh_Rate: '6.3" 120Hz ProMotion',
+      Chipset_AI: "A20 Pro",
+      Kamera_Utama: "48MP Triple",
+      Baterai_Port: "USB-C",
+      Material: "Titanium",
+    },
+    {
+      Device_ID: "DEV-IP18P-BRG",
+      SAP_Article: "APP18P256-BRG",
+      Barcode_EAN: "1990002",
+      Kategori: "iPhone",
+      Seri_Keluarga: "iPhone 18 Pro",
+      Model_Varian: "iPhone 18 Pro",
+      Segmen_Target: "Pro/Flagship",
+      Storage: "256GB",
+      Warna: "Burgundy",
+      MSRP_Normal: 24999000,
+      Harga_SRP_Promo: 24999000,
+      Casing_Compatibility_Tier: "Tier 5 Pro",
+      Layar_Refresh_Rate: '6.3" 120Hz ProMotion',
+      Chipset_AI: "A20 Pro",
+      Kamera_Utama: "48MP Triple",
+      Baterai_Port: "USB-C",
+      Material: "Titanium",
+    },
+  ];
+
+  // Upload updates ONLY Hitam using Repricing Cash, while Burgundy has "-" in Repricing Cash & fallback Current SRP Cash
+  const uploadRows = [
+    {
+      "SAP Article": "app18p256-blk",
+      "Nama Produk": "iPhone 18 Pro 256GB Hitam",
+      "Reference SRP": "24.999.000",
+      "Current SRP Cash": "24.499.000",
+      "Repricing Cash": "22.999.000",
+    },
+    {
+      "SAP Article": "APP18P256-BRG",
+      "Nama Produk": "iPhone 18 Pro 256GB Burgundy",
+      "Reference SRP": "24.999.000",
+      "Current SRP Cash": "23.999.000",
+      "Repricing Cash": "-",
+    },
+  ];
+
+  const merged = parseDeviceObjects(uploadRows, existingMaster, "merge");
+  assert.equal(merged.matchedCount, 2);
+  assert.equal(merged.priceChangedCount, 2);
+  assert.equal(merged.newCount, 0);
+
+  const black = merged.list.find((d) => d.SAP_Article === "APP18P256-BLK")!;
+  const burgundy = merged.list.find((d) => d.SAP_Article === "APP18P256-BRG")!;
+  assert.equal(black.Harga_SRP_Promo, 22999000);
+  assert.equal(burgundy.Harga_SRP_Promo, 23999000);
+  // Preserves curated Master fields
+  assert.equal(black.Chipset_AI, "A20 Pro");
+  assert.equal(black.Casing_Compatibility_Tier, "Tier 5 Pro");
+  // Variant diff includes storage & color label
+  assert.match(merged.changes[0].name, /256GB/);
+  assert.match(merged.changes[0].name, /Hitam/);
+});
+
+test("parseWorkbookSheetsBundle parses 11. Promo CC & BNPL multi-promo BNPL entries with complete promo metadata", () => {
+  const res = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "11. Promo CC & BNPL",
+        rows: [
+          {
+            "Promo ID": "BNPL-IND-T0",
+            "Kategori Payment": "PayLater / BNPL",
+            "Provider Partner": "Indodana",
+            "Nama Promo": "Triple 0% Indodana",
+            "Tenor Bulan": "3/6/12",
+            "Bunga (%)": "0%",
+            "Biaya Admin": "0",
+            "Min Transaksi": "Rp 3.000.000",
+            Cashback: "Rp 300.000",
+            "Free Cicilan": "1x Cicilan",
+            "Kode Voucher": "TRIPLE0IND",
+            "Kuota Status": "Active",
+            "Syarat Ketentuan": "Khusus iPhone Series",
+          },
+          {
+            "Promo ID": "BNPL-IND-D0",
+            "Kategori Payment": "PayLater / BNPL",
+            "Provider Partner": "Indodana",
+            "Nama Promo": "Double 0% Indodana",
+            "Tenor Bulan": "6",
+            "Bunga (%)": "0%",
+            "Biaya Admin": "0",
+            "Min Transaksi": "Rp 1.500.000",
+            Cashback: "Rp 150.000",
+            "Free Cicilan": "-",
+            "Kode Voucher": "DOUBLE0IND",
+            "Kuota Status": "Active",
+            "Syarat Ketentuan": "All Item",
+          },
+        ],
+      },
+    ],
+    "BNPL",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+    },
+    "replace"
+  );
+
+  assert.ok(res.bundle?.bnpl);
+  assert.equal(res.bundle.bnpl.length, 2);
+  assert.equal(res.bundle.bnpl[0].Nama_Promo, "Triple 0% Indodana");
+  assert.equal(res.bundle.bnpl[0].Nominal_Diskon, 300000);
+  assert.equal(res.bundle.bnpl[0].Min_Transaksi, 3000000);
+  assert.equal(res.bundle.bnpl[0].Kode_Voucher, "TRIPLE0IND");
+  assert.equal(res.bundle.bnpl[1].Nama_Promo, "Double 0% Indodana");
+});

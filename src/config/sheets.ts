@@ -100,9 +100,9 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   },
   {
     key: "PROMO_CC_BNPL",
-    tabName: "11 Promo CC BNPL",
+    tabName: "11. Promo CC & BNPL",
     description:
-      "Daftar bank partner CC 0% (3–24 bln) & penyedia BNPL (Kredivo, Indodana, SPayLater, HCI)",
+      "Daftar bank partner CC 0% (3–24 bln) & penyedia BNPL (Triple 0, Double 0, Kredivo, Indodana, SPayLater, HCI)",
     layoutType: "vertical",
   },
   {
@@ -286,7 +286,10 @@ export function getSheetCsvUrlCandidatesByKey(
   const gidValue = SHEET_TAB_GIDS[gidKey];
 
   if (SHEET_NAME_PRIMARY_KEYS.has(key)) {
-    // 2. Sheet name URL -> 3. Fallback GID URL
+    // 2. Sheet name URL -> Fallback alt sheetName (untuk PROMO_CC_BNPL) -> 3. Fallback GID URL
+    if (key === "PROMO_CC_BNPL") {
+      pushCandidate(sheetNameCsvUrl("11 Promo CC BNPL"), "sheetName");
+    }
     if (tabName) pushCandidate(sheetNameCsvUrl(tabName), "sheetName");
     if (gidValue) pushCandidate(sheetCsvUrl(gidValue), "gid");
   } else {

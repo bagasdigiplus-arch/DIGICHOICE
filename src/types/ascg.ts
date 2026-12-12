@@ -209,10 +209,19 @@ export interface BankPromo {
 export interface BnplProvider {
   BNPL_ID: string;
   Nama_Provider: string;
+  Nama_Promo?: string;
+  Benefit?: string;
   Tenor_Tersedia: number[];
   Bunga_Bulanan_Pct: number;
   Biaya_Admin: number;
+  Biaya_Admin_Pct?: number;
   Min_DP_Pct: number;
+  Min_Transaksi?: number;
+  Nominal_Diskon?: number;
+  Free_Cicilan?: string;
+  Kode_Voucher?: string;
+  Syarat_Ketentuan?: string;
+  Status_Promo?: string;
 }
 
 export interface TradeInDevice {

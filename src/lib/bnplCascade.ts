@@ -15,6 +15,7 @@ export interface BnplPartnerGroup<T extends Record<string, any> = Record<string,
 export interface ResolvedBnplSelection<T extends Record<string, any> = Record<string, any>> {
   groups: BnplPartnerGroup<T>[];
   activeGroup: BnplPartnerGroup<T> | null;
+  partnerPromoOptions: BnplPartnerEntryItem<T>[];
   selectedEntry: T | undefined;
   selectedEntryId: string;
   availableTenors: number[];
@@ -100,6 +101,7 @@ export function resolveBnplSelection<T extends Record<string, any>>(
     return {
       groups: [],
       activeGroup: null,
+      partnerPromoOptions: [],
       selectedEntry: undefined,
       selectedEntryId: "",
       availableTenors: [3, 6, 12],
@@ -115,14 +117,17 @@ export function resolveBnplSelection<T extends Record<string, any>>(
       (g) =>
         g.partnerKey === targetUpper ||
         g.representativeId === target ||
-        g.items.some((item) => item.id === target)
+        g.items.some((item) => item.id === target || item.id.toUpperCase() === targetUpper)
     ) || groups[0];
 
   const availableTenors =
     activeGroup.availableTenors.length > 0 ? activeGroup.availableTenors : [3, 6, 12];
+  const explicitTargetItem = activeGroup.items.find(
+    (item) => item.id === target || item.id.toUpperCase() === targetUpper
+  );
   const effectiveTenor = availableTenors.includes(requestedTenor)
     ? requestedTenor
-    : availableTenors[0] || requestedTenor;
+    : explicitTargetItem?.tenors[0] || availableTenors[0] || requestedTenor;
 
   const matchingForTenor = activeGroup.items.filter((item) =>
     item.tenors.includes(effectiveTenor)
@@ -131,19 +136,20 @@ export function resolveBnplSelection<T extends Record<string, any>>(
 
   if (matchingForTenor.length > 0) {
     selectedItem = [...matchingForTenor].sort((a, b) => {
+      const aExact = a.id === target || a.id.toUpperCase() === targetUpper ? 0 : 1;
+      const bExact = b.id === target || b.id.toUpperCase() === targetUpper ? 0 : 1;
+      if (aExact !== bExact) return aExact - bExact;
       if (a.tenors.length !== b.tenors.length) return a.tenors.length - b.tenors.length;
-      const aPref = a.id === target ? 0 : 1;
-      const bPref = b.id === target ? 0 : 1;
-      return aPref - bPref;
+      return 0;
     })[0];
   } else {
-    selectedItem =
-      activeGroup.items.find((item) => item.id === target) || activeGroup.items[0];
+    selectedItem = explicitTargetItem || activeGroup.items[0];
   }
 
   return {
     groups,
     activeGroup,
+    partnerPromoOptions: activeGroup.items,
     selectedEntry: selectedItem?.entry,
     selectedEntryId: selectedItem?.id || activeGroup.representativeId,
     availableTenors,

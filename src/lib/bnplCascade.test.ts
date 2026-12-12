@@ -67,3 +67,40 @@ test("groupBnplProvidersByPartner deduplicates partner names and merges tenors s
   assert.equal(selIndodana.selectedEntryId, "BNPL-04");
   assert.equal(selIndodana.selectedEntry?.Biaya_Admin, 15000);
 });
+
+test("resolveBnplSelection preserves explicit promo ID when sharing a tenor and exposes partnerPromoOptions", () => {
+  const promoProviders = [
+    {
+      BNPL_ID: "BNPL-TRIPLE0",
+      Nama_Provider: "Indodana",
+      Nama_Promo: "Triple 0% (Tenor 3/6/12)",
+      Tenor_Tersedia: [3, 6, 12],
+      Bunga_Bulanan_Pct: 0,
+      Biaya_Admin: 0,
+      Nominal_Diskon: 300000,
+      Min_Transaksi: 5000000,
+    },
+    {
+      BNPL_ID: "BNPL-DOUBLE0",
+      Nama_Provider: "Indodana",
+      Nama_Promo: "Double 0% (Tenor 6 Bln)",
+      Tenor_Tersedia: [6],
+      Bunga_Bulanan_Pct: 0,
+      Biaya_Admin: 0,
+      Nominal_Diskon: 150000,
+      Min_Transaksi: 2000000,
+    },
+  ];
+
+  // Selecting Triple 0 explicitly with tenor 6 must NOT be hijacked by Double 0 [6]
+  const selTriple = resolveBnplSelection(promoProviders, "BNPL-TRIPLE0", 6);
+  assert.equal(selTriple.selectedEntryId, "BNPL-TRIPLE0");
+  assert.equal(selTriple.selectedEntry?.Nama_Promo, "Triple 0% (Tenor 3/6/12)");
+  assert.equal(selTriple.partnerPromoOptions.length, 2);
+  assert.deepEqual(selTriple.availableTenors, [3, 6, 12]);
+
+  // Switching explicitly to Double 0 keeps Double 0
+  const selDouble = resolveBnplSelection(promoProviders, "BNPL-DOUBLE0", 6);
+  assert.equal(selDouble.selectedEntryId, "BNPL-DOUBLE0");
+  assert.equal(selDouble.selectedEntry?.Nama_Promo, "Double 0% (Tenor 6 Bln)");
+});

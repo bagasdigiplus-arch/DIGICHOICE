@@ -371,9 +371,25 @@ test("parseMasterVasRows parses 16 official Master VAS columns cleanly", () => {
 
 test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protected tabs and fetches fallback when HTML returns", async () => {
   const bnplCandidates = getSheetCsvUrlCandidatesByKey("PROMO_CC_BNPL");
-  assert.equal(bnplCandidates.length >= 2, true);
+  assert.equal(bnplCandidates.length >= 3, true);
   assert.equal(bnplCandidates[0].source, "sheetName");
-  assert.equal(bnplCandidates[1].source, "gid");
+  assert.match(bnplCandidates[0].url, /11%20Promo|11\.\+?%20Promo|11\.%20Promo/);
+  assert.equal(bnplCandidates[1].source, "sheetName");
+  assert.equal(bnplCandidates[2].source, "gid");
+
+  const realLayoutBnpl = parseBankAndBnplRows([
+    ["Promo ID", "Kategori Payment", "Provider Partner", "Tenor Bulan", "Suku Bunga Pct", "Biaya Layanan Admin", "Min Transaksi", "Promo", "", "Kode Voucher", "Syarat Ketentuan"],
+    ["", "", "", "", "", "", "", "Cashback", "Free Cicilan", "", ""],
+    ["Triple 0", "PayLater & Multifinance", "Indodana", "14", "0.0%", "0.0%", "Rp7,000,000", "Rp0", "2x", "IPHONETAM1", ""],
+    ["Double 0", "PayLater & Multifinance", "Indodana", "12", "0.0%", "9.0%", "Rp7,000,000", "Rp0", "2x", "IPHONETAM2", ""],
+  ], { forceMode: "BNPL" });
+  assert.equal(realLayoutBnpl.bnplProviders.length, 2);
+  assert.equal(realLayoutBnpl.bnplProviders[0].Nama_Promo, "Triple 0");
+  assert.equal(realLayoutBnpl.bnplProviders[0].Free_Cicilan, "2x");
+  assert.equal(realLayoutBnpl.bnplProviders[1].Nama_Promo, "Double 0");
+  assert.equal(realLayoutBnpl.bnplProviders[1].Biaya_Admin, 0);
+  assert.equal(realLayoutBnpl.bnplProviders[1].Biaya_Admin_Pct, 9);
+  assert.notEqual(realLayoutBnpl.bnplProviders[0].BNPL_ID, realLayoutBnpl.bnplProviders[1].BNPL_ID);
 
   const promoAccCandidates = getSheetCsvUrlCandidatesByKey("MASTER_PROMO_ACC");
   assert.equal(promoAccCandidates[0].source, "sheetName");
@@ -406,6 +422,37 @@ test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protect
     assert.equal(fallbackRes.status.status, "fallback_gid");
     assert.equal(fallbackRes.status.usedFallbackGid, true);
     assert.equal(fallbackRes.status.rowCount, 2);
+
+    // Custom override URL silently returning Tab 0 (PRICE LIST APPLE DEVICE) must also be rejected
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("11.%20Promo")) {
+        return new Response("DIGIMAP PRICE LIST\nUpdate 1 Jan,INFINITE ARTICLE,SAPDESCRIPTION\niPad Air M2 (11\"),3000105397,IPAD AIR", {
+          status: 200,
+          headers: { "content-type": "text/csv" },
+        });
+      }
+      return new Response("Promo ID,Kategori Payment,Provider Partner\nTriple 0,PayLater & Multifinance,Indodana", {
+        status: 200,
+        headers: { "content-type": "text/csv" },
+      });
+    }) as typeof fetch;
+
+    const customWrongTabRes = await fetchSheetCsvRowsWithFallback(
+      getSheetCsvUrlCandidatesByKey(
+        "PROMO_CC_BNPL",
+        "https://docs.google.com/spreadsheets/d/abc/gviz/tq?tqx=out:csv&sheet=11.%20Promo%20CC%20%26%20BNPL"
+      ),
+      { key: "PROMO_CC_BNPL", tabName: "11 Promo CC BNPL" }
+    );
+    assert.equal(customWrongTabRes.status.status, "ok");
+    assert.equal(customWrongTabRes.status.source, "sheetName");
+    assert.equal(parseBankAndBnplRows(customWrongTabRes.rows, { forceMode: "BNPL" }).bnplProviders[0].Nama_Provider, "Indodana");
+
+    const strayPricelistGuard = parseBankAndBnplRows([
+      ["iPad Air M2 (11\")", "3000105397", "IPAD AIR M2 11 WIFI 128GB", "11999000", "9999000"],
+    ], { forceMode: "BNPL" });
+    assert.equal(strayPricelistGuard.bnplProviders.length, 0);
 
     const quickRes = await loadAllAscgSheetData({ mode: "quick" });
     assert.equal(quickRes.syncMode, "quick");

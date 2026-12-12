@@ -188,7 +188,26 @@ test("syncBatchesWithMasterData updates prices across all staff batches and buil
 
   assert.match(summary, /Batch: #1 \| Staf: Staf Rina \| Status: FINISH/);
   assert.match(summary, /Member MAP \(No\. HP\): 081122334455/);
-  assert.match(summary, /APPMG8G4ID\/A/);
+  assert.match(summary, /iPhone 17 Pro \(256GB\)/);
+  assert.doesNotMatch(summary, /APPMG8G4ID\/A/);
+
+  const bnplSummary = buildEtpBatchSummary(syncedBatches[0], {
+    items: syncedBatches[0].items,
+    subtotal: 21500000,
+    tradeInValue: 0,
+    bankDiscount: 0,
+    bnplCashback: 300000,
+    bnplPromoLabel: "Indodana — Triple 0%",
+    voucherAmount: 0,
+    mapclubPoints: 0,
+    netPayable: 21200000,
+    splitDpCash: 0,
+    paymentMethod: "BNPL",
+    tenor: 12,
+    monthlyInstallment: 21200000 / 12,
+  });
+  assert.match(bnplSummary, /Indodana — Triple 0%/);
+  assert.match(bnplSummary, /Promo BNPL \(Indodana — Triple 0%\): -Rp/);
 
   const roundTripped = normalizeStoredBatchState({
     batches: syncedBatches,

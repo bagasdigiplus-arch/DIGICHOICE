@@ -21,6 +21,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   X,
+  Eye,
+  EyeOff,
+  MoreVertical,
 } from "lucide-react";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
@@ -393,6 +396,8 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
 
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
+  const [customerMode, setCustomerMode] = useState<boolean>(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [uploadInitialDataset, setUploadInitialDataset] =
@@ -405,6 +410,20 @@ export default function DigiChoiceHomePage() {
   const [isSyncMenuOpen, setIsSyncMenuOpen] = useState<boolean>(false);
   const [focusedDeviceContext, setFocusedDeviceContext] =
     useState<FocusedDeviceContext | null>(null);
+
+  const handleToggleCustomerMode = useCallback(() => {
+    setIsMoreMenuOpen(false);
+    setIsSyncMenuOpen(false);
+    setCustomerMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setActiveTab((curr) =>
+          curr === "PRICELIST" || curr === "HISTORY" ? "COMPARISON" : curr
+        );
+      }
+      return next;
+    });
+  }, []);
   const handleFocusedDeviceChange = useCallback((ctx: FocusedDeviceContext | null) => {
     setFocusedDeviceContext((prev) => {
       if (!ctx && !prev) return prev;
@@ -1157,6 +1176,7 @@ export default function DigiChoiceHomePage() {
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
+      setIsMoreMenuOpen(false);
       try {
         let backendLinks: Partial<BackendAppLinksConfig> | null = null;
         try {
@@ -1175,7 +1195,7 @@ export default function DigiChoiceHomePage() {
           ...(backendLinks?.promoBankSheetUrl !== undefined
             ? { promoBankUrl: backendLinks.promoBankSheetUrl }
             : {}),
-          ...(backendLinks?.bnplSheetUrl !== undefined
+          ...(backendLinks?.bnplUsingCustomSheet && backendLinks?.bnplSheetUrl
             ? { bnplUrl: backendLinks.bnplSheetUrl }
             : {}),
         });
@@ -1934,209 +1954,283 @@ export default function DigiChoiceHomePage() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
-                {todayWib.dayName}, {todayWib.dateLabel} · {authUser.name} ({authUser.role})
+                {customerMode
+                  ? `${todayWib.dayName}, ${todayWib.dateLabel} · Konsultasi Produk Resmi`
+                  : `${todayWib.dayName}, ${todayWib.dateLabel} · ${authUser.name} (${authUser.role})`}
               </p>
             </div>
           </div>
 
-          {/* Right Action Controls */}
+          {/* Right Action Controls — Max 3 Primary Actions + ⋮ Lainnya (Staff Only) */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
+              data-testid="header-barcode-btn"
               onClick={() => setIsBarcodeOpen(true)}
               className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
-              title="Scan Barcode / Cari SAP Article"
+              title="Scan Barcode / Cari Produk"
             >
               <ScanBarcode className="w-4 h-4 text-blue-500" />
               <span className="hidden sm:inline">Scan Barcode</span>
             </button>
 
-            <div className="relative flex items-center">
-              <button
-                type="button"
-                onClick={() => syncFromGoogleSheets(true, "full")}
-                disabled={isSyncingSheets}
-                className="inline-flex items-center gap-1.5 p-1.5 sm:pl-3 sm:pr-2 sm:py-2 rounded-l-lg sm:rounded-l-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-500/30 transition disabled:opacity-50"
-                title="Sync Penuh Seluruh Data dari Google Sheets"
-              >
-                <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
-                <span className="hidden lg:inline">
-                  {isSyncingSheets ? "Syncing..." : "Sync Sheets"}
-                </span>
-              </button>
-              <button
-                type="button"
-                data-testid="sync-status-menu-btn"
-                onClick={() => setIsSyncMenuOpen((prev) => !prev)}
-                aria-expanded={isSyncMenuOpen}
-                aria-label="Opsi Sync Cepat, Sync Penuh, & Status Per-Tab"
-                className="inline-flex items-center justify-center p-1.5 sm:px-1.5 sm:py-2 rounded-r-lg sm:rounded-r-xl text-xs font-semibold bg-indigo-600/10 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-l-0 border-indigo-500/30 transition"
-                title="Pilih Sync Cepat / Sync Penuh & Lihat Status Per-Tab"
-              >
-                <ChevronDown className="w-3.5 h-3.5" />
-                {sheetSyncStatuses.some((s) => s.status === "failed") && (
-                  <span className="ml-0.5 w-2 h-2 rounded-full bg-rose-500" />
-                )}
-              </button>
-
-              {isSyncMenuOpen && (
-                <div
-                  data-testid="sync-status-popover"
-                  className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 z-50 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        Sinkronisasi Google Sheets
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {lastSyncAt
-                          ? `Terakhir: ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Sync Cepat" : "Sync Penuh"})`
-                          : "Pilih jalur sinkronisasi data"}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsSyncMenuOpen(false)}
-                      aria-label="Tutup panel sync"
-                      className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      data-testid="sync-quick-btn"
-                      disabled={isSyncingSheets}
-                      onClick={() => syncFromGoogleSheets(true, "quick")}
-                      className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-left transition disabled:opacity-50"
-                    >
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 dark:text-amber-300">
-                        <Zap className="w-3.5 h-3.5" />
-                        Sync Cepat
-                      </span>
-                      <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
-                        Promo, CC/BNPL, Fokus, Trade-In, Staff
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sync-full-btn"
-                      disabled={isSyncingSheets}
-                      onClick={() => syncFromGoogleSheets(true, "full")}
-                      className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-left transition disabled:opacity-50"
-                    >
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        Sync Penuh
-                      </span>
-                      <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
-                        Seluruh Katalog Master &amp; Qoala
-                      </span>
-                    </button>
-                  </div>
-
-                  {sheetSyncStatuses.length > 0 && (
-                    <div className="space-y-1.5 border-t border-slate-200 dark:border-slate-800 pt-2.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Status Per-Tab Terakhir
-                      </div>
-                      <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
-                        {sheetSyncStatuses.map((tab) => (
-                          <div
-                            key={tab.key}
-                            className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/70"
-                          >
-                            <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                              {tab.tabName}
-                            </span>
-                            {tab.status === "ok" && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                <CheckCircle2 className="w-3 h-3" />
-                                {tab.rowCount} brs
-                              </span>
-                            )}
-                            {tab.status === "fallback_gid" && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                                <AlertTriangle className="w-3 h-3" />
-                                Fallback GID ({tab.rowCount})
-                              </span>
-                            )}
-                            {tab.status === "skipped" && (
-                              <span className="text-[10px] font-semibold text-slate-400 shrink-0">
-                                Dilewati
-                              </span>
-                            )}
-                            {(tab.status === "failed" || tab.status === "empty") && (
-                              <span
-                                className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0"
-                                title={tab.error || "Gagal dimuat"}
-                              >
-                                {tab.status === "empty" ? "Kosong" : "Gagal"}
-                              </span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+            <button
+              type="button"
+              data-testid="customer-mode-toggle"
+              aria-pressed={customerMode}
+              onClick={handleToggleCustomerMode}
+              className={`inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-bold border transition whitespace-nowrap ${
+                customerMode
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow-sm hover:bg-emerald-700"
+                  : "bg-slate-200/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300/60 dark:border-slate-800 hover:border-emerald-500"
+              }`}
+              title={
+                customerMode
+                  ? "Kembali ke Tampilan Staf"
+                  : "Aktifkan Tampilan Bersih untuk Customer"
+              }
+            >
+              {customerMode ? (
+                <EyeOff className="w-4 h-4 shrink-0" />
+              ) : (
+                <Eye className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setUploadInitialDataset("ALL_SHEETS");
-                setIsUploadOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 transition"
-              title="Upload Excel / CSV Pricelist, SOH, & Promo"
-            >
-              <Upload className="w-4 h-4" />
-              <span className="hidden sm:inline">Upload Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("SIMULATOR")}
-              className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition whitespace-nowrap"
-              title="Buka Keranjang ETP & Simulasi Cicilan"
-            >
-              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="hidden md:inline">Keranjang ETP</span>
-              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold whitespace-nowrap leading-none">
-                {batchState.batches.length > 0
-                  ? `${batchState.batches.length}B • ${totalCartQty}`
-                  : "0"}
+              <span className="hidden sm:inline">
+                {customerMode ? "Mode Customer Aktif" : "Mode Customer"}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={handleToggleDarkMode}
-              aria-label="Toggle Dark/Light Mode"
-              className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 hover:border-blue-500 transition"
+              data-testid="header-cart-btn"
+              onClick={() => setActiveTab("SIMULATOR")}
+              className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition whitespace-nowrap"
+              title={
+                customerMode
+                  ? "Lihat Ringkasan Pilihan & Simulasi Cicilan"
+                  : "Buka Keranjang ETP & Simulasi Cicilan"
+              }
             >
-              {darkMode ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-700" />
-              )}
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden md:inline">
+                {customerMode ? "Simulasi & Pilihan" : "Keranjang ETP"}
+              </span>
+              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-blue-700 font-extrabold whitespace-nowrap leading-none tabular-nums">
+                {customerMode
+                  ? totalCartQty
+                  : batchState.batches.length > 0
+                  ? `${batchState.batches.length}B • ${totalCartQty}`
+                  : "0"}
+              </span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Keluar dari sesi login"
-              title={`Keluar (${authUser.name} · NIK ${authUser.nik})`}
-              className="inline-flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-300/60 dark:border-slate-800 transition whitespace-nowrap"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden xl:inline">Keluar</span>
-            </button>
+            {!customerMode && (
+              <div className="relative">
+                <button
+                  type="button"
+                  data-testid="more-menu-btn"
+                  aria-expanded={isMoreMenuOpen}
+                  aria-label="Menu Lainnya"
+                  onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-slate-300/70 dark:hover:bg-slate-800 border border-slate-300/60 dark:border-slate-800 transition"
+                  title="Sync Sheets, Upload Excel, Dark Mode, & Keluar"
+                >
+                  <MoreVertical className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+                  <span className="hidden lg:inline">Lainnya</span>
+                  {sheetSyncStatuses.some((s) => s.status === "failed") && (
+                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  )}
+                </button>
+
+                {isMoreMenuOpen && (
+                  <div
+                    data-testid="more-menu-popover"
+                    className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 z-50 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                          Menu Operasional Toko
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {authUser.name} ({authUser.role})
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsMoreMenuOpen(false)}
+                        aria-label="Tutup menu lainnya"
+                        className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Sinkronisasi Google Sheets */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Sinkronisasi Google Sheets
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="sync-status-menu-btn"
+                          onClick={() => setIsSyncMenuOpen((prev) => !prev)}
+                          aria-expanded={isSyncMenuOpen}
+                          className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5"
+                        >
+                          <span>Status Tab</span>
+                          <ChevronDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {lastSyncAt && (
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Terakhir: {lastSyncAt} WIB (
+                          {lastSyncMode === "quick" ? "Sync Cepat" : "Sync Penuh"})
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-testid="sync-quick-btn"
+                          disabled={isSyncingSheets}
+                          onClick={() => {
+                            setIsMoreMenuOpen(false);
+                            syncFromGoogleSheets(true, "quick");
+                          }}
+                          className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-left transition disabled:opacity-50"
+                        >
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                            <Zap className="w-3.5 h-3.5" />
+                            Sync Cepat
+                          </span>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                            Promo, BNPL, Trade-In
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sync-full-btn"
+                          disabled={isSyncingSheets}
+                          onClick={() => {
+                            setIsMoreMenuOpen(false);
+                            syncFromGoogleSheets(true, "full");
+                          }}
+                          className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-left transition disabled:opacity-50"
+                        >
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${isSyncingSheets ? "animate-spin" : ""}`}
+                            />
+                            {isSyncingSheets ? "Syncing..." : "Sync Penuh"}
+                          </span>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                            Master Katalog &amp; Qoala
+                          </span>
+                        </button>
+                      </div>
+
+                      {isSyncMenuOpen && sheetSyncStatuses.length > 0 && (
+                        <div
+                          data-testid="sync-status-popover"
+                          className="max-h-44 overflow-y-auto space-y-1 pt-2 border-t border-slate-200 dark:border-slate-800 pr-1"
+                        >
+                          {sheetSyncStatuses.map((tab) => (
+                            <div
+                              key={tab.key}
+                              className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/70"
+                            >
+                              <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                                {tab.tabName}
+                              </span>
+                              {tab.status === "ok" && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  {tab.rowCount} brs
+                                </span>
+                              )}
+                              {tab.status === "fallback_gid" && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  GID ({tab.rowCount})
+                                </span>
+                              )}
+                              {tab.status === "skipped" && (
+                                <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                                  Dilewati
+                                </span>
+                              )}
+                              {(tab.status === "failed" || tab.status === "empty") && (
+                                <span
+                                  className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0"
+                                  title={tab.error || "Gagal dimuat"}
+                                >
+                                  {tab.status === "empty" ? "Kosong" : "Gagal"}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Aksi Sekunder Lainnya */}
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="more-upload-excel-btn"
+                        onClick={() => {
+                          setIsMoreMenuOpen(false);
+                          setUploadInitialDataset("ALL_SHEETS");
+                          setIsUploadOpen(true);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/25 transition"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Upload className="w-4 h-4" />
+                          <span>Upload Excel / SOH / Pricelist</span>
+                        </span>
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleToggleDarkMode();
+                            setIsMoreMenuOpen(false);
+                          }}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                        >
+                          {darkMode ? (
+                            <>
+                              <Sun className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Light Mode</span>
+                            </>
+                          ) : (
+                            <>
+                              <Moon className="w-3.5 h-3.5 text-slate-700" />
+                              <span>Dark Mode</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMoreMenuOpen(false);
+                            handleLogout();
+                          }}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-600 text-rose-700 dark:text-rose-300 hover:text-white border border-rose-500/25 transition"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Keluar</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -2166,7 +2260,7 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              Aksesoris &amp; Qoala
+              {customerMode ? "Aksesoris & Paket Hemat" : "Aksesoris & Qoala"}
             </button>
 
             <button
@@ -2179,62 +2273,71 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <Calculator className="w-3.5 h-3.5" />
-              Simulasi Trade-In &amp; ETP
+              {customerMode ? "Simulasi Pembayaran" : "Simulasi Trade-In & ETP"}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("PRICELIST")}
-              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                activeTab === "PRICELIST"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Price List, SOH &amp; Promo ({(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
-            </button>
+            {!customerMode && (
+              <>
+                <button
+                  type="button"
+                  data-testid="nav-tab-pricelist"
+                  onClick={() => setActiveTab("PRICELIST")}
+                  className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                    activeTab === "PRICELIST"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Price List, SOH &amp; Promo (
+                  {(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("HISTORY")}
-              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                activeTab === "HISTORY"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              Riwayat Aktivitas
-            </button>
+                <button
+                  type="button"
+                  data-testid="nav-tab-history"
+                  onClick={() => setActiveTab("HISTORY")}
+                  className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                    activeTab === "HISTORY"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  Riwayat Aktivitas
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Active Staff & Batch Bar (includes crisp single-row BOD Lock banner when locked) */}
-      <ActiveStaffBatchBar
-        batches={batchState.batches}
-        activeBatch={activeBatch}
-        nextBatchNumber={batchState.nextBatchNumber}
-        knownStaffNames={knownStaffNames}
-        staffPresets={staffPresets}
-        isCartLocked={isCartLocked}
-        isExecutingBod={isExecutingBod}
-        onExecuteBod={handleExecuteBod}
-        onSelectBatch={handleSelectBatch}
-        onStartQuickBatch={handleStartQuickBatch}
-        onOpenNewBatchModal={() => {
-          if (guardCartLock()) return;
-          pendingItemsRef.current = [];
-          setPendingQueue([]);
-          setStaffModal({ open: true, mode: "new_batch" });
-        }}
-        onToggleStatus={handleSetBatchStatus}
-        onUpdateMemberPhone={(batchId, phone) =>
-          handleUpdateBatchMeta(batchId, { memberMapPhone: phone })
-        }
-        onOpenSimulator={() => setActiveTab("SIMULATOR")}
-      />
+      {/* Active Staff & Batch Bar (hidden in Customer Mode) */}
+      {!customerMode && (
+        <ActiveStaffBatchBar
+          batches={batchState.batches}
+          activeBatch={activeBatch}
+          nextBatchNumber={batchState.nextBatchNumber}
+          knownStaffNames={knownStaffNames}
+          staffPresets={staffPresets}
+          isCartLocked={isCartLocked}
+          isExecutingBod={isExecutingBod}
+          onExecuteBod={handleExecuteBod}
+          onSelectBatch={handleSelectBatch}
+          onStartQuickBatch={handleStartQuickBatch}
+          onOpenNewBatchModal={() => {
+            if (guardCartLock()) return;
+            pendingItemsRef.current = [];
+            setPendingQueue([]);
+            setStaffModal({ open: true, mode: "new_batch" });
+          }}
+          onToggleStatus={handleSetBatchStatus}
+          onUpdateMemberPhone={(batchId, phone) =>
+            handleUpdateBatchMeta(batchId, { memberMapPhone: phone })
+          }
+          onOpenSimulator={() => setActiveTab("SIMULATOR")}
+        />
+      )}
 
       {/* Main Content Container */}
       {notice && (
@@ -2282,6 +2385,7 @@ export default function DigiChoiceHomePage() {
             activePromos={activePromos}
             isCartLocked={isCartLocked}
             sohQtyBySku={sohQtyBySku}
+            customerMode={customerMode}
             onAddToCart={(item) =>
               enqueueCartItem({
                 id: `${item.sku}-${item.category}`,
@@ -2310,6 +2414,7 @@ export default function DigiChoiceHomePage() {
             qoalaTiers={safeQoala}
             isCartLocked={isCartLocked}
             sohQtyBySku={sohQtyBySku}
+            customerMode={customerMode}
             focusedDeviceContext={focusedDeviceContext}
             onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
             onAddAccToCart={handleAddAccToCart}
@@ -2331,6 +2436,7 @@ export default function DigiChoiceHomePage() {
             staffPresets={staffPresets}
             isCartLocked={isCartLocked}
             sohQtyBySku={sohQtyBySku}
+            customerMode={customerMode}
             onSelectBatch={handleSelectBatch}
             onOpenNewBatchModal={() => {
               if (guardCartLock()) return;
@@ -2496,14 +2602,20 @@ export default function DigiChoiceHomePage() {
           <div>
             <strong>DIGI CHOICE</strong> • Digimap Retail Consultation
           </div>
-          <div>Auto-EOD Aktif 23:59 WIB • Master Pricelist November 2026</div>
+          <div>
+            {customerMode
+              ? "Official Apple Retail Advisor"
+              : "Auto-EOD Aktif 23:59 WIB • Master Pricelist November 2026"}
+          </div>
         </div>
       </footer>
 
       {/* Mobile Fixed Bottom Navigation Bar (< md) */}
       <nav
         aria-label="Navigasi Utama Smartphone"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid grid-cols-5 px-0.5"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid ${
+          customerMode ? "grid-cols-3" : "grid-cols-5"
+        } px-0.5`}
       >
         <button
           type="button"
@@ -2554,33 +2666,37 @@ export default function DigiChoiceHomePage() {
           <span>Simulasi</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("PRICELIST")}
-          aria-current={activeTab === "PRICELIST" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
-            activeTab === "PRICELIST"
-              ? "text-blue-600 dark:text-blue-400"
-              : "text-slate-500 dark:text-slate-400"
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Pricelist</span>
-        </button>
+        {!customerMode && (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab("PRICELIST")}
+              aria-current={activeTab === "PRICELIST" ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
+                activeTab === "PRICELIST"
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Pricelist</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("HISTORY")}
-          aria-current={activeTab === "HISTORY" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
-            activeTab === "HISTORY"
-              ? "text-blue-600 dark:text-blue-400"
-              : "text-slate-500 dark:text-slate-400"
-          }`}
-        >
-          <History className="w-4 h-4" />
-          <span>Riwayat</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("HISTORY")}
+              aria-current={activeTab === "HISTORY" ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
+                activeTab === "HISTORY"
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <History className="w-4 h-4" />
+              <span>Riwayat</span>
+            </button>
+          </>
+        )}
       </nav>
 
       {/* Excel / CSV Upload Modal */}

@@ -1600,7 +1600,10 @@ export default function DataUploadModal({
               )}
 
               {previewSummary && (
-                <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-3">
+                <div
+                  data-testid="upload-preview-summary"
+                  className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-3"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -1609,13 +1612,23 @@ export default function DataUploadModal({
                         {previewSummary.totalParsed.toLocaleString("id-ID")} baris)
                       </span>
                     </div>
-                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      {previewSummary.matchedCount.toLocaleString("id-ID")} cocok
-                      {previewSummary.priceChangedCount > 0
-                        ? ` • ${previewSummary.priceChangedCount.toLocaleString("id-ID")} harga berubah`
-                        : ""}{" "}
-                      • {previewSummary.newCount.toLocaleString("id-ID")} item baru
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 tabular-nums">
+                        {previewSummary.matchedCount.toLocaleString("id-ID")} SKU Cocok
+                      </span>
+                      <span
+                        data-testid="upload-price-changed-count"
+                        className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 tabular-nums"
+                      >
+                        {previewSummary.priceChangedCount.toLocaleString("id-ID")} SKU Master Diperbarui Harganya
+                      </span>
+                      <span
+                        data-testid="upload-new-sku-count"
+                        className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 tabular-nums"
+                      >
+                        {previewSummary.newCount.toLocaleString("id-ID")} SKU Baru Ditambahkan
+                      </span>
+                    </div>
                   </div>
 
                   {previewSummary.details.length > 0 && (
@@ -1632,26 +1645,30 @@ export default function DataUploadModal({
                   )}
 
                   {previewSummary.sampleChanges.length > 0 && !promoConversion && (
-                    <div className="bg-white rounded-lg border border-emerald-100 divide-y divide-slate-100 text-xs">
+                    <div className="bg-white rounded-lg border border-emerald-100 divide-y divide-slate-100 text-xs max-h-60 overflow-y-auto">
                       {previewSummary.sampleChanges.map((chg, idx) => (
                         <div
                           key={idx}
                           className="px-3 py-2 flex items-center justify-between gap-2"
                         >
-                          <div className="truncate flex items-center gap-2">
-                            <span className="font-mono text-[11px] text-slate-400">
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-slate-500 shrink-0">
                               {chg.id}
                             </span>
                             <span className="font-semibold text-slate-800 truncate">
                               {chg.name}
                             </span>
-                            {chg.kind === "new" && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                            {chg.kind === "new" ? (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 shrink-0">
                                 BARU
                               </span>
-                            )}
+                            ) : chg.kind === "updated" ? (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 shrink-0">
+                                HARGA UPDATE
+                              </span>
+                            ) : null}
                           </div>
-                          <div className="shrink-0 font-semibold text-emerald-700">
+                          <div className="shrink-0 font-semibold text-emerald-700 tabular-nums">
                             {chg.oldPrice !== undefined && (
                               <span className="line-through text-slate-400 mr-2">
                                 {chg.name.includes("(SOH Qty)")

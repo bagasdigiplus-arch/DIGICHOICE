@@ -1,0 +1,74 @@
+﻿REVISI 12
+UPDATE UI/UX
+Lakukan penyederhanaan UI/UX pada aplikasi DIGI CHOICE agar lebih cepat dijalankan oleh staf dan mudah dipahami saat layar diperlihatkan ke customer, tanpa mengubah logika data SOH, Batch Cart, BOD/EOD, maupun Promo Engine:
+1. Tambahkan customerMode (Toggle "Mode Customer" di Header):
+   * Tambahkan state customerMode (default false) dengan tombol toggle jelas di header atas (ikon Eye / label Mode Customer).
+   * Saat customerMode === true:
+      * Sembunyikan seluruh tombol operasional staf (Sync Sheets, Upload Excel, BOD/EOD), ActiveStaffBatchBar, tab Pricelist & Riwayat, serta informasi internal seperti SOH Ready, nomor SN, dan kode SKU teknis pada kartu produk.
+      * Ubah istilah internal pada tampilan menjadi bahasa customer yang ramah (misalnya "Katalog Accessories & Essential Bundling" menjadi "Pilihan Aksesoris & Paket Hemat", "Harga_SRP_Promo" menjadi "Harga Spesial").
+2. Sederhanakan Header & Navigasi (src/app/page.tsx & ActiveStaffBatchBar.tsx):
+   * Pada mode staf normal, rapikan header atas agar hanya menampilkan 3 aksi utama (Scan Barcode, Mode Customer, dan Keranjang ETP), sementara aksi sekunder (Sync Sheets, Upload Excel/SOH, Dark Mode, Keluar) digabungkan ke dalam satu dropdown menu ⋮ Lainnya agar tidak penuh di layar HP.
+   * Buat ActiveStaffBatchBar menjadi 1 baris kompak (Batch #X • Nama Staf + tombol cepat + Batch).
+3. Perjelas Kartu & Filter Katalog Aksesoris (src/components/AccessoriesCatalogView.tsx):
+   * Ubah teks 3 sub-tab agar singkat dan tidak terpotong elipsis di HP: Semua ({count}), Bandingkan ({compareSkus.length}/3), dan Bundling ({essentialBundles.length}).
+   * Tambahkan bar quick-filter chips horizontal 1-tap (Semua, Best Seller, Apple, Casing, Charger, Screen Protector) di atas daftar kartu.
+   * Sederhanakan kartu produk menjadi 3 fokus visual: Nama Produk besar, maksimal 2 badge kompatibilitas/kategori, dan Harga Akhir besar dengan badge hijau Hemat Rp ... jika ada diskon.
+4. Ringkasan Visual untuk Customer di Komparasi & Simulasi (ComparisonMatrixView.tsx & PaymentSimulatorView.tsx):
+   * Pada ComparisonMatrixView, tambahkan blok Ringkasan Perbedaan Utama (3–4 poin inti: Layar, Kamera, Chipset, Selisih Harga) di atas tabel detail spesifikasi.
+   * Pada PaymentSimulatorView, tampilkan Kartu Sorotan Pembayaran Customer yang menampilkan Estimasi Cicilan / Bulan dan Total Hemat (Promo + Trade-In) dalam ukuran font besar yang mudah dibaca customer.
+REVISI LAIN
+# PROMPT REVISI — DIGI CHOICE (REVISI LAIN: ETP KASIR, PROMO BNPL, & SINKRONISASI UPLOAD PRICELIST)
+
+
+Lakukan 3 pembaruan berikut pada aplikasi web **DIGI CHOICE** (Next.js App Router + TypeScript) tanpa merusak fitur aktif lainnya (Active Batch Cart, Mode Customer, SOH Deduction, BOD/EOD, Qoala, maupun Trade-In):
+
+
+---
+
+
+## 1. Hilangkan Copy SKU di Menu ETP Kasir (`src/components/PaymentSimulatorView.tsx`)
+- Hapus seluruh elemen dan aksi **Copy SKU** di dalam menu **Simulasi / ETP Kasir** (`PaymentSimulatorView.tsx`), meliputi:
+  1. Komponen `<CopyableSku sku={item.sku} ... />` pada daftar item keranjang ETP Kasir.
+  2. Daftar SKU beserta tombol salin SKU (`handleCopySku`, ikon `Copy`/`Check`, dan state `copiedSku`) pada panel ringkasan/handover transaksi ETP Kasir.
+- Pastikan informasi nama produk, kategori item, kuantitas (`qty`), dan harga tetap tampil rapi dan mudah dibaca kasir tanpa tombol salin SKU.
+
+
+---
+
+
+## 2. Munculkan Pilihan & Detail Promo BNPL (Triple 0, Double 0, dll.) dari Tab `11. Promo CC & BNPL`
+- **Sinkronisasi Sumber Data (`src/config/sheets.ts` & `src/utils/csvParser.ts`):**
+  1. Perbarui referensi nama tab sheet pada `GOOGLE_SHEET_CSV_URLS.PROMO_CC_BNPL` dan `SHEET_TAB_REGISTRY` agar membaca tab **`11. Promo CC & BNPL`** (dengan fallback otomatis ke `11 Promo CC BNPL` jika tanpa tanda titik/simbol `&`).
+  2. Pada `parseBankAndBnplRows` dan `parsePromoCcBnplTableRows`, pastikan seluruh baris dengan kategori **BNPL** memetakan kolom **Nama Program / Benefit Promo** (seperti **Triple 0**, **Double 0**, **Bunga 0%**, **Bebas Admin**, dll.), **Tenor Bulan**, **Suku Bunga (%)**, **Biaya Layanan / Admin**, **Minimal Transaksi**, **Diskon / Cashback Nominal**, **Kode Voucher**, serta **Status / Kuota** ke dalam struktur `BnplProvider` tanpa menimpa baris lain yang berasal dari provider sama (misalnya Kredivo, Indodana, SPayLater, Home Credit yang memiliki lebih dari satu skema promo).
+- **Tampilan & Kalkulasi di Simulasi Pembayaran (`src/components/PaymentSimulatorView.tsx`):**
+  1. Ketika user memilih metode pembayaran **`BNPL`**, tampilkan daftar/pilihan **Promo BNPL Aktif** (seperti *Triple 0*, *Double 0*, dll.) yang sesuai dengan provider BNPL terpilih (atau opsi untuk memilih langsung skema promo BNPL dari tab `11. Promo CC & BNPL`).
+  2. Tampilkan informasi lengkap promo BNPL yang dipilih: **Nama Promo (Triple 0 / Double 0 / dll.)**, **Tenor**, **Suku Bunga %**, **Biaya Admin**, **Syarat Minimal Transaksi**, **Nominal Cashback/Potongan**, dan **Kode Voucher**.
+  3. Hubungkan promo BNPL terpilih langsung ke kalkulasi simulasi cicilan per bulan (memperhitungkan bunga %, biaya admin, dan potongan cashback bila memenuhi minimal transaksi) serta tampilkan nama promo BNPL tersebut pada ringkasan pembayaran customer maupun kasir.
+
+
+---
+
+
+## 3. Perbaiki Alur Upload Pricelist (Device, Accessories, Qoala, VAS) agar Langsung Memperbarui Master Database & Akurat per Varian SKU
+- **Penyebab Masalah yang Harus Diperbaiki:**
+  - Saat ini ketika file Pricelist (`PRICE LIST APPLE DEVICE`, `PRICE LIST ACCESSORIES`, `PRICE LIST QOALA`, maupun `12. Master VAS` / Pricelist VAS) diunggah melalui menu **Upload Excel/CSV** (`DataUploadModal.tsx`), pembaruan harga belum sepenuhnya menyinkronkan setiap SKU unik ke tabel Master Database di website (`1. Master Devices`, `3. Master Accessories`, `5. Proteksi Qoala`, `12. Master VAS`), atau terjadi penyamarataan harga antarvarian dalam satu model yang sama (contoh: **iPhone 18 Pro warna Hitam & Silver** memiliki harga berbeda dengan **iPhone 18 Pro warna Burgundy & Glacier** karena beda `SAP_Article` / SKU).
+- **Logika & Alur Sinkronisasi yang Wajib Diterapkan (`src/lib/uploadParser.ts`, `src/components/DataUploadModal.tsx`, `src/app/page.tsx`, & `src/components/MasterPricelistView.tsx`):**
+  1. **Pencocokan Eksak per `SAP_Article` / `SKU` (Bukan per Nama Model Generik):**
+     - Saat memproses upload Pricelist untuk **Device**, **Accessories**, **Qoala**, dan **VAS**, gunakan kunci pencocokan **SKU / SAP Article Code yang sudah dinormalisasi (`normalizeSkuKey`)** sehingga setiap varian warna dan kapasitas (mis. iPhone 18 Pro Hitam/Silver vs Burgundy/Glacier) selalu memakai harga `MSRP_Normal` (Harga Normal SRP) dan `Harga_SRP_Promo` (Harga Jual Aktif) miliknya masing-masing secara presisi.
+  2. **Simulasi Alur Sheet Pricelist → Sheet Master → Website:**
+     - Ketika user mengunggah file Pricelist (baik mode per-dataset `DEVICES`, `ACCESSORIES`, `QOALA`, `MASTER_VAS` maupun `ALL_SHEETS`):
+       - **Langkah 1 (Ingest Pricelist):** Baca seluruh baris harga terbaru dari file Pricelist yang diunggah (`Normal Price` / `Reference SRP`, `Promotion Price` / `Repricing Cash` / `Current SRP Cash`, `Nominal Diskon`, `Remarks` / `Periode Promo`, `Status`).
+       - **Langkah 2 (Cascade Merge ke Master Database):** Perbarui baris di state Master Database (`devices`, `accessories`, `qoalaTiers`, `masterVas`) berdasarkan kecocokan `SAP_Article` / `SKU` dengan menimpa seluruh kolom harga, diskon, periode promo, dan status SKU terbaru, **sambil tetap mempertahankan kolom spesifikasi/atribut kurasi yang sudah ada di Master** (seperti `Chipset_AI`, `Layar_Refresh_Rate`, `Kamera_Utama`, `Baterai_Port`, `Material`, `Kategori_Aksesoris`, `Kompatibilitas_Segmen`, `Label_Best_Seller`, dsb.) — persis seperti rumus lookup dari tab Pricelist ke tab Master di Google Sheets. Jika terdapat SKU baru di Pricelist yang belum ada di Master, otomatis tambahkan sebagai item Master baru dengan mapping kategori/LOB/varian yang sesuai.
+       - **Langkah 3 (Persist & Broadcast ke Seluruh Menu Website):** Simpan hasil pembaruan Master Database ke backend persistence (`/api/master-data` & `localStorage` via `persistMaster`) dan pastikan harga terbaru langsung tampil seragam di seluruh halaman (**Master Pricelist**, **Katalog Aksesoris**, **Komparasi**, **Scan Barcode**, dan **Simulasi / ETP Kasir**).
+  3. **Audit Ringkasan Upload Pricelist:**
+     - Pada preview hasil upload di `DataUploadModal.tsx`, tampilkan jumlah **SKU Master Diperbarui Harganya**, **SKU Baru Ditambahkan**, serta contoh perubahan harga per varian lengkap (termasuk warna & kapasitas, mis. *iPhone 18 Pro 256GB Burgundy* vs *Hitam*) agar staf dapat memverifikasi akurasi sebelum klik **Terapkan ke Database**.
+
+
+---
+
+
+## Kriteria Validasi Akhir
+1. Tidak ada lagi tombol atau badge **Copy SKU** di seluruh tampilan **ETP Kasir**.
+2. Memilih metode pembayaran **BNPL** langsung menampilkan pilihan promo BNPL dari tab **`11. Promo CC & BNPL`** (seperti *Triple 0*, *Double 0*, dll.) dan menghitung cicilan sesuai skema promo yang dipilih.
+3. Mengunggah file **Pricelist** (Device, Accessories, Qoala, VAS) langsung memperbarui harga di **Master Database** website secara akurat per SKU/varian warna (contoh: perbedaan harga antar warna iPhone 18 Pro terbaca tepat tanpa tertukar) dan tetap tersimpan saat halaman dimuat ulang.
+4. Pastikan `npm run build` / TypeScript check berjalan bersih tanpa error.

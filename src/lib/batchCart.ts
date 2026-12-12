@@ -440,6 +440,8 @@ export function buildEtpBatchSummary(
     tradeInLabel?: string;
     tradeInGrade?: string;
     bankDiscount: number;
+    bnplPromoLabel?: string;
+    bnplCashback?: number;
     voucherAmount: number;
     mapclubPoints: number;
     netPayable: number;
@@ -465,7 +467,7 @@ export function buildEtpBatchSummary(
   const lines = [
     ...headerLines,
     ...calc.items.map(
-      (i) => `• [${i.sku}] ${i.name} x${i.qty} = ${formatIdrPlain(i.price * i.qty)}`
+      (i) => `• ${i.name} x${i.qty} = ${formatIdrPlain(i.price * i.qty)}`
     ),
     `Subtotal: ${formatIdrPlain(calc.subtotal)}`,
     calc.promoDiscount && calc.promoDiscount > 0
@@ -479,11 +481,16 @@ export function buildEtpBatchSummary(
         }): -${formatIdrPlain(calc.tradeInValue)}`
       : "",
     calc.bankDiscount > 0 ? `Promo Bank: -${formatIdrPlain(calc.bankDiscount)}` : "",
+    calc.bnplCashback && calc.bnplCashback > 0
+      ? `Promo BNPL (${calc.bnplPromoLabel || "BNPL"}): -${formatIdrPlain(calc.bnplCashback)}`
+      : "",
     calc.voucherAmount > 0 ? `Voucher: -${formatIdrPlain(calc.voucherAmount)}` : "",
     calc.mapclubPoints > 0 ? `MAPCLUB: -${formatIdrPlain(calc.mapclubPoints)}` : "",
     `TOTAL BAYAR NET: ${formatIdrPlain(calc.netPayable)}`,
     calc.splitDpCash > 0 ? `Split DP Cash: ${formatIdrPlain(calc.splitDpCash)}` : "",
-    calc.paymentMethod !== "FULL"
+    calc.paymentMethod === "BNPL"
+      ? `Skema BNPL${calc.bnplPromoLabel ? ` (${calc.bnplPromoLabel})` : ""} ${calc.tenor}x: ${formatIdrPlain(calc.monthlyInstallment)}/bln`
+      : calc.paymentMethod === "CC_0"
       ? `Cicilan ${calc.tenor}x: ${formatIdrPlain(calc.monthlyInstallment)}/bln`
       : "Skema: Full Payment",
   ].filter(Boolean);

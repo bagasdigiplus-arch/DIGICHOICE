@@ -31,9 +31,18 @@ interface AccessoriesCatalogViewProps {
   onAddQoalaToCart?: (tier: any, duration: 12 | 18 | 24) => void;
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
+  customerMode?: boolean;
   focusedDeviceContext?: FocusedDeviceContext | null;
   onClearFocusedDeviceContext?: () => void;
 }
+
+type QuickAccChip =
+  | 'ALL'
+  | 'BEST_SELLER'
+  | 'APPLE'
+  | 'CASING'
+  | 'CHARGER'
+  | 'SCREEN_PROTECTOR';
 
 const ITEMS_PER_PAGE = 90;
 
@@ -59,6 +68,7 @@ export default function AccessoriesCatalogView({
   onAddQoalaToCart,
   isCartLocked = false,
   sohQtyBySku,
+  customerMode = false,
   focusedDeviceContext = null,
   onClearFocusedDeviceContext,
 }: AccessoriesCatalogViewProps) {
@@ -129,6 +139,7 @@ export default function AccessoriesCatalogView({
   const [selectedCompatibility, setSelectedCompatibility] = useState<string>('ALL');
   const [selectedTierHarga, setSelectedTierHarga] = useState<string>('ALL');
   const [onlyBestSeller, setOnlyBestSeller] = useState<boolean>(false);
+  const [quickChip, setQuickChip] = useState<QuickAccChip>('ALL');
   const [visibleCount, setVisibleCount] = useState<number>(ITEMS_PER_PAGE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [contextFilterDismissed, setContextFilterDismissed] = useState<boolean>(false);
@@ -206,6 +217,29 @@ export default function AccessoriesCatalogView({
       if (selectedTierHarga !== 'ALL' && item.tierHarga !== selectedTierHarga) return false;
       if (onlyBestSeller && !isItemBestSeller(item)) return false;
 
+      if (quickChip === 'BEST_SELLER' && !isItemBestSeller(item)) return false;
+      if (quickChip === 'APPLE' && !item.brand.toUpperCase().includes('APPLE')) return false;
+      if (
+        quickChip === 'CASING' &&
+        !/case|casing|cover|folio/i.test(`${item.kategori} ${item.namaProduk}`)
+      ) {
+        return false;
+      }
+      if (
+        quickChip === 'CHARGER' &&
+        !/charg|adapt|cable|kabel|magsafe|power|dock/i.test(
+          `${item.kategori} ${item.namaProduk}`
+        )
+      ) {
+        return false;
+      }
+      if (
+        quickChip === 'SCREEN_PROTECTOR' &&
+        !/screen|tempered|glass|pelindung|tg\b/i.test(`${item.kategori} ${item.namaProduk}`)
+      ) {
+        return false;
+      }
+
       if (!q) return true;
       return (
         item.sku.toLowerCase().includes(q) ||
@@ -229,6 +263,7 @@ export default function AccessoriesCatalogView({
     selectedCompatibility,
     selectedTierHarga,
     onlyBestSeller,
+    quickChip,
   ]);
 
   const activeDropdownFilterCount =
@@ -241,6 +276,7 @@ export default function AccessoriesCatalogView({
     searchQuery.trim() !== '' ||
     activeDropdownFilterCount > 0 ||
     onlyBestSeller ||
+    quickChip !== 'ALL' ||
     activeContextBanner;
 
   const resetFilters = () => {
@@ -250,6 +286,7 @@ export default function AccessoriesCatalogView({
     setSelectedCompatibility('ALL');
     setSelectedTierHarga('ALL');
     setOnlyBestSeller(false);
+    setQuickChip('ALL');
     setContextFilterDismissed(true);
     onClearFocusedDeviceContext?.();
     setVisibleCount(ITEMS_PER_PAGE);
@@ -336,61 +373,71 @@ export default function AccessoriesCatalogView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
           <h2 className="text-sm sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            Katalog Accessories &amp; Essential Bundling
+            {customerMode
+              ? 'Pilihan Aksesoris & Paket Hemat'
+              : 'Katalog Accessories & Essential Bundling'}
           </h2>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            <span className="font-bold text-blue-600 dark:text-blue-400">
-              {accessories.length.toLocaleString('id-ID')}
-            </span>{' '}
-            SKU tersinkron <span className="hidden sm:inline">(termasuk AirPods Audio) dari Master Database</span>
+            {customerMode ? (
+              <>
+                <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  {accessories.length.toLocaleString('id-ID')}
+                </span>{' '}
+                pilihan aksesoris resmi tersedia
+              </>
+            ) : (
+              <>
+                <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  {accessories.length.toLocaleString('id-ID')}
+                </span>{' '}
+                SKU tersinkron{' '}
+                <span className="hidden sm:inline">(termasuk AirPods Audio) dari Master Database</span>
+              </>
+            )}
           </p>
         </div>
 
-        <div className="grid grid-cols-3 sm:flex gap-1.5 sm:gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 w-full sm:w-auto">
           <button
             type="button"
+            data-testid="acc-tab-all"
             onClick={() => setActiveTab('all')}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
               activeTab === 'all'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">
-              <span className="sm:hidden">Article ({accessories.length.toLocaleString('id-ID')})</span>
-              <span className="hidden sm:inline">Semua Article Accessories ({accessories.length.toLocaleString('id-ID')})</span>
-            </span>
+            <span>Semua ({accessories.length.toLocaleString('id-ID')})</span>
           </button>
 
           <button
             type="button"
             data-testid="acc-tab-compare"
             onClick={() => setActiveTab('compare')}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
               activeTab === 'compare'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             <GitCompare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">
-              <span className="sm:hidden">Bandingkan ({compareSkus.length}/3)</span>
-              <span className="hidden sm:inline">Bandingkan Aksesoris ({compareSkus.length}/3)</span>
-            </span>
+            <span>Bandingkan ({compareSkus.length}/3)</span>
           </button>
 
           <button
             type="button"
+            data-testid="acc-tab-bundles"
             onClick={() => setActiveTab('bundles')}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
               activeTab === 'bundles'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">Bundling ({essentialBundles.length})</span>
+            <span>Bundling ({essentialBundles.length})</span>
           </button>
         </div>
       </div>
@@ -453,7 +500,11 @@ export default function AccessoriesCatalogView({
                       setSearchQuery(e.target.value);
                       setVisibleCount(ITEMS_PER_PAGE);
                     }}
-                    placeholder="Cari SKU, SN, nama, iPhone..."
+                    placeholder={
+                      customerMode
+                        ? 'Cari nama produk, merek, atau iPhone...'
+                        : 'Cari SKU, SN, nama, iPhone...'
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-9 pr-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -578,13 +629,50 @@ export default function AccessoriesCatalogView({
                 )}
               </div>
 
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">
                 <span className="font-bold text-slate-900 dark:text-white">
                   {Math.min(visibleCount, filteredAccessories.length).toLocaleString('id-ID')}
                 </span>{' '}
-                / {filteredAccessories.length.toLocaleString('id-ID')} SKU
+                / {filteredAccessories.length.toLocaleString('id-ID')}{' '}
+                {customerMode ? 'produk' : 'SKU'}
               </p>
             </div>
+          </div>
+
+          {/* 1-Tap Quick Filter Chips */}
+          <div
+            data-testid="acc-quick-filter-chips"
+            className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
+          >
+            {(
+              [
+                { id: 'ALL', label: 'Semua' },
+                { id: 'BEST_SELLER', label: 'Best Seller' },
+                { id: 'APPLE', label: 'Apple' },
+                { id: 'CASING', label: 'Casing' },
+                { id: 'CHARGER', label: 'Charger' },
+                { id: 'SCREEN_PROTECTOR', label: 'Screen Protector' },
+              ] as const
+            ).map((chip) => {
+              const active = quickChip === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => {
+                    setQuickChip(chip.id);
+                    setVisibleCount(ITEMS_PER_PAGE);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition ${
+                    active
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Head-to-Head Comparison Drawer (Maksimal 3 Aksesoris) */}
@@ -646,15 +734,17 @@ export default function AccessoriesCatalogView({
 
                     <div className="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                       <div className="space-y-0.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <CopyableSku sku={item.sku} prefix="SKU: " className="text-[10px]" />
-                          {item.serialNumber && (
-                            <span className="text-[10px] font-mono text-slate-500">
-                              SN: {item.serialNumber}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-sm font-extrabold text-blue-600 dark:text-blue-400">
+                        {!customerMode && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <CopyableSku sku={item.sku} prefix="SKU: " className="text-[10px]" />
+                            {item.serialNumber && (
+                              <span className="text-[10px] font-mono text-slate-500">
+                                SN: {item.serialNumber}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="text-sm font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
                           {formatRupiah(item.hargaAktif)}
                         </div>
                       </div>
@@ -705,63 +795,80 @@ export default function AccessoriesCatalogView({
                 return (
                   <div
                     key={`${acc.sku}-${idx}`}
-                    className="rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-4 flex flex-col justify-between shadow-sm hover:border-blue-400 transition"
+                    data-testid="acc-product-card"
+                    className="rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-4 flex flex-col justify-between shadow-sm hover:border-blue-400 transition"
                   >
-                    <div className="space-y-1.5 sm:space-y-2">
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                             {acc.brand}
                           </span>
                           {isBest && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                               <Sparkles className="w-2.5 h-2.5" />
                               BEST SELLER
                             </span>
                           )}
                         </div>
-                        <CopyableSku sku={acc.sku} className="text-[10px] sm:text-[11px]" />
+                        {!customerMode && (
+                          <CopyableSku sku={acc.sku} className="text-[10px] sm:text-[11px]" />
+                        )}
                       </div>
 
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                      {/* Fokus 1: Nama Produk yang Besar & Jelas */}
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug line-clamp-2">
                         {acc.namaProduk}
                       </h3>
 
-                      <div className="flex flex-wrap gap-1 text-[10px] sm:text-[11px]">
-                        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                      {/* Fokus 2: Maksimal 2 Badge Kategori & Kompatibilitas */}
+                      <div className="flex flex-wrap gap-1.5 text-[10px] sm:text-[11px]">
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold">
                           {acc.kategori}
                         </span>
-                        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
                           {acc.kompatibilitas}
                         </span>
-                        {acc.serialNumber && (
-                          <span className="px-1.5 sm:px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-slate-600 dark:text-slate-300">
-                            SN: {acc.serialNumber}
-                          </span>
-                        )}
-                        {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)) && (
-                          <span className="px-1.5 sm:px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
-                            SOH Ready: {sohQtyBySku.get(normalizeSkuKey(acc.sku))}
-                          </span>
-                        )}
                       </div>
+
+                      {!customerMode && (acc.serialNumber || (sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)))) && (
+                        <div className="flex flex-wrap gap-1 text-[10px] font-mono text-slate-500">
+                          {acc.serialNumber && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              SN: {acc.serialNumber}
+                            </span>
+                          )}
+                          {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)) && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-sans font-bold">
+                              SOH Ready: {sohQtyBySku.get(normalizeSkuKey(acc.sku))}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="mt-2.5 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 sm:space-y-3">
-                      <div className="flex items-end justify-between">
+                    {/* Fokus 3: Harga Akhir Besar + Badge Hemat Rp ... */}
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-end justify-between gap-2">
                         <div>
-                          <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                          <p className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
                             {formatRupiah(acc.hargaAktif)}
                           </p>
                           {acc.nominalDiskon > 0 && (
-                            <p className="text-[11px] sm:text-xs text-slate-400 line-through">
+                            <p className="text-[11px] sm:text-xs text-slate-400 line-through tabular-nums">
                               {formatRupiah(acc.hargaNormal)}
                             </p>
                           )}
                         </div>
-                        <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 text-right">
-                          {acc.tierHarga}
-                        </span>
+                        {acc.nominalDiskon > 0 ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-extrabold whitespace-nowrap tabular-nums">
+                            Hemat {formatRupiah(acc.nominalDiskon)}
+                          </span>
+                        ) : acc.tierHarga ? (
+                          <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 text-right">
+                            {acc.tierHarga}
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -934,14 +1041,16 @@ export default function AccessoriesCatalogView({
                         {item.namaProduk}
                       </h4>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <CopyableSku sku={item.sku} prefix="SKU: " className="text-[10px]" />
-                        {item.serialNumber && (
-                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
-                            SN: {item.serialNumber}
-                          </span>
-                        )}
-                      </div>
+                      {!customerMode && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <CopyableSku sku={item.sku} prefix="SKU: " className="text-[10px]" />
+                          {item.serialNumber && (
+                            <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+                              SN: {item.serialNumber}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {/* Keunggulan Produk */}
                       <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 p-3 space-y-1.5">
@@ -994,7 +1103,7 @@ export default function AccessoriesCatalogView({
                           <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
                             {item.tierHarga || '-'}
                           </span>
-                          {readyQty !== undefined && (
+                          {!customerMode && readyQty !== undefined && (
                             <>
                               <span className="text-slate-500">Stok SOH Ready</span>
                               <span className="font-bold text-emerald-600 dark:text-emerald-400 text-right">
@@ -1076,9 +1185,11 @@ export default function AccessoriesCatalogView({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                      {b.bundleCategory} • {b.bundleId}
+                      {customerMode ? b.bundleCategory : `${b.bundleCategory} • ${b.bundleId}`}
                     </span>
-                    <CopyableSku sku={b.sapArticleAksesoris} className="text-xs" />
+                    {!customerMode && (
+                      <CopyableSku sku={b.sapArticleAksesoris} className="text-xs" />
+                    )}
                   </div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
                     {b.namaPaket}

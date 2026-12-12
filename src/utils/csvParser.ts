@@ -311,6 +311,26 @@ export async function fetchSheetCsvRowsWithFallback(
         continue;
       }
 
+      if (
+        key !== "PRICE_LIST_APPLE_DEVICE" &&
+        key !== "PRICE_LIST_ACCESSORIES" &&
+        key !== "MASTER_DEVICES"
+      ) {
+        const sampleHead = rows
+          .slice(0, 6)
+          .flat()
+          .join(" ")
+          .toUpperCase();
+        if (
+          sampleHead.includes("INFINITE ARTICLE") &&
+          sampleHead.includes("DIGIMAP PRICE LIST")
+        ) {
+          sawNonEmptyError = true;
+          lastError = "Respons fallback tab utama (nama tab tidak cocok)";
+          continue;
+        }
+      }
+
       const nonEmptyRowCount = rows.filter(
         (r) => Array.isArray(r) && r.some((cell) => String(cell ?? "").trim() !== "")
       ).length;
@@ -1117,19 +1137,109 @@ export function parseBankAndBnplRows(
   const bnplProviders: BnplProvider[] = [];
   let isExtendedSchema = false;
 
+  let colMap = {
+    promoId: 0,
+    kategori: 1,
+    provider: 2,
+    namaPromo: -1,
+    tenor: 3,
+    bunga: 4,
+    admin: 5,
+    minTrx: 6,
+    cashback: 7,
+    freeCicilan: -1,
+    voucher: 8,
+    kuota: 9,
+    syarat: -1,
+  };
+
   rows.forEach((row, idx) => {
     const col0 = (row[0] || "").trim();
     const col1 = (row[1] || "").trim();
     const col2 = (row[2] || "").trim();
-    if (!col0 && !col1) return;
 
-    const joinedUpper = row.join(" ").toUpperCase();
+    const cells = row.map((c) => String(c || "").replace(/\s+/g, " ").trim());
+    const cellsLower = cells.map((c, cIdx) => {
+      if (cIdx === 0 && /Promo\s*ID/i.test(c) && c.length > 15) {
+        const m = c.match(/(Promo\s*ID)$/i);
+        if (m) return m[1].toLowerCase();
+      }
+      return c.toLowerCase();
+    });
+
     if (
+      isExtendedSchema &&
+      !col0 &&
+      !col1 &&
+      !col2 &&
+      cellsLower.some((c) => /cashback|free\s*cicilan|bebas\s*cicilan/i.test(c))
+    ) {
+      const cbIdx = cellsLower.findIndex((c) => /cashback/i.test(c));
+      const fcIdx = cellsLower.findIndex((c) => /free\s*cicilan|bebas\s*cicilan/i.test(c));
+      if (cbIdx >= 0) colMap.cashback = cbIdx;
+      if (fcIdx >= 0) colMap.freeCicilan = fcIdx;
+      return;
+    }
+
+    if (!col0 && !col1 && !col2) return;
+    const joinedUpper = cells.join(" ").toUpperCase();
+
+    const isHeaderRow =
+      cellsLower.some((c) => /^promo\s*id$/i.test(c) || c === "id" || c === "bnpl_id" || c === "bank_id") &&
+      cellsLower.some((c) => /kategori\s*payment|provider\s*partner|metode\s*pembayaran/i.test(c));
+
+    if (
+      isHeaderRow ||
       col0 === "Promo ID" ||
       col1 === "Kategori Payment" ||
       col2 === "Provider Partner"
     ) {
       isExtendedSchema = true;
+      const findCol = (...patterns: RegExp[]) =>
+        cellsLower.findIndex((c) => patterns.some((p) => p.test(c)));
+      const idIdx = findCol(/^promo\s*id$/i, /^bnpl_id$/i, /^bank_id$/i, /^id$/i);
+      const katIdx = findCol(/kategori\s*payment/i, /metode\s*pembayaran/i, /^kategori$/i);
+      const provIdx = findCol(/provider\s*partner/i, /^provider$/i, /^nama\s*(?:provider|bank)/i);
+      const namaPromoIdx = findCol(
+        /nama\s*program/i,
+        /nama\s*promo/i,
+        /program\s*promo/i,
+        /skema\s*promo/i,
+        /benefit\s*\/?\s*(?:program|promo)/i,
+        /^benefit$/i,
+        /^program$/i
+      );
+      const tenorIdx = findCol(/tenor/i);
+      const bungaIdx = findCol(/suku\s*bunga/i, /bunga/i, /interest/i);
+      const adminIdx = findCol(/biaya\s*(?:layanan|admin)/i, /admin\s*fee/i, /^admin$/i);
+      const minTrxIdx = findCol(/min(?:imal)?\.?\s*transaksi/i, /min_transaksi/i);
+      const cashbackIdx = findCol(
+        /diskon\s*cashback/i,
+        /promo\s*cashback/i,
+        /cashback/i,
+        /nominal\s*diskon/i,
+        /potongan/i
+      );
+      const freeCicilanIdx = findCol(/free\s*cicilan/i, /bebas\s*cicilan/i, /gratis\s*cicilan/i);
+      const voucherIdx = findCol(/kode\s*voucher/i, /voucher/i);
+      const kuotaIdx = findCol(/kuota\s*status/i, /^status(?:\s*promo)?$/i, /^kuota$/i);
+      const syaratIdx = findCol(/syarat/i, /ketentuan/i, /s&k/i);
+
+      colMap = {
+        promoId: idIdx >= 0 ? idIdx : 0,
+        kategori: katIdx >= 0 ? katIdx : 1,
+        provider: provIdx >= 0 ? provIdx : 2,
+        namaPromo: namaPromoIdx,
+        tenor: tenorIdx >= 0 ? tenorIdx : 3,
+        bunga: bungaIdx >= 0 ? bungaIdx : 4,
+        admin: adminIdx >= 0 ? adminIdx : 5,
+        minTrx: minTrxIdx >= 0 ? minTrxIdx : 6,
+        cashback: cashbackIdx >= 0 ? cashbackIdx : 7,
+        freeCicilan: freeCicilanIdx,
+        voucher: voucherIdx >= 0 ? voucherIdx : 8,
+        kuota: kuotaIdx >= 0 ? kuotaIdx : 9,
+        syarat: syaratIdx,
+      };
       return;
     }
 
@@ -1141,73 +1251,118 @@ export function parseBankAndBnplRows(
       return;
     }
 
-    // Skema resmi Google Sheet 5 Promo CC BNPL (10 kolom: Promo ID, Kategori Payment, Provider Partner, Tenor Bulan, Suku Bunga Pct, Biaya Layanan Admin, Min Transaksi, Diskon Cashback Nominal, Kode Voucher, Kuota Status)
+    // Skema resmi Google Sheet 11. Promo CC & BNPL (dinamis sesuai header atau 10-kolom fallback)
     if (isExtendedSchema || /^(CC|BNPL)-/i.test(col0)) {
-      const promoId = col0;
-      const kategori = col1;
-      const provider = col2;
-      if (!provider || !kategori) return;
+      const promoId = (row[colMap.promoId] || "").trim();
+      const kategori = (row[colMap.kategori] || "").trim();
+      const provider = (row[colMap.provider] || "").trim();
+      if (!provider && !kategori) return;
+      const effectiveProvider = provider || kategori;
 
-      const tenorNums = ((row[3] || "3, 6, 12, 24").match(/\d+/g) || ["12"]).map(Number);
-      const rawBunga = String(row[4] || "").trim();
-      const bungaPct = parseFloat(rawBunga.replace(/[^0-9.]/g, "")) || 0;
-      const adminFee = parseCurrency(row[5]);
-      const minTrx = parseCurrency(row[6]) || 1000000;
-      const cashback = parseCurrency(row[7]);
-      const voucher = (row[8] || "").trim();
-      const kuota = (row[9] || "").trim();
+      const tenorCell = colMap.tenor >= 0 ? row[colMap.tenor] || "" : "";
+      const tenorNums = ((tenorCell || "3, 6, 12, 24").match(/\d+/g) || ["12"])
+        .map(Number)
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const rawBunga = String(colMap.bunga >= 0 ? row[colMap.bunga] || "" : "").trim();
+      const bungaPct = rawBunga
+        ? parseFloat(rawBunga.replace(/[^0-9.]/g, "")) || 0
+        : 0;
+      const rawAdminCell = colMap.admin >= 0 ? String(row[colMap.admin] || "").trim() : "";
+      const isAdminPct = rawAdminCell.includes("%");
+      const adminPct = isAdminPct
+        ? parseFloat(rawAdminCell.replace(/[^0-9.]/g, "")) || 0
+        : 0;
+      const adminFee = !isAdminPct && colMap.admin >= 0 ? parseCurrency(rawAdminCell) : 0;
+      const minTrxRaw = colMap.minTrx >= 0 ? parseCurrency(row[colMap.minTrx]) : 0;
+      const minTrx = minTrxRaw > 0 ? minTrxRaw : 0;
+      const cashback = colMap.cashback >= 0 ? parseCurrency(row[colMap.cashback]) : 0;
+      const freeCicilan =
+        colMap.freeCicilan >= 0 ? (row[colMap.freeCicilan] || "").trim() : "";
+      const voucher = colMap.voucher >= 0 ? (row[colMap.voucher] || "").trim() : "";
+      const kuota = colMap.kuota >= 0 ? (row[colMap.kuota] || "").trim() : "";
+      const syarat = colMap.syarat >= 0 ? (row[colMap.syarat] || "").trim() : "";
+      const isExplicitCodeId = /^(?:CC|BNPL|BANK)-\w+/i.test(promoId);
+      const namaPromoFromCol =
+        colMap.namaPromo >= 0 ? (row[colMap.namaPromo] || "").trim() : "";
+      const namaPromoRaw =
+        namaPromoFromCol || (!isExplicitCodeId && promoId && promoId !== "-" ? promoId : "");
 
-      const explicitBank = /^CC-/i.test(promoId) || /KARTU KREDIT/i.test(kategori);
+      const explicitBank = /^CC-/i.test(promoId) || /KARTU KREDIT|\bCC\b/i.test(kategori);
       const explicitBnpl =
         /^BNPL-/i.test(promoId) ||
-        /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME/i.test(
-          `${kategori} ${provider}`
+        /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME|AKULAKU/i.test(
+          `${kategori} ${effectiveProvider} ${namaPromoRaw}`
         );
 
       const isBnpl =
         options?.forceMode === "BNPL"
           ? !explicitBank
           : options?.forceMode === "BANK"
-          ? explicitBnpl && false
+          ? false
           : explicitBnpl;
 
       if (isBnpl) {
+        const cleanVoucher = voucher && voucher !== "-" ? voucher : "";
+        const cleanFreeCicilan = freeCicilan && freeCicilan !== "-" && freeCicilan !== "0" ? freeCicilan : "";
+        const derivedPromoName =
+          namaPromoRaw ||
+          (bungaPct === 0 && adminFee === 0 && adminPct === 0 && cleanFreeCicilan
+            ? "Triple 0"
+            : bungaPct === 0 && adminFee === 0 && adminPct === 0
+            ? "Double 0 (Bunga 0% & Bebas Admin)"
+            : bungaPct === 0
+            ? "Cicilan Bunga 0%"
+            : "");
         const displayName =
-          tenorNums.length === 1 && !provider.includes("(")
-            ? `${provider} (${tenorNums[0]} Bln)`
-            : provider;
+          derivedPromoName || effectiveProvider.includes("(") || tenorNums.length !== 1
+            ? effectiveProvider
+            : `${effectiveProvider} (${tenorNums[0]} Bln)`;
+
+        const bnplId = isExplicitCodeId
+          ? promoId
+          : `BNPL-${effectiveProvider.replace(/[^A-Za-z0-9]+/g, "").toUpperCase() || "ITEM"}-${idx + 1}`;
+
+        const combinedSyarat = [syarat, kuota].filter((s) => s && s !== "-").join(" • ");
+
         bnplProviders.push({
-          BNPL_ID: promoId || `BNPL-${idx + 1}`,
+          BNPL_ID: bnplId,
           Nama_Provider: displayName,
+          ...(derivedPromoName ? { Nama_Promo: derivedPromoName, Benefit: derivedPromoName } : {}),
           Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12],
           Bunga_Bulanan_Pct: bungaPct,
           Biaya_Admin: adminFee,
+          ...(adminPct > 0 ? { Biaya_Admin_Pct: adminPct } : {}),
           Min_DP_Pct: 0,
+          Min_Transaksi: minTrx,
           ...(cashback > 0 ? { Nominal_Diskon: cashback } : {}),
-          ...(minTrx > 0 ? { Min_Transaksi: minTrx } : {}),
-          ...(voucher ? { Kode_Voucher: voucher } : {}),
-          ...(kuota ? { Syarat_Ketentuan: kuota } : {}),
-        } as BnplProvider);
+          ...(cleanFreeCicilan ? { Free_Cicilan: cleanFreeCicilan } : {}),
+          ...(cleanVoucher ? { Kode_Voucher: cleanVoucher } : {}),
+          ...(combinedSyarat ? { Syarat_Ketentuan: combinedSyarat } : {}),
+          ...(kuota && kuota !== "-" ? { Status_Promo: kuota } : {}),
+        });
       } else {
+        const resolvedMinTrx = minTrx > 0 ? minTrx : 1000000;
         const promoNotes = [
+          namaPromoRaw,
           tenorNums.length ? `${tenorNums.join("/")} Bln` : "",
           cashback > 0 ? `Cashback Rp ${cashback.toLocaleString("id-ID")}` : "Cicilan 0%",
-          voucher ? `Kode: ${voucher}` : "",
-          kuota || "",
+          voucher && voucher !== "-" ? `Kode: ${voucher}` : "",
+          syarat && syarat !== "-" ? syarat : "",
+          kuota && kuota !== "-" ? kuota : "",
         ]
           .filter(Boolean)
           .join(" • ");
 
         bankPromos.push({
           Bank_ID: promoId || `BANK-${idx + 1}`,
-          Nama_Bank: provider,
+          Nama_Bank: effectiveProvider,
           Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12, 24],
           Bunga_Pct: bungaPct,
-          Min_Transaksi: minTrx,
+          Min_Transaksi: resolvedMinTrx,
           Catatan_Promo: promoNotes || "Cicilan 0%",
           ...(cashback > 0 ? { Nominal_Diskon: cashback, Cashback: cashback } : {}),
-          ...(voucher ? { Kode_Voucher: voucher } : {}),
-          ...(kuota ? { Syarat_Ketentuan: kuota } : {}),
+          ...(voucher && voucher !== "-" ? { Kode_Voucher: voucher } : {}),
+          ...(syarat || kuota ? { Syarat_Ketentuan: [syarat, kuota].filter(Boolean).join(" • ") } : {}),
         } as BankPromo);
       }
       return;
@@ -1217,6 +1372,15 @@ export function parseBankAndBnplRows(
     const metode = col0;
     const nama = col1;
     if (!metode || !nama) return;
+    if (/^\d{6,}$/.test(nama) || /^(?:INFINITE\s+ARTICLE|SAP\s*ARTICLE|DIGIMAP\s+PRICE\s+LIST)/i.test(`${metode} ${nama}`)) {
+      return;
+    }
+    if (
+      /^(?:IPHONE|IPAD|MACBOOK|IMAC|MAC\s+(?:MINI|STUDIO|PRO)|APPLE\s+WATCH|AIRPODS)\b/i.test(metode) &&
+      !/BNPL|PAYLATER|KARTU\s+KREDIT|\bCC\b/i.test(metode)
+    ) {
+      return;
+    }
 
     const tenors = ((row[2] || "3, 6, 12, 24").match(/\d+/g) || ["3", "6", "12", "24"]).map(
       Number
@@ -1230,16 +1394,21 @@ export function parseBankAndBnplRows(
         ? false
         : metode.toUpperCase().includes("BNPL") ||
           metode.toUpperCase().includes("PAYLATER") ||
-          /KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT/i.test(nama);
+          /KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME|AKULAKU/i.test(nama);
 
     if (isBnplSimple) {
       bnplProviders.push({
         BNPL_ID: `BNPL-${idx + 1}`,
         Nama_Provider: nama,
+        ...(detail ? { Nama_Promo: detail, Benefit: detail } : {}),
         Tenor_Tersedia: tenors,
-        Bunga_Bulanan_Pct: /0%|TANPA BUNGA/i.test(`${nama} ${detail}`) ? 0 : 1.99,
+        Bunga_Bulanan_Pct: /0%|TANPA BUNGA|TRIPLE\s*0|DOUBLE\s*0/i.test(`${nama} ${detail}`)
+          ? 0
+          : 1.99,
         Biaya_Admin: 0,
         Min_DP_Pct: 0,
+        Min_Transaksi: minTrx,
+        ...(detail ? { Syarat_Ketentuan: detail } : {}),
       });
     } else {
       bankPromos.push({

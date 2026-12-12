@@ -1,15 +1,30 @@
 {
-  "version": 47,
+  "version": 105,
   "batches": [],
   "nextBatchNumber": 1,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-11",
-    "bodStartedAt": "2026-12-11T09:02:33.452Z",
+    "bodCompletedDate": "2026-12-12",
+    "bodStartedAt": "2026-12-12T08:56:18.234Z",
     "bodStartedBy": "",
-    "lastEodDate": null,
-    "lastEodAt": null
+    "lastEodDate": "2026-12-11",
+    "lastEodAt": "2026-12-12T08:26:23.870Z"
   },
-  "activityHistory": [],
+  "activityHistory": [
+    {
+      "id": "EOD-2026-12-11-1797063983870",
+      "dateKey": "2026-12-11",
+      "dayName": "Jumat",
+      "dateLabel": "11 Desember 2026",
+      "recordedAt": "2026-12-12T08:26:23.870Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 0,
+      "holdCount": 0,
+      "finishCount": 0,
+      "totalItemQty": 0,
+      "totalRevenue": 0,
+      "batchSnapshots": []
+    }
+  ],
   "sohItems": [
     {
       "sku": "APPMTP03ID/A",
@@ -6411,6 +6426,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 11,
-  "updatedAt": "2026-12-11T10:14:54.054Z"
+  "masterRevision": 31,
+  "updatedAt": "2026-12-12T09:09:03.818Z"
 }

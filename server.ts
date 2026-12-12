@@ -126,7 +126,7 @@ async function main() {
         }
       }
 
-      if (urlPath === "/api/master-bundle") {
+      if (urlPath === "/api/master-bundle" || urlPath === "/api/master-data") {
         if (req.method === "GET") {
           const bundle = await loadMasterBundleServerAsync();
           return sendJson(res, 200, { ok: true, bundle });

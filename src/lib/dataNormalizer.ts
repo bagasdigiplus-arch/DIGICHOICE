@@ -30,7 +30,14 @@ export interface NormalizedAccessory {
 function parseRupiahNumber(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val) : 0;
   if (!val) return 0;
-  const cleaned = String(val).replace(/[^0-9]/g, '');
+  const s = String(val)
+    .trim()
+    .replace(/rp|idr/gi, '')
+    .replace(/\s+/g, '')
+    .replace(/,-$/, '')
+    .replace(/[.,]00$/, '');
+  if (!s || s === '-' || s.startsWith('#')) return 0;
+  const cleaned = s.replace(/[^0-9]/g, '');
   return cleaned ? Number(cleaned) : 0;
 }
 
@@ -283,6 +290,12 @@ export function normalizeAccessoryRows(rawRows: unknown): AccessoryItem[] {
       Keterangan_Promo: pickField(r, ['Keterangan_Promo', 'Keterangan Promo']) || undefined,
       Status_SKU: pickField(r, ['Status_SKU', 'Status SKU']) || 'Active',
       Material_Proteksi: pickField(r, ['Material_Proteksi', 'Material & Fitur Utama']) || '-',
+      ...(pickField(r, ['Profil_Customer', 'Profil Customer'])
+        ? { Profil_Customer: pickField(r, ['Profil_Customer', 'Profil Customer']) }
+        : {}),
+      ...(pickField(r, ['Prioritas_Bundling', 'Prioritas Bundling'])
+        ? { Prioritas_Bundling: pickField(r, ['Prioritas_Bundling', 'Prioritas Bundling']) }
+        : {}),
     });
   });
   return out;
@@ -328,13 +341,61 @@ export function normalizeBnplRows(rawRows: unknown): BnplProvider[] {
       ? rawTenor.map((n: unknown) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
       : (String(rawTenor || '3, 6, 12').match(/\d+/g) || ['3', '6', '12']).map(Number);
 
+    const namaPromo = pickField(r, [
+      'Nama_Promo',
+      'Benefit',
+      'Nama Program',
+      'Program Promo',
+      'Benefit / Promo',
+      'Benefit / Program Promo',
+    ]);
+    const rawBunga = r.Bunga_Bulanan_Pct ?? r.Bunga_Persen ?? r['Suku Bunga Pct'];
+    const bungaPct =
+      rawBunga !== undefined && rawBunga !== null && String(rawBunga).trim() !== ''
+        ? parseFloat(String(rawBunga).replace(/[^0-9.]/g, '')) || 0
+        : /0%|TRIPLE\s*0|DOUBLE\s*0/i.test(namaPromo)
+        ? 0
+        : 1.99;
+    const minTransaksi = parseRupiahNumber(
+      r.Min_Transaksi ?? r.Minimum_Transaksi ?? r['Min Transaksi'] ?? 0
+    );
+    const nominalDiskon = parseRupiahNumber(
+      r.Nominal_Diskon ?? r.Cashback ?? r['Diskon Cashback Nominal'] ?? r['Promo Cashback'] ?? 0
+    );
+    const freeCicilan = pickField(r, ['Free_Cicilan', 'Free Cicilan', 'Bebas Cicilan']);
+    const kodeVoucher = pickField(r, ['Kode_Voucher', 'Kode Voucher']);
+    const syarat = pickField(r, ['Syarat_Ketentuan', 'Syarat Ketentuan', 'Syarat & Ketentuan']);
+    const statusPromo = pickField(r, ['Status_Promo', 'Kuota Status', 'Status Promo', 'Status']);
+
+    const rawAdmin = r.Biaya_Admin ?? r.Admin_Fee ?? r['Biaya Layanan Admin'];
+    const rawAdminStr = String(rawAdmin ?? '').trim();
+    const explicitAdminPct = Number(r.Biaya_Admin_Pct || 0);
+    const parsedAdminPct =
+      explicitAdminPct > 0
+        ? explicitAdminPct
+        : rawAdminStr.includes('%')
+        ? parseFloat(rawAdminStr.replace(/[^0-9.]/g, '')) || 0
+        : 0;
+    const flatAdmin =
+      parsedAdminPct > 0 && rawAdminStr.includes('%')
+        ? 0
+        : parseRupiahNumber(rawAdmin) || 0;
+
     out.push({
       BNPL_ID: pickField(r, ['BNPL_ID', 'Provider_ID', 'Promo ID', 'Bnpl_ID', 'ID']) || `BNPL-${idx + 1}`,
       Nama_Provider: nama,
+      ...(namaPromo ? { Nama_Promo: namaPromo, Benefit: namaPromo } : {}),
       Tenor_Tersedia: tenors.length > 0 ? tenors : [3, 6, 12],
-      Bunga_Bulanan_Pct: parseFloat(String(r.Bunga_Bulanan_Pct ?? r.Bunga_Persen ?? r['Suku Bunga Pct'] ?? 1.99).replace(/[^0-9.]/g, '')) || 0,
-      Biaya_Admin: parseRupiahNumber(r.Biaya_Admin ?? r.Admin_Fee ?? r['Biaya Layanan Admin']) || 0,
+      Bunga_Bulanan_Pct: bungaPct,
+      Biaya_Admin: flatAdmin,
+      ...(parsedAdminPct > 0 ? { Biaya_Admin_Pct: parsedAdminPct } : {}),
       Min_DP_Pct: Number(r.Min_DP_Pct ?? 0) || 0,
+      ...(minTransaksi > 0 ? { Min_Transaksi: minTransaksi } : {}),
+      ...(nominalDiskon > 0 ? { Nominal_Diskon: nominalDiskon } : {}),
+      ...(freeCicilan && freeCicilan !== '-' ? { Free_Cicilan: freeCicilan } : {}),
+      ...(kodeVoucher && kodeVoucher !== '-' ? { Kode_Voucher: kodeVoucher } : {}),
+      ...(syarat && syarat !== '-' ? { Syarat_Ketentuan: syarat } : {}),
+      ...(statusPromo && statusPromo !== '-' ? { Status_Promo: statusPromo } : {}),
     });
   });
   return out;

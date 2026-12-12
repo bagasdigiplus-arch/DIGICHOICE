@@ -46,6 +46,7 @@ interface ComparisonMatrixViewProps {
   activePromos?: ActivePromoRule[];
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
+  customerMode?: boolean;
   onAddToCart?: (item: {
     sku: string;
     name: string;
@@ -320,6 +321,7 @@ export default function ComparisonMatrixView({
   activePromos = [],
   isCartLocked = false,
   sohQtyBySku,
+  customerMode = false,
   onAddToCart,
   onFocusedDeviceChange,
   onNavigateToCompatibleAccessories,
@@ -1040,6 +1042,8 @@ export default function ComparisonMatrixView({
             >
               {mode === "UPGRADE"
                 ? "Perangkat Customer (Baseline)"
+                : customerMode
+                ? "Pilihan Model A"
                 : "Pilihan Model A (Unit Aktif • SOH Ready)"}
             </label>
             {mode === "HEAD_TO_HEAD" && leftDevice && (
@@ -1101,15 +1105,21 @@ export default function ComparisonMatrixView({
 
               {leftDevice && (
                 <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
-                    <CopyableSku sku={leftDevice.sku} prefix="SKU: " className="text-[11px]" />
-                    {leftDevice.upc && <span>• UPC: {leftDevice.upc}</span>}
-                    {(() => {
-                      const q = lookupSohQty(sohQtyBySku, leftDevice.sku, leftDevice.barcode);
-                      return q !== undefined ? <span>• SOH: {q}</span> : null;
-                    })()}
-                  </div>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                  {!customerMode ? (
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                      <CopyableSku sku={leftDevice.sku} prefix="SKU: " className="text-[11px]" />
+                      {leftDevice.upc && <span>• UPC: {leftDevice.upc}</span>}
+                      {(() => {
+                        const q = lookupSohQty(sohQtyBySku, leftDevice.sku, leftDevice.barcode);
+                        return q !== undefined ? <span>• SOH: {q}</span> : null;
+                      })()}
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-zinc-500 font-medium">
+                      {leftDevice.chip} • {leftDevice.variant}
+                    </span>
+                  )}
+                  <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums">
                     {formatIDR(leftDevice.promoPrice || leftDevice.price)}
                   </span>
                 </div>
@@ -1154,7 +1164,9 @@ export default function ComparisonMatrixView({
               htmlFor="matrix-right-model"
               className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400"
             >
-              Rekomendasi Upgrade (Unit Aktif • SOH Ready)
+              {customerMode
+                ? "Rekomendasi Upgrade"
+                : "Rekomendasi Upgrade (Unit Aktif • SOH Ready)"}
             </label>
             {rightDevice && (
               <span
@@ -1219,15 +1231,21 @@ export default function ComparisonMatrixView({
           {rightDevice ? (
             <div className="mt-2.5 sm:mt-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
-                  <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
-                  {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
-                  {(() => {
-                    const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
-                    return q !== undefined ? <span>• SOH: {q}</span> : null;
-                  })()}
-                </div>
-                <span className="font-bold text-blue-600 dark:text-blue-400">
+                {!customerMode ? (
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                    <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
+                    {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
+                    {(() => {
+                      const q = lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode);
+                      return q !== undefined ? <span>• SOH: {q}</span> : null;
+                    })()}
+                  </div>
+                ) : (
+                  <span className="text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                    {rightDevice.chip} • {rightDevice.variant}
+                  </span>
+                )}
+                <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                   {formatIDR(rightDevice.promoPrice || rightDevice.price)}
                 </span>
               </div>
@@ -1275,7 +1293,9 @@ export default function ComparisonMatrixView({
                   What You Gain: {rightDevice.model}
                 </h3>
                 <p className="text-[11px] sm:text-xs text-zinc-500 hidden sm:block">
-                  Poin nilai tambah utama untuk disampaikan saat konsultasi customer
+                  {customerMode
+                    ? "Nilai tambah utama yang langsung Anda rasakan pada perangkat pilihan ini"
+                    : "Poin nilai tambah utama untuk disampaikan saat konsultasi customer"}
                 </p>
               </div>
             </div>
@@ -1340,8 +1360,98 @@ export default function ComparisonMatrixView({
         const lPort = sanitizeComparisonSpecText(leftDevice.port) || leftFallbacks.port;
         const rPort = sanitizeComparisonSpecText(rightDevice.port) || rightFallbacks.port;
 
+        const leftActivePrice = Number(leftDevice.promoPrice || leftDevice.price || 0);
+        const rightActivePrice = Number(rightDevice.promoPrice || rightDevice.price || 0);
+        const rightNormalPrice = Number(rightDevice.price || rightActivePrice);
+        const rightSavings = Math.max(0, rightNormalPrice - rightActivePrice);
+        const priceDiff =
+          leftActivePrice > 0 && rightActivePrice > 0
+            ? Math.abs(rightActivePrice - leftActivePrice)
+            : 0;
+        const higherModelName =
+          rightActivePrice >= leftActivePrice ? rightDevice.model : leftDevice.model;
+
         return (
-        <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-sm">
+        <div className="space-y-3.5 sm:space-y-5">
+          {/* Ringkasan Perbedaan Utama (Customer-Friendly Summary Card) */}
+          <div
+            data-testid="comparison-key-differences"
+            className="bg-white dark:bg-zinc-900/90 border border-blue-200/80 dark:border-blue-900/60 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-white">
+                  Ringkasan Perbedaan Utama
+                </h3>
+              </div>
+              <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate">
+                {leftDevice.model} vs {rightDevice.model}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="rounded-xl bg-slate-50 dark:bg-zinc-800/70 border border-slate-200/80 dark:border-zinc-700/70 p-3 space-y-1">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  Layar
+                </div>
+                <div className="text-xs font-bold text-blue-700 dark:text-blue-300 leading-snug">
+                  {rDisplay} ({rRefresh})
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  Sebelumnya: {lDisplay} ({lRefresh})
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 dark:bg-zinc-800/70 border border-slate-200/80 dark:border-zinc-700/70 p-3 space-y-1">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  Kamera
+                </div>
+                <div className="text-xs font-bold text-blue-700 dark:text-blue-300 leading-snug">
+                  {rCamera}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  Sebelumnya: {lCamera}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 dark:bg-zinc-800/70 border border-slate-200/80 dark:border-zinc-700/70 p-3 space-y-1">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  Chipset
+                </div>
+                <div className="text-xs font-bold text-blue-700 dark:text-blue-300 leading-snug">
+                  {rChip}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  Sebelumnya: {lChip}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 p-3 space-y-1">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  {leftActivePrice > 0 && rightActivePrice > 0 ? "Selisih Harga" : "Harga Pilihan"}
+                </div>
+                <div className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {leftActivePrice > 0 && rightActivePrice > 0
+                    ? priceDiff === 0
+                      ? "Harga Sama"
+                      : formatIDR(priceDiff)
+                    : formatIDR(rightActivePrice)}
+                </div>
+                <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 leading-snug">
+                  {leftActivePrice > 0 && rightActivePrice > 0
+                    ? priceDiff === 0
+                      ? "Kedua varian bernilai sama"
+                      : `${higherModelName} lebih tinggi ${formatIDR(priceDiff)}`
+                    : rightSavings > 0
+                    ? `Hemat ${formatIDR(rightSavings)} dari harga normal`
+                    : `${rightDevice.model} (${rightDevice.variant})`}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-sm">
           <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-blue-600 shrink-0" />
@@ -1436,6 +1546,7 @@ export default function ComparisonMatrixView({
               </tbody>
             </table>
           </div>
+          </div>
         </div>
         );
       })()}
@@ -1489,12 +1600,17 @@ export default function ComparisonMatrixView({
                   {activeQoalaOption.name}
                 </div>
                 <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-1.5">
-                  <span>{activeQoalaOption.coverage} •</span>
-                  <CopyableSku
-                    sku={activeQoalaOption.sku}
-                    prefix="SKU: "
-                    className="bg-black/30 text-emerald-300 hover:bg-black/50 text-[11px]"
-                  />
+                  <span>{activeQoalaOption.coverage}</span>
+                  {!customerMode && (
+                    <>
+                      <span>•</span>
+                      <CopyableSku
+                        sku={activeQoalaOption.sku}
+                        prefix="SKU: "
+                        className="bg-black/30 text-emerald-300 hover:bg-black/50 text-[11px]"
+                      />
+                    </>
+                  )}
                 </div>
               </div>
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
@@ -1711,21 +1827,23 @@ export default function ComparisonMatrixView({
                                 {opt.name}
                               </div>
                             </button>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-zinc-400">
-                              <CopyableSku
-                                sku={opt.sku}
-                                prefix="SKU: "
-                                className="bg-white/10 text-zinc-200 hover:bg-white/20 text-[10px]"
-                              />
-                              {(() => {
-                                const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
-                                return sn ? <span>• SN: {sn}</span> : null;
-                              })()}
-                              {(() => {
-                                const q = lookupSohQty(sohQtyBySku, opt.sku);
-                                return q !== undefined ? <span>• SOH: {q}</span> : null;
-                              })()}
-                            </div>
+                            {!customerMode && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+                                <CopyableSku
+                                  sku={opt.sku}
+                                  prefix="SKU: "
+                                  className="bg-white/10 text-zinc-200 hover:bg-white/20 text-[10px]"
+                                />
+                                {(() => {
+                                  const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
+                                  return sn ? <span>• SN: {sn}</span> : null;
+                                })()}
+                                {(() => {
+                                  const q = lookupSohQty(sohQtyBySku, opt.sku);
+                                  return q !== undefined ? <span>• SOH: {q}</span> : null;
+                                })()}
+                              </div>
+                            )}
                           </div>
                         </div>
 

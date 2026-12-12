@@ -133,18 +133,18 @@ export default function ActiveStaffBatchBar({
         aria-label="Identitas Staf di Awal Input"
         className="border-b border-slate-200/80 dark:border-slate-800/80 bg-blue-50/70 dark:bg-slate-900/70"
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5 lg:py-2.5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5">
           {/* Compact 1-row summary bar for Mobile (< lg) */}
           <div className="flex lg:hidden items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setMobileExpanded((prev) => !prev)}
               aria-expanded={mobileExpanded}
-              className="flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 min-w-0 py-1"
+              className="flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 min-w-0 py-0.5"
             >
               <UserCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                Batch #{nextBatchNumber} • {quickStaff ? quickStaff : "Pilih Staf Transaksi"}
+                Batch #{nextBatchNumber} • {quickStaff ? quickStaff : "Pilih Staf"}
               </span>
               {mobileExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -156,9 +156,9 @@ export default function ActiveStaffBatchBar({
             <button
               type="button"
               onClick={() => setMobileExpanded((prev) => !prev)}
-              className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold shrink-0 whitespace-nowrap"
             >
-              {mobileExpanded ? "Tutup" : `+ Mulai Batch #${nextBatchNumber}`}
+              {mobileExpanded ? "Tutup" : `+ Batch #${nextBatchNumber}`}
             </button>
           </div>
 
@@ -169,9 +169,9 @@ export default function ActiveStaffBatchBar({
             } flex-col lg:flex-row lg:items-center justify-between gap-2`}
           >
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 shrink-0">
+              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-400 shrink-0 whitespace-nowrap">
                 <UserCheck className="w-4 h-4" />
-                <span>Mulai Batch #{nextBatchNumber}:</span>
+                <span>Batch #{nextBatchNumber}:</span>
               </span>
 
               <select
@@ -189,9 +189,9 @@ export default function ActiveStaffBatchBar({
                   }
                   setQuickError(null);
                 }}
-                className="w-full sm:w-56 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                className="w-full sm:w-52 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none disabled:opacity-60"
               >
-                <option value="">-- Pilih Nama Staf ({staffOptions.length}) --</option>
+                <option value="">-- Pilih Staf ({staffOptions.length}) --</option>
                 {staffOptions.map((staf) => (
                   <option key={staf} value={staf}>
                     {staf}
@@ -211,12 +211,12 @@ export default function ActiveStaffBatchBar({
                     setQuickError(null);
                   }}
                   placeholder="Ketik Nama Staf"
-                  className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                  className="w-full sm:w-40 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
                 />
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
               <input
                 type="tel"
                 inputMode="numeric"
@@ -228,12 +228,12 @@ export default function ActiveStaffBatchBar({
                   setQuickError(null);
                 }}
                 placeholder="Member MAP (No. HP)"
-                className="w-full sm:w-44 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 sm:px-3 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                className="w-full sm:w-40 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-mono focus:border-blue-500 focus:outline-none disabled:opacity-60"
               />
               <button
                 type="submit"
                 disabled={isCartLocked}
-                className="col-span-2 sm:col-span-1 px-3.5 py-1.5 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 shadow-sm"
+                className="col-span-2 sm:col-span-1 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 shadow-sm whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {isCartLocked ? "Terkunci (BOD)" : `Mulai Batch #${nextBatchNumber}`}
@@ -258,178 +258,182 @@ export default function ActiveStaffBatchBar({
   return (
     <section
       aria-label="Bar Kontrol Staf & Batch Aktif"
-      className="border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-100/80 dark:bg-slate-900/75"
+      data-testid="active-staff-batch-bar"
+      className="border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-100/85 dark:bg-slate-900/80"
     >
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5 lg:py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-        {/* Compact Mobile Strip (< lg) */}
-        <div className="flex lg:hidden items-center justify-between gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMobileExpanded((prev) => !prev)}
-            aria-expanded={mobileExpanded}
-            className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 min-w-0 py-0.5"
-          >
-            <Users className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span className="truncate">
-              B#{activeBatch.batchNumber} • {activeBatch.staffName}
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${
-                activeBatch.status === "Finish"
-                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                  : "bg-amber-500/20 text-amber-700 dark:text-amber-300"
-              }`}
-            >
-              {activeBatch.status}
-            </span>
-            {mobileExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5">
+        {/* Single Compact Row (Desktop & Mobile) */}
+        <div className="flex items-center justify-between gap-2 min-h-[34px]">
+          {/* Left: Compact Batch Selector & + Batch */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+            <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            {batches.length === 1 ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                <span>
+                  Batch #{activeBatch.batchNumber} • {activeBatch.staffName}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ({activeItemCount} item)
+                </span>
+              </span>
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {batches.map((b) => {
+                  const isSelected = b.id === activeBatch.id;
+                  const qty = b.items.reduce((s, i) => s + i.qty, 0);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => onSelectBatch(b.id)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border whitespace-nowrap transition ${
+                        isSelected
+                          ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                          : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
+                      }`}
+                    >
+                      <span>
+                        B#{b.batchNumber} • {b.staffName}
+                      </span>
+                      <span className="opacity-75">({qty})</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-          </button>
 
-          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={onOpenNewBatchModal}
-              className="px-2 py-1 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold inline-flex items-center gap-0.5"
+              className="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-600/15 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
             >
-              <Plus className="w-3 h-3" /> Baru
+              <Plus className="w-3 h-3" />
+              <span>Batch</span>
             </button>
+          </div>
+
+          {/* Right: Member MAP (md+), Hold/Finish, ETP Shortcut */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div
+              title={hasInvalidActivePhone ? activePhoneCheck.message : "Nomor telepon Member MAP"}
+              className={`hidden md:flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border px-2 py-1 ${
+                hasInvalidActivePhone
+                  ? "border-amber-500 text-amber-600 dark:text-amber-300"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            >
+              <Phone className="w-3 h-3 text-emerald-500 shrink-0" />
+              <input
+                type="tel"
+                inputMode="numeric"
+                aria-label={`Member MAP Batch #${activeBatch.batchNumber}`}
+                value={activeBatch.memberMapPhone}
+                onChange={(e) => onUpdateMemberPhone(activeBatch.id, e.target.value)}
+                placeholder="Member MAP"
+                className="w-28 bg-transparent text-[11px] font-mono focus:outline-none"
+              />
+            </div>
+
+            <div
+              className="hidden sm:inline-flex rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 p-0.5"
+              role="group"
+              aria-label={`Status Batch #${activeBatch.batchNumber}`}
+            >
+              <button
+                type="button"
+                onClick={() => onToggleStatus(activeBatch.id, "Hold")}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 transition ${
+                  activeBatch.status === "Hold"
+                    ? "bg-amber-500 text-slate-950 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <PauseCircle className="w-3 h-3" />
+                Hold
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleStatus(activeBatch.id, "Finish")}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 transition ${
+                  activeBatch.status === "Finish"
+                    ? "bg-emerald-500 text-slate-950 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Finish
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={onOpenSimulator}
-              className="px-2 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-extrabold inline-flex items-center gap-1"
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap transition"
             >
               <ShoppingCart className="w-3 h-3" />
-              <span>{activeItemCount}</span>
+              <span>ETP ({activeItemCount})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((prev) => !prev)}
+              aria-expanded={mobileExpanded}
+              aria-label="Detail Member MAP & Status Batch"
+              className="md:hidden p-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+            >
+              {mobileExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* Batch Switcher Pills (always visible on lg:, collapsible on mobile) */}
-        <div
-          className={`${
-            mobileExpanded ? "flex pt-1 border-t border-slate-200/70 dark:border-slate-800" : "hidden lg:flex"
-          } items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5`}
-        >
-          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">
-            <Users className="w-3.5 h-3.5 text-blue-500" />
-            Batch ({batches.length}):
-          </span>
+        {/* Collapsible Mobile Drawer for Member MAP & Hold/Finish */}
+        {mobileExpanded && (
+          <div className="md:hidden mt-2 pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div
+              className={`flex-1 min-w-[160px] flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border px-2 py-1 ${
+                hasInvalidActivePhone
+                  ? "border-amber-500 text-amber-600 dark:text-amber-300"
+                  : "border-slate-300 dark:border-slate-700"
+              }`}
+            >
+              <Phone className="w-3 h-3 text-emerald-500 shrink-0" />
+              <input
+                type="tel"
+                inputMode="numeric"
+                aria-label={`Member MAP Mobile Batch #${activeBatch.batchNumber}`}
+                value={activeBatch.memberMapPhone}
+                onChange={(e) => onUpdateMemberPhone(activeBatch.id, e.target.value)}
+                placeholder="Member MAP (No. HP)"
+                className="w-full bg-transparent text-[11px] font-mono focus:outline-none"
+              />
+            </div>
 
-          {batches.map((b) => {
-            const isSelected = b.id === activeBatch.id;
-            const qty = b.items.reduce((s, i) => s + i.qty, 0);
-            return (
+            <div className="sm:hidden inline-flex rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 p-0.5">
               <button
-                key={b.id}
                 type="button"
-                onClick={() => onSelectBatch(b.id)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 border whitespace-nowrap transition ${
-                  isSelected
-                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                    : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-500"
+                onClick={() => onToggleStatus(activeBatch.id, "Hold")}
+                className={`px-2 py-1 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 ${
+                  activeBatch.status === "Hold"
+                    ? "bg-amber-500 text-slate-950"
+                    : "text-slate-500 dark:text-slate-400"
                 }`}
               >
-                <span>
-                  Batch #{b.batchNumber} • {b.staffName}
-                </span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ${
-                    b.status === "Finish"
-                      ? isSelected
-                        ? "bg-emerald-400 text-slate-950"
-                        : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                      : isSelected
-                      ? "bg-amber-300 text-slate-950"
-                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  }`}
-                >
-                  {b.status}
-                </span>
-                <span className="opacity-75">({qty})</span>
+                <PauseCircle className="w-3 h-3" /> Hold
               </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={onOpenNewBatchModal}
-            className="hidden lg:inline-flex px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-emerald-600/15 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30 items-center gap-1 whitespace-nowrap transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Batch Baru
-          </button>
-        </div>
-
-        {/* Right: Active Batch Status & Member MAP Quick Field */}
-        <div
-          className={`${
-            mobileExpanded ? "flex" : "hidden lg:flex"
-          } flex-wrap items-center gap-2 shrink-0`}
-        >
-          <div
-            title={hasInvalidActivePhone ? activePhoneCheck.message : "Nomor telepon Member MAP"}
-            className={`flex items-center gap-1 rounded-xl bg-white dark:bg-slate-800 border px-2 py-1 ${
-              hasInvalidActivePhone
-                ? "border-amber-500 text-amber-600 dark:text-amber-300"
-                : "border-slate-300 dark:border-slate-700"
-            }`}
-          >
-            <Phone className="w-3 h-3 text-emerald-500 shrink-0" />
-            <input
-              type="tel"
-              inputMode="numeric"
-              aria-label={`Member MAP Batch #${activeBatch.batchNumber}`}
-              value={activeBatch.memberMapPhone}
-              onChange={(e) => onUpdateMemberPhone(activeBatch.id, e.target.value)}
-              placeholder="Member MAP (No. HP)"
-              className="w-32 sm:w-36 bg-transparent text-[11px] font-mono focus:outline-none"
-            />
+              <button
+                type="button"
+                onClick={() => onToggleStatus(activeBatch.id, "Finish")}
+                className={`px-2 py-1 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 ${
+                  activeBatch.status === "Finish"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3" /> Finish
+              </button>
+            </div>
           </div>
-
-          <div
-            className="inline-flex rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 p-0.5"
-            role="group"
-            aria-label={`Status Batch #${activeBatch.batchNumber}`}
-          >
-            <button
-              type="button"
-              onClick={() => onToggleStatus(activeBatch.id, "Hold")}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 transition ${
-                activeBatch.status === "Hold"
-                  ? "bg-amber-500 text-slate-950 shadow-sm"
-                  : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <PauseCircle className="w-3 h-3" />
-              Hold
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleStatus(activeBatch.id, "Finish")}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 transition ${
-                activeBatch.status === "Finish"
-                  ? "bg-emerald-500 text-slate-950 shadow-sm"
-                  : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <CheckCircle2 className="w-3 h-3" />
-              Finish
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenSimulator}
-            className="hidden lg:inline-flex px-2.5 py-1.5 rounded-xl bg-blue-600/10 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white border border-blue-500/30 text-[11px] font-extrabold items-center gap-1 transition"
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            <span>ETP ({activeItemCount})</span>
-          </button>
-        </div>
+        )}
       </div>
     </section>
   );

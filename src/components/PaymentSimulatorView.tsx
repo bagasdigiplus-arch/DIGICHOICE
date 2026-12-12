@@ -18,7 +18,6 @@ import {
   RefreshCw,
   RotateCcw,
   ScanBarcode,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Star,
@@ -70,7 +69,6 @@ import {
   stripTradeInEstimateSuffix,
 } from "@/lib/tradeInCascade";
 import { applyFormattedIdrInputChange } from "@/lib/batchSyncGuard";
-import CopyableSku from "@/components/CopyableSku";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -85,6 +83,7 @@ interface PaymentSimulatorViewProps {
   staffPresets?: string[];
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
+  customerMode?: boolean;
   onSelectBatch: (batchId: string) => void;
   onOpenNewBatchModal: () => void;
   onDeleteBatch: (batchId: string) => void;
@@ -127,6 +126,7 @@ export default function PaymentSimulatorView({
   staffPresets,
   isCartLocked = false,
   sohQtyBySku,
+  customerMode = false,
   onSelectBatch,
   onOpenNewBatchModal,
   onDeleteBatch,
@@ -164,7 +164,6 @@ export default function PaymentSimulatorView({
   const [manualSku, setManualSku] = useState("");
   const [manualPrice, setManualPrice] = useState(0);
 
-  const [copiedSku, setCopiedSku] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   const cart = useMemo(() => activeBatch?.items ?? [], [activeBatch]);
@@ -525,26 +524,45 @@ export default function PaymentSimulatorView({
       ? Number(cfg.manualBankDiscount || 0)
       : 0;
 
+  const bnplMinTx = Number(selectedBnpl?.Min_Transaksi || 0);
+  const isBnplEligible =
+    cfg.paymentMethod === "BNPL" && Boolean(selectedBnpl) && subtotal >= bnplMinTx;
+  const bnplCashback = isBnplEligible
+    ? Number(selectedBnpl?.Nominal_Diskon || 0)
+    : 0;
+  const bnplPromoTitle = selectedBnpl
+    ? String(selectedBnpl.Nama_Promo || selectedBnpl.Benefit || "Program Reguler").trim()
+    : "";
+  const bnplPromoLabel =
+    cfg.paymentMethod === "BNPL" && selectedBnpl
+      ? `${bnplResolution.activeGroup?.partnerName || selectedBnpl.Nama_Provider || "BNPL"} — ${bnplPromoTitle}`
+      : "";
+
   const promoDiscount = promoEval.totalPromoDiscount;
 
-  const netPayable = Math.max(
-    0,
-    subtotal -
-      (promoDiscount +
-        tradeInValue +
-        bankDiscount +
-        Number(cfg.voucherAmount || 0) +
-        Number(cfg.mapclubPoints || 0))
-  );
+  const totalSavings =
+    promoDiscount +
+    tradeInValue +
+    bankDiscount +
+    bnplCashback +
+    Number(cfg.voucherAmount || 0) +
+    Number(cfg.mapclubPoints || 0);
+
+  const netPayable = Math.max(0, subtotal - totalSavings);
   const financedAmount = Math.max(0, netPayable - Number(cfg.splitDpCash || 0));
 
   const monthlyInstallment = useMemo(() => {
     if (cfg.paymentMethod === "FULL" || effectiveTenor <= 0) return financedAmount;
     if (cfg.paymentMethod === "CC_0") return financedAmount / effectiveTenor;
-    const rate =
-      Number(selectedBnpl?.Bunga_Bulanan_Pct ?? selectedBnpl?.Bunga_Persen ?? 1.99) /
-      100;
-    const admin = Number(selectedBnpl?.Biaya_Admin ?? 0);
+    const rawRate = selectedBnpl?.Bunga_Bulanan_Pct ?? selectedBnpl?.Bunga_Persen;
+    const ratePct =
+      rawRate !== undefined && rawRate !== null && rawRate !== ""
+        ? Number(rawRate)
+        : 1.99;
+    const rate = (Number.isFinite(ratePct) ? ratePct : 1.99) / 100;
+    const adminFlat = Number(selectedBnpl?.Biaya_Admin ?? 0);
+    const adminPct = Number(selectedBnpl?.Biaya_Admin_Pct ?? 0);
+    const admin = adminFlat + (adminPct > 0 ? financedAmount * (adminPct / 100) : 0);
     return (financedAmount * (1 + rate * effectiveTenor) + admin) / effectiveTenor;
   }, [cfg.paymentMethod, effectiveTenor, financedAmount, selectedBnpl]);
 
@@ -627,12 +645,6 @@ export default function PaymentSimulatorView({
     );
   };
 
-  const handleCopySku = (sku: string) => {
-    navigator.clipboard?.writeText(sku);
-    setCopiedSku(sku);
-    setTimeout(() => setCopiedSku(null), 1500);
-  };
-
   const handleCopyEtpSummary = () => {
     if (hasPendingManualCommitRef.current) {
       flushManualTradeInDraft(currentBatchId);
@@ -651,12 +663,14 @@ export default function PaymentSimulatorView({
       tradeInLabel: devName,
       tradeInGrade: isManualTradeInActive ? "Harga Manual" : cfg.tradeInGrade,
       bankDiscount,
+      bnplPromoLabel,
+      bnplCashback,
       voucherAmount: cfg.voucherAmount,
       mapclubPoints: cfg.mapclubPoints,
       netPayable,
       splitDpCash: cfg.splitDpCash,
       paymentMethod: cfg.paymentMethod,
-      tenor: cfg.tenor,
+      tenor: effectiveTenor,
       monthlyInstallment,
     });
     navigator.clipboard?.writeText(summaryText);
@@ -665,10 +679,72 @@ export default function PaymentSimulatorView({
   };
 
   const phoneValidation = validateMemberMapPhone(activeBatch?.memberMapPhone || "");
+  const activeSchemeLabel =
+    cfg.paymentMethod === "FULL"
+      ? "Full Payment"
+      : cfg.paymentMethod === "BNPL"
+      ? `${bnplPromoLabel || "BNPL"} • ${effectiveTenor} Bln`
+      : `Cicilan 0%${selectedBank?.Nama_Bank ? ` (${selectedBank.Nama_Bank})` : ""} • ${effectiveTenor} Bln`;
 
   return (
     <div className="space-y-3 sm:space-y-5">
+      {/* KARTU SOROTAN PEMBAYARAN CUSTOMER */}
+      <section
+        data-testid="customer-payment-highlight"
+        aria-label="Sorotan Pembayaran Customer"
+        className="rounded-xl sm:rounded-2xl bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white border border-blue-800/60 p-3.5 sm:p-5 shadow-md"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-5 items-center">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200/90">
+                {cfg.paymentMethod === "FULL"
+                  ? "Total Pembayaran"
+                  : "Estimasi Cicilan / Bulan"}
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/30 text-[10px] font-bold text-blue-200">
+                {activeSchemeLabel}
+              </span>
+            </div>
+            <div
+              data-testid="highlight-monthly-amount"
+              className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums text-white"
+            >
+              {formatIDR(monthlyInstallment)}
+              {cfg.paymentMethod !== "FULL" ? (
+                <span className="text-sm sm:text-base font-bold text-blue-300">/bln</span>
+              ) : null}
+            </div>
+            <div className="text-[11px] text-slate-300 tabular-nums">
+              {cfg.paymentMethod === "FULL"
+                ? `Subtotal ${formatIDR(subtotal)}`
+                : `Total Net ${formatIDR(netPayable)}${
+                    cfg.splitDpCash > 0 ? ` • DP ${formatIDR(cfg.splitDpCash)}` : ""
+                  }`}
+            </div>
+          </div>
+
+          <div className="sm:border-l sm:border-white/15 sm:pl-5 space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              Total Hemat Anda
+            </div>
+            <div
+              data-testid="highlight-total-savings"
+              className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums text-emerald-400"
+            >
+              {formatIDR(totalSavings)}
+            </div>
+            <div className="text-[11px] text-emerald-100/80">
+              {totalSavings > 0
+                ? "Gabungan Promo + Trade-In + Bank / Voucher / BNPL"
+                : "Pilih promo, Trade-In, atau voucher untuk melihat potongan"}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* PANEL ANTREAN BATCH MULTI-STAF */}
+      {!customerMode && (
       <section
         aria-label="Antrean Batch Keranjang Multi-Staf"
         className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3"
@@ -882,6 +958,7 @@ export default function PaymentSimulatorView({
         )}
         </div>
       </section>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start">
         {/* ZONA 1: KERANJANG KONSULTASI */}
@@ -891,7 +968,9 @@ export default function PaymentSimulatorView({
               <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-extrabold truncate">
-                  {activeBatch
+                  {customerMode
+                    ? "1. Pilihan Produk"
+                    : activeBatch
                     ? `1. Batch #${activeBatch.batchNumber} (${activeBatch.staffName})`
                     : "1. Keranjang Konsultasi"}
                 </h2>
@@ -918,7 +997,7 @@ export default function PaymentSimulatorView({
           </div>
 
           {/* Detail Staf, Status Hold/Finish & Member MAP untuk Batch Aktif */}
-          {activeBatch && (
+          {!customerMode && activeBatch && (
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
@@ -1064,9 +1143,8 @@ export default function PaymentSimulatorView({
                   className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                      <span>{item.category} •</span>
-                      <CopyableSku sku={item.sku} className="text-[10px] py-0" />
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {item.category}
                     </div>
                     <div className="text-xs font-bold truncate">{item.name}</div>
                     <div className="text-xs font-extrabold text-blue-500">
@@ -1165,9 +1243,11 @@ export default function PaymentSimulatorView({
                           ? "VAS Qoala 24 Bulan (Rekomendasi)"
                           : `VAS Qoala ${activeAutoQoala.duration} Bulan`}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                        {activeAutoQoala.sku}
-                      </span>
+                      {!customerMode && (
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          {activeAutoQoala.sku}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
                       {activeAutoQoala.name}
@@ -1320,7 +1400,7 @@ export default function PaymentSimulatorView({
                                         {pwp.badgeText}
                                       </span>
                                     )}
-                                    {sohCount !== undefined && (
+                                    {!customerMode && sohCount !== undefined && (
                                       <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400">
                                         SOH: {sohCount}
                                       </span>
@@ -1531,7 +1611,7 @@ export default function PaymentSimulatorView({
                           return (
                             <option key={v.sku} value={v.sku}>
                               {v.variantLabel} — {formatIDR(v.price)}
-                              {sQty !== undefined ? ` (SOH: ${sQty})` : ""}
+                              {!customerMode && sQty !== undefined ? ` (SOH: ${sQty})` : ""}
                             </option>
                           );
                         })
@@ -1659,7 +1739,7 @@ export default function PaymentSimulatorView({
                             <option key={p.sku} value={p.sku}>
                               {p.isBestSeller ? "★ BEST SELLER | " : ""}
                               {p.brand} - {p.name} ({formatIDR(p.price)})
-                              {sQty !== undefined ? ` [SOH: ${sQty}]` : ""}
+                              {!customerMode && sQty !== undefined ? ` [SOH: ${sQty}]` : ""}
                             </option>
                           );
                         })
@@ -1730,6 +1810,7 @@ export default function PaymentSimulatorView({
           </div>
 
           {/* Manual Item */}
+          {!customerMode && (
           <details className="pt-2 border-t border-slate-200 dark:border-slate-800">
             <summary className="text-xs font-semibold text-slate-500 cursor-pointer">
               + Input Item Manual
@@ -1777,6 +1858,7 @@ export default function PaymentSimulatorView({
               </button>
             </div>
           </details>
+          )}
         </div>
 
         {/* ZONA 2: TRADE-IN LAKU6, PROMO & SKEMA CICILAN */}
@@ -2175,30 +2257,233 @@ export default function PaymentSimulatorView({
               ))}
             </div>
             {cfg.paymentMethod === "BNPL" && bnplResolution.groups.length > 0 && (
-              <select
-                value={bnplResolution.activeGroup?.partnerKey || ""}
-                onChange={(e) => {
-                  const nextPartnerKey = e.target.value;
-                  const resolved = resolveBnplSelection(
-                    bnplProviders,
-                    nextPartnerKey,
-                    cfg.tenor
-                  );
-                  updatePaymentCfg({
-                    selectedBnplId: resolved.selectedEntryId,
-                    tenor: resolved.effectiveTenor,
-                  });
-                }}
-                aria-label="Pilih Provider BNPL"
-                data-testid="bnpl-partner-select"
-                className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
-              >
-                {bnplResolution.groups.map((group) => (
-                  <option key={group.partnerKey} value={group.partnerKey}>
-                    {group.partnerName}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-2.5">
+                <select
+                  value={bnplResolution.activeGroup?.partnerKey || ""}
+                  onChange={(e) => {
+                    const nextPartnerKey = e.target.value;
+                    const resolved = resolveBnplSelection(
+                      bnplProviders,
+                      nextPartnerKey,
+                      cfg.tenor
+                    );
+                    updatePaymentCfg({
+                      selectedBnplId: resolved.selectedEntryId,
+                      tenor: resolved.effectiveTenor,
+                    });
+                  }}
+                  aria-label="Pilih Provider BNPL"
+                  data-testid="bnpl-partner-select"
+                  className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
+                >
+                  {bnplResolution.groups.map((group) => (
+                    <option key={group.partnerKey} value={group.partnerKey}>
+                      {group.partnerName}
+                    </option>
+                  ))}
+                </select>
+
+                {bnplResolution.partnerPromoOptions.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Promo BNPL Aktif ({bnplResolution.partnerPromoOptions.length} program)
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {bnplResolution.partnerPromoOptions.map((opt) => {
+                        const isSelectedOpt = opt.id === bnplResolution.selectedEntryId;
+                        const optRate = Number(
+                          opt.entry.Bunga_Bulanan_Pct ?? opt.entry.Bunga_Persen ?? 1.99
+                        );
+                        const optAdmin = Number(opt.entry.Biaya_Admin ?? 0);
+                        const optAdminPct = Number(opt.entry.Biaya_Admin_Pct ?? 0);
+                        const optCashback = Number(opt.entry.Nominal_Diskon || 0);
+                        const optMinTx = Number(opt.entry.Min_Transaksi || 0);
+                        const meetsMinTx = optMinTx <= 0 || subtotal >= optMinTx;
+                        const titleText =
+                          String(
+                            opt.entry.Nama_Promo ||
+                              opt.entry.Benefit ||
+                              "Program Reguler"
+                          ).trim() || "Program Reguler";
+
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid="bnpl-promo-option"
+                            aria-pressed={isSelectedOpt}
+                            onClick={() => {
+                              const nextTenor = opt.tenors.includes(cfg.tenor)
+                                ? cfg.tenor
+                                : opt.tenors[0] || cfg.tenor;
+                              const resolved = resolveBnplSelection(
+                                bnplProviders,
+                                opt.id,
+                                nextTenor
+                              );
+                              updatePaymentCfg({
+                                selectedBnplId: resolved.selectedEntryId,
+                                tenor: resolved.effectiveTenor,
+                              });
+                            }}
+                            className={`w-full text-left p-2.5 rounded-xl border transition space-y-1 ${
+                              isSelectedOpt
+                                ? "bg-indigo-600/10 border-indigo-600 ring-1 ring-indigo-500/30"
+                                : "bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                                {titleText}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 whitespace-nowrap ${
+                                  optRate === 0
+                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                    : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+                                }`}
+                              >
+                                {optRate === 0 ? "Bunga 0%" : `${optRate}%/bln`}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                Tenor {opt.tenors.join("/")} Bln
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                {optAdminPct > 0
+                                  ? `Admin ${optAdminPct}%`
+                                  : optAdmin === 0
+                                  ? "Gratis Admin"
+                                  : `Admin ${formatIDR(optAdmin)}`}
+                              </span>
+                              {optCashback > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold whitespace-nowrap">
+                                  Cashback {formatIDR(optCashback)}
+                                </span>
+                              )}
+                              {optMinTx > 0 && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
+                                    meetsMinTx
+                                      ? "bg-blue-500/15 text-blue-700 dark:text-blue-300"
+                                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                  }`}
+                                >
+                                  {meetsMinTx
+                                    ? "Memenuhi Min."
+                                    : `Min. ${formatIDR(optMinTx)}`}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedBnpl && (
+                  <div
+                    data-testid="bnpl-promo-detail"
+                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-900 dark:text-white">
+                        Detail Program: {bnplPromoTitle}
+                      </span>
+                      {selectedBnpl.Status_Promo && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                          {selectedBnpl.Status_Promo}
+                        </span>
+                      )}
+                    </div>
+                    {selectedBnpl.Benefit &&
+                      String(selectedBnpl.Benefit).trim() !== bnplPromoTitle && (
+                        <p className="text-slate-600 dark:text-slate-300 font-medium">
+                          {selectedBnpl.Benefit}
+                        </p>
+                      )}
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+                      <div className="flex justify-between gap-1">
+                        <span className="text-slate-500">Bunga/bln:</span>
+                        <strong className="tabular-nums text-slate-800 dark:text-slate-100">
+                          {Number(
+                            selectedBnpl.Bunga_Bulanan_Pct ??
+                              selectedBnpl.Bunga_Persen ??
+                              1.99
+                          )}
+                          %
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-1">
+                        <span className="text-slate-500">Biaya Admin:</span>
+                        <strong className="tabular-nums text-slate-800 dark:text-slate-100">
+                          {Number(selectedBnpl.Biaya_Admin_Pct ?? 0) > 0
+                            ? `${Number(selectedBnpl.Biaya_Admin_Pct)}%`
+                            : Number(selectedBnpl.Biaya_Admin ?? 0) === 0
+                            ? "Gratis"
+                            : formatIDR(Number(selectedBnpl.Biaya_Admin ?? 0))}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-1">
+                        <span className="text-slate-500">Tenor:</span>
+                        <strong className="tabular-nums text-slate-800 dark:text-slate-100">
+                          {Array.isArray(selectedBnpl.Tenor_Tersedia) &&
+                          selectedBnpl.Tenor_Tersedia.length > 0
+                            ? `${selectedBnpl.Tenor_Tersedia.join(", ")} Bln`
+                            : `${availableTenors.join(", ")} Bln`}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-1">
+                        <span className="text-slate-500">Min. Transaksi:</span>
+                        <strong className="tabular-nums text-slate-800 dark:text-slate-100">
+                          {bnplMinTx > 0 ? formatIDR(bnplMinTx) : "Tidak ada"}
+                        </strong>
+                      </div>
+                      {Number(selectedBnpl.Nominal_Diskon || 0) > 0 && (
+                        <div className="flex justify-between gap-1 col-span-2">
+                          <span className="text-slate-500">Diskon / Cashback:</span>
+                          <strong
+                            className={`tabular-nums ${
+                              isBnplEligible
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400"
+                            }`}
+                          >
+                            {formatIDR(Number(selectedBnpl.Nominal_Diskon || 0))}
+                            {!isBnplEligible
+                              ? ` (Butuh min. ${formatIDR(bnplMinTx)})`
+                              : " (Aktif)"}
+                          </strong>
+                        </div>
+                      )}
+                      {Number(selectedBnpl.Free_Cicilan || 0) > 0 && (
+                        <div className="flex justify-between gap-1">
+                          <span className="text-slate-500">Bebas Cicilan:</span>
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {selectedBnpl.Free_Cicilan}x
+                          </strong>
+                        </div>
+                      )}
+                      {selectedBnpl.Kode_Voucher && (
+                        <div className="flex justify-between gap-1">
+                          <span className="text-slate-500">Kode Voucher:</span>
+                          <strong className="font-mono text-indigo-600 dark:text-indigo-400">
+                            {selectedBnpl.Kode_Voucher}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                    {selectedBnpl.Syarat_Ketentuan && (
+                      <div className="pt-1 border-t border-slate-200 dark:border-slate-700 text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                        S&amp;K: {selectedBnpl.Syarat_Ketentuan}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {cfg.paymentMethod !== "FULL" && (
               <div
@@ -2260,10 +2545,10 @@ export default function PaymentSimulatorView({
             <div className="flex items-center gap-2">
               <Calculator className="w-5 h-5 text-blue-400" />
               <h3 className="text-sm font-extrabold uppercase">
-                3. Layar Kasir ETP
+                {customerMode ? "3. Ringkasan Pembayaran" : "3. Layar Kasir ETP"}
               </h3>
             </div>
-            {activeBatch && (
+            {!customerMode && activeBatch && (
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                   activeBatch.status === "Finish"
@@ -2276,7 +2561,7 @@ export default function PaymentSimulatorView({
             )}
           </div>
 
-          {activeBatch && (
+          {!customerMode && activeBatch && (
             <div className="p-2.5 rounded-xl bg-white/5 border border-slate-800 text-xs space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-400">Batch / Staf:</span>
@@ -2460,6 +2745,14 @@ export default function PaymentSimulatorView({
                 <span className="font-mono">-{formatIDR(bankDiscount)}</span>
               </div>
             )}
+            {bnplCashback > 0 && (
+              <div className="flex justify-between text-indigo-300">
+                <span className="truncate pr-2">
+                  Promo BNPL ({bnplPromoTitle})
+                </span>
+                <span className="font-mono shrink-0">-{formatIDR(bnplCashback)}</span>
+              </div>
+            )}
             {cfg.voucherAmount > 0 && (
               <div className="flex justify-between text-amber-400">
                 <span>Voucher</span>
@@ -2474,60 +2767,28 @@ export default function PaymentSimulatorView({
             )}
             <div className="pt-2 border-t border-slate-800 flex justify-between items-baseline gap-2">
               <span className="font-bold">Total Net</span>
-              <span className="text-lg font-extrabold text-emerald-400 shrink-0">
+              <span className="text-lg font-extrabold text-emerald-400 shrink-0 tabular-nums">
                 {formatIDR(netPayable)}
               </span>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-blue-600/20 border border-blue-500/40">
+          <div className="p-3 rounded-xl bg-blue-600/20 border border-blue-500/40 space-y-0.5">
             <div className="text-[11px] text-blue-300">
               {cfg.paymentMethod === "FULL"
                 ? "Full Payment"
+                : cfg.paymentMethod === "BNPL" && selectedBnpl
+                ? `${bnplPromoLabel} • ${effectiveTenor} Bln`
                 : `Cicilan ${effectiveTenor} Bulan`}
             </div>
-            <div className="text-xl font-black">
+            <div className="text-xl font-black tabular-nums">
               {formatIDR(monthlyInstallment)}
               {cfg.paymentMethod !== "FULL" ? "/bln" : ""}
             </div>
           </div>
 
-          <div className="space-y-1.5 max-h-48 overflow-y-auto">
-            <div className="text-[11px] font-bold uppercase text-slate-400 flex items-center justify-between">
-              <span>SKU Kasir ({cart.length})</span>
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            </div>
-            {cart.map((item) => (
-              <div
-                key={item.id}
-                className="p-2 rounded-lg bg-white/5 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-[11px] font-bold text-amber-300 truncate">
-                    {item.sku}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {item.name} (x{item.qty})
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Salin SKU ${item.sku}`}
-                  onClick={() => handleCopySku(item.sku)}
-                  className="p-1.5 rounded bg-white/10 hover:bg-blue-600 shrink-0"
-                >
-                  {copiedSku === item.sku ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-            ))}
-          </div>
-
           <div className="space-y-2">
-            {activeBatch && (
+            {!customerMode && activeBatch && (
               <button
                 type="button"
                 onClick={() => {
@@ -2568,7 +2829,8 @@ export default function PaymentSimulatorView({
                 </>
               ) : (
                 <>
-                  <Copy className="w-4 h-4" /> Salin Ringkasan ETP
+                  <Copy className="w-4 h-4" />{" "}
+                  {customerMode ? "Salin Ringkasan" : "Salin Ringkasan ETP"}
                 </>
               )}
             </button>
@@ -2583,8 +2845,8 @@ export default function PaymentSimulatorView({
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            <span>Total Net ETP</span>
-            {activeBatch && (
+            <span>{customerMode ? "Total Bayar" : "Total Net ETP"}</span>
+            {!customerMode && activeBatch && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
                   activeBatch.status === "Finish"
@@ -2619,9 +2881,9 @@ export default function PaymentSimulatorView({
             }}
             className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-100 transition whitespace-nowrap"
           >
-            Layar ETP
+            {customerMode ? "Ringkasan" : "Layar ETP"}
           </button>
-          {activeBatch && (
+          {!customerMode && activeBatch && (
             <button
               type="button"
               onClick={() => {
@@ -2648,7 +2910,7 @@ export default function PaymentSimulatorView({
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold transition whitespace-nowrap"
           >
             {copiedSummary ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedSummary ? "Tersalin" : "Salin ETP"}</span>
+            <span>{copiedSummary ? "Tersalin" : customerMode ? "Salin" : "Salin ETP"}</span>
           </button>
         </div>
       </div>

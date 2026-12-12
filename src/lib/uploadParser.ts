@@ -147,6 +147,33 @@ function pickColStr(
   return val === undefined || val === null ? "" : String(val).trim();
 }
 
+function pickColPositiveNum(
+  row: Record<string, unknown>,
+  normIdx: Map<string, unknown>,
+  ...aliases: string[]
+): number {
+  for (const alias of aliases) {
+    const raw =
+      row[alias] !== undefined && row[alias] !== null && String(row[alias]).trim() !== ""
+        ? row[alias]
+        : normIdx.get(normalizeHeaderKey(alias));
+    if (raw !== undefined && raw !== null && String(raw).trim() !== "") {
+      const parsed = cleanUploadNum(raw);
+      if (parsed > 0) return parsed;
+    }
+  }
+  return 0;
+}
+
+function formatVariantChangeName(baseName: string, extras: Array<string | undefined>): string {
+  const base = String(baseName || "").trim();
+  const baseUpper = base.toUpperCase();
+  const suffixParts = extras
+    .map((x) => String(x || "").trim())
+    .filter((x) => x && x !== "-" && !baseUpper.includes(x.toUpperCase()));
+  return suffixParts.length > 0 ? `${base} (${suffixParts.join(" · ")})` : base;
+}
+
 export function detectLob(rawCat: string, model: string): AppleLobCategory {
   const resolved = normalizeAppleLob(rawCat, model);
   if (resolved !== "Other") return resolved;
@@ -497,13 +524,13 @@ export function detectSheetDatasetType(
   if (/qoala|proteksi/i.test(n)) return "QOALA";
   if (/trade[\s_-]?in|laku6|lak6/i.test(n)) return "TRADE_IN";
   if (/promo\s*cc|bnpl|paylater|bank/i.test(n)) return "PROMO_CC_BNPL";
-  if (/\bmaster\s*vas\b|value\s*added|\bvas\b/i.test(n) && !/promo/i.test(n)) {
+  if (/\b(?:master|price\s*list)\s*vas\b|value\s*added|\bvas\b/i.test(n) && !/promo/i.test(n)) {
     return "MASTER_VAS";
   }
-  if (/price list accessories|master accessories|accessor|aksesoris/i.test(n)) {
+  if (/price\s*list\s*accessories|master\s*accessories|accessor|aksesoris/i.test(n)) {
     return "ACCESSORIES";
   }
-  if (/price list apple device|master devices|apple device|\bdevices?\b/i.test(n)) {
+  if (/price\s*list\s*apple\s*device|price\s*list\s*device|master\s*devices?|apple\s*device|\bdevices?\b/i.test(n)) {
     return "DEVICES";
   }
 
@@ -705,6 +732,7 @@ export function parseDeviceObjects(
   changes: UploadChangeSample[];
 } {
   const existingMap = new Map<string, MasterDevice>();
+  const existingByDevId = new Map<string, string>();
   existingDevices.forEach((d) => {
     if (
       !d ||
@@ -714,8 +742,13 @@ export function parseDeviceObjects(
     ) {
       return;
     }
-    const key = (d.SAP_Article || d.Device_ID).toUpperCase();
-    existingMap.set(key, { ...d });
+    const primaryKey = normalizeSkuKey(d.SAP_Article || d.Device_ID);
+    if (!primaryKey) return;
+    existingMap.set(primaryKey, { ...d });
+    const idKey = normalizeSkuKey(d.Device_ID);
+    if (idKey && !existingByDevId.has(idKey)) {
+      existingByDevId.set(idKey, primaryKey);
+    }
   });
 
   const targetMap =
@@ -762,58 +795,85 @@ export function parseDeviceObjects(
       return;
     }
 
-    const normalPrice = cleanUploadNum(
-      pickCol(
-        r,
-        ni,
-        "Harga Normal (SRP)",
-        "Normal Price",
-        "MSRP_Normal",
-        "Harga Normal",
-        "MSRP",
-        "SRP"
-      )
+    const normalPrice = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Normal (SRP)",
+      "Normal Price",
+      "Reference SRP",
+      "MSRP_Normal",
+      "Harga Normal",
+      "MSRP",
+      "SRP"
     );
-    const promoRaw = cleanUploadNum(
-      pickCol(
-        r,
-        ni,
-        "Harga Jual Aktif",
-        "Promotion Price",
-        "Harga_SRP_Promo",
-        "Harga Promo",
-        "Harga Jual",
-        "Selling Price",
-        "Promo Price",
-        "Promo"
-      )
+    const promoRaw = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Jual Aktif",
+      "Promotion Price",
+      "Repricing Cash",
+      "Current SRP Cash",
+      "Harga_SRP_Promo",
+      "Harga Promo",
+      "Harga Jual",
+      "Selling Price",
+      "Promo Price",
+      "Promo"
     );
 
-    const lookupKey = (sap || devId).toUpperCase();
+    const sapKey = normalizeSkuKey(sap);
+    const devIdKey = normalizeSkuKey(devId);
+    const lookupKey =
+      sapKey ||
+      (devIdKey ? existingByDevId.get(devIdKey) || devIdKey : "");
+    if (!lookupKey) return;
+
     const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
 
     const promoPrice = promoRaw || normalPrice || existing?.Harga_SRP_Promo || 0;
     const resolvedNormal =
-      normalPrice || (existing?.MSRP_Normal && existing.MSRP_Normal >= promoPrice ? existing.MSRP_Normal : promoPrice);
+      normalPrice ||
+      (existing?.MSRP_Normal && existing.MSRP_Normal >= promoPrice
+        ? existing.MSRP_Normal
+        : promoPrice);
 
     if (resolvedNormal <= 0 && promoPrice <= 0) return;
 
     const rawCat = pickColStr(r, ni, "Kategori / LOB", "Category", "Kategori", "LOB");
-    const modelName = desc || existing?.Model_Varian || sap;
-    const lob = detectLob(rawCat, modelName);
-    const segmen = detectSegmen(lob, modelName);
+    const modelName = existing?.Model_Varian || desc || sap;
+    const lob = existing?.Kategori || detectLob(rawCat, desc || modelName);
+    const segmen = existing?.Segmen_Target || detectSegmen(lob, desc || modelName);
     const storage =
       pickColStr(r, ni, "Kapasitas / Ukuran", "Storage", "Kapasitas") ||
       existing?.Storage ||
-      extractStorage(modelName);
+      extractStorage(desc || modelName);
+    const warna =
+      pickColStr(r, ni, "Warna / Finish", "Warna", "Color") ||
+      existing?.Warna ||
+      undefined;
 
     const rawUpc = pickColStr(r, ni, "S/N / UPC", "UPC", "EAN");
+    const nominalDiskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
+    const finalNormal = resolvedNormal || promoPrice;
+    const finalPromo = promoPrice || finalNormal;
+    const finalDiskon =
+      nominalDiskonRaw > 0 ? nominalDiskonRaw : Math.max(0, finalNormal - finalPromo);
+
+    const uploadedRemarks = pickColStr(
+      r,
+      ni,
+      "Periode & Kode Promo",
+      "Periode_Promo",
+      "Remarks",
+      "Keterangan Promo"
+    );
+
     const record: MasterDevice = {
       Device_ID:
         existing?.Device_ID ||
         devId ||
         `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
-      SAP_Article: sap || existing?.SAP_Article || devId,
+      SAP_Article: existing?.SAP_Article || sap || devId,
       Barcode_EAN:
         pickColStr(r, ni, "Clean SKU / MPN", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
@@ -824,24 +884,16 @@ export function parseDeviceObjects(
         pickColStr(r, ni, "Model Series", "Seri_Keluarga") ||
         existing?.Seri_Keluarga ||
         modelName,
-      Model_Varian: modelName,
+      Model_Varian: desc && !existing?.Model_Varian ? desc : modelName,
       Segmen_Target: segmen,
       Storage: storage,
-      Warna:
-        pickColStr(r, ni, "Warna / Finish", "Warna") ||
-        existing?.Warna ||
-        undefined,
-      MSRP_Normal: resolvedNormal || promoPrice,
-      Harga_SRP_Promo: promoPrice || resolvedNormal,
-      Nominal_Diskon:
-        cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon")) ||
-        Math.max(0, (resolvedNormal || promoPrice) - (promoPrice || resolvedNormal)),
-      Periode_Promo:
-        pickColStr(r, ni, "Periode & Kode Promo", "Periode_Promo", "Remarks") ||
-        existing?.Periode_Promo ||
-        undefined,
+      ...(warna ? { Warna: warna } : {}),
+      MSRP_Normal: finalNormal,
+      Harga_SRP_Promo: finalPromo,
+      Nominal_Diskon: finalDiskon,
+      Periode_Promo: uploadedRemarks || existing?.Periode_Promo || undefined,
       Status_SKU:
-        pickColStr(r, ni, "Status SKU", "Status_SKU", "EOL Status") ||
+        pickColStr(r, ni, "Status SKU", "Status_SKU", "EOL Status", "Status") ||
         existing?.Status_SKU ||
         "Active",
       Tahun_Rilis:
@@ -849,7 +901,9 @@ export function parseDeviceObjects(
         existing?.Tahun_Rilis ||
         undefined,
       Casing_Compatibility_Tier:
-        segmen === "Pro/Flagship" ? "Pro Series" : "Base Series",
+        pickColStr(r, ni, "Casing_Compatibility_Tier", "Casing Tier") ||
+        existing?.Casing_Compatibility_Tier ||
+        (segmen === "Pro/Flagship" ? "Pro Series" : "Base Series"),
       Layar_Refresh_Rate:
         pickColStr(r, ni, "Layar & Refresh Rate", "Layar_Refresh_Rate") ||
         existing?.Layar_Refresh_Rate ||
@@ -876,7 +930,15 @@ export function parseDeviceObjects(
         pickColStr(r, ni, "Rekomendasi Bundling", "Rekomendasi_Bundling") ||
         existing?.Rekomendasi_Bundling ||
         undefined,
+      ...(uploadedRemarks || existing?.Remarks
+        ? { Remarks: uploadedRemarks || existing?.Remarks }
+        : {}),
     };
+
+    const displaySampleName = formatVariantChangeName(record.Model_Varian, [
+      record.Storage,
+      record.Warna,
+    ]);
 
     if (existing) {
       matchedCount++;
@@ -887,7 +949,7 @@ export function parseDeviceObjects(
         priceChangedCount++;
         updatedChanges.push({
           id: record.SAP_Article,
-          name: record.Model_Varian,
+          name: displaySampleName,
           oldPrice: existing.Harga_SRP_Promo,
           newPrice: record.Harga_SRP_Promo,
           kind: "updated",
@@ -897,7 +959,7 @@ export function parseDeviceObjects(
       newCount++;
       addedChanges.push({
         id: record.SAP_Article,
-        name: record.Model_Varian,
+        name: displaySampleName,
         newPrice: record.Harga_SRP_Promo,
         kind: "new",
       });
@@ -907,12 +969,12 @@ export function parseDeviceObjects(
   });
 
   const list = Array.from(targetMap.values());
-  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 20);
   if (changes.length === 0 && list.length > 0) {
     list.slice(-5).forEach((d) =>
       changes.push({
         id: d.SAP_Article,
-        name: d.Model_Varian,
+        name: formatVariantChangeName(d.Model_Varian, [d.Storage, d.Warna]),
         newPrice: d.Harga_SRP_Promo,
       })
     );
@@ -974,17 +1036,34 @@ export function parseMasterVasObjects(
       return;
     }
 
-    const normalRaw = cleanUploadNum(
-      pickCol(r, ni, "Harga Normal (SRP)", "Harga_Normal_SRP", "Harga Normal", "SRP")
+    const normalRaw = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Normal (SRP)",
+      "Harga_Normal_SRP",
+      "Reference SRP",
+      "Harga Normal",
+      "SRP"
     );
-    const aktifRaw = cleanUploadNum(
-      pickCol(r, ni, "Harga Jual Aktif", "Harga_Jual_Aktif", "Harga Jual", "Harga Aktif")
+    const aktifRaw = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Jual Aktif",
+      "Harga_Jual_Aktif",
+      "Repricing Cash",
+      "Current SRP Cash",
+      "Harga Jual",
+      "Harga Aktif"
     );
-    const lookupKey = (sku || nama).toUpperCase();
+    const lookupKey = normalizeSkuKey(sku || nama);
     const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
 
     const hargaAktif = aktifRaw || normalRaw || existing?.hargaJualAktif || 0;
-    const hargaNormal = normalRaw || existing?.hargaNormal || hargaAktif;
+    const hargaNormal =
+      normalRaw ||
+      (existing?.hargaNormal && existing.hargaNormal >= hargaAktif
+        ? existing.hargaNormal
+        : hargaAktif);
     const diskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
     const nominalDiskon = diskonRaw || Math.max(0, hargaNormal - hargaAktif);
 
@@ -1003,7 +1082,7 @@ export function parseMasterVasObjects(
         pickColStr(r, ni, "Kategori VAS", "Kategori_VAS", "Kategori") ||
         existing?.kategoriVas ||
         "VAS",
-      namaLayananVas: nama || existing?.namaLayananVas || sku,
+      namaLayananVas: existing?.namaLayananVas || nama || sku,
       tipeLayananKuota:
         pickColStr(r, ni, "Tipe Layanan & Kuota", "Tipe_Layanan_Kuota", "Tipe Layanan") ||
         existing?.tipeLayananKuota ||
@@ -1020,7 +1099,7 @@ export function parseMasterVasObjects(
       hargaJualAktif: hargaAktif,
       nominalDiskon: nominalDiskon,
       keteranganPromoBr:
-        pickColStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo") ||
+        pickColStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo", "Remarks") ||
         existing?.keteranganPromoBr ||
         "-",
       statusLayanan:
@@ -1050,7 +1129,7 @@ export function parseMasterVasObjects(
         priceChangedCount++;
         updatedChanges.push({
           id: record.sku,
-          name: record.namaLayananVas,
+          name: formatVariantChangeName(record.namaLayananVas, [record.provider, record.durasiTenor]),
           oldPrice: existing.hargaJualAktif,
           newPrice: record.hargaJualAktif,
           kind: "updated",
@@ -1060,7 +1139,7 @@ export function parseMasterVasObjects(
       newCount++;
       addedChanges.push({
         id: record.sku,
-        name: record.namaLayananVas,
+        name: formatVariantChangeName(record.namaLayananVas, [record.provider, record.durasiTenor]),
         newPrice: record.hargaJualAktif,
         kind: "new",
       });
@@ -1070,7 +1149,7 @@ export function parseMasterVasObjects(
   });
 
   const list = Array.from(targetMap.values());
-  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 20);
   if (changes.length === 0 && list.length > 0) {
     list.slice(-5).forEach((v) =>
       changes.push({
@@ -1096,6 +1175,7 @@ export function parseAccessoryObjects(
   changes: UploadChangeSample[];
 } {
   const existingMap = new Map<string, AccessoryItem>();
+  const existingByAccId = new Map<string, string>();
   existingAccessories.forEach((a) => {
     if (
       !a ||
@@ -1105,8 +1185,13 @@ export function parseAccessoryObjects(
     ) {
       return;
     }
-    const key = (a.SAP_Article || a.Acc_ID).toUpperCase();
+    const key = normalizeSkuKey(a.SAP_Article || a.Acc_ID);
+    if (!key) return;
     existingMap.set(key, { ...a });
+    const idKey = normalizeSkuKey(a.Acc_ID);
+    if (idKey && !existingByAccId.has(idKey)) {
+      existingByAccId.set(idKey, key);
+    }
   });
 
   const targetMap =
@@ -1150,49 +1235,55 @@ export function parseAccessoryObjects(
       return;
     }
 
-    const msrp = cleanUploadNum(
-      pickCol(
-        r,
-        ni,
-        "Harga Normal (SRP)",
-        "Reference SRP",
-        "Harga_Normal",
-        "Harga Normal",
-        "Harga_MSRP",
-        "MSRP",
-        "SRP"
-      )
+    const msrp = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Normal (SRP)",
+      "Reference SRP",
+      "Harga_Normal",
+      "Harga Normal",
+      "Harga_MSRP",
+      "MSRP",
+      "SRP"
     );
-    const promoRaw = cleanUploadNum(
-      pickCol(
-        r,
-        ni,
-        "Harga Jual Aktif",
-        "Repricing Cash",
-        "Current SRP Cash",
-        "Harga_Promo",
-        "Harga Promo",
-        "Harga_Jual_Promo",
-        "Harga Jual",
-        "Promo Price",
-        "Promo"
-      )
+    const promoRaw = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Jual Aktif",
+      "Repricing Cash",
+      "Current SRP Cash",
+      "Harga_Promo",
+      "Harga Promo",
+      "Harga_Jual_Promo",
+      "Harga Jual",
+      "Promo Price",
+      "Promo"
     );
 
-    const lookupKey = (sap || accId).toUpperCase();
+    const sapKey = normalizeSkuKey(sap);
+    const accIdKey = normalizeSkuKey(accId);
+    const lookupKey =
+      sapKey ||
+      (accIdKey ? existingByAccId.get(accIdKey) || accIdKey : "");
+    if (!lookupKey) return;
+
     const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
 
     const promo = promoRaw || msrp || existing?.Harga_Promo || 0;
     const resolvedNormal =
-      msrp || (existing?.Harga_Normal && existing.Harga_Normal >= promo ? existing.Harga_Normal : promo);
+      msrp ||
+      (existing?.Harga_Normal && existing.Harga_Normal >= promo
+        ? existing.Harga_Normal
+        : promo);
 
     if (resolvedNormal <= 0 && promo <= 0) return;
 
     const brand =
-      pickColStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
       existing?.Merek ||
+      pickColStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
       "APPLE";
     const category =
+      existing?.Kategori_Aksesoris ||
       pickColStr(
         r,
         ni,
@@ -1201,7 +1292,6 @@ export function parseAccessoryObjects(
         "Kategori_Aksesoris",
         "Kategori"
       ) ||
-      existing?.Kategori_Aksesoris ||
       "Aksesoris";
     const tier =
       pickColStr(r, ni, "Tier Harga", "Tier_Casing", "Tier") ||
@@ -1213,15 +1303,33 @@ export function parseAccessoryObjects(
         : "Premium / Original Tier");
 
     const bestCol = pickColStr(r, ni, "Label_Best_Seller", "Badge").toUpperCase();
-    const isBest = bestCol.includes("BEST");
+    const resolvedBestSeller: AccessoryItem["Label_Best_Seller"] = bestCol
+      ? bestCol.includes("BEST")
+        ? "BEST SELLER"
+        : "Regular"
+      : existing?.Label_Best_Seller || "Regular";
 
     const rawSn = pickColStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
+    const finalNormal = resolvedNormal || promo;
+    const finalPromo = promo || finalNormal;
+    const diskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
+    const finalDiskon =
+      diskonRaw > 0 ? diskonRaw : Math.max(0, finalNormal - finalPromo);
+
+    const uploadedRemarks = pickColStr(
+      r,
+      ni,
+      "Keterangan Promo",
+      "Keterangan_Promo",
+      "Remarks"
+    );
+
     const record: AccessoryItem = {
       Acc_ID:
         existing?.Acc_ID ||
         accId ||
         `MA-ACC-${String(idx + 1).padStart(4, "0")}`,
-      SAP_Article: sap || existing?.SAP_Article || accId,
+      SAP_Article: existing?.SAP_Article || sap || accId,
       Barcode_EAN:
         pickColStr(r, ni, "Article Mapemall", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
@@ -1233,35 +1341,52 @@ export function parseAccessoryObjects(
       LOB_Target: existing?.LOB_Target || "iPhone",
       Tier_Casing: tier,
       Merek: brand,
-      Nama_Produk: desc || existing?.Nama_Produk || sap,
+      Nama_Produk: existing?.Nama_Produk || desc || sap,
       Varian:
         pickColStr(r, ni, "Varian / Spesifikasi", "Varian") ||
         existing?.Varian ||
         undefined,
-      Label_Best_Seller: isBest ? "BEST SELLER" : "Regular",
-      Tag_Value_Utama: [category, brand].filter(Boolean),
+      Label_Best_Seller: resolvedBestSeller,
+      Tag_Value_Utama:
+        existing?.Tag_Value_Utama && existing.Tag_Value_Utama.length > 0
+          ? existing.Tag_Value_Utama
+          : [category, brand].filter(Boolean),
       Kompatibilitas_Segmen:
-        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Segmen") ||
         existing?.Kompatibilitas_Segmen ||
+        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Segmen") ||
         "Universal Apple",
-      Harga_Normal: resolvedNormal || promo,
-      Harga_Promo: promo || resolvedNormal,
-      Nominal_Diskon:
-        cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon")) ||
-        Math.max(0, (resolvedNormal || promo) - (promo || resolvedNormal)),
-      Keterangan_Promo:
-        pickColStr(r, ni, "Keterangan Promo", "Keterangan_Promo", "Remarks") ||
-        existing?.Keterangan_Promo ||
-        undefined,
+      Harga_Normal: finalNormal,
+      Harga_Promo: finalPromo,
+      Nominal_Diskon: finalDiskon,
+      Keterangan_Promo: uploadedRemarks || existing?.Keterangan_Promo || undefined,
       Status_SKU:
-        pickColStr(r, ni, "Status SKU", "Status_SKU") ||
+        pickColStr(r, ni, "Status SKU", "Status_SKU", "Status") ||
         existing?.Status_SKU ||
         "Active",
       Material_Proteksi:
         pickColStr(r, ni, "Material & Fitur Utama", "Material_Proteksi") ||
         existing?.Material_Proteksi ||
         "-",
+      ...(pickColStr(r, ni, "Profil Customer", "Profil_Customer") || existing?.Profil_Customer
+        ? {
+            Profil_Customer:
+              pickColStr(r, ni, "Profil Customer", "Profil_Customer") ||
+              existing?.Profil_Customer,
+          }
+        : {}),
+      ...(pickColStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
+      existing?.Prioritas_Bundling
+        ? {
+            Prioritas_Bundling:
+              pickColStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
+              existing?.Prioritas_Bundling,
+          }
+        : {}),
     };
+
+    const displaySampleName = formatVariantChangeName(record.Nama_Produk, [
+      record.Varian,
+    ]);
 
     if (existing) {
       matchedCount++;
@@ -1272,7 +1397,7 @@ export function parseAccessoryObjects(
         priceChangedCount++;
         updatedChanges.push({
           id: record.SAP_Article,
-          name: record.Nama_Produk,
+          name: displaySampleName,
           oldPrice: existing.Harga_Promo,
           newPrice: record.Harga_Promo,
           kind: "updated",
@@ -1282,7 +1407,7 @@ export function parseAccessoryObjects(
       newCount++;
       addedChanges.push({
         id: record.SAP_Article,
-        name: record.Nama_Produk,
+        name: displaySampleName,
         newPrice: record.Harga_Promo,
         kind: "new",
       });
@@ -1292,12 +1417,12 @@ export function parseAccessoryObjects(
   });
 
   const list = Array.from(targetMap.values());
-  const changes = [...updatedChanges, ...addedChanges].slice(0, 8);
+  const changes = [...updatedChanges, ...addedChanges].slice(0, 20);
   if (changes.length === 0 && list.length > 0) {
     list.slice(-5).forEach((a) =>
       changes.push({
         id: a.SAP_Article,
-        name: a.Nama_Produk,
+        name: formatVariantChangeName(a.Nama_Produk, [a.Varian]),
         newPrice: a.Harga_Promo,
       })
     );
@@ -1314,17 +1439,42 @@ export function parseQoalaObjects(
   priceChangedCount: number;
   changes: UploadChangeSample[];
 } {
+  const existingSource = existingQoala.length > 0 ? existingQoala : DEFAULT_QOALA_TIERS;
   const existingByCode = new Map<string, QoalaTier>();
-  existingQoala.forEach((q) => {
-    if (q?.Kode_Tier) existingByCode.set(q.Kode_Tier, q);
+  const existingSkuMap = new Map<
+    string,
+    { kodeTier: string; duration: 12 | 18 | 24 }
+  >();
+
+  existingSource.forEach((q) => {
+    if (!q?.Kode_Tier) return;
+    existingByCode.set(q.Kode_Tier, { ...q });
+    const s12 = normalizeSkuKey(q.SKU_12_Bln);
+    const s18 = normalizeSkuKey(q.SKU_18_Bln);
+    const s24 = normalizeSkuKey(q.SKU_24_Bln);
+    if (s12) existingSkuMap.set(s12, { kodeTier: q.Kode_Tier, duration: 12 });
+    if (s18) existingSkuMap.set(s18, { kodeTier: q.Kode_Tier, duration: 18 });
+    if (s24) existingSkuMap.set(s24, { kodeTier: q.Kode_Tier, duration: 24 });
   });
 
   const byCode = new Map<string, QoalaTier>();
   let priceChangedCount = 0;
   const changes: UploadChangeSample[] = [];
+  const changedSkuKeys = new Set<string>();
 
   rows.forEach((r, idx) => {
     const ni = buildNormalizedRowIndex(r);
+    const rawSku = pickColStr(
+      r,
+      ni,
+      "SKU / Article Code",
+      "SAP Article",
+      "SAP_Article",
+      "SKU_ETP",
+      "SKU",
+      "Article Code"
+    );
+    const skuKey = normalizeSkuKey(rawSku);
     const planId = pickColStr(r, ni, "Plan ID", "Harga Unit Gadget");
     const rawCode = pickColStr(
       r,
@@ -1333,15 +1483,94 @@ export function parseQoalaObjects(
       "Kode_Tier",
       "Tier_ID",
       "Nama_Paket",
-      "Plan Name"
+      "Plan Name",
+      "Nama Produk Lengkap",
+      "SAP Description",
+      "SAPDescription"
     ).toUpperCase();
-    if (!rawCode) return;
-    if (
-      /SKEMA PROTEKSI|PLAN ID|RATA-RATA/i.test(`${planId} ${rawCode}`) ||
-      /^QOA-/i.test(planId)
-    ) {
+
+    if (/SKEMA PROTEKSI|PLAN ID|RATA-RATA/i.test(`${planId} ${rawCode}`)) {
       return;
     }
+
+    // 1. Cek jika baris merupakan format per-SKU Qoala Pricelist (SAP_Article + Harga Jual Aktif / Premi)
+    const skuHit = skuKey ? existingSkuMap.get(skuKey) : undefined;
+    const singlePremi = pickColPositiveNum(
+      r,
+      ni,
+      "Harga Jual Aktif",
+      "Premi Proteksi",
+      "Promotion Price",
+      "Harga Promo",
+      "Harga Jual",
+      "Premi",
+      "Harga Normal (SRP)",
+      "Normal Price"
+    );
+
+    if (
+      (skuHit || /^QOA-/i.test(planId) || (rawSku && /\b(12|18|24)\s*(?:M|BLN|BULAN|MONTHS?)\b/i.test(`${rawSku} ${rawCode}`))) &&
+      singlePremi > 0
+    ) {
+      const matchedTierFromCode =
+        skuHit?.kodeTier ||
+        DEFAULT_QOALA_TIERS.find((d) => {
+          const short = d.Kode_Tier.replace(/^KLA/, "");
+          return (
+            rawCode.includes(d.Kode_Tier) ||
+            skuKey.includes(d.Kode_Tier) ||
+            new RegExp(`\\b${short}\\b`).test(`${rawCode} ${skuKey}`)
+          );
+        })?.Kode_Tier;
+
+      if (matchedTierFromCode) {
+        const base =
+          byCode.get(matchedTierFromCode) ||
+          existingByCode.get(matchedTierFromCode) ||
+          DEFAULT_QOALA_TIERS.find((d) => d.Kode_Tier === matchedTierFromCode);
+        if (base) {
+          const durText = `${pickColStr(r, ni, "Tenor Proteksi", "Tenor")} ${rawCode} ${rawSku}`;
+          const detectedDuration: 12 | 18 | 24 =
+            skuHit?.duration ||
+            (/\b18\b/.test(durText) ? 18 : /\b12\b/.test(durText) ? 12 : 24);
+          const nextTier: QoalaTier = { ...base };
+          const oldVal =
+            detectedDuration === 12
+              ? nextTier.Premi_12_Bln
+              : detectedDuration === 18
+              ? nextTier.Premi_18_Bln
+              : nextTier.Premi_24_Bln;
+
+          if (detectedDuration === 12) {
+            nextTier.Premi_12_Bln = singlePremi;
+            if (rawSku) nextTier.SKU_12_Bln = rawSku;
+          } else if (detectedDuration === 18) {
+            nextTier.Premi_18_Bln = singlePremi;
+            if (rawSku) nextTier.SKU_18_Bln = rawSku;
+          } else {
+            nextTier.Premi_24_Bln = singlePremi;
+            if (rawSku) nextTier.SKU_24_Bln = rawSku;
+          }
+
+          byCode.set(matchedTierFromCode, nextTier);
+          const changeKey = `${matchedTierFromCode}-${detectedDuration}`;
+          if (oldVal !== singlePremi && !changedSkuKeys.has(changeKey)) {
+            changedSkuKeys.add(changeKey);
+            priceChangedCount++;
+            changes.push({
+              id: rawSku || nextTier.Kode_Tier,
+              name: `${nextTier.Nama_Paket} (${detectedDuration} Bln)`,
+              oldPrice: oldVal,
+              newPrice: singlePremi,
+              kind: "updated",
+            });
+          }
+          return;
+        }
+      }
+    }
+
+    if (!rawCode || /^QOA-/i.test(planId)) return;
 
     const base = DEFAULT_QOALA_TIERS.find((d) => {
       const short = d.Kode_Tier.replace(/^KLA/, "");
@@ -1361,15 +1590,9 @@ export function parseQoalaObjects(
       maxHarga = cleanUploadNum(parts[1]);
     }
 
-    const premi12 = cleanUploadNum(
-      pickCol(r, ni, "12 Months", "Premi_12_Bln", "12 Bulan")
-    );
-    const premi18 = cleanUploadNum(
-      pickCol(r, ni, "18 Months", "Premi_18_Bln", "18 Bulan")
-    );
-    const premi24 = cleanUploadNum(
-      pickCol(r, ni, "24 Months", "Premi_24_Bln", "24 Bulan")
-    );
+    const premi12 = pickColPositiveNum(r, ni, "12 Months", "Premi_12_Bln", "12 Bulan");
+    const premi18 = pickColPositiveNum(r, ni, "18 Months", "Premi_18_Bln", "18 Bulan");
+    const premi24 = pickColPositiveNum(r, ni, "24 Months", "Premi_24_Bln", "24 Bulan");
 
     if (premi12 <= 0 && premi24 <= 0 && !base) return;
 
@@ -1396,9 +1619,9 @@ export function parseQoalaObjects(
       Premi_12_Bln: premi12 || base?.Premi_12_Bln || 0,
       Premi_18_Bln: premi18 || base?.Premi_18_Bln || 0,
       Premi_24_Bln: premi24 || base?.Premi_24_Bln || 0,
-      SKU_12_Bln: pickColStr(r, ni, "SKU_12_Bln") || `${kodeTier}-12M`,
-      SKU_18_Bln: pickColStr(r, ni, "SKU_18_Bln") || `${kodeTier}-18M`,
-      SKU_24_Bln: pickColStr(r, ni, "SKU_24_Bln") || `${kodeTier}-24M`,
+      SKU_12_Bln: pickColStr(r, ni, "SKU_12_Bln") || prev?.SKU_12_Bln || `${kodeTier}-12M`,
+      SKU_18_Bln: pickColStr(r, ni, "SKU_18_Bln") || prev?.SKU_18_Bln || `${kodeTier}-18M`,
+      SKU_24_Bln: pickColStr(r, ni, "SKU_24_Bln") || prev?.SKU_24_Bln || `${kodeTier}-24M`,
       Deductible: base?.Deductible || "10% dari nilai klaim",
       Cakupan:
         pickColStr(r, ni, "Cakupan") ||
@@ -1409,6 +1632,7 @@ export function parseQoalaObjects(
     if (
       prev &&
       (prev.Premi_24_Bln !== resolved.Premi_24_Bln ||
+        prev.Premi_18_Bln !== resolved.Premi_18_Bln ||
         prev.Premi_12_Bln !== resolved.Premi_12_Bln)
     ) {
       priceChangedCount++;
@@ -1437,7 +1661,7 @@ export function parseQoalaObjects(
     priceChangedCount,
     changes:
       changes.length > 0
-        ? changes.slice(0, 8)
+        ? changes.slice(0, 12)
         : list.slice(0, 4).map((q) => ({
             id: q.Kode_Tier,
             name: `${q.Nama_Paket} (24 Bln)`,
@@ -1516,20 +1740,31 @@ export function parsePromoAndBnplObjects(
     );
     const bungaPct = parseFloat(bungaRaw.replace(/[^0-9.]/g, "")) || 0;
     const adminFee = cleanUploadNum(
-      pickCol(r, ni, "Biaya Layanan Admin", "Biaya_Admin", "Admin_Fee")
+      pickCol(r, ni, "Biaya Layanan Admin", "Biaya Admin", "Biaya_Admin", "Admin_Fee")
     );
-    const minTrx =
-      cleanUploadNum(
-        pickCol(r, ni, "Min Transaksi", "Min. Transaksi", "Min_Transaksi")
-      ) || 1000000;
+    const minTrxRaw = cleanUploadNum(
+      pickCol(r, ni, "Min Transaksi", "Min. Transaksi", "Minimal Transaksi", "Min_Transaksi")
+    );
+    const minTrx = minTrxRaw > 0 ? minTrxRaw : 0;
     const cashback = cleanUploadNum(
-      pickCol(r, ni, "Diskon Cashback Nominal", "Cashback", "Nominal_Diskon")
+      pickCol(r, ni, "Diskon Cashback Nominal", "Promo Cashback", "Cashback", "Nominal_Diskon")
     );
-    const voucher = pickColStr(r, ni, "Kode Voucher", "Kode_Voucher");
-    const kuota = pickColStr(r, ni, "Kuota Status");
+    const freeCicilanRaw = pickColStr(r, ni, "Free Cicilan", "Free_Cicilan", "Bebas Cicilan");
+    const freeCicilan = freeCicilanRaw && freeCicilanRaw !== "-" ? freeCicilanRaw : "";
+    const voucherRaw = pickColStr(r, ni, "Kode Voucher", "Kode_Voucher", "Voucher");
+    const voucher = voucherRaw && voucherRaw !== "-" ? voucherRaw : "";
+    const kuotaRaw = pickColStr(r, ni, "Kuota Status", "Status Promo", "Status_Promo", "Status");
+    const kuota = kuotaRaw && kuotaRaw !== "-" ? kuotaRaw : "";
+    const syaratRaw = pickColStr(r, ni, "Syarat Ketentuan", "Syarat & Ketentuan", "Syarat_Ketentuan");
+    const syarat = syaratRaw && syaratRaw !== "-" ? syaratRaw : "";
     const explicitBenefit = pickColStr(
       r,
       ni,
+      "Nama Promo",
+      "Nama_Promo",
+      "Nama Program",
+      "Program Promo",
+      "Benefit / Program Promo",
       "Benefit / Promo",
       "Catatan_Promo",
       "Benefit"
@@ -1550,26 +1785,41 @@ export function parsePromoAndBnplObjects(
 
     const isBnpl =
       /^BNPL-/i.test(promoId) ||
-      /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|HOME CREDIT/i.test(
-        `${metode} ${nama}`
+      /BNPL|PAYLATER|MULTIFINANCE|KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME|AKULAKU/i.test(
+        `${metode} ${nama} ${explicitBenefit}`
       );
 
     if (isBnpl) {
-      const id = promoId || `BNPL-${i + 1}`;
+      const id = promoId || `BNPL-${nama.replace(/[^A-Za-z0-9]+/g, "").toUpperCase() || "ITEM"}-${i + 1}`;
       const k = id.toUpperCase();
       if (bnplMap.has(k)) matchedCount++;
       else newCount++;
+      const combinedSyarat = [syarat, kuota].filter(Boolean).join(" • ");
+      const derivedPromoName =
+        explicitBenefit ||
+        (bungaPct === 0 && adminFee === 0 && freeCicilan
+          ? "Triple 0"
+          : bungaPct === 0 && adminFee === 0
+          ? "Double 0 (Bunga 0% & Bebas Admin)"
+          : "");
       bnplMap.set(k, {
         BNPL_ID: id,
         Nama_Provider: nama,
+        ...(derivedPromoName ? { Nama_Promo: derivedPromoName, Benefit: derivedPromoName } : {}),
         Tenor_Tersedia: tenors,
         Bunga_Bulanan_Pct: bungaRaw
           ? bungaPct
-          : benefit.includes("0%")
+          : /0%|TRIPLE\s*0|DOUBLE\s*0/i.test(benefit)
           ? 0
           : 1.99,
         Biaya_Admin: adminFee,
         Min_DP_Pct: cleanUploadNum(pickCol(r, ni, "Min_DP_Pct")),
+        ...(minTrx > 0 ? { Min_Transaksi: minTrx } : {}),
+        ...(cashback > 0 ? { Nominal_Diskon: cashback } : {}),
+        ...(freeCicilan ? { Free_Cicilan: freeCicilan } : {}),
+        ...(voucher ? { Kode_Voucher: voucher } : {}),
+        ...(combinedSyarat ? { Syarat_Ketentuan: combinedSyarat } : {}),
+        ...(kuota ? { Status_Promo: kuota } : {}),
       });
     } else {
       const id = promoId || `BANK-${i + 1}`;
@@ -1581,10 +1831,11 @@ export function parsePromoAndBnplObjects(
         Nama_Bank: nama,
         Tenor_Tersedia: tenors,
         Bunga_Pct: bungaPct,
-        Min_Transaksi: minTrx,
+        Min_Transaksi: minTrx > 0 ? minTrx : 1000000,
         Catatan_Promo: benefit,
         ...(cashback > 0 ? { Nominal_Diskon: cashback, Cashback: cashback } : {}),
         ...(voucher ? { Kode_Voucher: voucher } : {}),
+        ...(syarat || kuota ? { Syarat_Ketentuan: [syarat, kuota].filter(Boolean).join(" • ") } : {}),
       } as BankPromo);
     }
   });
@@ -2561,7 +2812,7 @@ export function parseWorkbookSheetsBundle(
         newCount: totalNew,
         totalParsed: totalRows,
         details,
-        sampleChanges: samples.slice(0, 8),
+        sampleChanges: samples.slice(0, 14),
         ...(detectedPromoConversion ? { promoConversion: detectedPromoConversion } : {}),
       },
       ...(detectedPromoConversion ? { promoConversion: detectedPromoConversion } : {}),
@@ -2572,6 +2823,7 @@ export function parseWorkbookSheetsBundle(
   if (selectedType === "DEVICES") {
     const targetSheets = findSheetsByName([
       "price list apple device",
+      "pricelist device",
       "master devices",
       "device",
     ]);
@@ -2611,7 +2863,7 @@ export function parseWorkbookSheetsBundle(
         details: [
           `Total ${currDevices.length.toLocaleString("id-ID")} Master Devices siap diterapkan`,
         ],
-        sampleChanges: sampleChanges.slice(0, 8),
+        sampleChanges: sampleChanges.slice(0, 14),
       },
     };
   }
@@ -2619,6 +2871,7 @@ export function parseWorkbookSheetsBundle(
   if (selectedType === "ACCESSORIES") {
     const targetSheets = findSheetsByName([
       "price list accessories",
+      "pricelist accessories",
       "master accessories",
       "accessor",
     ]);
@@ -2659,13 +2912,13 @@ export function parseWorkbookSheetsBundle(
         details: [
           `Total ${currAcc.length.toLocaleString("id-ID")} Master Accessories siap diterapkan`,
         ],
-        sampleChanges: sampleChanges.slice(0, 8),
+        sampleChanges: sampleChanges.slice(0, 14),
       },
     };
   }
 
   if (selectedType === "MASTER_VAS") {
-    const targetSheets = findSheetsByName(["master vas", "vas"]);
+    const targetSheets = findSheetsByName(["master vas", "pricelist vas", "vas"]);
     const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
     let currVas = updateMode === "replace" ? [] : [...(currentData.masterVas || [])];
     let matchedCount = 0;
@@ -2702,7 +2955,7 @@ export function parseWorkbookSheetsBundle(
         details: [
           `Total ${currVas.length.toLocaleString("id-ID")} Master VAS siap diterapkan`,
         ],
-        sampleChanges: sampleChanges.slice(0, 8),
+        sampleChanges: sampleChanges.slice(0, 14),
       },
     };
   }
