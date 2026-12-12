@@ -37,6 +37,7 @@ export const DEFAULT_BATCH_PAYMENT_CONFIG: BatchPaymentConfig = {
   paymentMethod: "CC_0",
   tenor: 12,
   selectedBnplId: "",
+  selectedBnplProgramId: "",
   splitDpCash: 0,
   promoDisabled: false,
 };

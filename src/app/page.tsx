@@ -1936,7 +1936,7 @@ export default function DigiChoiceHomePage() {
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Brand Identity */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
             <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white p-1 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-md shadow-cyan-500/15">
               <img
                 src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
@@ -1949,11 +1949,11 @@ export default function DigiChoiceHomePage() {
                 <span className="font-extrabold tracking-tight text-[13px] sm:text-lg whitespace-nowrap">
                   DIGI CHOICE
                 </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
+                <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
                   Digimap Retail Suite
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block truncate">
                 {customerMode
                   ? `${todayWib.dayName}, ${todayWib.dateLabel} · Konsultasi Produk Resmi`
                   : `${todayWib.dayName}, ${todayWib.dateLabel} · ${authUser.name} (${authUser.role})`}
@@ -1967,11 +1967,11 @@ export default function DigiChoiceHomePage() {
               type="button"
               data-testid="header-barcode-btn"
               onClick={() => setIsBarcodeOpen(true)}
-              className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition"
+              className="inline-flex items-center gap-1.5 p-1.5 sm:p-2 md:px-3 md:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition whitespace-nowrap"
               title="Scan Barcode / Cari Produk"
             >
-              <ScanBarcode className="w-4 h-4 text-blue-500" />
-              <span className="hidden sm:inline">Scan Barcode</span>
+              <ScanBarcode className="w-4 h-4 text-blue-500 shrink-0" />
+              <span className="hidden md:inline">Scan Barcode</span>
             </button>
 
             <button
@@ -1979,7 +1979,7 @@ export default function DigiChoiceHomePage() {
               data-testid="customer-mode-toggle"
               aria-pressed={customerMode}
               onClick={handleToggleCustomerMode}
-              className={`inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl text-xs font-bold border transition whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 p-1.5 sm:p-2 md:px-3 md:py-2 rounded-lg sm:rounded-xl text-xs font-bold border transition whitespace-nowrap ${
                 customerMode
                   ? "bg-emerald-600 text-white border-emerald-600 shadow-sm hover:bg-emerald-700"
                   : "bg-slate-200/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300/60 dark:border-slate-800 hover:border-emerald-500"
@@ -1995,7 +1995,7 @@ export default function DigiChoiceHomePage() {
               ) : (
                 <Eye className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               )}
-              <span className="hidden sm:inline">
+              <span className="hidden md:inline">
                 {customerMode ? "Mode Customer Aktif" : "Mode Customer"}
               </span>
             </button>

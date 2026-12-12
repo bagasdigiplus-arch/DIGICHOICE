@@ -215,6 +215,7 @@ export interface BnplProvider {
   Bunga_Bulanan_Pct: number;
   Biaya_Admin: number;
   Biaya_Admin_Pct?: number;
+  Admin_Type?: "PERCENT" | "FIXED";
   Min_DP_Pct: number;
   Min_Transaksi?: number;
   Nominal_Diskon?: number;
@@ -262,6 +263,7 @@ export interface BatchPaymentConfig {
   paymentMethod: "FULL" | "CC_0" | "BNPL";
   tenor: number;
   selectedBnplId: string;
+  selectedBnplProgramId?: string;
   splitDpCash: number;
   promoDisabled?: boolean;
 }

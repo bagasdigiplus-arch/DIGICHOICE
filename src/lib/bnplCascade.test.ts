@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildBnplProgramId,
+  computeBnplMonthlyInstallment,
+  formatBnplAdminLabel,
   groupBnplProvidersByPartner,
+  resolveBnplAdminMeta,
   resolveBnplSelection,
   stripBnplPartnerTenorSuffix,
 } from "./bnplCascade";
@@ -68,39 +72,110 @@ test("groupBnplProvidersByPartner deduplicates partner names and merges tenors s
   assert.equal(selIndodana.selectedEntry?.Biaya_Admin, 15000);
 });
 
-test("resolveBnplSelection preserves explicit promo ID when sharing a tenor and exposes partnerPromoOptions", () => {
+test("resolveBnplSelection preserves explicit promo ID, deduplicates colliding IDs, and filters filteredPromoOptions by tenor", () => {
   const promoProviders = [
     {
-      BNPL_ID: "BNPL-TRIPLE0",
-      Nama_Provider: "Indodana",
-      Nama_Promo: "Triple 0% (Tenor 3/6/12)",
-      Tenor_Tersedia: [3, 6, 12],
-      Bunga_Bulanan_Pct: 0,
-      Biaya_Admin: 0,
-      Nominal_Diskon: 300000,
-      Min_Transaksi: 5000000,
-    },
-    {
-      BNPL_ID: "BNPL-DOUBLE0",
-      Nama_Provider: "Indodana",
-      Nama_Promo: "Double 0% (Tenor 6 Bln)",
+      BNPL_ID: "Double 0",
+      Nama_Provider: "SPayLater",
+      Nama_Promo: "Double 0",
       Tenor_Tersedia: [6],
       Bunga_Bulanan_Pct: 0,
+      Biaya_Admin: 6,
+    },
+    {
+      BNPL_ID: "Double 0",
+      Nama_Provider: "SPayLater",
+      Nama_Promo: "Double 0",
+      Tenor_Tersedia: [6],
+      Bunga_Bulanan_Pct: 0,
+      Biaya_Admin: 9,
+    },
+    {
+      BNPL_ID: "Double 0",
+      Nama_Provider: "SPayLater",
+      Nama_Promo: "Double 0",
+      Tenor_Tersedia: [12],
+      Bunga_Bulanan_Pct: 0,
+      Biaya_Admin: 7,
+    },
+    {
+      BNPL_ID: "Triple 0",
+      Nama_Provider: "SPayLater",
+      Nama_Promo: "Triple 0",
+      Tenor_Tersedia: [12],
+      Bunga_Bulanan_Pct: 0,
       Biaya_Admin: 0,
-      Nominal_Diskon: 150000,
-      Min_Transaksi: 2000000,
     },
   ];
 
-  // Selecting Triple 0 explicitly with tenor 6 must NOT be hijacked by Double 0 [6]
-  const selTriple = resolveBnplSelection(promoProviders, "BNPL-TRIPLE0", 6);
-  assert.equal(selTriple.selectedEntryId, "BNPL-TRIPLE0");
-  assert.equal(selTriple.selectedEntry?.Nama_Promo, "Triple 0% (Tenor 3/6/12)");
-  assert.equal(selTriple.partnerPromoOptions.length, 2);
-  assert.deepEqual(selTriple.availableTenors, [3, 6, 12]);
+  // Even when input BNPL_ID collides ("Double 0"), each row gets a strictly unique ID
+  const sel6 = resolveBnplSelection(promoProviders, "SPAYLATER", 6);
+  const allIds = sel6.partnerPromoOptions.map((p) => p.id);
+  assert.equal(new Set(allIds).size, 4);
 
-  // Switching explicitly to Double 0 keeps Double 0
-  const selDouble = resolveBnplSelection(promoProviders, "BNPL-DOUBLE0", 6);
-  assert.equal(selDouble.selectedEntryId, "BNPL-DOUBLE0");
-  assert.equal(selDouble.selectedEntry?.Nama_Promo, "Double 0% (Tenor 6 Bln)");
+  // filteredPromoOptions for 6 Bln must ONLY contain the 2 rows supporting 6 Bln
+  assert.equal(sel6.filteredPromoOptions.length, 2);
+  assert.equal(
+    sel6.filteredPromoOptions.every((o) => o.tenors.includes(6)),
+    true
+  );
+
+  // Selecting the second 6 Bln row explicitly highlights ONLY that row ID
+  const secondId = sel6.filteredPromoOptions[1].id;
+  const selSecond = resolveBnplSelection(promoProviders, secondId, 6);
+  assert.equal(selSecond.selectedEntryId, secondId);
+  assert.notEqual(selSecond.selectedEntryId, sel6.filteredPromoOptions[0].id);
+
+  // Switching to 12 Bln filters strictly to the 2 programs for 12 Bln
+  const sel12 = resolveBnplSelection(promoProviders, "SPAYLATER", 12);
+  assert.equal(sel12.filteredPromoOptions.length, 2);
+  assert.equal(
+    sel12.filteredPromoOptions.every((o) => o.tenors.includes(12)),
+    true
+  );
+
+  assert.equal(
+    buildBnplProgramId({
+      provider: "SPayLater",
+      programName: "Reguler",
+      tenors: [12],
+      adminPct: 7,
+      rowIndex: 0,
+    }),
+    "bnpl-spaylater-reguler-12-7-0"
+  );
+});
+
+test("formatBnplAdminLabel & computeBnplMonthlyInstallment normalize small admin numbers (<=100) as percentages instead of Rp", () => {
+  assert.equal(formatBnplAdminLabel("0%"), "Bebas Admin");
+  assert.equal(formatBnplAdminLabel(0), "Bebas Admin");
+  assert.equal(formatBnplAdminLabel("1.0%"), "Admin 1%");
+  assert.equal(formatBnplAdminLabel("1.5%"), "Admin 1.5%");
+  assert.equal(formatBnplAdminLabel(1), "Admin 1%");
+  assert.equal(formatBnplAdminLabel(7), "Admin 7%");
+  assert.equal(formatBnplAdminLabel({ Biaya_Admin: 9 }), "Admin 9%");
+  assert.equal(formatBnplAdminLabel({ Biaya_Admin: 12, Admin_Type: "PERCENT" }), "Admin 12%");
+  assert.equal(formatBnplAdminLabel("Rp499,000"), "Admin Rp 499.000");
+  assert.equal(formatBnplAdminLabel(50000), "Admin Rp 50.000");
+
+  const metaPct = resolveBnplAdminMeta({ Biaya_Admin: 7 });
+  assert.equal(metaPct.adminType, "PERCENT");
+  assert.equal(metaPct.adminPercent, 7);
+  assert.equal(metaPct.adminFlat, 0);
+
+  // 10,000,000 * (1 + 0) + 7% admin (700,000) / 12 = 10,700,000 / 12 = 891,666.67
+  const monthlyPct = computeBnplMonthlyInstallment({
+    financedAmount: 10000000,
+    tenor: 12,
+    entry: { Bunga_Bulanan_Pct: 0, Biaya_Admin: 7 },
+  });
+  assert.equal(Math.round(monthlyPct), 891667);
+
+  // Fixed flat admin Rp 499,000 -> (10,000,000 + 499,000) / 12 = 874,916.67
+  const monthlyFlat = computeBnplMonthlyInstallment({
+    financedAmount: 10000000,
+    tenor: 12,
+    entry: { Bunga_Bulanan_Pct: 0, Biaya_Admin: 499000 },
+  });
+  assert.equal(Math.round(monthlyFlat), 874917);
 });

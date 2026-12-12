@@ -32,6 +32,7 @@ import {
   parseProdukFokusRows,
 } from "@/lib/produkFokus";
 import { parseStaffDirectoryRows } from "@/lib/staffAuth";
+import { buildBnplProgramId, resolveBnplAdminMeta } from "@/lib/bnplCascade";
 
 // ============================================================================
 // 1. MASTER DATA PROTEKSI QOALA (8 TIER RESMI TERBARU)
@@ -1135,6 +1136,7 @@ export function parseBankAndBnplRows(
 } {
   const bankPromos: BankPromo[] = [];
   const bnplProviders: BnplProvider[] = [];
+  const usedBnplIds = new Set<string>();
   let isExtendedSchema = false;
 
   let colMap = {
@@ -1268,11 +1270,9 @@ export function parseBankAndBnplRows(
         ? parseFloat(rawBunga.replace(/[^0-9.]/g, "")) || 0
         : 0;
       const rawAdminCell = colMap.admin >= 0 ? String(row[colMap.admin] || "").trim() : "";
-      const isAdminPct = rawAdminCell.includes("%");
-      const adminPct = isAdminPct
-        ? parseFloat(rawAdminCell.replace(/[^0-9.]/g, "")) || 0
-        : 0;
-      const adminFee = !isAdminPct && colMap.admin >= 0 ? parseCurrency(rawAdminCell) : 0;
+      const adminMeta = resolveBnplAdminMeta(rawAdminCell);
+      const adminPct = adminMeta.adminPercent;
+      const adminFee = adminMeta.adminFlat;
       const minTrxRaw = colMap.minTrx >= 0 ? parseCurrency(row[colMap.minTrx]) : 0;
       const minTrx = minTrxRaw > 0 ? minTrxRaw : 0;
       const cashback = colMap.cashback >= 0 ? parseCurrency(row[colMap.cashback]) : 0;
@@ -1318,9 +1318,22 @@ export function parseBankAndBnplRows(
             ? effectiveProvider
             : `${effectiveProvider} (${tenorNums[0]} Bln)`;
 
-        const bnplId = isExplicitCodeId
-          ? promoId
-          : `BNPL-${effectiveProvider.replace(/[^A-Za-z0-9]+/g, "").toUpperCase() || "ITEM"}-${idx + 1}`;
+        const resolvedTenors = tenorNums.length > 0 ? tenorNums : [3, 6, 12];
+        let bnplId =
+          isExplicitCodeId && !usedBnplIds.has(promoId)
+            ? promoId
+            : buildBnplProgramId({
+                provider: effectiveProvider,
+                programName: derivedPromoName || "Reguler",
+                tenors: resolvedTenors,
+                adminFee,
+                adminPct,
+                rowIndex: idx,
+              });
+        if (usedBnplIds.has(bnplId)) {
+          bnplId = `${bnplId}-${idx + 1}`;
+        }
+        usedBnplIds.add(bnplId);
 
         const combinedSyarat = [syarat, kuota].filter((s) => s && s !== "-").join(" • ");
 
@@ -1328,10 +1341,11 @@ export function parseBankAndBnplRows(
           BNPL_ID: bnplId,
           Nama_Provider: displayName,
           ...(derivedPromoName ? { Nama_Promo: derivedPromoName, Benefit: derivedPromoName } : {}),
-          Tenor_Tersedia: tenorNums.length > 0 ? tenorNums : [3, 6, 12],
+          Tenor_Tersedia: resolvedTenors,
           Bunga_Bulanan_Pct: bungaPct,
           Biaya_Admin: adminFee,
           ...(adminPct > 0 ? { Biaya_Admin_Pct: adminPct } : {}),
+          ...(adminMeta.adminType !== "FREE" ? { Admin_Type: adminMeta.adminType } : {}),
           Min_DP_Pct: 0,
           Min_Transaksi: minTrx,
           ...(cashback > 0 ? { Nominal_Diskon: cashback } : {}),
@@ -1397,8 +1411,20 @@ export function parseBankAndBnplRows(
           /KREDIVO|INDODANA|SPAYLATER|SHOPEEPAY|HOME CREDIT|ATOME|AKULAKU/i.test(nama);
 
     if (isBnplSimple) {
+      let simpleId = buildBnplProgramId({
+        provider: nama,
+        programName: detail || "Reguler",
+        tenors,
+        adminFee: 0,
+        adminPct: 0,
+        rowIndex: idx,
+      });
+      if (usedBnplIds.has(simpleId)) {
+        simpleId = `${simpleId}-${idx + 1}`;
+      }
+      usedBnplIds.add(simpleId);
       bnplProviders.push({
-        BNPL_ID: `BNPL-${idx + 1}`,
+        BNPL_ID: simpleId,
         Nama_Provider: nama,
         ...(detail ? { Nama_Promo: detail, Benefit: detail } : {}),
         Tenor_Tersedia: tenors,

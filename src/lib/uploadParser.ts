@@ -19,6 +19,7 @@ import { deduplicateActivePromos } from "./promoEngine";
 import { normalizeAppleLob } from "./deviceCatalogRules";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
+import { buildBnplProgramId, resolveBnplAdminMeta } from "./bnplCascade";
 import {
   convertRawPromoMatrix,
   isBundlingMatrixHeaderRow,
@@ -1739,9 +1740,17 @@ export function parsePromoAndBnplObjects(
       "Bunga_Pct"
     );
     const bungaPct = parseFloat(bungaRaw.replace(/[^0-9.]/g, "")) || 0;
-    const adminFee = cleanUploadNum(
-      pickCol(r, ni, "Biaya Layanan Admin", "Biaya Admin", "Biaya_Admin", "Admin_Fee")
+    const rawAdminVal = pickCol(
+      r,
+      ni,
+      "Biaya Layanan Admin",
+      "Biaya Admin",
+      "Biaya_Admin",
+      "Admin_Fee"
     );
+    const adminMeta = resolveBnplAdminMeta(rawAdminVal);
+    const adminFee = adminMeta.adminFlat;
+    const adminPct = adminMeta.adminPercent;
     const minTrxRaw = cleanUploadNum(
       pickCol(r, ni, "Min Transaksi", "Min. Transaksi", "Minimal Transaksi", "Min_Transaksi")
     );
@@ -1790,18 +1799,31 @@ export function parsePromoAndBnplObjects(
       );
 
     if (isBnpl) {
-      const id = promoId || `BNPL-${nama.replace(/[^A-Za-z0-9]+/g, "").toUpperCase() || "ITEM"}-${i + 1}`;
+      const derivedPromoName =
+        explicitBenefit ||
+        (bungaPct === 0 && adminFee === 0 && adminPct === 0 && freeCicilan
+          ? "Triple 0"
+          : bungaPct === 0 && adminFee === 0 && adminPct === 0
+          ? "Double 0 (Bunga 0% & Bebas Admin)"
+          : "");
+      const isExplicitCodeId = /^BNPL-\w+/i.test(promoId);
+      let id = isExplicitCodeId
+        ? promoId
+        : buildBnplProgramId({
+            provider: nama,
+            programName: derivedPromoName || "Reguler",
+            tenors,
+            adminFee,
+            adminPct,
+            rowIndex: i,
+          });
+      if (bnplMap.has(id.toUpperCase()) && !isExplicitCodeId) {
+        id = `${id}-${i + 1}`;
+      }
       const k = id.toUpperCase();
       if (bnplMap.has(k)) matchedCount++;
       else newCount++;
       const combinedSyarat = [syarat, kuota].filter(Boolean).join(" • ");
-      const derivedPromoName =
-        explicitBenefit ||
-        (bungaPct === 0 && adminFee === 0 && freeCicilan
-          ? "Triple 0"
-          : bungaPct === 0 && adminFee === 0
-          ? "Double 0 (Bunga 0% & Bebas Admin)"
-          : "");
       bnplMap.set(k, {
         BNPL_ID: id,
         Nama_Provider: nama,
@@ -1813,6 +1835,8 @@ export function parsePromoAndBnplObjects(
           ? 0
           : 1.99,
         Biaya_Admin: adminFee,
+        ...(adminPct > 0 ? { Biaya_Admin_Pct: adminPct } : {}),
+        ...(adminMeta.adminType !== "FREE" ? { Admin_Type: adminMeta.adminType } : {}),
         Min_DP_Pct: cleanUploadNum(pickCol(r, ni, "Min_DP_Pct")),
         ...(minTrx > 0 ? { Min_Transaksi: minTrx } : {}),
         ...(cashback > 0 ? { Nominal_Diskon: cashback } : {}),

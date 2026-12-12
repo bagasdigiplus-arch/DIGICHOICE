@@ -13,6 +13,7 @@ import type {
   TradeInDevice,
 } from '@/types/ascg';
 import { normalizeAppleLob } from './deviceCatalogRules';
+import { buildBnplProgramId, resolveBnplAdminMeta } from './bnplCascade';
 
 export interface NormalizedAccessory {
   sku: string;
@@ -332,6 +333,7 @@ export function normalizeBankPromoRows(rawRows: unknown): BankPromo[] {
 export function normalizeBnplRows(rawRows: unknown): BnplProvider[] {
   if (!Array.isArray(rawRows)) return [];
   const out: BnplProvider[] = [];
+  const usedIds = new Set<string>();
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
     const nama = pickField(r, ['Nama_Provider', 'Provider Partner', 'Provider', 'Nama Bank / Provider']);
@@ -367,28 +369,41 @@ export function normalizeBnplRows(rawRows: unknown): BnplProvider[] {
     const syarat = pickField(r, ['Syarat_Ketentuan', 'Syarat Ketentuan', 'Syarat & Ketentuan']);
     const statusPromo = pickField(r, ['Status_Promo', 'Kuota Status', 'Status Promo', 'Status']);
 
-    const rawAdmin = r.Biaya_Admin ?? r.Admin_Fee ?? r['Biaya Layanan Admin'];
-    const rawAdminStr = String(rawAdmin ?? '').trim();
-    const explicitAdminPct = Number(r.Biaya_Admin_Pct || 0);
-    const parsedAdminPct =
-      explicitAdminPct > 0
-        ? explicitAdminPct
-        : rawAdminStr.includes('%')
-        ? parseFloat(rawAdminStr.replace(/[^0-9.]/g, '')) || 0
-        : 0;
-    const flatAdmin =
-      parsedAdminPct > 0 && rawAdminStr.includes('%')
-        ? 0
-        : parseRupiahNumber(rawAdmin) || 0;
+    const adminMeta = resolveBnplAdminMeta(r);
+    const parsedAdminPct = adminMeta.adminPercent;
+    const flatAdmin = adminMeta.adminFlat;
+
+    const rawExistingId = pickField(r, ['BNPL_ID', 'Provider_ID', 'Bnpl_ID']);
+    const isPromoNameCollision =
+      !rawExistingId ||
+      rawExistingId.toUpperCase() === nama.toUpperCase() ||
+      (namaPromo && rawExistingId.toUpperCase() === namaPromo.toUpperCase()) ||
+      usedIds.has(rawExistingId);
+
+    let resolvedId = isPromoNameCollision
+      ? buildBnplProgramId({
+          provider: nama,
+          programName: namaPromo || 'Reguler',
+          tenors: tenors.length > 0 ? tenors : [3, 6, 12],
+          adminFee: flatAdmin,
+          adminPct: parsedAdminPct,
+          rowIndex: idx,
+        })
+      : rawExistingId;
+    if (usedIds.has(resolvedId)) {
+      resolvedId = `${resolvedId}-${idx + 1}`;
+    }
+    usedIds.add(resolvedId);
 
     out.push({
-      BNPL_ID: pickField(r, ['BNPL_ID', 'Provider_ID', 'Promo ID', 'Bnpl_ID', 'ID']) || `BNPL-${idx + 1}`,
+      BNPL_ID: resolvedId,
       Nama_Provider: nama,
       ...(namaPromo ? { Nama_Promo: namaPromo, Benefit: namaPromo } : {}),
       Tenor_Tersedia: tenors.length > 0 ? tenors : [3, 6, 12],
       Bunga_Bulanan_Pct: bungaPct,
       Biaya_Admin: flatAdmin,
       ...(parsedAdminPct > 0 ? { Biaya_Admin_Pct: parsedAdminPct } : {}),
+      ...(adminMeta.adminType !== 'FREE' ? { Admin_Type: adminMeta.adminType } : {}),
       Min_DP_Pct: Number(r.Min_DP_Pct ?? 0) || 0,
       ...(minTransaksi > 0 ? { Min_Transaksi: minTransaksi } : {}),
       ...(nominalDiskon > 0 ? { Nominal_Diskon: nominalDiskon } : {}),

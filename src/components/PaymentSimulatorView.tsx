@@ -57,7 +57,11 @@ import {
   detectPwpPromoForAccessory,
 } from "@/lib/promoEngine";
 import { buildEtpKasirItemBreakdown } from "@/lib/masterPricelistCascade";
-import { resolveBnplSelection } from "@/lib/bnplCascade";
+import {
+  computeBnplMonthlyInstallment,
+  formatBnplAdminLabel,
+  resolveBnplSelection,
+} from "@/lib/bnplCascade";
 import { normalizeSkuKey } from "@/lib/storeOperations";
 import {
   computeTradeInBuybackValue,
@@ -458,11 +462,13 @@ export default function PaymentSimulatorView({
     });
   };
 
+  const activeBnplSelectionId = cfg.selectedBnplProgramId || cfg.selectedBnplId;
   const bnplResolution = useMemo(
-    () => resolveBnplSelection(bnplProviders, cfg.selectedBnplId, cfg.tenor),
-    [bnplProviders, cfg.selectedBnplId, cfg.tenor]
+    () => resolveBnplSelection(bnplProviders, activeBnplSelectionId, cfg.tenor),
+    [bnplProviders, activeBnplSelectionId, cfg.tenor]
   );
 
+  const selectedBnplProgramId = bnplResolution.selectedEntryId;
   const selectedBnpl = bnplResolution.selectedEntry;
 
   const availableTenors = useMemo(() => {
@@ -554,16 +560,11 @@ export default function PaymentSimulatorView({
   const monthlyInstallment = useMemo(() => {
     if (cfg.paymentMethod === "FULL" || effectiveTenor <= 0) return financedAmount;
     if (cfg.paymentMethod === "CC_0") return financedAmount / effectiveTenor;
-    const rawRate = selectedBnpl?.Bunga_Bulanan_Pct ?? selectedBnpl?.Bunga_Persen;
-    const ratePct =
-      rawRate !== undefined && rawRate !== null && rawRate !== ""
-        ? Number(rawRate)
-        : 1.99;
-    const rate = (Number.isFinite(ratePct) ? ratePct : 1.99) / 100;
-    const adminFlat = Number(selectedBnpl?.Biaya_Admin ?? 0);
-    const adminPct = Number(selectedBnpl?.Biaya_Admin_Pct ?? 0);
-    const admin = adminFlat + (adminPct > 0 ? financedAmount * (adminPct / 100) : 0);
-    return (financedAmount * (1 + rate * effectiveTenor) + admin) / effectiveTenor;
+    return computeBnplMonthlyInstallment({
+      financedAmount,
+      tenor: effectiveTenor,
+      entry: selectedBnpl,
+    });
   }, [cfg.paymentMethod, effectiveTenor, financedAmount, selectedBnpl]);
 
   const handleQuickAdd = () => {
@@ -2257,45 +2258,104 @@ export default function PaymentSimulatorView({
               ))}
             </div>
             {cfg.paymentMethod === "BNPL" && bnplResolution.groups.length > 0 && (
-              <div className="space-y-2.5">
-                <select
-                  value={bnplResolution.activeGroup?.partnerKey || ""}
-                  onChange={(e) => {
-                    const nextPartnerKey = e.target.value;
-                    const resolved = resolveBnplSelection(
-                      bnplProviders,
-                      nextPartnerKey,
-                      cfg.tenor
-                    );
-                    updatePaymentCfg({
-                      selectedBnplId: resolved.selectedEntryId,
-                      tenor: resolved.effectiveTenor,
-                    });
-                  }}
-                  aria-label="Pilih Provider BNPL"
-                  data-testid="bnpl-partner-select"
-                  className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
-                >
-                  {bnplResolution.groups.map((group) => (
-                    <option key={group.partnerKey} value={group.partnerKey}>
-                      {group.partnerName}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-3" data-testid="bnpl-cascade-container">
+                {/* TINGKAT 1: DROPDOWN PROVIDER BNPL */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="sim-bnpl-provider"
+                    className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    1. Pilih Provider BNPL
+                  </label>
+                  <select
+                    id="sim-bnpl-provider"
+                    value={bnplResolution.activeGroup?.partnerKey || ""}
+                    onChange={(e) => {
+                      const nextPartnerKey = e.target.value;
+                      const resolved = resolveBnplSelection(
+                        bnplProviders,
+                        nextPartnerKey,
+                        cfg.tenor
+                      );
+                      updatePaymentCfg({
+                        selectedBnplId: resolved.selectedEntryId,
+                        selectedBnplProgramId: resolved.selectedEntryId,
+                        tenor: resolved.effectiveTenor,
+                      });
+                    }}
+                    aria-label="Pilih Provider BNPL"
+                    data-testid="bnpl-partner-select"
+                    className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                  >
+                    {bnplResolution.groups.map((group) => (
+                      <option key={group.partnerKey} value={group.partnerKey}>
+                        {group.partnerName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                {bnplResolution.partnerPromoOptions.length > 0 && (
+                {/* TINGKAT 2: TOMBOL PILIHAN BULAN (TENOR) */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    2. Pilih Tenor Bulan
+                  </div>
+                  <div
+                    className="grid grid-cols-3 sm:grid-cols-4 gap-1.5"
+                    data-testid="payment-tenor-buttons"
+                  >
+                    {availableTenors.map((t: number) => (
+                      <button
+                        key={t}
+                        type="button"
+                        aria-pressed={effectiveTenor === t}
+                        onClick={() => {
+                          const currentStillMatchesTenor =
+                            bnplResolution.partnerPromoOptions.some(
+                              (p) => p.id === selectedBnplProgramId && p.tenors.includes(t)
+                            );
+                          const resolved = resolveBnplSelection(
+                            bnplProviders,
+                            currentStillMatchesTenor
+                              ? selectedBnplProgramId
+                              : bnplResolution.activeGroup?.partnerKey ||
+                                  selectedBnplProgramId,
+                            t
+                          );
+                          updatePaymentCfg({
+                            tenor: t,
+                            selectedBnplId: resolved.selectedEntryId,
+                            selectedBnplProgramId: resolved.selectedEntryId,
+                          });
+                        }}
+                        className={`py-1.5 rounded-lg text-xs font-bold border transition ${
+                          effectiveTenor === t
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-400"
+                        }`}
+                      >
+                        {t} Bln
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* TINGKAT 3: PROGRAM BNPL AKTIF (TERFILTER BULAN) */}
+                {bnplResolution.filteredPromoOptions.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Promo BNPL Aktif ({bnplResolution.partnerPromoOptions.length} program)
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <span>
+                        3. Program BNPL Aktif • {effectiveTenor} Bln (
+                        {bnplResolution.filteredPromoOptions.length} program)
+                      </span>
                     </div>
                     <div className="grid grid-cols-1 gap-1.5">
-                      {bnplResolution.partnerPromoOptions.map((opt) => {
-                        const isSelectedOpt = opt.id === bnplResolution.selectedEntryId;
+                      {bnplResolution.filteredPromoOptions.map((opt) => {
+                        const isSelectedOpt = opt.id === selectedBnplProgramId;
                         const optRate = Number(
                           opt.entry.Bunga_Bulanan_Pct ?? opt.entry.Bunga_Persen ?? 1.99
                         );
-                        const optAdmin = Number(opt.entry.Biaya_Admin ?? 0);
-                        const optAdminPct = Number(opt.entry.Biaya_Admin_Pct ?? 0);
+                        const optAdminLabel = formatBnplAdminLabel(opt.entry);
                         const optCashback = Number(opt.entry.Nominal_Diskon || 0);
                         const optMinTx = Number(opt.entry.Min_Transaksi || 0);
                         const meetsMinTx = optMinTx <= 0 || subtotal >= optMinTx;
@@ -2311,19 +2371,13 @@ export default function PaymentSimulatorView({
                             key={opt.id}
                             type="button"
                             data-testid="bnpl-promo-option"
+                            data-program-id={opt.id}
                             aria-pressed={isSelectedOpt}
                             onClick={() => {
-                              const nextTenor = opt.tenors.includes(cfg.tenor)
-                                ? cfg.tenor
-                                : opt.tenors[0] || cfg.tenor;
-                              const resolved = resolveBnplSelection(
-                                bnplProviders,
-                                opt.id,
-                                nextTenor
-                              );
                               updatePaymentCfg({
-                                selectedBnplId: resolved.selectedEntryId,
-                                tenor: resolved.effectiveTenor,
+                                selectedBnplId: opt.id,
+                                selectedBnplProgramId: opt.id,
+                                tenor: effectiveTenor,
                               });
                             }}
                             className={`w-full text-left p-2.5 rounded-xl border transition space-y-1 ${
@@ -2352,12 +2406,13 @@ export default function PaymentSimulatorView({
                                 Tenor {opt.tenors.join("/")} Bln
                               </span>
                               <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                                {optAdminPct > 0
-                                  ? `Admin ${optAdminPct}%`
-                                  : optAdmin === 0
-                                  ? "Gratis Admin"
-                                  : `Admin ${formatIDR(optAdmin)}`}
+                                {optAdminLabel}
                               </span>
+                              {opt.entry.Kode_Voucher && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-mono whitespace-nowrap">
+                                  {opt.entry.Kode_Voucher}
+                                </span>
+                              )}
                               {optCashback > 0 && (
                                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold whitespace-nowrap">
                                   Cashback {formatIDR(optCashback)}
@@ -2420,11 +2475,10 @@ export default function PaymentSimulatorView({
                       <div className="flex justify-between gap-1">
                         <span className="text-slate-500">Biaya Admin:</span>
                         <strong className="tabular-nums text-slate-800 dark:text-slate-100">
-                          {Number(selectedBnpl.Biaya_Admin_Pct ?? 0) > 0
-                            ? `${Number(selectedBnpl.Biaya_Admin_Pct)}%`
-                            : Number(selectedBnpl.Biaya_Admin ?? 0) === 0
-                            ? "Gratis"
-                            : formatIDR(Number(selectedBnpl.Biaya_Admin ?? 0))}
+                          {formatBnplAdminLabel(selectedBnpl, {
+                            includePrefix: false,
+                            zeroLabel: "Bebas Admin",
+                          })}
                         </strong>
                       </div>
                       <div className="flex justify-between gap-1">
@@ -2485,7 +2539,7 @@ export default function PaymentSimulatorView({
                 )}
               </div>
             )}
-            {cfg.paymentMethod !== "FULL" && (
+            {cfg.paymentMethod === "CC_0" && (
               <div
                 className="grid grid-cols-4 gap-1.5"
                 data-testid="payment-tenor-buttons"
@@ -2494,21 +2548,7 @@ export default function PaymentSimulatorView({
                   <button
                     key={t}
                     type="button"
-                    onClick={() => {
-                      if (cfg.paymentMethod === "BNPL") {
-                        const resolved = resolveBnplSelection(
-                          bnplProviders,
-                          bnplResolution.activeGroup?.partnerKey || cfg.selectedBnplId,
-                          t
-                        );
-                        updatePaymentCfg({
-                          tenor: t,
-                          selectedBnplId: resolved.selectedEntryId,
-                        });
-                      } else {
-                        updatePaymentCfg({ tenor: t });
-                      }
-                    }}
+                    onClick={() => updatePaymentCfg({ tenor: t })}
                     className={`py-1.5 rounded-lg text-xs font-bold border ${
                       effectiveTenor === t
                         ? "bg-blue-600 text-white border-blue-600"

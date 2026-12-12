@@ -1,7 +1,34 @@
 {
-  "version": 105,
-  "batches": [],
-  "nextBatchNumber": 1,
+  "version": 190,
+  "batches": [
+    {
+      "id": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "",
+      "status": "Hold",
+      "items": [],
+      "createdAt": "2026-12-12T09:38:10.577Z",
+      "updatedAt": "2026-12-12T09:47:54.768Z",
+      "paymentConfig": {
+        "selectedTradeInId": "",
+        "tradeInGrade": "A",
+        "tradeInBonus": 0,
+        "tradeInManualPrice": 0,
+        "selectedBankId": "",
+        "manualBankDiscount": 0,
+        "voucherAmount": 0,
+        "mapclubPoints": 0,
+        "paymentMethod": "BNPL",
+        "tenor": 6,
+        "selectedBnplId": "bnpl-spaylater-double-0-6-9-78",
+        "selectedBnplProgramId": "bnpl-spaylater-double-0-6-9-78",
+        "splitDpCash": 0,
+        "promoDisabled": false
+      }
+    }
+  ],
+  "nextBatchNumber": 2,
   "dailyOps": {
     "bodCompletedDate": "2026-12-12",
     "bodStartedAt": "2026-12-12T08:56:18.234Z",
@@ -6426,6 +6453,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 31,
-  "updatedAt": "2026-12-12T09:09:03.818Z"
+  "masterRevision": 53,
+  "updatedAt": "2026-12-12T09:47:54.775Z"
 }

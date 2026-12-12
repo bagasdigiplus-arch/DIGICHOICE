@@ -678,4 +678,48 @@ test("parseWorkbookSheetsBundle parses 11. Promo CC & BNPL multi-promo BNPL entr
   assert.equal(res.bundle.bnpl[0].Min_Transaksi, 3000000);
   assert.equal(res.bundle.bnpl[0].Kode_Voucher, "TRIPLE0IND");
   assert.equal(res.bundle.bnpl[1].Nama_Promo, "Double 0% Indodana");
+
+  const multiSpay = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "11 Promo CC BNPL",
+        rows: [
+          {
+            "Promo ID": "Double 0",
+            "Kategori Payment": "PayLater & Multifinance",
+            "Provider Partner": "SPayLater",
+            "Tenor Bulan": "6",
+            "Suku Bunga Pct": "0.0%",
+            "Biaya Layanan Admin": "6.0%",
+            "Kode Voucher": "ALLDIGIMAP6",
+          },
+          {
+            "Promo ID": "Double 0",
+            "Kategori Payment": "PayLater & Multifinance",
+            "Provider Partner": "SPayLater",
+            "Tenor Bulan": "6",
+            "Suku Bunga Pct": "0.0%",
+            "Biaya Layanan Admin": "9.0%",
+            "Kode Voucher": "DIGIMAP6DEC",
+          },
+        ],
+      },
+    ],
+    "BNPL",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+    },
+    "replace"
+  );
+  assert.equal(multiSpay.bundle?.bnpl?.length, 2);
+  assert.notEqual(multiSpay.bundle?.bnpl?.[0].BNPL_ID, multiSpay.bundle?.bnpl?.[1].BNPL_ID);
+  assert.equal(multiSpay.bundle?.bnpl?.[0].Biaya_Admin, 0);
+  assert.equal(multiSpay.bundle?.bnpl?.[0].Biaya_Admin_Pct, 6);
+  assert.equal(multiSpay.bundle?.bnpl?.[1].Biaya_Admin_Pct, 9);
 });
+
