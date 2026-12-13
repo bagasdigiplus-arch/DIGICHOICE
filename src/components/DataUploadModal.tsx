@@ -102,9 +102,9 @@ const DATASET_META: Record<
 > = {
   ALL_SHEETS: {
     label: "Auto-Detect / Full Master Workbook (Excel & CSV)",
-    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal yang sudah sesuai Template Standar. Sistem otomatis mendeteksi Master Devices, Master Accessories, Master VAS, SOH, Promo Berjalan, Qoala, Promo CC/BNPL, atau Trade-In.",
+    desc: "Upload workbook .xlsx (banyak tab) maupun file .csv/.xlsx tunggal yang sudah sesuai Template Standar atau Pricelist SAP Digimap (PRICE LIST APPLE DEVICE, PRICE LIST ACCESSORIES, PRICE LIST QOALA, PRICELIST VAS).",
     acceptedCols:
-      "Master Devices, Master Accessories, Master VAS, SOH Toko, Promo Berjalan (Template Standar), PRICE LIST QOALA, Promo CC BNPL, TradeIn Laku6",
+      "PRICE LIST APPLE DEVICE, PRICE LIST ACCESSORIES, PRICE LIST QOALA, PRICELIST VAS, Master Devices/Accessories/VAS, SOH Toko, Promo Berjalan, Promo CC BNPL, TradeIn Laku6",
   },
   SOH: {
     label: "Stock On Hand (SOH) Ready Toko",
@@ -128,24 +128,25 @@ const DATASET_META: Record<
     label: "Master Devices (SKU Apple Devices)",
     desc: "Mendukung langsung tab '1. Master Devices' (SKU / Article Code, Nama Produk Lengkap, Harga Normal (SRP), Harga Jual Aktif) maupun 'PRICE LIST APPLE DEVICE'.",
     acceptedCols:
-      "SKU / Article Code, Nama Produk Lengkap, Kategori / LOB, Kapasitas / Ukuran, Harga Normal (SRP), Harga Jual Aktif",
+      "SKU / Article Code / SAP Article, Nama Produk Lengkap / SAP Description, Kategori / LOB, Kapasitas / Ukuran, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
   },
   ACCESSORIES: {
     label: "Master Accessories (SKU Aksesoris)",
     desc: "Mendukung langsung tab '3. Master Accessories' maupun 'PRICE LIST ACCESSORIES' tanpa batas jumlah baris.",
     acceptedCols:
-      "SKU / Article Code, Brand / Merek, Kategori Aksesoris, Nama Produk Lengkap, Harga Normal (SRP), Harga Jual Aktif",
+      "SKU / Article Code / SAP Article, Brand / Merek, Kategori Aksesoris, Nama Produk Lengkap / SAP Description, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
   },
   QOALA: {
-    label: "Proteksi Qoala (8 Tier / 24 Paket 12, 18 & 24 Bulan)",
-    desc: "Mendukung langsung tab 'PRICE LIST QOALA' (Harga Unit Gadget, QOALA Description, 12 Months, 18 Months, 24 Months) maupun '5. Proteksi Qoala'.",
-    acceptedCols: "Harga Unit Gadget, QOALA Description, 12 Months, 18 Months, 24 Months",
+    label: "Proteksi Qoala (Tier Matrix & Pricelist SAP)",
+    desc: "Mendukung tab 'PRICE LIST QOALA' format Matrix (12/18/24 Months) maupun format Pricelist SAP (KLAVVIP(12-65), KLAELITE, KLADUO, KLAACCY TIER) serta '5. Proteksi Qoala'.",
+    acceptedCols:
+      "Harga Unit Gadget, QOALA Description, 12/18/24 Months — ATAU — Brand, SAP Article, SAP Description, Reference SRP, Current SRP Cash, Repricing Cash",
   },
   MASTER_VAS: {
     label: "Master VAS (Value Added Services)",
-    desc: "Mendukung langsung tab '12. Master VAS' (.xlsx, .xls, .csv) dengan strategi Gabung & Update SKU (Merge) maupun Ganti Total Modul (Replace).",
+    desc: "Mendukung langsung tab 'PRICELIST VAS' maupun '12. Master VAS' (.xlsx, .xls, .csv) dengan strategi Gabung & Update SKU (Merge) maupun Ganti Total Modul (Replace).",
     acceptedCols:
-      "SKU / Article Code, Article Mapemall, Provider / Brand, Kategori VAS, Nama Layanan VAS, Tipe Layanan & Kuota, Durasi / Tenor Kontrak, Kompatibilitas Device, Harga Normal (SRP), Harga Jual Aktif, Nominal Diskon, Keterangan Promo & BR, Status Layanan, Tier Harga VAS, Benefit & Cakupan Layanan, Rekomendasi Bundling Store",
+      "SKU / Article Code / SAP Article, Article Mapemall, Provider / Brand, Nama Layanan VAS / SAP Description, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
   },
   PROMO_CC: {
     label: "Promo Kartu Kredit & Bank (0% / Cashback)",
@@ -1641,6 +1642,60 @@ export default function DataUploadModal({
                           {d}
                         </span>
                       ))}
+                    </div>
+                  )}
+
+                  {pendingBundle && (
+                    <div
+                      data-testid="upload-module-breakdown"
+                      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-white/90 px-3 py-2 text-[11px] font-semibold text-slate-700"
+                    >
+                      <span className="text-emerald-800 font-bold mr-1">Target Database:</span>
+                      {pendingBundle.devices && pendingBundle.devices.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          Devices: {pendingBundle.devices.length.toLocaleString("id-ID")} SKU
+                        </span>
+                      )}
+                      {pendingBundle.accessories && pendingBundle.accessories.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          Accessories: {pendingBundle.accessories.length.toLocaleString("id-ID")} SKU
+                        </span>
+                      )}
+                      {pendingBundle.qoala && pendingBundle.qoala.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 tabular-nums">
+                          Qoala: {pendingBundle.qoala.length.toLocaleString("id-ID")} Tier ({(pendingBundle.qoala.length * 3).toLocaleString("id-ID")} paket)
+                        </span>
+                      )}
+                      {pendingBundle.masterVas && pendingBundle.masterVas.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 tabular-nums">
+                          Master VAS: {pendingBundle.masterVas.length.toLocaleString("id-ID")} layanan
+                        </span>
+                      )}
+                      {pendingBundle.bankPromos && pendingBundle.bankPromos.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          Promo Bank: {pendingBundle.bankPromos.length.toLocaleString("id-ID")}
+                        </span>
+                      )}
+                      {pendingBundle.bnpl && pendingBundle.bnpl.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          BNPL: {pendingBundle.bnpl.length.toLocaleString("id-ID")}
+                        </span>
+                      )}
+                      {pendingBundle.tradeIn && pendingBundle.tradeIn.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          Trade-In: {pendingBundle.tradeIn.length.toLocaleString("id-ID")}
+                        </span>
+                      )}
+                      {pendingBundle.sohItems !== undefined && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          SOH: {pendingBundle.sohItems.length.toLocaleString("id-ID")} SKU
+                        </span>
+                      )}
+                      {pendingBundle.activePromos !== undefined && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 tabular-nums">
+                          Promo Berjalan: {pendingBundle.activePromos.length.toLocaleString("id-ID")}
+                        </span>
+                      )}
                     </div>
                   )}
 

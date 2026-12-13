@@ -183,7 +183,8 @@ export interface QoalaTier {
     | "KLADIAMOND"
     | "KLAPLATINUM"
     | "KLATITANIUM"
-    | "KLAVVIP";
+    | "KLAVVIP"
+    | (string & {});
   Nama_Paket: string;
   Min_Harga: number;
   Max_Harga: number;

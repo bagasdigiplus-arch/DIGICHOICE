@@ -219,7 +219,12 @@ export function getQoalaTierForPrice(
   price: number,
   tiers: QoalaTier[] = DEFAULT_QOALA_TIERS
 ): QoalaTier {
-  const sorted = [...tiers].sort((a, b) => a.Min_Harga - b.Min_Harga);
+  const deviceBracketTiers = tiers.filter((t) => {
+    const code = String(t?.Kode_Tier || "").toUpperCase();
+    return !code.includes("ACCY") && code !== "KLADUO";
+  });
+  const pool = deviceBracketTiers.length > 0 ? deviceBracketTiers : tiers;
+  const sorted = [...pool].sort((a, b) => a.Min_Harga - b.Min_Harga);
   return sorted.find((t) => price >= t.Min_Harga && price <= t.Max_Harga) || sorted[sorted.length - 1];
 }
 

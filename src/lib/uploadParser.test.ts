@@ -4,13 +4,16 @@ import {
   cleanUploadNum,
   matrixToObjects,
   detectSheetDatasetType,
+  parseAccessoryObjects,
   parseActivePromoObjects,
   parseDeviceObjects,
+  parseMasterVasObjects,
+  parseQoalaObjects,
   parseSohObjects,
   parseWorkbookSheetsBundle,
   syncCartWithMasterData,
 } from "./uploadParser";
-import { normalizeTradeInRows } from "./dataNormalizer";
+import { normalizeMasterVasRows, normalizeTradeInRows } from "./dataNormalizer";
 import type {
   MasterDevice,
   AccessoryItem,
@@ -722,4 +725,278 @@ test("parseWorkbookSheetsBundle parses 11. Promo CC & BNPL multi-promo BNPL entr
   assert.equal(multiSpay.bundle?.bnpl?.[0].Biaya_Admin_Pct, 6);
   assert.equal(multiSpay.bundle?.bnpl?.[1].Biaya_Admin_Pct, 9);
 });
+
+test("parseMasterVasObjects & normalizeMasterVasRows support PRICELIST VAS SAP columns and auto-detect category/duration", () => {
+  const sapVasRows = [
+    {
+      "SAP Article": "VASTSEL-HALO12",
+      "Article Mapemall": "MAP-HALO-12",
+      Brand: "Telkomsel",
+      "SAP Description": "Halo+ iPhone Plan Netflix Spotify 12Bln",
+      "Reference SRP": "Rp 1.800.000",
+      "Current SRP Cash": "Rp 1.500.000",
+      "Repricing Cash": "Rp 1.200.000",
+    },
+    {
+      "SAP Article": "KLAVVIP(12-65)",
+      "Article Mapemall": "MAP-QOA-VVIP12",
+      Brand: "QOALA",
+      "SAP Description": "Proteksi Gadget Qoala VVIP 12 Bulan",
+      "Reference SRP": "Rp 2.500.000",
+      "Current SRP Cash": "Rp 2.250.000",
+      "Repricing Cash": "-",
+    },
+  ];
+
+  assert.equal(detectSheetDatasetType("PRICELIST VAS", sapVasRows), "MASTER_VAS");
+
+  const parsed = parseMasterVasObjects(sapVasRows, [], "replace");
+  assert.equal(parsed.list.length, 2);
+
+  const halo = parsed.list.find((v) => v.sku === "VASTSEL-HALO12")!;
+  assert.equal(halo.provider, "Telkomsel");
+  assert.equal(halo.namaLayananVas, "Halo+ iPhone Plan Netflix Spotify 12Bln");
+  assert.equal(halo.kategoriVas, "Paket Operator");
+  assert.equal(halo.durasiTenor, "12 Bulan");
+  assert.equal(halo.hargaNormal, 1800000);
+  assert.equal(halo.hargaJualAktif, 1200000);
+
+  const qoa = parsed.list.find((v) => v.sku === "KLAVVIP(12-65)")!;
+  assert.equal(qoa.kategoriVas, "Proteksi Gadget");
+  assert.equal(qoa.durasiTenor, "12 Bulan");
+  assert.equal(qoa.hargaJualAktif, 2250000);
+
+  // Also test normalizeMasterVasRows directly with SAP columns (no pre-parsing)
+  const normalizedDirect = normalizeMasterVasRows(sapVasRows);
+  assert.equal(normalizedDirect.length, 2);
+  assert.equal(normalizedDirect[0].sku, "VASTSEL-HALO12");
+  assert.equal(normalizedDirect[0].kategoriVas, "Paket Operator");
+  assert.equal(normalizedDirect[0].durasiTenor, "12 Bulan");
+  assert.equal(normalizedDirect[0].hargaJualAktif, 1200000);
+});
+
+test("parseQoalaObjects supports both Matrix Tier and SAP pricelist format (ELITE, DUO, VVIP, ACCY TIER)", () => {
+  const sapQoalaRows = [
+    {
+      Brand: "QOALA",
+      "SAP Article": "KLAVVIP(12-65)",
+      "SAP Description": "Proteksi Qoala VVIP 12 Bulan",
+      "Reference SRP": "2500000",
+      "Current SRP Cash": "2400000",
+      "Repricing Cash": "2100000",
+    },
+    {
+      Brand: "QOALA",
+      "SAP Article": "KLABRONZE(24-3)",
+      "SAP Description": "Proteksi Qoala Bronze 24 Bulan",
+      "Reference SRP": "350000",
+      "Current SRP Cash": "310000",
+      "Repricing Cash": "-",
+    },
+    {
+      Brand: "QOALA",
+      "SAP Article": "KLAELITE(12-80)",
+      "SAP Description": "Proteksi Qoala Elite 12 Bulan",
+      "Reference SRP": "3200000",
+      "Current SRP Cash": "2950000",
+      "Repricing Cash": "2750000",
+    },
+    {
+      Brand: "QOALA",
+      "SAP Article": "KLADUO(24-50)",
+      "SAP Description": "Proteksi Qoala Duo 24 Bulan",
+      "Reference SRP": "1900000",
+      "Current SRP Cash": "1750000",
+      "Repricing Cash": "-",
+    },
+    {
+      Brand: "QOALA",
+      "SAP Article": "KLAACCY TIER 1",
+      "SAP Description": "Proteksi Qoala Accy Tier 1 12 Bulan",
+      "Reference SRP": "150000",
+      "Current SRP Cash": "120000",
+      "Repricing Cash": "99000",
+    },
+  ];
+
+  assert.equal(detectSheetDatasetType("PRICE LIST QOALA", sapQoalaRows), "QOALA");
+  const parsed = parseQoalaObjects(sapQoalaRows, sampleQoala);
+
+  const bronze = parsed.list.find((q) => q.Kode_Tier === "KLABRONZE")!;
+  assert.equal(bronze.Premi_24_Bln, 310000);
+  assert.equal(bronze.SKU_24_Bln, "KLABRONZE(24-3)");
+
+  const vvip = parsed.list.find((q) => q.Kode_Tier === "KLAVVIP")!;
+  assert.equal(vvip.Premi_12_Bln, 2100000);
+  assert.equal(vvip.SKU_12_Bln, "KLAVVIP(12-65)");
+
+  const elite = parsed.list.find((q) => q.Kode_Tier === "KLAELITE")!;
+  assert.equal(elite.Premi_12_Bln, 2750000);
+  assert.equal(elite.Max_Harga, 80000000);
+
+  const duo = parsed.list.find((q) => q.Kode_Tier === "KLADUO")!;
+  assert.equal(duo.Premi_24_Bln, 1750000);
+
+  const accy = parsed.list.find((q) => q.Kode_Tier === "KLAACCY TIER 1")!;
+  assert.equal(accy.Premi_12_Bln, 99000);
+  assert.equal(accy.SKU_12_Bln, "KLAACCY TIER 1");
+});
+
+test("parseDeviceObjects & parseAccessoryObjects match slash/dash SKUs, preserve Master specs against '-' cells, and skip group title rows", () => {
+  const existingDevs: MasterDevice[] = [
+    {
+      Device_ID: "DEV-MBA-M1",
+      SAP_Article: "APPMGN63ID/A",
+      Barcode_EAN: "194252056028",
+      Kategori: "MacBook",
+      Seri_Keluarga: "MacBook Air M1",
+      Model_Varian: "MacBook Air 13-inch M1",
+      Segmen_Target: "Base/Entry",
+      Storage: "256GB",
+      Warna: "Space Gray",
+      MSRP_Normal: 12999000,
+      Harga_SRP_Promo: 11999000,
+      Casing_Compatibility_Tier: "MacBook Air 13",
+      Layar_Refresh_Rate: '13.3" Retina IPS',
+      Chipset_AI: "Apple M1 8-Core",
+      Kamera_Utama: "720p FaceTime HD",
+      Baterai_Port: "49.9Wh / 2x Thunderbolt",
+      Material: "100% Recycled Aluminum",
+    },
+  ];
+
+  const deviceUploadRows = [
+    { "SAP Article": "Macbook Air 2021", "SAP Description": "Macbook Air 2021", "Reference SRP": "", "Current SRP Cash": "" },
+    { "SAP Article": "MBA M2 15", "SAP Description": "MBA M2 15", "Reference SRP": "-", "Current SRP Cash": "-" },
+    { "SAP Article": "MBA M4 2025", "SAP Description": "MBA M4 2025" },
+    {
+      "SAP Article": "APPMGN63ID-A",
+      "SAP Description": "MacBook Air 13 M1 256GB Space Gray",
+      Storage: "-",
+      Chipset_AI: "-",
+      "Reference SRP": "12.999.000",
+      "Current SRP Cash": "10.999.000",
+      "Repricing Cash": "10.499.000",
+    },
+  ];
+
+  const devRes = parseDeviceObjects(deviceUploadRows, existingDevs, "merge");
+  assert.equal(devRes.list.length, 1);
+  assert.equal(devRes.matchedCount, 1);
+  assert.equal(devRes.priceChangedCount, 1);
+  assert.equal(devRes.list[0].SAP_Article, "APPMGN63ID/A");
+  assert.equal(devRes.list[0].Harga_SRP_Promo, 10499000);
+  // Master attributes must survive "-" cells
+  assert.equal(devRes.list[0].Storage, "256GB");
+  assert.equal(devRes.list[0].Chipset_AI, "Apple M1 8-Core");
+  assert.equal(devRes.list[0].Layar_Refresh_Rate, '13.3" Retina IPS');
+  assert.equal(devRes.list[0].Material, "100% Recycled Aluminum");
+
+  const existingAccs: AccessoryItem[] = [
+    {
+      Acc_ID: "ACC-CASE-SLASH",
+      SAP_Article: "APPMK8T4FE/A",
+      Barcode_EAN: "1959500001",
+      Kategori_Aksesoris: "Casing",
+      Tier_Casing: "Premium / Original Tier",
+      Merek: "Apple",
+      Nama_Produk: "iPhone 18 Pro Silicone Case Magenta",
+      Label_Best_Seller: "BEST SELLER",
+      Tag_Value_Utama: ["MagSafe", "Silicone"],
+      Kompatibilitas_Segmen: "iPhone 18 Pro",
+      Harga_Normal: 999000,
+      Harga_Promo: 899000,
+      Material_Proteksi: "Liquid Silicone + Microfiber",
+    },
+  ];
+
+  const accRes = parseAccessoryObjects(
+    [
+      { "SAP Article": "Apple Cases 2025", "SAP Description": "Apple Cases 2025" },
+      {
+        "SAP Article": "APPMK8T4FE-A",
+        "SAP Description": "SILICONE CASE MAGENTA",
+        Material_Proteksi: "-",
+        "Reference SRP": "999.000",
+        "Current SRP Cash": "799.000",
+      },
+    ],
+    existingAccs,
+    "merge"
+  );
+  assert.equal(accRes.list.length, 1);
+  assert.equal(accRes.matchedCount, 1);
+  assert.equal(accRes.list[0].SAP_Article, "APPMK8T4FE/A");
+  assert.equal(accRes.list[0].Harga_Promo, 799000);
+  assert.equal(accRes.list[0].Material_Proteksi, "Liquid Silicone + Microfiber");
+  assert.equal(accRes.list[0].Label_Best_Seller, "BEST SELLER");
+});
+
+test("parseWorkbookSheetsBundle syncs Qoala rows in PRICELIST VAS to both masterVas and qoala modules", () => {
+  const res = parseWorkbookSheetsBundle(
+    [
+      {
+        name: "PRICE LIST APPLE DEVICE",
+        rows: [
+          {
+            "SAP Article": "APPMG8G4ID-A",
+            "SAP Description": "iPhone 17 Pro 256GB",
+            "Reference SRP": "24999000",
+            "Repricing Cash": "22499000",
+          },
+        ],
+      },
+      {
+        name: "PRICE LIST ACCESSORIES",
+        rows: [
+          {
+            "SAP Article": "ACC-CASE-01",
+            "SAP Description": "UNIQ Combat MagSafe Case",
+            "Reference SRP": "699000",
+            "Current SRP Cash": "549000",
+          },
+        ],
+      },
+      {
+        name: "PRICELIST VAS",
+        rows: [
+          {
+            "SAP Article": "KLAVVIP(12-65)",
+            Brand: "QOALA",
+            "SAP Description": "Proteksi Qoala VVIP 12 Bulan",
+            "Reference SRP": "2500000",
+            "Repricing Cash": "2150000",
+          },
+          {
+            "SAP Article": "VAS-NETFLIX-12",
+            Brand: "Telkomsel",
+            "SAP Description": "Halo+ Netflix Bundling 12Bln",
+            "Reference SRP": "1500000",
+            "Current SRP Cash": "1100000",
+          },
+        ],
+      },
+    ],
+    "ALL_SHEETS",
+    {
+      devices: sampleDevices,
+      accessories: sampleAccessories,
+      masterVas: [],
+      qoalaTiers: sampleQoala,
+      bankPromos: [],
+      bnplProviders: [],
+      tradeInDevices: [],
+    },
+    "merge"
+  );
+
+  assert.ok(res.bundle);
+  assert.equal(res.bundle.devices?.[0].Harga_SRP_Promo, 22499000);
+  assert.equal(res.bundle.accessories?.[0].Harga_Promo, 549000);
+  assert.equal(res.bundle.masterVas?.length, 2);
+  const vvipFromVas = res.bundle.qoala?.find((q) => q.Kode_Tier === "KLAVVIP");
+  assert.ok(vvipFromVas);
+  assert.equal(vvipFromVas.Premi_12_Bln, 2150000);
+});
+
 

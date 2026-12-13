@@ -460,39 +460,160 @@ export function normalizeTradeInRows(rawRows: unknown): TradeInDevice[] {
   return out;
 }
 
+export function inferVasCategoryAndDuration(params: {
+  sku?: string;
+  nama?: string;
+  provider?: string;
+  explicitKategori?: string;
+  explicitDurasi?: string;
+}): { kategoriVas: string; durasiTenor: string } {
+  const sku = String(params.sku || '').trim();
+  const nama = String(params.nama || '').trim();
+  const provider = String(params.provider || '').trim();
+  const explicitKategori = String(params.explicitKategori || '').trim();
+  const explicitDurasi = String(params.explicitDurasi || '').trim();
+  const combined = `${sku} ${nama} ${provider}`;
+
+  let kategoriVas =
+    explicitKategori && explicitKategori !== '-' ? explicitKategori : '';
+  if (!kategoriVas) {
+    if (
+      /proteksi|qoala|\bKLA(?:BRONZE|SILVER|GOLD|EMERALD|DIAMOND|PLATINUM|TITANIUM|VVIP|ELITE|DUO|ACCY)/i.test(
+        combined
+      ) ||
+      /^KLA/i.test(sku)
+    ) {
+      kategoriVas = 'Proteksi Gadget';
+    } else if (
+      /netflix|spotify|halo\+?|platinum|telkomsel|tsel|indosat|im3|xl\b|smartfren|kuota|data|pascabayar|operator|apple\s*one|icloud/i.test(
+        combined
+      )
+    ) {
+      kategoriVas = 'Paket Operator';
+    } else {
+      kategoriVas = 'VAS';
+    }
+  }
+
+  let durasiTenor =
+    explicitDurasi && explicitDurasi !== '-' ? explicitDurasi : '';
+  if (!durasiTenor) {
+    const parenMatch = `${sku} ${nama}`.match(/\(\s*(6|12|18|24|36)\s*(?:-|\/|\)|bln|bulan|m)/i);
+    const unitMatch = `${nama} ${sku}`.match(
+      /(?:^|[^0-9])(1|3|6|12|18|24|36)\s*(?:bln|bulan|months?|mon|mo|m)\b/i
+    );
+    const compactMatch = `${nama} ${sku}`.match(/\b(6|12|18|24|36)(?:bln|m)\b/i);
+    const yearMatch = `${nama} ${sku}`.match(/\b(1|2|3)\s*(?:thn|tahun|yrs?|years?)\b/i);
+    if (parenMatch) {
+      durasiTenor = `${parenMatch[1]} Bulan`;
+    } else if (unitMatch) {
+      durasiTenor = `${unitMatch[1]} Bulan`;
+    } else if (compactMatch) {
+      durasiTenor = `${compactMatch[1]} Bulan`;
+    } else if (yearMatch) {
+      durasiTenor = `${Number(yearMatch[1]) * 12} Bulan`;
+    } else {
+      durasiTenor = '-';
+    }
+  }
+
+  return { kategoriVas, durasiTenor };
+}
+
 export function normalizeMasterVasRows(rawRows: unknown): MasterVasItem[] {
   if (!Array.isArray(rawRows)) return [];
   const out: MasterVasItem[] = [];
   rawRows.forEach((r: any, idx: number) => {
     if (!r || typeof r !== 'object') return;
-    const sku = pickField(r, ['sku', 'SKU / Article Code', 'SKU_Article_Code', 'SAP_Article']);
-    const nama = pickField(r, ['namaLayananVas', 'Nama Layanan VAS', 'Nama_Layanan_VAS', 'namaProduk']);
+    const sku = pickField(r, [
+      'sku',
+      'SKU / Article Code',
+      'SKU_Article_Code',
+      'SAP Article',
+      'SAP_Article',
+      'SKU',
+      'Article Code',
+    ]);
+    const nama = pickField(r, [
+      'namaLayananVas',
+      'Nama Layanan VAS',
+      'Nama_Layanan_VAS',
+      'SAP Description',
+      'SAPDescription',
+      'Nama Produk',
+      'namaProduk',
+      'Nama Layanan',
+    ]);
     if ((!sku && !nama) || isSpreadsheetHeaderText(sku) || isSpreadsheetHeaderText(nama)) return;
-    const normal = parseRupiahNumber(r.hargaNormal ?? r.Harga_Normal_SRP ?? r['Harga Normal (SRP)']);
-    const aktif = parseRupiahNumber(r.hargaJualAktif ?? r.Harga_Jual_Aktif ?? r['Harga Jual Aktif']) || normal;
+    const normal = parseRupiahNumber(
+      r.hargaNormal ??
+        r.Harga_Normal_SRP ??
+        r['Harga Normal (SRP)'] ??
+        r['Reference SRP'] ??
+        r['Normal Price'] ??
+        r.SRP
+    );
+    const aktif =
+      parseRupiahNumber(
+        r.hargaJualAktif ??
+          r.Harga_Jual_Aktif ??
+          r['Harga Jual Aktif'] ??
+          r['Repricing Cash'] ??
+          r['Current SRP Cash'] ??
+          r['Promotion Price'] ??
+          r['Harga Jual']
+      ) || normal;
+    if (normal <= 0 && aktif <= 0) return;
+
+    const finalNormal = normal || aktif;
+    const finalAktif = aktif || normal;
     const diskon =
       parseRupiahNumber(r.nominalDiskon ?? r.Nominal_Diskon ?? r['Nominal Diskon']) ||
-      Math.max(0, (normal || aktif) - aktif);
+      Math.max(0, finalNormal - finalAktif);
+    const provider =
+      pickField(r, ['provider', 'Provider / Brand', 'Provider_Brand', 'Brand', 'Provider']) || '-';
+    const explicitKategori = pickField(r, ['kategoriVas', 'Kategori VAS', 'Kategori_VAS', 'Kategori']);
+    const explicitDurasi = pickField(r, [
+      'durasiTenor',
+      'Durasi / Tenor Kontrak',
+      'Durasi_Tenor_Kontrak',
+      'Durasi',
+      'Tenor',
+    ]);
+    const { kategoriVas, durasiTenor } = inferVasCategoryAndDuration({
+      sku,
+      nama,
+      provider,
+      explicitKategori,
+      explicitDurasi,
+    });
 
     out.push({
       sku: sku || `VAS-${idx + 1}`,
-      articleMapemall: pickField(r, ['articleMapemall', 'Article Mapemall', 'Article_Mapemall']) || sku || '-',
-      provider: pickField(r, ['provider', 'Provider / Brand', 'Provider_Brand']) || '-',
-      kategoriVas: pickField(r, ['kategoriVas', 'Kategori VAS', 'Kategori_VAS']) || 'VAS',
+      articleMapemall:
+        pickField(r, ['articleMapemall', 'Article Mapemall', 'Article_Mapemall']) || sku || '-',
+      provider,
+      kategoriVas,
       namaLayananVas: nama || sku,
-      tipeLayananKuota: pickField(r, ['tipeLayananKuota', 'Tipe Layanan & Kuota', 'Tipe_Layanan_Kuota']) || '-',
-      durasiTenor: pickField(r, ['durasiTenor', 'Durasi / Tenor Kontrak', 'Durasi_Tenor_Kontrak']) || '-',
+      tipeLayananKuota:
+        pickField(r, ['tipeLayananKuota', 'Tipe Layanan & Kuota', 'Tipe_Layanan_Kuota']) || '-',
+      durasiTenor,
       kompatibilitasDevice:
-        pickField(r, ['kompatibilitasDevice', 'Kompatibilitas Device', 'Kompatibilitas_Device']) || 'Universal Apple',
-      hargaNormal: normal || aktif,
-      hargaJualAktif: aktif || normal,
+        pickField(r, ['kompatibilitasDevice', 'Kompatibilitas Device', 'Kompatibilitas_Device']) ||
+        'Universal Apple',
+      hargaNormal: finalNormal,
+      hargaJualAktif: finalAktif,
       nominalDiskon: diskon,
-      keteranganPromoBr: pickField(r, ['keteranganPromoBr', 'Keterangan Promo & BR', 'Keterangan_Promo_BR']) || '-',
-      statusLayanan: pickField(r, ['statusLayanan', 'Status Layanan', 'Status_Layanan']) || 'Active',
+      keteranganPromoBr:
+        pickField(r, ['keteranganPromoBr', 'Keterangan Promo & BR', 'Keterangan_Promo_BR', 'Remarks']) || '-',
+      statusLayanan:
+        pickField(r, ['statusLayanan', 'Status Layanan', 'Status_Layanan', 'Status']) || 'Active',
       tierHargaVas: pickField(r, ['tierHargaVas', 'Tier Harga VAS', 'Tier_Harga_VAS']) || '-',
-      benefitCakupan: pickField(r, ['benefitCakupan', 'Benefit & Cakupan Layanan', 'Benefit_Cakupan_Layanan']) || '-',
+      benefitCakupan:
+        pickField(r, ['benefitCakupan', 'Benefit & Cakupan Layanan', 'Benefit_Cakupan_Layanan']) || '-',
       rekomendasiBundling:
-        pickField(r, ['rekomendasiBundling', 'Rekomendasi Bundling Store', 'Rekomendasi_Bundling_Store']) || '-',
+        pickField(r, ['rekomendasiBundling', 'Rekomendasi Bundling Store', 'Rekomendasi_Bundling_Store']) ||
+        '-',
     });
   });
   return out;

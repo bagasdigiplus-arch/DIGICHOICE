@@ -157,6 +157,7 @@ import {
   executeBod,
   executeEodArchiveAndReset,
   getOperationalDateParts,
+  getSkuLookupCandidates,
   isCartLockedByBod,
   normalizeSkuKey,
   shouldTriggerAutoEod,
@@ -248,9 +249,85 @@ function getInitialQoala(): LiveQoalaTier[] {
   return seed as LiveQoalaTier[];
 }
 
+function pickMeaningfulMasterText(primary: unknown, fallback: unknown, defaultVal = ""): string {
+  const p = asText(primary).trim();
+  if (p && p !== "-" && p !== "--" && p !== "—") return p;
+  const f = asText(fallback).trim();
+  if (f && f !== "-" && f !== "--" && f !== "—") return f;
+  return defaultVal;
+}
+
+function findMasterMatchBySku<T extends { SAP_Article: string; Barcode_EAN?: string }>(
+  lookup: Map<string, T>,
+  sku: string,
+  barcode = ""
+): T | undefined {
+  for (const key of getSkuLookupCandidates(sku)) {
+    const hit = lookup.get(key);
+    if (hit) return hit;
+  }
+  if (barcode) {
+    for (const key of getSkuLookupCandidates(barcode)) {
+      const hit = lookup.get(key);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
 // Konversi fleksibel untuk baris upload Excel/CSV agar 100% kolom Master Google Sheets terbaca
-function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
-  const fromNorm = normalizeDeviceRows(rawRows) as MasterDevice[];
+function mapUploadedDevices(rawRows: any[], existingDevices: MasterDevice[] = []): MasterDevice[] {
+  const existingLookup = new Map<string, MasterDevice>();
+  existingDevices.forEach((d) => {
+    getSkuLookupCandidates(d.SAP_Article).forEach((k) => {
+      if (!existingLookup.has(k)) existingLookup.set(k, d);
+    });
+    if (d.Barcode_EAN) {
+      getSkuLookupCandidates(d.Barcode_EAN).forEach((k) => {
+        if (!existingLookup.has(k)) existingLookup.set(k, d);
+      });
+    }
+  });
+
+  const mergeWithExistingDevice = (item: MasterDevice): MasterDevice => {
+    const existing = findMasterMatchBySku(existingLookup, item.SAP_Article, item.Barcode_EAN);
+    if (!existing) return item;
+    return {
+      ...existing,
+      ...item,
+      Device_ID: existing.Device_ID || item.Device_ID,
+      SAP_Article: existing.SAP_Article || item.SAP_Article,
+      Barcode_EAN: pickMeaningfulMasterText(item.Barcode_EAN, existing.Barcode_EAN, item.SAP_Article),
+      UPC: pickMeaningfulMasterText(item.UPC, existing.UPC) || undefined,
+      Kategori: pickMeaningfulMasterText(existing.Kategori, item.Kategori, "Lainnya") as MasterDevice["Kategori"],
+      Seri_Keluarga: pickMeaningfulMasterText(existing.Seri_Keluarga, item.Seri_Keluarga, item.Model_Varian),
+      Model_Varian: pickMeaningfulMasterText(existing.Model_Varian, item.Model_Varian),
+      Segmen_Target: pickMeaningfulMasterText(existing.Segmen_Target, item.Segmen_Target, "Base/Entry") as MasterDevice["Segmen_Target"],
+      Storage: pickMeaningfulMasterText(item.Storage, existing.Storage, "-"),
+      Warna: pickMeaningfulMasterText(item.Warna, existing.Warna) || undefined,
+      Casing_Compatibility_Tier: pickMeaningfulMasterText(
+        existing.Casing_Compatibility_Tier,
+        item.Casing_Compatibility_Tier,
+        "Base Series"
+      ),
+      Layar_Refresh_Rate: pickMeaningfulMasterText(item.Layar_Refresh_Rate, existing.Layar_Refresh_Rate, "-"),
+      Chipset_AI: pickMeaningfulMasterText(item.Chipset_AI, existing.Chipset_AI, "-"),
+      Kamera_Utama: pickMeaningfulMasterText(item.Kamera_Utama, existing.Kamera_Utama, "-"),
+      Baterai_Port: pickMeaningfulMasterText(item.Baterai_Port, existing.Baterai_Port, "-"),
+      Material: pickMeaningfulMasterText(item.Material, existing.Material, "-"),
+      Key_Selling_Points:
+        item.Key_Selling_Points && item.Key_Selling_Points.length > 0
+          ? item.Key_Selling_Points
+          : existing.Key_Selling_Points,
+      Rekomendasi_Bundling:
+        item.Rekomendasi_Bundling && item.Rekomendasi_Bundling.length > 0
+          ? item.Rekomendasi_Bundling
+          : existing.Rekomendasi_Bundling,
+      Tahun_Rilis: item.Tahun_Rilis ?? existing.Tahun_Rilis,
+    };
+  };
+
+  const fromNorm = (normalizeDeviceRows(rawRows) as MasterDevice[]).map(mergeWithExistingDevice);
   if (fromNorm.length >= rawRows.filter(Boolean).length * 0.8 && fromNorm.length > 0) {
     return fromNorm;
   }
@@ -274,51 +351,139 @@ function mapUploadedDevices(rawRows: any[]): MasterDevice[] {
     }
 
     const normal = asNumber(
-      r.MSRP_Normal ?? r["Harga Normal (SRP)"] ?? r["Normal Price"] ?? r.SRP ?? r.srp
+      r.MSRP_Normal ??
+        r["Harga Normal (SRP)"] ??
+        r["Reference SRP"] ??
+        r["Normal Price"] ??
+        r.SRP ??
+        r.srp
     );
     const promo =
       asNumber(
         r.Harga_SRP_Promo ??
           r["Harga Jual Aktif"] ??
+          r["Repricing Cash"] ??
+          r["Current SRP Cash"] ??
           r["Promotion Price"] ??
           r.Promo ??
           r.promoPrice
       ) || normal;
     if (normal <= 0 && promo <= 0) return;
 
-    const lob = detectLob(model, r.Kategori ?? r["Kategori / LOB"] ?? r.Category) as any;
-    out.push({
-      Device_ID: asText(r.Device_ID, `UP-DEV-${i + 1}`),
-      SAP_Article: sku,
-      Barcode_EAN: asText(r.Barcode_EAN ?? r["Clean SKU / MPN"] ?? r.UPC, sku),
-      UPC: asText(r.UPC ?? r["S/N / UPC"] ?? r.EAN) || undefined,
-      Kategori: lob,
-      Seri_Keluarga: asText(r.Seri_Keluarga ?? r["Model Series"], model),
-      Model_Varian: model,
-      Segmen_Target:
-        model.toUpperCase().includes("PRO") || model.toUpperCase().includes("MAX")
-          ? "Pro/Flagship"
-          : "Base/Entry",
-      Storage: asText(r.Storage ?? r["Kapasitas / Ukuran"], "-"),
-      Warna: asText(r.Warna ?? r["Warna / Finish"]),
-      MSRP_Normal: normal || promo,
-      Harga_SRP_Promo: promo,
-      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
-      Periode_Promo: asText(r.Periode_Promo ?? r["Periode & Kode Promo"]),
-      Status_SKU: asText(r.Status_SKU ?? r["Status SKU"], "Active"),
-      Casing_Compatibility_Tier: "Base Series",
-      Layar_Refresh_Rate: asText(r.Layar_Refresh_Rate ?? r["Layar & Refresh Rate"], "-"),
-      Chipset_AI: asText(r.Chipset_AI, "-"),
-      Kamera_Utama: asText(r.Kamera_Utama, "-"),
-      Baterai_Port: asText(r.Baterai_Port, "-"),
-      Material: asText(r.Material, "-"),
-    });
+    const existing = findMasterMatchBySku(
+      existingLookup,
+      sku,
+      asText(r.Barcode_EAN ?? r["Article Mapemall"] ?? r.UPC)
+    );
+    const lob = (existing?.Kategori ||
+      detectLob(model, r.Kategori ?? r["Kategori / LOB"] ?? r.Category)) as MasterDevice["Kategori"];
+
+    out.push(
+      mergeWithExistingDevice({
+        Device_ID: existing?.Device_ID || asText(r.Device_ID, `UP-DEV-${i + 1}`),
+        SAP_Article: existing?.SAP_Article || sku,
+        Barcode_EAN: pickMeaningfulMasterText(
+          r.Barcode_EAN ?? r["Article Mapemall"] ?? r["Clean SKU / MPN"] ?? r.UPC,
+          existing?.Barcode_EAN,
+          sku
+        ),
+        UPC: pickMeaningfulMasterText(r.UPC ?? r["S/N / UPC"] ?? r.EAN, existing?.UPC) || undefined,
+        Kategori: lob,
+        Seri_Keluarga: pickMeaningfulMasterText(
+          r.Seri_Keluarga ?? r["Model Series"],
+          existing?.Seri_Keluarga,
+          model
+        ),
+        Model_Varian: existing?.Model_Varian || model,
+        Segmen_Target:
+          existing?.Segmen_Target ||
+          (model.toUpperCase().includes("PRO") || model.toUpperCase().includes("MAX")
+            ? "Pro/Flagship"
+            : "Base/Entry"),
+        Storage: pickMeaningfulMasterText(r.Storage ?? r["Kapasitas / Ukuran"], existing?.Storage, "-"),
+        Warna: pickMeaningfulMasterText(r.Warna ?? r["Warna / Finish"], existing?.Warna) || undefined,
+        MSRP_Normal: normal || promo,
+        Harga_SRP_Promo: promo,
+        Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+        Periode_Promo: pickMeaningfulMasterText(
+          r.Periode_Promo ?? r["Periode & Kode Promo"],
+          existing?.Periode_Promo
+        ),
+        Status_SKU: pickMeaningfulMasterText(r.Status_SKU ?? r["Status SKU"], existing?.Status_SKU, "Active"),
+        Casing_Compatibility_Tier: existing?.Casing_Compatibility_Tier || "Base Series",
+        Layar_Refresh_Rate: pickMeaningfulMasterText(
+          r.Layar_Refresh_Rate ?? r["Layar & Refresh Rate"],
+          existing?.Layar_Refresh_Rate,
+          "-"
+        ),
+        Chipset_AI: pickMeaningfulMasterText(r.Chipset_AI, existing?.Chipset_AI, "-"),
+        Kamera_Utama: pickMeaningfulMasterText(r.Kamera_Utama, existing?.Kamera_Utama, "-"),
+        Baterai_Port: pickMeaningfulMasterText(r.Baterai_Port, existing?.Baterai_Port, "-"),
+        Material: pickMeaningfulMasterText(r.Material, existing?.Material, "-"),
+      })
+    );
   });
   return out.length > fromNorm.length ? out : fromNorm;
 }
 
-function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
-  const fromNorm = normalizeAccessoryRows(rawRows) as AccessoryItem[];
+function mapUploadedAccessories(
+  rawRows: any[],
+  existingAccessories: AccessoryItem[] = []
+): AccessoryItem[] {
+  const existingLookup = new Map<string, AccessoryItem>();
+  existingAccessories.forEach((a) => {
+    getSkuLookupCandidates(a.SAP_Article).forEach((k) => {
+      if (!existingLookup.has(k)) existingLookup.set(k, a);
+    });
+    if (a.Barcode_EAN) {
+      getSkuLookupCandidates(a.Barcode_EAN).forEach((k) => {
+        if (!existingLookup.has(k)) existingLookup.set(k, a);
+      });
+    }
+  });
+
+  const mergeWithExistingAcc = (item: AccessoryItem): AccessoryItem => {
+    const existing = findMasterMatchBySku(existingLookup, item.SAP_Article, item.Barcode_EAN);
+    if (!existing) return item;
+    return {
+      ...existing,
+      ...item,
+      Acc_ID: existing.Acc_ID || item.Acc_ID,
+      SAP_Article: existing.SAP_Article || item.SAP_Article,
+      Barcode_EAN: pickMeaningfulMasterText(item.Barcode_EAN, existing.Barcode_EAN, item.SAP_Article),
+      Serial_Number: pickMeaningfulMasterText(item.Serial_Number, existing.Serial_Number) || undefined,
+      Kategori_Aksesoris: pickMeaningfulMasterText(
+        existing.Kategori_Aksesoris,
+        item.Kategori_Aksesoris,
+        "Aksesoris"
+      ),
+      LOB_Target: existing.LOB_Target || item.LOB_Target || "iPhone",
+      Tier_Casing: pickMeaningfulMasterText(item.Tier_Casing, existing.Tier_Casing, "Mid Protection Tier"),
+      Merek: pickMeaningfulMasterText(existing.Merek, item.Merek, "APPLE"),
+      Nama_Produk: pickMeaningfulMasterText(existing.Nama_Produk, item.Nama_Produk),
+      Varian: pickMeaningfulMasterText(item.Varian, existing.Varian) || undefined,
+      Label_Best_Seller: existing.Label_Best_Seller === "BEST SELLER" ? "BEST SELLER" : item.Label_Best_Seller,
+      Tag_Value_Utama:
+        existing.Tag_Value_Utama && existing.Tag_Value_Utama.length > 0
+          ? existing.Tag_Value_Utama
+          : item.Tag_Value_Utama,
+      Kompatibilitas_Segmen: pickMeaningfulMasterText(
+        existing.Kompatibilitas_Segmen,
+        item.Kompatibilitas_Segmen,
+        "Universal Apple"
+      ),
+      Material_Proteksi: pickMeaningfulMasterText(
+        item.Material_Proteksi,
+        existing.Material_Proteksi,
+        "-"
+      ),
+      Profil_Customer: pickMeaningfulMasterText(item.Profil_Customer, existing.Profil_Customer) || undefined,
+      Prioritas_Bundling:
+        pickMeaningfulMasterText(item.Prioritas_Bundling, existing.Prioritas_Bundling) || undefined,
+    };
+  };
+
+  const fromNorm = (normalizeAccessoryRows(rawRows) as AccessoryItem[]).map(mergeWithExistingAcc);
   if (fromNorm.length >= rawRows.filter(Boolean).length * 0.8 && fromNorm.length > 0) {
     return fromNorm;
   }
@@ -354,42 +519,79 @@ function mapUploadedAccessories(rawRows: any[]): AccessoryItem[] {
           r["Harga Jual Aktif"] ??
           r["Harga Jual Promo"] ??
           r["Repricing Cash"] ??
+          r["Current SRP Cash"] ??
           r.Promo ??
           r.promoPrice
       ) || normal;
     if (normal <= 0 && promo <= 0) return;
 
-    const merk = asText(r.Merek ?? r["Brand / Merek"] ?? r.Brand ?? r.brand, "APPLE");
-    const kat = asText(
+    const existing = findMasterMatchBySku(
+      existingLookup,
+      sku,
+      asText(r.Barcode_EAN ?? r["Article Mapemall"] ?? r.UPC)
+    );
+    const merk = pickMeaningfulMasterText(
+      existing?.Merek,
+      r.Merek ?? r["Brand / Merek"] ?? r.Brand ?? r.brand,
+      "APPLE"
+    );
+    const kat = pickMeaningfulMasterText(
+      existing?.Kategori_Aksesoris,
       r.Kategori_Aksesoris ?? r["Kategori Aksesoris"] ?? r.Category ?? r.category,
       "Aksesoris"
     );
 
-    out.push({
-      Acc_ID: asText(r.Acc_ID, `UP-ACC-${i + 1}`),
-      SAP_Article: sku,
-      Barcode_EAN: asText(r.Barcode_EAN ?? r.UPC, sku),
-      Serial_Number: asText(r.Serial_Number ?? r["S/N"] ?? r.SN) || undefined,
-      Kategori_Aksesoris: kat,
-      LOB_Target: "iPhone",
-      Tier_Casing: asText(r.Tier_Casing ?? r["Tier Harga"], "Mid Protection Tier"),
-      Merek: merk,
-      Nama_Produk: nama,
-      Varian: asText(r.Varian ?? r["Varian / Spesifikasi"]),
-      Label_Best_Seller:
-        asText(r.Label_Best_Seller ?? r.Badge) === "BEST SELLER" ? "BEST SELLER" : "Regular",
-      Tag_Value_Utama: [kat, merk].filter(Boolean),
-      Kompatibilitas_Segmen: asText(
-        r.Kompatibilitas_Segmen ?? r["Kompatibilitas Device"],
-        "Universal Apple"
-      ),
-      Harga_Normal: normal || promo,
-      Harga_Promo: promo,
-      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
-      Keterangan_Promo: asText(r.Keterangan_Promo ?? r["Keterangan Promo"]),
-      Status_SKU: asText(r.Status_SKU ?? r["Status SKU"], "Active"),
-      Material_Proteksi: asText(r.Material_Proteksi ?? r["Material & Fitur Utama"], "-"),
-    });
+    out.push(
+      mergeWithExistingAcc({
+        Acc_ID: existing?.Acc_ID || asText(r.Acc_ID, `UP-ACC-${i + 1}`),
+        SAP_Article: existing?.SAP_Article || sku,
+        Barcode_EAN: pickMeaningfulMasterText(
+          r.Barcode_EAN ?? r["Article Mapemall"] ?? r.UPC,
+          existing?.Barcode_EAN,
+          sku
+        ),
+        Serial_Number:
+          pickMeaningfulMasterText(r.Serial_Number ?? r["S/N"] ?? r.SN, existing?.Serial_Number) ||
+          undefined,
+        Kategori_Aksesoris: kat,
+        LOB_Target: existing?.LOB_Target || "iPhone",
+        Tier_Casing: pickMeaningfulMasterText(
+          r.Tier_Casing ?? r["Tier Harga"],
+          existing?.Tier_Casing,
+          "Mid Protection Tier"
+        ),
+        Merek: merk,
+        Nama_Produk: existing?.Nama_Produk || nama,
+        Varian: pickMeaningfulMasterText(r.Varian ?? r["Varian / Spesifikasi"], existing?.Varian) || undefined,
+        Label_Best_Seller:
+          existing?.Label_Best_Seller === "BEST SELLER" ||
+          asText(r.Label_Best_Seller ?? r.Badge) === "BEST SELLER"
+            ? "BEST SELLER"
+            : "Regular",
+        Tag_Value_Utama:
+          existing?.Tag_Value_Utama && existing.Tag_Value_Utama.length > 0
+            ? existing.Tag_Value_Utama
+            : [kat, merk].filter(Boolean),
+        Kompatibilitas_Segmen: pickMeaningfulMasterText(
+          existing?.Kompatibilitas_Segmen,
+          r.Kompatibilitas_Segmen ?? r["Kompatibilitas Device"],
+          "Universal Apple"
+        ),
+        Harga_Normal: normal || promo,
+        Harga_Promo: promo,
+        Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+        Keterangan_Promo: pickMeaningfulMasterText(
+          r.Keterangan_Promo ?? r["Keterangan Promo"],
+          existing?.Keterangan_Promo
+        ),
+        Status_SKU: pickMeaningfulMasterText(r.Status_SKU ?? r["Status SKU"], existing?.Status_SKU, "Active"),
+        Material_Proteksi: pickMeaningfulMasterText(
+          r.Material_Proteksi ?? r["Material & Fitur Utama"],
+          existing?.Material_Proteksi,
+          "-"
+        ),
+      })
+    );
   });
   return out.length > fromNorm.length ? out : fromNorm;
 }
@@ -1206,9 +1408,16 @@ export default function DigiChoiceHomePage() {
         );
 
         const isFullSync = mode === "full";
+        let manualOverrideLocked = false;
+        try {
+          manualOverrideLocked =
+            !showFeedback && window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
+        } catch {}
+
         const masterUpdates: Parameters<typeof persistMaster>[0] = {};
 
         if (
+          !manualOverrideLocked &&
           isFullSync &&
           Array.isArray(sheetData.masterDevices) &&
           sheetData.masterDevices.length > 0
@@ -1217,6 +1426,7 @@ export default function DigiChoiceHomePage() {
           masterUpdates.devices = sheetData.masterDevices;
         }
         if (
+          !manualOverrideLocked &&
           isFullSync &&
           Array.isArray(sheetData.masterAccessories) &&
           sheetData.masterAccessories.length > 0
@@ -1224,7 +1434,7 @@ export default function DigiChoiceHomePage() {
           setAccessories(sheetData.masterAccessories);
           masterUpdates.accessories = sheetData.masterAccessories;
         }
-        if (isFullSync && Array.isArray(sheetData.masterVas)) {
+        if (!manualOverrideLocked && isFullSync && Array.isArray(sheetData.masterVas)) {
           setMasterVas(sheetData.masterVas);
           masterUpdates.masterVas = sheetData.masterVas;
         }
@@ -1238,7 +1448,7 @@ export default function DigiChoiceHomePage() {
           masterUpdates.produkFokus = sheetData.produkFokus;
 
           // Dalam Sync Cepat, perbarui badge BEST SELLER pada katalog existing tanpa menarik sheet katalog besar
-          if (!isFullSync && sheetData.produkFokus.length > 0) {
+          if (!manualOverrideLocked && !isFullSync && sheetData.produkFokus.length > 0) {
             const reflaggedDevices = latestMasterRef.current.devices.map((d) =>
               applyProdukFokusToDevice(d, sheetData.produkFokus)
             );
@@ -1252,15 +1462,19 @@ export default function DigiChoiceHomePage() {
           }
         }
         // Revisi 3: Jika Google Spreadsheet Promo Bank kosong / 0 promo, timpa agar tidak ada promo bank bawaan
-        if (Array.isArray(sheetData.bankPromos)) {
+        if (!manualOverrideLocked && Array.isArray(sheetData.bankPromos)) {
           setBankPromos(sheetData.bankPromos);
           masterUpdates.bankPromos = sheetData.bankPromos;
         }
-        if (Array.isArray(sheetData.bnplProviders)) {
+        if (!manualOverrideLocked && Array.isArray(sheetData.bnplProviders)) {
           setBnplProviders(sheetData.bnplProviders);
           masterUpdates.bnplProviders = sheetData.bnplProviders;
         }
-        if (Array.isArray(sheetData.tradeInDevices) && sheetData.tradeInDevices.length > 0) {
+        if (
+          !manualOverrideLocked &&
+          Array.isArray(sheetData.tradeInDevices) &&
+          sheetData.tradeInDevices.length > 0
+        ) {
           setTradeInDevices(sheetData.tradeInDevices);
           masterUpdates.tradeInDevices = sheetData.tradeInDevices;
         }
@@ -1279,7 +1493,7 @@ export default function DigiChoiceHomePage() {
         }
 
         let resolvedQoala: LiveQoalaTier[] = latestMasterRef.current.qoalaTiers;
-        if (isFullSync) {
+        if (!manualOverrideLocked && isFullSync) {
           resolvedQoala = [];
           try {
             const liveTiers = await fetchLiveQoalaTiers();
@@ -2343,6 +2557,7 @@ export default function DigiChoiceHomePage() {
       {notice && (
         <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-4">
           <div
+            data-testid="app-notice-banner"
             className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm ${
               notice.type === "ok"
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
@@ -2723,7 +2938,10 @@ export default function DigiChoiceHomePage() {
           const summaryParts: string[] = [];
 
           if (bundle.devices && bundle.devices.length > 0) {
-            const normalized = mapUploadedDevices(bundle.devices);
+            const normalized = mapUploadedDevices(
+              bundle.devices,
+              latestMasterRef.current.devices
+            );
             if (normalized.length > 0) {
               setDevices(normalized);
               nextPersist.devices = normalized;
@@ -2731,19 +2949,14 @@ export default function DigiChoiceHomePage() {
             }
           }
           if (bundle.accessories && bundle.accessories.length > 0) {
-            const normalized = mapUploadedAccessories(bundle.accessories);
+            const normalized = mapUploadedAccessories(
+              bundle.accessories,
+              latestMasterRef.current.accessories
+            );
             if (normalized.length > 0) {
               setAccessories(normalized);
               nextPersist.accessories = normalized;
               summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Accessories`);
-            }
-          }
-          if (bundle.masterVas && bundle.masterVas.length > 0) {
-            const normalized = normalizeMasterVasRows(bundle.masterVas);
-            if (normalized.length > 0) {
-              setMasterVas(normalized);
-              nextPersist.masterVas = normalized;
-              summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Master VAS`);
             }
           }
           if (bundle.qoala && bundle.qoala.length > 0) {
@@ -2758,7 +2971,19 @@ export default function DigiChoiceHomePage() {
             }));
             setQoalaTiers(enriched);
             nextPersist.qoalaTiers = enriched;
-            summaryParts.push(`${enriched.length} Tier Qoala`);
+            summaryParts.push(
+              `${enriched.length.toLocaleString("id-ID")} Tier Qoala (${(
+                enriched.length * 3
+              ).toLocaleString("id-ID")} paket)`
+            );
+          }
+          if (bundle.masterVas && bundle.masterVas.length > 0) {
+            const normalized = normalizeMasterVasRows(bundle.masterVas);
+            if (normalized.length > 0) {
+              setMasterVas(normalized);
+              nextPersist.masterVas = normalized;
+              summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Master VAS`);
+            }
           }
           if (bundle.bankPromos && bundle.bankPromos.length > 0) {
             const normalized = normalizeBankPromoRows(bundle.bankPromos) as BankPromo[];
@@ -2825,10 +3050,10 @@ export default function DigiChoiceHomePage() {
           }
 
           if (Object.keys(nextPersist).length > 0) {
+            persistMaster(nextPersist, true);
             try {
               window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
             } catch {}
-            persistMaster(nextPersist, true);
             updateBatchState((prev) => ({
               ...prev,
               batches: syncBatchesWithMasterData(prev.batches, {
@@ -2847,26 +3072,26 @@ export default function DigiChoiceHomePage() {
           });
         }}
         onApplyDevices={(updated) => {
-          const normalized = mapUploadedDevices(updated);
+          const normalized = mapUploadedDevices(updated, latestMasterRef.current.devices);
           if (!report("Devices", updated.length, normalized.length)) return;
+          setDevices(normalized);
+          persistMaster({ devices: normalized }, true);
           try {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
-          setDevices(normalized);
-          persistMaster({ devices: normalized }, true);
           updateBatchState((prev) => ({
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { devices: normalized }),
           }));
         }}
         onApplyAccessories={(updated) => {
-          const normalized = mapUploadedAccessories(updated);
+          const normalized = mapUploadedAccessories(updated, latestMasterRef.current.accessories);
           if (!report("Accessories", updated.length, normalized.length)) return;
+          setAccessories(normalized);
+          persistMaster({ accessories: normalized }, true);
           try {
             window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
           } catch {}
-          setAccessories(normalized);
-          persistMaster({ accessories: normalized }, true);
           updateBatchState((prev) => ({
             ...prev,
             batches: syncBatchesWithMasterData(prev.batches, { accessories: normalized }),

@@ -14,7 +14,8 @@ import type {
   SohItem,
   TradeInDevice,
 } from "@/types/ascg";
-import { normalizeSkuKey } from "./storeOperations";
+import { getSkuLookupCandidates, normalizeSkuKey } from "./storeOperations";
+import { inferVasCategoryAndDuration } from "./dataNormalizer";
 import { deduplicateActivePromos } from "./promoEngine";
 import { normalizeAppleLob } from "./deviceCatalogRules";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
@@ -148,6 +149,38 @@ function pickColStr(
   return val === undefined || val === null ? "" : String(val).trim();
 }
 
+function isPlaceholderCell(val: string): boolean {
+  const s = String(val || "").trim();
+  return !s || /^(-+|—+|n\/?a|#n\/?a|null|undefined)$/i.test(s);
+}
+
+function pickMeaningfulStr(
+  row: Record<string, unknown>,
+  normIdx: Map<string, unknown>,
+  ...aliases: string[]
+): string {
+  for (const alias of aliases) {
+    const val = pickColStr(row, normIdx, alias);
+    if (!isPlaceholderCell(val)) return val;
+  }
+  return "";
+}
+
+function resolveKeyFromAliasMaps(
+  rawSku: string,
+  exactMap: Map<string, unknown>,
+  aliasMap: Map<string, string>
+): string {
+  const exactKey = normalizeSkuKey(rawSku);
+  if (!exactKey) return "";
+  if (exactMap.has(exactKey)) return exactKey;
+  for (const cand of getSkuLookupCandidates(rawSku)) {
+    const hit = aliasMap.get(cand);
+    if (hit) return hit;
+  }
+  return exactKey;
+}
+
 function pickColPositiveNum(
   row: Record<string, unknown>,
   normIdx: Map<string, unknown>,
@@ -214,6 +247,10 @@ const HEADER_DETECT_KEYWORDS = [
   "sap_article",
   "sap description",
   "sapdescription",
+  "article mapemall",
+  "reference srp",
+  "current srp cash",
+  "repricing cash",
   "infinite article",
   "article code",
   "kode sku",
@@ -674,6 +711,25 @@ export function detectSheetDatasetType(
       "Harga_Promo"
     )
   ) {
+    const textSample = rows
+      .slice(0, 10)
+      .map((r) => Object.values(r).join(" "))
+      .join(" ")
+      .toUpperCase();
+    if (
+      /\bQOALA\b|\bKLA(?:BRONZE|SILVER|GOLD|EMERALD|DIAMOND|PLATINUM|TITANIUM|VVIP|ELITE|DUO|ACCY)\b/.test(
+        textSample
+      )
+    ) {
+      return "QOALA";
+    }
+    if (
+      /\b(NETFLIX|SPOTIFY|HALO\+|TELKOMSEL|INDOSAT|IM3|APPLE ONE|ICLOUD|PAKET DATA)\b/.test(
+        textSample
+      )
+    ) {
+      return "MASTER_VAS";
+    }
     return "ACCESSORIES";
   }
 
@@ -708,6 +764,20 @@ export function detectSheetDatasetType(
       .join(" ")
       .toUpperCase();
     if (
+      /\bQOALA\b|\bKLA(?:BRONZE|SILVER|GOLD|EMERALD|DIAMOND|PLATINUM|TITANIUM|VVIP|ELITE|DUO|ACCY)\b/.test(
+        textSample
+      )
+    ) {
+      return "QOALA";
+    }
+    if (
+      /\b(NETFLIX|SPOTIFY|HALO\+|TELKOMSEL|INDOSAT|IM3|APPLE ONE|ICLOUD|PAKET DATA)\b/.test(
+        textSample
+      )
+    ) {
+      return "MASTER_VAS";
+    }
+    if (
       /\b(CASE|CASING|TEMPERED|GLASS|STRAP|ADAPTER|CHARGER|CABLE|SLEEVE|PROTECTOR)\b/.test(
         textSample
       ) &&
@@ -733,6 +803,7 @@ export function parseDeviceObjects(
   changes: UploadChangeSample[];
 } {
   const existingMap = new Map<string, MasterDevice>();
+  const existingAliasMap = new Map<string, string>();
   const existingByDevId = new Map<string, string>();
   existingDevices.forEach((d) => {
     if (
@@ -746,6 +817,14 @@ export function parseDeviceObjects(
     const primaryKey = normalizeSkuKey(d.SAP_Article || d.Device_ID);
     if (!primaryKey) return;
     existingMap.set(primaryKey, { ...d });
+    for (const cand of getSkuLookupCandidates(d.SAP_Article)) {
+      if (!existingAliasMap.has(cand)) existingAliasMap.set(cand, primaryKey);
+    }
+    if (d.Barcode_EAN && /[A-Z]/i.test(d.Barcode_EAN)) {
+      for (const cand of getSkuLookupCandidates(d.Barcode_EAN)) {
+        if (!existingAliasMap.has(cand)) existingAliasMap.set(cand, primaryKey);
+      }
+    }
     const idKey = normalizeSkuKey(d.Device_ID);
     if (idKey && !existingByDevId.has(idKey)) {
       existingByDevId.set(idKey, primaryKey);
@@ -822,7 +901,15 @@ export function parseDeviceObjects(
       "Promo"
     );
 
-    const sapKey = normalizeSkuKey(sap);
+    // Abaikan baris judul grup tanpa harga seperti "Macbook Air 2021", "MBA M2 15", "MBA M4 2025"
+    if (normalPrice <= 0 && promoRaw <= 0) {
+      return;
+    }
+    if (sap && /\s/.test(sap) && !/^[A-Z0-9]{4,}[\/-][A-Z0-9]+$/i.test(sap)) {
+      return;
+    }
+
+    const sapKey = resolveKeyFromAliasMaps(sap, existingMap, existingAliasMap);
     const devIdKey = normalizeSkuKey(devId);
     const lookupKey =
       sapKey ||
@@ -840,27 +927,27 @@ export function parseDeviceObjects(
 
     if (resolvedNormal <= 0 && promoPrice <= 0) return;
 
-    const rawCat = pickColStr(r, ni, "Kategori / LOB", "Category", "Kategori", "LOB");
+    const rawCat = pickMeaningfulStr(r, ni, "Kategori / LOB", "Category", "Kategori", "LOB");
     const modelName = existing?.Model_Varian || desc || sap;
     const lob = existing?.Kategori || detectLob(rawCat, desc || modelName);
     const segmen = existing?.Segmen_Target || detectSegmen(lob, desc || modelName);
     const storage =
-      pickColStr(r, ni, "Kapasitas / Ukuran", "Storage", "Kapasitas") ||
-      existing?.Storage ||
+      pickMeaningfulStr(r, ni, "Kapasitas / Ukuran", "Storage", "Kapasitas") ||
+      (existing?.Storage && existing.Storage !== "-" ? existing.Storage : "") ||
       extractStorage(desc || modelName);
     const warna =
-      pickColStr(r, ni, "Warna / Finish", "Warna", "Color") ||
+      pickMeaningfulStr(r, ni, "Warna / Finish", "Warna", "Color") ||
       existing?.Warna ||
       undefined;
 
-    const rawUpc = pickColStr(r, ni, "S/N / UPC", "UPC", "EAN");
+    const rawUpc = pickMeaningfulStr(r, ni, "S/N / UPC", "UPC", "EAN");
     const nominalDiskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
     const finalNormal = resolvedNormal || promoPrice;
     const finalPromo = promoPrice || finalNormal;
     const finalDiskon =
       nominalDiskonRaw > 0 ? nominalDiskonRaw : Math.max(0, finalNormal - finalPromo);
 
-    const uploadedRemarks = pickColStr(
+    const uploadedRemarks = pickMeaningfulStr(
       r,
       ni,
       "Periode & Kode Promo",
@@ -876,59 +963,64 @@ export function parseDeviceObjects(
         `MD-DEV-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: existing?.SAP_Article || sap || devId,
       Barcode_EAN:
-        pickColStr(r, ni, "Clean SKU / MPN", "Barcode_EAN", "UPC", "EAN") ||
+        pickMeaningfulStr(r, ni, "Clean SKU / MPN", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
         sap.replace(/\//g, "-"),
       ...(rawUpc || existing?.UPC ? { UPC: rawUpc || existing?.UPC } : {}),
       Kategori: lob,
       Seri_Keluarga:
-        pickColStr(r, ni, "Model Series", "Seri_Keluarga") ||
+        pickMeaningfulStr(r, ni, "Model Series", "Seri_Keluarga") ||
         existing?.Seri_Keluarga ||
         modelName,
       Model_Varian: desc && !existing?.Model_Varian ? desc : modelName,
       Segmen_Target: segmen,
-      Storage: storage,
+      Storage: storage || "-",
       ...(warna ? { Warna: warna } : {}),
       MSRP_Normal: finalNormal,
       Harga_SRP_Promo: finalPromo,
       Nominal_Diskon: finalDiskon,
       Periode_Promo: uploadedRemarks || existing?.Periode_Promo || undefined,
       Status_SKU:
-        pickColStr(r, ni, "Status SKU", "Status_SKU", "EOL Status", "Status") ||
+        pickMeaningfulStr(r, ni, "Status SKU", "Status_SKU", "EOL Status", "Status") ||
         existing?.Status_SKU ||
         "Active",
       Tahun_Rilis:
-        pickColStr(r, ni, "Tahun Rilis", "Tahun_Rilis") ||
+        pickMeaningfulStr(r, ni, "Tahun Rilis", "Tahun_Rilis") ||
         existing?.Tahun_Rilis ||
         undefined,
       Casing_Compatibility_Tier:
-        pickColStr(r, ni, "Casing_Compatibility_Tier", "Casing Tier") ||
+        pickMeaningfulStr(r, ni, "Casing_Compatibility_Tier", "Casing Tier") ||
         existing?.Casing_Compatibility_Tier ||
         (segmen === "Pro/Flagship" ? "Pro Series" : "Base Series"),
       Layar_Refresh_Rate:
-        pickColStr(r, ni, "Layar & Refresh Rate", "Layar_Refresh_Rate") ||
-        existing?.Layar_Refresh_Rate ||
-        "-",
+        pickMeaningfulStr(r, ni, "Layar & Refresh Rate", "Layar_Refresh_Rate") ||
+        (existing?.Layar_Refresh_Rate && existing.Layar_Refresh_Rate !== "-"
+          ? existing.Layar_Refresh_Rate
+          : "-"),
       Chipset_AI:
-        pickColStr(r, ni, "Chipset & AI", "Chipset_AI") ||
-        existing?.Chipset_AI ||
-        "-",
+        pickMeaningfulStr(r, ni, "Chipset & AI", "Chipset_AI") ||
+        (existing?.Chipset_AI && existing.Chipset_AI !== "-"
+          ? existing.Chipset_AI
+          : "-"),
       Kamera_Utama:
-        pickColStr(r, ni, "Kamera Utama", "Kamera_Utama") ||
-        existing?.Kamera_Utama ||
-        "-",
+        pickMeaningfulStr(r, ni, "Kamera Utama", "Kamera_Utama") ||
+        (existing?.Kamera_Utama && existing.Kamera_Utama !== "-"
+          ? existing.Kamera_Utama
+          : "-"),
       Baterai_Port:
-        pickColStr(r, ni, "Baterai & Port", "Baterai_Port") ||
-        existing?.Baterai_Port ||
-        "-",
+        pickMeaningfulStr(r, ni, "Baterai & Port", "Baterai_Port") ||
+        (existing?.Baterai_Port && existing.Baterai_Port !== "-"
+          ? existing.Baterai_Port
+          : "-"),
       Material:
-        pickColStr(r, ni, "Material") || existing?.Material || "-",
+        pickMeaningfulStr(r, ni, "Material") ||
+        (existing?.Material && existing.Material !== "-" ? existing.Material : "-"),
       Key_Selling_Points:
-        pickColStr(r, ni, "Key Selling Points", "Key_Selling_Points") ||
+        pickMeaningfulStr(r, ni, "Key Selling Points", "Key_Selling_Points") ||
         existing?.Key_Selling_Points ||
         undefined,
       Rekomendasi_Bundling:
-        pickColStr(r, ni, "Rekomendasi Bundling", "Rekomendasi_Bundling") ||
+        pickMeaningfulStr(r, ni, "Rekomendasi Bundling", "Rekomendasi_Bundling") ||
         existing?.Rekomendasi_Bundling ||
         undefined,
       ...(uploadedRemarks || existing?.Remarks
@@ -996,12 +1088,17 @@ export function parseMasterVasObjects(
   changes: UploadChangeSample[];
 } {
   const existingMap = new Map<string, MasterVasItem>();
+  const existingAliasMap = new Map<string, string>();
   (Array.isArray(existingVas) ? existingVas : []).forEach((v) => {
     if (!v || isSpreadsheetHeaderOrJunk(v.sku) || isSpreadsheetHeaderOrJunk(v.namaLayananVas)) {
       return;
     }
-    const key = (v.sku || v.namaLayananVas).toUpperCase();
+    const key = normalizeSkuKey(v.sku || v.namaLayananVas);
+    if (!key) return;
     existingMap.set(key, { ...v });
+    for (const cand of getSkuLookupCandidates(v.sku)) {
+      if (!existingAliasMap.has(cand)) existingAliasMap.set(cand, key);
+    }
   });
 
   const targetMap =
@@ -1029,7 +1126,16 @@ export function parseMasterVasObjects(
       .replace(/^MASTER\s+VAS[\s\S]*?(?=SKU\s*\/\s*Article\s*Code)/i, "")
       .replace(/^SKU\s*\/\s*Article\s*Code\s*/i, "")
       .trim();
-    const nama = pickColStr(r, ni, "Nama Layanan VAS", "Nama_Layanan_VAS", "Nama Produk", "Nama Layanan");
+    const nama = pickColStr(
+      r,
+      ni,
+      "Nama Layanan VAS",
+      "Nama_Layanan_VAS",
+      "SAP Description",
+      "SAPDescription",
+      "Nama Produk",
+      "Nama Layanan"
+    );
     if ((!sku && !nama) || isSpreadsheetHeaderOrJunk(sku) || (nama && isSpreadsheetHeaderOrJunk(nama))) {
       return;
     }
@@ -1043,8 +1149,9 @@ export function parseMasterVasObjects(
       "Harga Normal (SRP)",
       "Harga_Normal_SRP",
       "Reference SRP",
-      "Harga Normal",
-      "SRP"
+      "Normal Price",
+      "SRP",
+      "Harga Normal"
     );
     const aktifRaw = pickColPositiveNum(
       r,
@@ -1053,10 +1160,14 @@ export function parseMasterVasObjects(
       "Harga_Jual_Aktif",
       "Repricing Cash",
       "Current SRP Cash",
+      "Promotion Price",
       "Harga Jual",
       "Harga Aktif"
     );
-    const lookupKey = normalizeSkuKey(sku || nama);
+    const lookupKey =
+      resolveKeyFromAliasMaps(sku, existingMap, existingAliasMap) ||
+      normalizeSkuKey(sku || nama);
+    if (!lookupKey) return;
     const existing = existingMap.get(lookupKey) || targetMap.get(lookupKey);
 
     const hargaAktif = aktifRaw || normalRaw || existing?.hargaJualAktif || 0;
@@ -1065,58 +1176,77 @@ export function parseMasterVasObjects(
       (existing?.hargaNormal && existing.hargaNormal >= hargaAktif
         ? existing.hargaNormal
         : hargaAktif);
+    if (hargaNormal <= 0 && hargaAktif <= 0) {
+      return;
+    }
+
     const diskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
     const nominalDiskon = diskonRaw || Math.max(0, hargaNormal - hargaAktif);
+    const provider =
+      pickMeaningfulStr(r, ni, "Provider / Brand", "Provider_Brand", "Brand", "Provider") ||
+      (existing?.provider && existing.provider !== "-" ? existing.provider : "-");
+    const explicitKategori = pickMeaningfulStr(r, ni, "Kategori VAS", "Kategori_VAS", "Kategori");
+    const explicitDurasi = pickMeaningfulStr(
+      r,
+      ni,
+      "Durasi / Tenor Kontrak",
+      "Durasi_Tenor_Kontrak",
+      "Durasi",
+      "Tenor"
+    );
+    const resolvedNama = nama || existing?.namaLayananVas || sku;
+    const inferred = inferVasCategoryAndDuration({
+      sku: sku || existing?.sku,
+      nama: resolvedNama,
+      provider,
+      explicitKategori:
+        explicitKategori ||
+        (existing?.kategoriVas && existing.kategoriVas !== "VAS" ? existing.kategoriVas : ""),
+      explicitDurasi:
+        explicitDurasi ||
+        (existing?.durasiTenor && existing.durasiTenor !== "-" ? existing.durasiTenor : ""),
+    });
 
     const record: MasterVasItem = {
-      sku: sku || existing?.sku || `VAS-${idx + 1}`,
+      sku: existing?.sku || sku || `VAS-${idx + 1}`,
       articleMapemall:
-        pickColStr(r, ni, "Article Mapemall", "Article_Mapemall") ||
+        pickMeaningfulStr(r, ni, "Article Mapemall", "Article_Mapemall") ||
         existing?.articleMapemall ||
         sku ||
         "-",
-      provider:
-        pickColStr(r, ni, "Provider / Brand", "Provider_Brand", "Provider", "Brand") ||
-        existing?.provider ||
-        "-",
-      kategoriVas:
-        pickColStr(r, ni, "Kategori VAS", "Kategori_VAS", "Kategori") ||
-        existing?.kategoriVas ||
-        "VAS",
+      provider,
+      kategoriVas: inferred.kategoriVas,
       namaLayananVas: existing?.namaLayananVas || nama || sku,
       tipeLayananKuota:
-        pickColStr(r, ni, "Tipe Layanan & Kuota", "Tipe_Layanan_Kuota", "Tipe Layanan") ||
+        pickMeaningfulStr(r, ni, "Tipe Layanan & Kuota", "Tipe_Layanan_Kuota", "Tipe Layanan") ||
         existing?.tipeLayananKuota ||
         "-",
-      durasiTenor:
-        pickColStr(r, ni, "Durasi / Tenor Kontrak", "Durasi_Tenor_Kontrak", "Durasi", "Tenor") ||
-        existing?.durasiTenor ||
-        "-",
+      durasiTenor: inferred.durasiTenor,
       kompatibilitasDevice:
-        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Device", "Kompatibilitas") ||
+        pickMeaningfulStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Device", "Kompatibilitas") ||
         existing?.kompatibilitasDevice ||
         "Universal Apple",
-      hargaNormal: hargaNormal,
-      hargaJualAktif: hargaAktif,
+      hargaNormal: hargaNormal || hargaAktif,
+      hargaJualAktif: hargaAktif || hargaNormal,
       nominalDiskon: nominalDiskon,
       keteranganPromoBr:
-        pickColStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo", "Remarks") ||
+        pickMeaningfulStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo", "Remarks") ||
         existing?.keteranganPromoBr ||
         "-",
       statusLayanan:
-        pickColStr(r, ni, "Status Layanan", "Status_Layanan", "Status") ||
+        pickMeaningfulStr(r, ni, "Status Layanan", "Status_Layanan", "Status") ||
         existing?.statusLayanan ||
         "Active",
       tierHargaVas:
-        pickColStr(r, ni, "Tier Harga VAS", "Tier_Harga_VAS", "Tier Harga") ||
+        pickMeaningfulStr(r, ni, "Tier Harga VAS", "Tier_Harga_VAS", "Tier Harga") ||
         existing?.tierHargaVas ||
         "-",
       benefitCakupan:
-        pickColStr(r, ni, "Benefit & Cakupan Layanan", "Benefit_Cakupan_Layanan", "Benefit") ||
+        pickMeaningfulStr(r, ni, "Benefit & Cakupan Layanan", "Benefit_Cakupan_Layanan", "Benefit") ||
         existing?.benefitCakupan ||
         "-",
       rekomendasiBundling:
-        pickColStr(r, ni, "Rekomendasi Bundling Store", "Rekomendasi_Bundling_Store", "Rekomendasi Bundling") ||
+        pickMeaningfulStr(r, ni, "Rekomendasi Bundling Store", "Rekomendasi_Bundling_Store", "Rekomendasi Bundling") ||
         existing?.rekomendasiBundling ||
         "-",
     };
@@ -1176,6 +1306,7 @@ export function parseAccessoryObjects(
   changes: UploadChangeSample[];
 } {
   const existingMap = new Map<string, AccessoryItem>();
+  const existingAliasMap = new Map<string, string>();
   const existingByAccId = new Map<string, string>();
   existingAccessories.forEach((a) => {
     if (
@@ -1189,6 +1320,9 @@ export function parseAccessoryObjects(
     const key = normalizeSkuKey(a.SAP_Article || a.Acc_ID);
     if (!key) return;
     existingMap.set(key, { ...a });
+    for (const cand of getSkuLookupCandidates(a.SAP_Article)) {
+      if (!existingAliasMap.has(cand)) existingAliasMap.set(cand, key);
+    }
     const idKey = normalizeSkuKey(a.Acc_ID);
     if (idKey && !existingByAccId.has(idKey)) {
       existingByAccId.set(idKey, key);
@@ -1241,6 +1375,7 @@ export function parseAccessoryObjects(
       ni,
       "Harga Normal (SRP)",
       "Reference SRP",
+      "Normal Price",
       "Harga_Normal",
       "Harga Normal",
       "Harga_MSRP",
@@ -1253,6 +1388,7 @@ export function parseAccessoryObjects(
       "Harga Jual Aktif",
       "Repricing Cash",
       "Current SRP Cash",
+      "Promotion Price",
       "Harga_Promo",
       "Harga Promo",
       "Harga_Jual_Promo",
@@ -1261,7 +1397,14 @@ export function parseAccessoryObjects(
       "Promo"
     );
 
-    const sapKey = normalizeSkuKey(sap);
+    if (msrp <= 0 && promoRaw <= 0) {
+      return;
+    }
+    if (sap && /\s/.test(sap) && !/^[A-Z0-9]{4,}[\/-][A-Z0-9]+$/i.test(sap)) {
+      return;
+    }
+
+    const sapKey = resolveKeyFromAliasMaps(sap, existingMap, existingAliasMap);
     const accIdKey = normalizeSkuKey(accId);
     const lookupKey =
       sapKey ||
@@ -1280,12 +1423,14 @@ export function parseAccessoryObjects(
     if (resolvedNormal <= 0 && promo <= 0) return;
 
     const brand =
-      existing?.Merek ||
-      pickColStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
+      (existing?.Merek && existing.Merek !== "-" ? existing.Merek : "") ||
+      pickMeaningfulStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
       "APPLE";
     const category =
-      existing?.Kategori_Aksesoris ||
-      pickColStr(
+      (existing?.Kategori_Aksesoris && existing.Kategori_Aksesoris !== "-"
+        ? existing.Kategori_Aksesoris
+        : "") ||
+      pickMeaningfulStr(
         r,
         ni,
         "Kategori Aksesoris",
@@ -1295,7 +1440,7 @@ export function parseAccessoryObjects(
       ) ||
       "Aksesoris";
     const tier =
-      pickColStr(r, ni, "Tier Harga", "Tier_Casing", "Tier") ||
+      pickMeaningfulStr(r, ni, "Tier Harga", "Tier_Casing", "Tier") ||
       existing?.Tier_Casing ||
       (promo <= 550000
         ? "Entry / Value Tier"
@@ -1303,21 +1448,21 @@ export function parseAccessoryObjects(
         ? "Mid Protection Tier"
         : "Premium / Original Tier");
 
-    const bestCol = pickColStr(r, ni, "Label_Best_Seller", "Badge").toUpperCase();
+    const bestCol = pickMeaningfulStr(r, ni, "Label_Best_Seller", "Badge").toUpperCase();
     const resolvedBestSeller: AccessoryItem["Label_Best_Seller"] = bestCol
       ? bestCol.includes("BEST")
         ? "BEST SELLER"
-        : "Regular"
+        : existing?.Label_Best_Seller || "Regular"
       : existing?.Label_Best_Seller || "Regular";
 
-    const rawSn = pickColStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
+    const rawSn = pickMeaningfulStr(r, ni, "S/N", "Serial Number", "Serial_Number", "SN");
     const finalNormal = resolvedNormal || promo;
     const finalPromo = promo || finalNormal;
     const diskonRaw = cleanUploadNum(pickCol(r, ni, "Nominal Diskon", "Nominal_Diskon"));
     const finalDiskon =
       diskonRaw > 0 ? diskonRaw : Math.max(0, finalNormal - finalPromo);
 
-    const uploadedRemarks = pickColStr(
+    const uploadedRemarks = pickMeaningfulStr(
       r,
       ni,
       "Keterangan Promo",
@@ -1332,7 +1477,7 @@ export function parseAccessoryObjects(
         `MA-ACC-${String(idx + 1).padStart(4, "0")}`,
       SAP_Article: existing?.SAP_Article || sap || accId,
       Barcode_EAN:
-        pickColStr(r, ni, "Article Mapemall", "Barcode_EAN", "UPC", "EAN") ||
+        pickMeaningfulStr(r, ni, "Article Mapemall", "Barcode_EAN", "UPC", "EAN") ||
         existing?.Barcode_EAN ||
         sap,
       ...(rawSn || existing?.Serial_Number
@@ -1344,7 +1489,7 @@ export function parseAccessoryObjects(
       Merek: brand,
       Nama_Produk: existing?.Nama_Produk || desc || sap,
       Varian:
-        pickColStr(r, ni, "Varian / Spesifikasi", "Varian") ||
+        pickMeaningfulStr(r, ni, "Varian / Spesifikasi", "Varian") ||
         existing?.Varian ||
         undefined,
       Label_Best_Seller: resolvedBestSeller,
@@ -1353,33 +1498,37 @@ export function parseAccessoryObjects(
           ? existing.Tag_Value_Utama
           : [category, brand].filter(Boolean),
       Kompatibilitas_Segmen:
-        existing?.Kompatibilitas_Segmen ||
-        pickColStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Segmen") ||
+        (existing?.Kompatibilitas_Segmen && existing.Kompatibilitas_Segmen !== "-"
+          ? existing.Kompatibilitas_Segmen
+          : "") ||
+        pickMeaningfulStr(r, ni, "Kompatibilitas Device", "Kompatibilitas_Segmen") ||
         "Universal Apple",
       Harga_Normal: finalNormal,
       Harga_Promo: finalPromo,
       Nominal_Diskon: finalDiskon,
       Keterangan_Promo: uploadedRemarks || existing?.Keterangan_Promo || undefined,
       Status_SKU:
-        pickColStr(r, ni, "Status SKU", "Status_SKU", "Status") ||
+        pickMeaningfulStr(r, ni, "Status SKU", "Status_SKU", "Status") ||
         existing?.Status_SKU ||
         "Active",
       Material_Proteksi:
-        pickColStr(r, ni, "Material & Fitur Utama", "Material_Proteksi") ||
-        existing?.Material_Proteksi ||
-        "-",
-      ...(pickColStr(r, ni, "Profil Customer", "Profil_Customer") || existing?.Profil_Customer
+        pickMeaningfulStr(r, ni, "Material & Fitur Utama", "Material_Proteksi") ||
+        (existing?.Material_Proteksi && existing.Material_Proteksi !== "-"
+          ? existing.Material_Proteksi
+          : "-"),
+      ...(pickMeaningfulStr(r, ni, "Profil Customer", "Profil_Customer") ||
+      existing?.Profil_Customer
         ? {
             Profil_Customer:
-              pickColStr(r, ni, "Profil Customer", "Profil_Customer") ||
+              pickMeaningfulStr(r, ni, "Profil Customer", "Profil_Customer") ||
               existing?.Profil_Customer,
           }
         : {}),
-      ...(pickColStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
+      ...(pickMeaningfulStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
       existing?.Prioritas_Bundling
         ? {
             Prioritas_Bundling:
-              pickColStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
+              pickMeaningfulStr(r, ni, "Prioritas Bundling", "Prioritas_Bundling") ||
               existing?.Prioritas_Bundling,
           }
         : {}),
@@ -1432,6 +1581,169 @@ export function parseAccessoryObjects(
   return { list, matchedCount, priceChangedCount, newCount, changes };
 }
 
+const EXTRA_QOALA_TIER_META: Record<
+  string,
+  { tierId: string; namaPaket: string; minHarga: number; maxHarga: number; cakupan: string }
+> = {
+  KLAELITE: {
+    tierId: "QOA-09",
+    namaPaket: "Qoala Elite (> Rp 65 Jt – Rp 80 Jt)",
+    minHarga: 65000001,
+    maxHarga: 80000000,
+    cakupan: "Ultra-Flagship Full Protection untuk MacBook Pro Max / Studio high-spec",
+  },
+  KLADUO: {
+    tierId: "QOA-10",
+    namaPaket: "Qoala Duo Protection",
+    minHarga: 0,
+    maxHarga: 50000000,
+    cakupan: "Bundling Proteksi Ganda Perangkat & Ekosistem",
+  },
+};
+
+function resolveQoalaSapTierMeta(
+  rawSku: string,
+  rawCode: string
+): {
+  kodeTier: string;
+  tierId: string;
+  namaPaket: string;
+  minHarga: number;
+  maxHarga: number;
+  cakupan: string;
+  capJuta?: number;
+} | null {
+  const combined = `${rawSku} ${rawCode}`.toUpperCase();
+  const capMatch = combined.match(/\(\s*(?:12|18|24)\s*-\s*(\d+)\s*\)/);
+  const capJuta = capMatch ? Number(capMatch[1]) : undefined;
+
+  const accyMatch = combined.match(/(?:KLA\s*)?ACCY[\s_-]*TIER[\s_-]*(1[0-3]|[1-9])\b/);
+  if (accyMatch) {
+    const tierNum = Number(accyMatch[1]);
+    return {
+      kodeTier: `KLAACCY TIER ${tierNum}`,
+      tierId: `QOA-ACCY-${String(tierNum).padStart(2, "0")}`,
+      namaPaket: `Qoala Accy Tier ${tierNum}`,
+      minHarga: 0,
+      maxHarga: capJuta ? capJuta * 1000000 : 15000000,
+      cakupan: "Proteksi Aksesoris Resmi Qoala",
+      capJuta,
+    };
+  }
+
+  const baseMatch = DEFAULT_QOALA_TIERS.find((d) => {
+    const short = d.Kode_Tier.replace(/^KLA/, "");
+    return (
+      combined.includes(d.Kode_Tier) ||
+      new RegExp(`(?:^|[^A-Z])${short}(?:[^A-Z]|$)`).test(combined)
+    );
+  });
+  if (baseMatch) {
+    return {
+      kodeTier: baseMatch.Kode_Tier,
+      tierId: baseMatch.Tier_ID,
+      namaPaket: baseMatch.Nama_Paket,
+      minHarga: baseMatch.Min_Harga,
+      maxHarga: baseMatch.Max_Harga,
+      cakupan: baseMatch.Cakupan,
+      capJuta,
+    };
+  }
+
+  const extraMatch = combined.match(/(?:KLA)?\b(ELITE|DUO)\b|(?:KLA)(ELITE|DUO)(?:[^A-Z]|$)/);
+  const extraWord = extraMatch ? (extraMatch[1] || extraMatch[2]) : "";
+  if (extraWord) {
+    const kodeTier = `KLA${extraWord}`;
+    const meta = EXTRA_QOALA_TIER_META[kodeTier];
+    return {
+      kodeTier,
+      tierId: meta?.tierId || `QOA-${extraWord}`,
+      namaPaket: meta?.namaPaket || `Qoala ${extraWord}`,
+      minHarga: meta?.minHarga ?? 0,
+      maxHarga: capJuta ? capJuta * 1000000 : meta?.maxHarga ?? 80000000,
+      cakupan: meta?.cakupan || "Full Protection Qoala",
+      capJuta,
+    };
+  }
+
+  return null;
+}
+
+function detectQoalaSapDuration(
+  rawSku: string,
+  rawCode: string,
+  explicitTenor: string,
+  skuHit?: { kodeTier: string; duration: 12 | 18 | 24 }
+): 12 | 18 | 24 {
+  const skuParen = `${rawSku} ${rawCode}`.match(/\(\s*(12|18|24)\s*(?:-|\/|\)|bln|bulan|m)/i);
+  if (skuParen) {
+    const d = Number(skuParen[1]);
+    if (d === 18) return 18;
+    if (d === 24) return 24;
+    return 12;
+  }
+
+  if (explicitTenor) {
+    if (/\b18\b/.test(explicitTenor)) return 18;
+    if (/\b24\b/.test(explicitTenor)) return 24;
+    if (/\b12\b/.test(explicitTenor)) return 12;
+  }
+
+  const unitMatch = `${rawCode} ${rawSku}`.match(
+    /(?:^|[^0-9])(12|18|24)\s*(?:M|MO|MON|MONTHS?|BLN|BULAN)\b/i
+  );
+  if (unitMatch) {
+    const d = Number(unitMatch[1]);
+    if (d === 18) return 18;
+    if (d === 24) return 24;
+    return 12;
+  }
+
+  const compactMatch = `${rawCode} ${rawSku}`.match(/-(12|18|24)M\b|\b(12|18|24)(?:BLN|M)\b/i);
+  if (compactMatch) {
+    const d = Number(compactMatch[1] || compactMatch[2]);
+    if (d === 18) return 18;
+    if (d === 24) return 24;
+    return 12;
+  }
+
+  if (/\b1[.,]5\s*(?:THN|TAHUN)\b/i.test(rawCode)) return 18;
+  if (/\b2\s*(?:THN|TAHUN|YRS?|YEARS?)\b/i.test(rawCode)) return 24;
+  if (/\b1\s*(?:THN|TAHUN|YR|YEAR)\b/i.test(rawCode)) return 12;
+
+  if (skuHit?.duration) return skuHit.duration;
+  return 12;
+}
+
+export function isQoalaSapRow(row: Record<string, unknown>): boolean {
+  const ni = buildNormalizedRowIndex(row);
+  const rawSku = pickColStr(
+    row,
+    ni,
+    "SKU / Article Code",
+    "SAP Article",
+    "SAP_Article",
+    "SKU_ETP",
+    "SKU",
+    "Article Code"
+  );
+  const rawBrand = pickColStr(row, ni, "Brand", "Brand / Merek", "Provider / Brand", "Provider");
+  const rawDesc = pickColStr(
+    row,
+    ni,
+    "QOALA Description",
+    "SAP Description",
+    "SAPDescription",
+    "Nama Layanan VAS",
+    "Nama Produk Lengkap"
+  );
+  return (
+    /^QOALA$/i.test(rawBrand) ||
+    /^KLA/i.test(rawSku) ||
+    Boolean(resolveQoalaSapTierMeta(rawSku, rawDesc))
+  );
+}
+
 export function parseQoalaObjects(
   rows: Record<string, unknown>[],
   existingQoala: QoalaTier[] = []
@@ -1475,6 +1787,7 @@ export function parseQoalaObjects(
       "SKU",
       "Article Code"
     );
+    const rawBrand = pickColStr(r, ni, "Brand", "Brand / Merek", "Provider / Brand", "Provider");
     const skuKey = normalizeSkuKey(rawSku);
     const planId = pickColStr(r, ni, "Plan ID", "Harga Unit Gadget");
     const rawCode = pickColStr(
@@ -1486,6 +1799,7 @@ export function parseQoalaObjects(
       "Nama_Paket",
       "Plan Name",
       "Nama Produk Lengkap",
+      "Nama Layanan VAS",
       "SAP Description",
       "SAPDescription"
     ).toUpperCase();
@@ -1494,93 +1808,122 @@ export function parseQoalaObjects(
       return;
     }
 
-    // 1. Cek jika baris merupakan format per-SKU Qoala Pricelist (SAP_Article + Harga Jual Aktif / Premi)
+    const premi12Col = pickColPositiveNum(r, ni, "12 Months", "Premi_12_Bln", "12 Bulan");
+    const premi18Col = pickColPositiveNum(r, ni, "18 Months", "Premi_18_Bln", "18 Bulan");
+    const premi24Col = pickColPositiveNum(r, ni, "24 Months", "Premi_24_Bln", "24 Bulan");
+    const isMatrixRow =
+      premi12Col > 0 ||
+      premi18Col > 0 ||
+      premi24Col > 0 ||
+      (planId.includes("-") && !/^QOA-/i.test(planId));
+
+    // 1. Format Pricelist SAP per-SKU Qoala (mis. KLAVVIP(12-65), KLABRONZE(24-3), KLAELITE(12-80), KLADUO(24-50), KLAACCY TIER 1)
     const skuHit = skuKey ? existingSkuMap.get(skuKey) : undefined;
     const singlePremi = pickColPositiveNum(
       r,
       ni,
       "Harga Jual Aktif",
+      "Repricing Cash",
+      "Current SRP Cash",
       "Premi Proteksi",
       "Promotion Price",
       "Harga Promo",
       "Harga Jual",
       "Premi",
       "Harga Normal (SRP)",
+      "Reference SRP",
       "Normal Price"
     );
+    const sapMeta = resolveQoalaSapTierMeta(rawSku, rawCode);
 
     if (
-      (skuHit || /^QOA-/i.test(planId) || (rawSku && /\b(12|18|24)\s*(?:M|BLN|BULAN|MONTHS?)\b/i.test(`${rawSku} ${rawCode}`))) &&
-      singlePremi > 0
+      !isMatrixRow &&
+      singlePremi > 0 &&
+      (skuHit ||
+        sapMeta ||
+        /^QOA-/i.test(planId) ||
+        /^QOALA$/i.test(rawBrand) ||
+        /^KLA/i.test(rawSku))
     ) {
-      const matchedTierFromCode =
-        skuHit?.kodeTier ||
-        DEFAULT_QOALA_TIERS.find((d) => {
-          const short = d.Kode_Tier.replace(/^KLA/, "");
-          return (
-            rawCode.includes(d.Kode_Tier) ||
-            skuKey.includes(d.Kode_Tier) ||
-            new RegExp(`\\b${short}\\b`).test(`${rawCode} ${skuKey}`)
-          );
-        })?.Kode_Tier;
+      const targetTierCode = skuHit?.kodeTier || sapMeta?.kodeTier;
+      if (targetTierCode) {
+        const existingBase =
+          byCode.get(targetTierCode) ||
+          existingByCode.get(targetTierCode) ||
+          DEFAULT_QOALA_TIERS.find((d) => d.Kode_Tier === targetTierCode);
 
-      if (matchedTierFromCode) {
-        const base =
-          byCode.get(matchedTierFromCode) ||
-          existingByCode.get(matchedTierFromCode) ||
-          DEFAULT_QOALA_TIERS.find((d) => d.Kode_Tier === matchedTierFromCode);
-        if (base) {
-          const durText = `${pickColStr(r, ni, "Tenor Proteksi", "Tenor")} ${rawCode} ${rawSku}`;
-          const detectedDuration: 12 | 18 | 24 =
-            skuHit?.duration ||
-            (/\b18\b/.test(durText) ? 18 : /\b12\b/.test(durText) ? 12 : 24);
-          const nextTier: QoalaTier = { ...base };
-          const oldVal =
-            detectedDuration === 12
-              ? nextTier.Premi_12_Bln
-              : detectedDuration === 18
-              ? nextTier.Premi_18_Bln
-              : nextTier.Premi_24_Bln;
+        const base: QoalaTier = existingBase
+          ? { ...existingBase }
+          : {
+              Tier_ID: sapMeta?.tierId || `QOA-${String(idx + 1).padStart(2, "0")}`,
+              Kode_Tier: targetTierCode,
+              Nama_Paket: sapMeta?.namaPaket || `Qoala ${targetTierCode}`,
+              Min_Harga: sapMeta?.minHarga ?? 0,
+              Max_Harga: sapMeta?.maxHarga ?? 50000000,
+              Premi_12_Bln: 0,
+              Premi_18_Bln: 0,
+              Premi_24_Bln: 0,
+              SKU_12_Bln: `${targetTierCode}-12M`,
+              SKU_18_Bln: `${targetTierCode}-18M`,
+              SKU_24_Bln: `${targetTierCode}-24M`,
+              Deductible: "10% dari nilai klaim",
+              Cakupan: sapMeta?.cakupan || "Full Protection Qoala",
+            };
 
-          if (detectedDuration === 12) {
-            nextTier.Premi_12_Bln = singlePremi;
-            if (rawSku) nextTier.SKU_12_Bln = rawSku;
-          } else if (detectedDuration === 18) {
-            nextTier.Premi_18_Bln = singlePremi;
-            if (rawSku) nextTier.SKU_18_Bln = rawSku;
-          } else {
-            nextTier.Premi_24_Bln = singlePremi;
-            if (rawSku) nextTier.SKU_24_Bln = rawSku;
-          }
+        const explicitTenor = pickColStr(
+          r,
+          ni,
+          "Tenor Proteksi",
+          "Durasi / Tenor Kontrak",
+          "Tenor"
+        );
+        const detectedDuration = detectQoalaSapDuration(
+          rawSku,
+          rawCode,
+          explicitTenor,
+          skuHit
+        );
 
-          byCode.set(matchedTierFromCode, nextTier);
-          const changeKey = `${matchedTierFromCode}-${detectedDuration}`;
-          if (oldVal !== singlePremi && !changedSkuKeys.has(changeKey)) {
-            changedSkuKeys.add(changeKey);
-            priceChangedCount++;
-            changes.push({
-              id: rawSku || nextTier.Kode_Tier,
-              name: `${nextTier.Nama_Paket} (${detectedDuration} Bln)`,
-              oldPrice: oldVal,
-              newPrice: singlePremi,
-              kind: "updated",
-            });
-          }
-          return;
+        const nextTier: QoalaTier = { ...base };
+        const oldVal =
+          detectedDuration === 12
+            ? nextTier.Premi_12_Bln
+            : detectedDuration === 18
+            ? nextTier.Premi_18_Bln
+            : nextTier.Premi_24_Bln;
+
+        if (detectedDuration === 12) {
+          nextTier.Premi_12_Bln = singlePremi;
+          if (rawSku) nextTier.SKU_12_Bln = rawSku;
+        } else if (detectedDuration === 18) {
+          nextTier.Premi_18_Bln = singlePremi;
+          if (rawSku) nextTier.SKU_18_Bln = rawSku;
+        } else {
+          nextTier.Premi_24_Bln = singlePremi;
+          if (rawSku) nextTier.SKU_24_Bln = rawSku;
         }
+
+        byCode.set(targetTierCode, nextTier);
+        const changeKey = `${targetTierCode}-${detectedDuration}`;
+        if (oldVal !== singlePremi && !changedSkuKeys.has(changeKey)) {
+          changedSkuKeys.add(changeKey);
+          priceChangedCount++;
+          changes.push({
+            id: rawSku || nextTier.Kode_Tier,
+            name: `${nextTier.Nama_Paket} (${detectedDuration} Bln)`,
+            oldPrice: oldVal > 0 ? oldVal : undefined,
+            newPrice: singlePremi,
+            kind: oldVal > 0 ? "updated" : "new",
+          });
+        }
+        return;
       }
     }
 
     if (!rawCode || /^QOA-/i.test(planId)) return;
 
-    const base = DEFAULT_QOALA_TIERS.find((d) => {
-      const short = d.Kode_Tier.replace(/^KLA/, "");
-      return (
-        rawCode === d.Kode_Tier ||
-        rawCode.includes(d.Kode_Tier) ||
-        new RegExp(`\\b${short}\\b`).test(rawCode)
-      );
-    });
+    const matrixMeta = resolveQoalaSapTierMeta(rawSku, rawCode);
+    const base = DEFAULT_QOALA_TIERS.find((d) => d.Kode_Tier === matrixMeta?.kodeTier);
 
     let minHarga = cleanUploadNum(pickCol(r, ni, "Min_Harga"));
     let maxHarga = cleanUploadNum(pickCol(r, ni, "Max_Harga"));
@@ -1591,35 +1934,33 @@ export function parseQoalaObjects(
       maxHarga = cleanUploadNum(parts[1]);
     }
 
-    const premi12 = pickColPositiveNum(r, ni, "12 Months", "Premi_12_Bln", "12 Bulan");
-    const premi18 = pickColPositiveNum(r, ni, "18 Months", "Premi_18_Bln", "18 Bulan");
-    const premi24 = pickColPositiveNum(r, ni, "24 Months", "Premi_24_Bln", "24 Bulan");
-
-    if (premi12 <= 0 && premi24 <= 0 && !base) return;
+    if (premi12Col <= 0 && premi18Col <= 0 && premi24Col <= 0 && !base) return;
 
     const kodeTier =
-      base?.Kode_Tier || rawCode.replace(/[^A-Z0-9]/g, "") || `QOALA-${idx + 1}`;
+      matrixMeta?.kodeTier || rawCode.replace(/[^A-Z0-9]/g, "") || `QOALA-${idx + 1}`;
     if (byCode.has(kodeTier)) return;
 
-    const finalMin = minHarga || base?.Min_Harga || 0;
-    const finalMax = maxHarga || base?.Max_Harga || 150000000;
+    const finalMin = minHarga || base?.Min_Harga || matrixMeta?.minHarga || 0;
+    const finalMax = maxHarga || base?.Max_Harga || matrixMeta?.maxHarga || 150000000;
     const prev = existingByCode.get(kodeTier);
 
     const resolved: QoalaTier = {
       Tier_ID:
         base?.Tier_ID ||
+        matrixMeta?.tierId ||
         pickColStr(r, ni, "Tier_ID") ||
         `QOA-${String(idx + 1).padStart(2, "0")}`,
-      Kode_Tier: kodeTier as QoalaTier["Kode_Tier"],
+      Kode_Tier: kodeTier,
       Nama_Paket:
         pickColStr(r, ni, "Nama_Paket") ||
         base?.Nama_Paket ||
+        matrixMeta?.namaPaket ||
         `Qoala ${kodeTier} (${rangeStr || formatRupiah(finalMin)})`,
       Min_Harga: finalMin,
       Max_Harga: finalMax,
-      Premi_12_Bln: premi12 || base?.Premi_12_Bln || 0,
-      Premi_18_Bln: premi18 || base?.Premi_18_Bln || 0,
-      Premi_24_Bln: premi24 || base?.Premi_24_Bln || 0,
+      Premi_12_Bln: premi12Col || base?.Premi_12_Bln || prev?.Premi_12_Bln || 0,
+      Premi_18_Bln: premi18Col || base?.Premi_18_Bln || prev?.Premi_18_Bln || 0,
+      Premi_24_Bln: premi24Col || base?.Premi_24_Bln || prev?.Premi_24_Bln || 0,
       SKU_12_Bln: pickColStr(r, ni, "SKU_12_Bln") || prev?.SKU_12_Bln || `${kodeTier}-12M`,
       SKU_18_Bln: pickColStr(r, ni, "SKU_18_Bln") || prev?.SKU_18_Bln || `${kodeTier}-18M`,
       SKU_24_Bln: pickColStr(r, ni, "SKU_24_Bln") || prev?.SKU_24_Bln || `${kodeTier}-24M`,
@@ -1627,6 +1968,7 @@ export function parseQoalaObjects(
       Cakupan:
         pickColStr(r, ni, "Cakupan") ||
         base?.Cakupan ||
+        matrixMeta?.cakupan ||
         "Full Protection: Layar pecah, cairan, & kehilangan akibat kekerasan",
     };
 
@@ -1650,12 +1992,17 @@ export function parseQoalaObjects(
   });
 
   if (byCode.size === 0) return { list: [], priceChangedCount: 0, changes: [] };
-  const extras = Array.from(byCode.values()).filter(
-    (p) => !DEFAULT_QOALA_TIERS.some((d) => d.Kode_Tier === p.Kode_Tier)
-  );
+  const baseCodes = new Set(DEFAULT_QOALA_TIERS.map((d) => d.Kode_Tier));
+  const extraMerged = new Map<string, QoalaTier>();
+  existingByCode.forEach((val, key) => {
+    if (!baseCodes.has(key)) extraMerged.set(key, val);
+  });
+  byCode.forEach((val, key) => {
+    if (!baseCodes.has(key)) extraMerged.set(key, val);
+  });
   const list = DEFAULT_QOALA_TIERS.map(
     (def) => byCode.get(def.Kode_Tier) || existingByCode.get(def.Kode_Tier) || def
-  ).concat(extras);
+  ).concat(Array.from(extraMerged.values()));
 
   return {
     list,
@@ -2741,6 +3088,7 @@ export function parseWorkbookSheetsBundle(
     if (vasSheets.length > 0) {
       let currVas = updateMode === "replace" ? [] : [...(currentData.masterVas || [])];
       let vasSamples: UploadChangeSample[] = [];
+      const vasQoalaRows: Record<string, unknown>[] = [];
       vasSheets.forEach((sh) => {
         totalRows += sh.rows.length;
         const res = parseMasterVasObjects(sh.rows, currVas, updateMode);
@@ -2749,6 +3097,9 @@ export function parseWorkbookSheetsBundle(
         totalPriceChanged += res.priceChangedCount;
         totalNew += res.newCount;
         vasSamples = [...res.changes, ...vasSamples];
+        sh.rows.forEach((r) => {
+          if (isQoalaSapRow(r)) vasQoalaRows.push(r);
+        });
       });
       if (currVas.length > 0) {
         bundle.masterVas = currVas;
@@ -2757,22 +3108,47 @@ export function parseWorkbookSheetsBundle(
         );
         samples.push(...vasSamples.slice(0, 4));
       }
+      if (vasQoalaRows.length > 0) {
+        const qFromVas = parseQoalaObjects(
+          vasQoalaRows,
+          bundle.qoala || currentData.qoalaTiers
+        );
+        if (qFromVas.list.length > 0) {
+          bundle.qoala = qFromVas.list;
+          totalPriceChanged += qFromVas.priceChangedCount;
+          if (!details.some((d) => d.startsWith("Qoala:"))) {
+            details.push(
+              `Qoala: ${qFromVas.list.length} Tier (${qFromVas.list.length * 3} paket)`
+            );
+          }
+          samples.push(...qFromVas.changes.slice(0, 3));
+        }
+      }
     }
 
     if (qoalaSheets.length > 0) {
+      let currQoala = bundle.qoala || currentData.qoalaTiers;
+      let qoalaSamples: UploadChangeSample[] = [];
+      let qoalaChanged = 0;
       for (const sh of qoalaSheets) {
         totalRows += sh.rows.length;
-        const qRes = parseQoalaObjects(sh.rows, currentData.qoalaTiers);
+        const qRes = parseQoalaObjects(sh.rows, currQoala);
         if (qRes.list.length > 0) {
+          currQoala = qRes.list;
           bundle.qoala = qRes.list;
-          totalMatched += qRes.list.length;
-          totalPriceChanged += qRes.priceChangedCount;
-          details.push(
-            `Qoala: ${qRes.list.length} Tier (${qRes.list.length * 3} paket)`
-          );
-          samples.push(...qRes.changes.slice(0, 3));
-          break;
+          qoalaChanged += qRes.priceChangedCount;
+          qoalaSamples = [...qRes.changes, ...qoalaSamples];
         }
+      }
+      if (bundle.qoala && bundle.qoala.length > 0) {
+        totalMatched += bundle.qoala.length;
+        totalPriceChanged += qoalaChanged;
+        if (!details.some((d) => d.startsWith("Qoala:"))) {
+          details.push(
+            `Qoala: ${bundle.qoala.length} Tier (${bundle.qoala.length * 3} paket)`
+          );
+        }
+        samples.push(...qoalaSamples.slice(0, 3));
       }
     }
 
@@ -2950,6 +3326,7 @@ export function parseWorkbookSheetsBundle(
     let newCount = 0;
     let totalRows = 0;
     let sampleChanges: UploadChangeSample[] = [];
+    const vasQoalaRows: Record<string, unknown>[] = [];
 
     sheetsToUse.forEach((sh) => {
       totalRows += sh.rows.length;
@@ -2959,6 +3336,9 @@ export function parseWorkbookSheetsBundle(
       priceChangedCount += res.priceChangedCount;
       newCount += res.newCount;
       sampleChanges = [...res.changes, ...sampleChanges];
+      sh.rows.forEach((r) => {
+        if (isQoalaSapRow(r)) vasQoalaRows.push(r);
+      });
     });
 
     if (currVas.length === 0) {
@@ -2969,16 +3349,32 @@ export function parseWorkbookSheetsBundle(
       };
     }
 
+    let syncedQoala: QoalaTier[] | undefined;
+    const details = [
+      `Master VAS: ${currVas.length.toLocaleString("id-ID")} layanan`,
+    ];
+    if (vasQoalaRows.length > 0) {
+      const qFromVas = parseQoalaObjects(vasQoalaRows, currentData.qoalaTiers);
+      if (qFromVas.list.length > 0) {
+        syncedQoala = qFromVas.list;
+        priceChangedCount += qFromVas.priceChangedCount;
+        details.push(
+          `Qoala: ${qFromVas.list.length} Tier (${qFromVas.list.length * 3} paket)`
+        );
+      }
+    }
+
     return {
-      bundle: { masterVas: currVas },
+      bundle: {
+        masterVas: currVas,
+        ...(syncedQoala ? { qoala: syncedQoala } : {}),
+      },
       summary: {
         matchedCount,
         priceChangedCount,
         newCount,
         totalParsed: totalRows,
-        details: [
-          `Total ${currVas.length.toLocaleString("id-ID")} Master VAS siap diterapkan`,
-        ],
+        details,
         sampleChanges: sampleChanges.slice(0, 14),
       },
     };
@@ -2991,23 +3387,24 @@ export function parseWorkbookSheetsBundle(
       "qoala",
     ]);
     const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
-    let qList: QoalaTier[] = [];
+    let qList: QoalaTier[] = currentData.qoalaTiers;
+    let hasParsedQoala = false;
     let qChanges: UploadChangeSample[] = [];
     let priceChangedCount = 0;
     let totalRows = 0;
 
     for (const sh of sheetsToUse) {
       totalRows += sh.rows.length;
-      const parsed = parseQoalaObjects(sh.rows, currentData.qoalaTiers);
+      const parsed = parseQoalaObjects(sh.rows, qList);
       if (parsed.list.length > 0) {
         qList = parsed.list;
-        qChanges = parsed.changes;
-        priceChangedCount = parsed.priceChangedCount;
-        break;
+        hasParsedQoala = true;
+        qChanges = [...parsed.changes, ...qChanges];
+        priceChangedCount += parsed.priceChangedCount;
       }
     }
 
-    if (qList.length === 0) {
+    if (!hasParsedQoala || qList.length === 0) {
       return {
         bundle: null,
         summary: null,
@@ -3023,9 +3420,9 @@ export function parseWorkbookSheetsBundle(
         newCount: 0,
         totalParsed: totalRows,
         details: [
-          `${qList.length} Tier Qoala (${qList.length * 3} paket 12/18/24 bulan)`,
+          `Qoala: ${qList.length} Tier (${qList.length * 3} paket 12/18/24 bulan)`,
         ],
-        sampleChanges: qChanges,
+        sampleChanges: qChanges.slice(0, 14),
       },
     };
   }
@@ -3275,46 +3672,57 @@ export function syncCartWithMasterData(
   const devBySku = new Map<string, MasterDevice>();
   const devById = new Map<string, MasterDevice>();
   (data.devices || []).forEach((d) => {
-    if (d?.SAP_Article) devBySku.set(d.SAP_Article.toUpperCase(), d);
-    if (d?.Device_ID) devById.set(d.Device_ID.toUpperCase(), d);
+    for (const cand of getSkuLookupCandidates(d?.SAP_Article)) {
+      if (!devBySku.has(cand)) devBySku.set(cand, d);
+    }
+    if (d?.Device_ID) devById.set(normalizeSkuKey(d.Device_ID), d);
   });
 
   const accBySku = new Map<string, AccessoryItem>();
   const accById = new Map<string, AccessoryItem>();
   (data.accessories || []).forEach((a) => {
-    if (a?.SAP_Article) accBySku.set(a.SAP_Article.toUpperCase(), a);
-    if (a?.Acc_ID) accById.set(a.Acc_ID.toUpperCase(), a);
+    for (const cand of getSkuLookupCandidates(a?.SAP_Article)) {
+      if (!accBySku.has(cand)) accBySku.set(cand, a);
+    }
+    if (a?.Acc_ID) accById.set(normalizeSkuKey(a.Acc_ID), a);
   });
 
   const qoalaBySku = new Map<string, { name: string; price: number }>();
   (data.qoalaTiers || []).forEach((q) => {
     if (!q) return;
     if (q.SKU_12_Bln && q.Premi_12_Bln > 0) {
-      qoalaBySku.set(q.SKU_12_Bln.toUpperCase(), {
-        name: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
-        price: q.Premi_12_Bln,
-      });
+      for (const cand of getSkuLookupCandidates(q.SKU_12_Bln)) {
+        qoalaBySku.set(cand, {
+          name: `Proteksi Qoala ${q.Kode_Tier} (12 Bulan)`,
+          price: q.Premi_12_Bln,
+        });
+      }
     }
     if (q.SKU_18_Bln && q.Premi_18_Bln > 0) {
-      qoalaBySku.set(q.SKU_18_Bln.toUpperCase(), {
-        name: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
-        price: q.Premi_18_Bln,
-      });
+      for (const cand of getSkuLookupCandidates(q.SKU_18_Bln)) {
+        qoalaBySku.set(cand, {
+          name: `Proteksi Qoala ${q.Kode_Tier} (18 Bulan)`,
+          price: q.Premi_18_Bln,
+        });
+      }
     }
     if (q.SKU_24_Bln && q.Premi_24_Bln > 0) {
-      qoalaBySku.set(q.SKU_24_Bln.toUpperCase(), {
-        name: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
-        price: q.Premi_24_Bln,
-      });
+      for (const cand of getSkuLookupCandidates(q.SKU_24_Bln)) {
+        qoalaBySku.set(cand, {
+          name: `Proteksi Qoala ${q.Kode_Tier} (24 Bulan)`,
+          price: q.Premi_24_Bln,
+        });
+      }
     }
   });
 
   return cart.map((item) => {
-    const skuKey = String(item.sku || "").toUpperCase();
-    const idKey = String(item.id || "").toUpperCase();
+    const skuCandidates = getSkuLookupCandidates(item.sku);
+    const idKey = normalizeSkuKey(item.id);
 
     if (item.category === "Device") {
-      const matched = devBySku.get(skuKey) || devById.get(idKey);
+      const matched =
+        skuCandidates.map((k) => devBySku.get(k)).find(Boolean) || devById.get(idKey);
       if (matched && matched.Harga_SRP_Promo > 0) {
         return {
           ...item,
@@ -3329,7 +3737,8 @@ export function syncCartWithMasterData(
     }
 
     if (item.category === "Accessory") {
-      const matched = accBySku.get(skuKey) || accById.get(idKey);
+      const matched =
+        skuCandidates.map((k) => accBySku.get(k)).find(Boolean) || accById.get(idKey);
       if (matched && matched.Harga_Promo > 0) {
         return {
           ...item,
@@ -3344,7 +3753,7 @@ export function syncCartWithMasterData(
     }
 
     if (item.category === "Qoala") {
-      const matched = qoalaBySku.get(skuKey);
+      const matched = skuCandidates.map((k) => qoalaBySku.get(k)).find(Boolean);
       if (matched && matched.price > 0) {
         return {
           ...item,

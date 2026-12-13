@@ -1,42 +1,38 @@
 {
-  "version": 190,
-  "batches": [
-    {
-      "id": "BATCH-1",
-      "batchNumber": 1,
-      "staffName": "WIJAYA",
-      "memberMapPhone": "",
-      "status": "Hold",
-      "items": [],
-      "createdAt": "2026-12-12T09:38:10.577Z",
-      "updatedAt": "2026-12-12T09:47:54.768Z",
-      "paymentConfig": {
-        "selectedTradeInId": "",
-        "tradeInGrade": "A",
-        "tradeInBonus": 0,
-        "tradeInManualPrice": 0,
-        "selectedBankId": "",
-        "manualBankDiscount": 0,
-        "voucherAmount": 0,
-        "mapclubPoints": 0,
-        "paymentMethod": "BNPL",
-        "tenor": 6,
-        "selectedBnplId": "bnpl-spaylater-double-0-6-9-78",
-        "selectedBnplProgramId": "bnpl-spaylater-double-0-6-9-78",
-        "splitDpCash": 0,
-        "promoDisabled": false
-      }
-    }
-  ],
-  "nextBatchNumber": 2,
+  "version": 197,
+  "batches": [],
+  "nextBatchNumber": 1,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-12",
+    "bodCompletedDate": null,
     "bodStartedAt": "2026-12-12T08:56:18.234Z",
     "bodStartedBy": "",
-    "lastEodDate": "2026-12-11",
-    "lastEodAt": "2026-12-12T08:26:23.870Z"
+    "lastEodDate": "2026-12-12",
+    "lastEodAt": "2026-12-13T08:05:44.861Z"
   },
   "activityHistory": [
+    {
+      "id": "EOD-2026-12-12-1797149144861",
+      "dateKey": "2026-12-12",
+      "dayName": "Sabtu",
+      "dateLabel": "12 Desember 2026",
+      "recordedAt": "2026-12-13T08:05:44.861Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 1,
+      "holdCount": 1,
+      "finishCount": 0,
+      "totalItemQty": 0,
+      "totalRevenue": 0,
+      "batchSnapshots": [
+        {
+          "batchNumber": 1,
+          "staffName": "WIJAYA",
+          "status": "Hold",
+          "itemCount": 0,
+          "subtotal": 0,
+          "memberMapPhone": ""
+        }
+      ]
+    },
     {
       "id": "EOD-2026-12-11-1797063983870",
       "dateKey": "2026-12-11",
@@ -6453,6 +6449,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 53,
-  "updatedAt": "2026-12-12T09:47:54.775Z"
+  "masterRevision": 56,
+  "updatedAt": "2026-12-13T08:09:02.774Z"
 }
