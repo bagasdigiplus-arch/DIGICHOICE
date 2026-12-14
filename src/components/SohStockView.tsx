@@ -208,7 +208,7 @@ export default function SohStockView({
             Stock On Hand (SOH) Ready Toko
           </h3>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Otomatis memfilter menu Aksesoris, Essential Bundling, Scan Barcode, Keranjang Simulasi &amp; Rekomendasi Upgrade (hanya stok available &gt; 0).
+            Otomatis memfilter menu Aksesoris, Essential Bundling, Scan Barcode &amp; Keranjang Simulasi (hanya stok available &gt; 0), serta menampilkan badge SOH pada seluruh unit aktif di Rekomendasi Upgrade.
           </p>
         </div>
 

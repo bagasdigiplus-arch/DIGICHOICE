@@ -12,6 +12,7 @@ export type ComparisonSpecDevice = LobDeviceSpec & {
   barcode?: string;
   upc?: string;
   fromLegacyTab?: boolean;
+  statusSku?: string;
 };
 
 /**

@@ -12,7 +12,6 @@ import {
   Sun,
   Moon,
   ShoppingCart,
-  Sparkles,
   RefreshCw,
   History,
   LogOut,
@@ -141,6 +140,13 @@ import {
   type SheetTabSyncStatus,
 } from "@/utils/csvParser";
 import { normalizeAppleLob, type FocusedDeviceContext } from "@/lib/deviceCatalogRules";
+import {
+  type PersistedComparisonState,
+  createInitialComparisonState,
+  readComparisonStateFromStorage,
+  resetComparisonState,
+  writeComparisonStateToStorage,
+} from "@/lib/comparisonState";
 import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   fetchSyncedMasterBundle,
@@ -612,6 +618,28 @@ export default function DigiChoiceHomePage() {
   const [isSyncMenuOpen, setIsSyncMenuOpen] = useState<boolean>(false);
   const [focusedDeviceContext, setFocusedDeviceContext] =
     useState<FocusedDeviceContext | null>(null);
+  const [comparisonState, setComparisonState] = useState<PersistedComparisonState>(
+    createInitialComparisonState
+  );
+  const [comparisonHydrated, setComparisonHydrated] = useState<boolean>(false);
+
+  useEffect(() => {
+    const saved = readComparisonStateFromStorage();
+    setComparisonState(saved);
+    setComparisonHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!comparisonHydrated) return;
+    writeComparisonStateToStorage(comparisonState);
+  }, [comparisonState, comparisonHydrated]);
+
+  const handleResetComparison = useCallback(() => {
+    const next = resetComparisonState();
+    setComparisonState(next);
+    writeComparisonStateToStorage(next);
+    setFocusedDeviceContext(null);
+  }, []);
 
   const handleToggleCustomerMode = useCallback(() => {
     setIsMoreMenuOpen(false);
@@ -1938,6 +1966,8 @@ export default function DigiChoiceHomePage() {
     includePending: boolean;
   }) => {
     if (guardCartLock()) return;
+    const isStartingNewSession =
+      staffModal.mode === "new_batch" && !input.includePending;
     const itemsToInsert = input.includePending ? [...pendingItemsRef.current] : [];
     pendingItemsRef.current = [];
     setPendingQueue([]);
@@ -1953,6 +1983,10 @@ export default function DigiChoiceHomePage() {
         ? addItemsToBatch(created.state, created.batch.id, itemsToInsert)
         : created.state;
     });
+
+    if (isStartingNewSession) {
+      handleResetComparison();
+    }
   };
 
   const handleStartQuickBatch = (staffName: string, memberMapPhone: string) => {
@@ -2120,7 +2154,19 @@ export default function DigiChoiceHomePage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-4">
         <div className="flex items-center gap-3 text-sm font-medium text-slate-600 dark:text-slate-300">
-          <Sparkles className="w-4 h-4 text-blue-600 animate-spin" />
+          <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full border-2 border-blue-200 dark:border-blue-900 border-t-blue-600 dark:border-t-blue-400 animate-spin"
+            />
+            <div className="w-6 h-6 rounded-lg bg-white p-0.5 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-xs">
+              <img
+                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                alt="Logo DigiChoice"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          </div>
           <span>Memverifikasi sesi harian toko...</span>
         </div>
       </div>
@@ -2591,6 +2637,7 @@ export default function DigiChoiceHomePage() {
               Camera: asText(d.Kamera_Utama),
               Battery: asText(d.Baterai_Port),
               Year: asText(d.Tahun_Rilis),
+              Status: asText(d.Status_SKU, "Active"),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
             }))}
@@ -2601,6 +2648,9 @@ export default function DigiChoiceHomePage() {
             isCartLocked={isCartLocked}
             sohQtyBySku={sohQtyBySku}
             customerMode={customerMode}
+            comparisonState={comparisonState}
+            onComparisonStateChange={setComparisonState}
+            onResetComparison={handleResetComparison}
             onAddToCart={(item) =>
               enqueueCartItem({
                 id: `${item.sku}-${item.category}`,

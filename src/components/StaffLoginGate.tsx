@@ -10,7 +10,6 @@ import {
   KeyRound,
   Loader2,
   Moon,
-  Sparkles,
   Sun,
   UserCheck,
   X,
@@ -101,12 +100,59 @@ export default function StaffLoginGate({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {/* Subtle architectural grid backdrop */}
+    <div className="relative min-h-screen flex flex-col overflow-hidden bg-gradient-to-br from-[#1D4ED8] via-[#1E3A8A] to-[#312E81] dark:from-[#0B1120] dark:via-[#172554] dark:to-[#1E1B4B] text-slate-900 dark:text-slate-100 transition-colors">
+      {/* Ambient retail-tech glow lighting & subtle glassmorphism UI/device silhouettes */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.08)_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,rgba(51,65,85,0.22)_1px,transparent_1px),linear-gradient(to_bottom,rgba(51,65,85,0.22)_1px,transparent_1px)] bg-[size:48px_48px]"
-      />
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-32 -left-24 w-96 h-96 rounded-full bg-sky-400/25 blur-3xl" />
+        <div className="absolute top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full bg-indigo-400/20 blur-3xl" />
+        <div className="absolute -bottom-36 left-1/3 w-[26rem] h-[26rem] rounded-full bg-cyan-300/15 blur-3xl" />
+
+        {/* Subtle geometric sheen grid */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:56px_56px]" />
+
+        {/* Left glassmorphism retail card + tablet silhouette (desktop/tablet) */}
+        <div className="hidden md:block absolute top-20 -left-10 lg:left-10 w-64 h-44 -rotate-6 rounded-3xl border border-white/15 bg-white/[0.06] backdrop-blur-md shadow-2xl shadow-indigo-950/30 p-5">
+          <div className="w-10 h-2.5 rounded-full bg-white/25 mb-3" />
+          <div className="w-36 h-3 rounded-full bg-white/15 mb-2" />
+          <div className="w-24 h-3 rounded-full bg-white/10 mb-6" />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="h-12 rounded-xl bg-white/[0.08] border border-white/10" />
+            <div className="h-12 rounded-xl bg-white/[0.08] border border-white/10" />
+            <div className="h-12 rounded-xl bg-white/[0.08] border border-white/10" />
+          </div>
+        </div>
+
+        {/* Bottom-left compact smartphone glass silhouette */}
+        <div className="hidden sm:block absolute bottom-12 left-6 lg:left-24 w-36 h-56 rotate-6 rounded-[1.75rem] border border-white/15 bg-white/[0.05] backdrop-blur-md shadow-xl p-3.5">
+          <div className="w-10 h-1.5 mx-auto rounded-full bg-white/25 mb-4" />
+          <div className="h-20 rounded-2xl bg-white/[0.08] border border-white/10 mb-3" />
+          <div className="space-y-2">
+            <div className="h-2.5 w-3/4 rounded-full bg-white/15" />
+            <div className="h-2.5 w-1/2 rounded-full bg-white/10" />
+          </div>
+        </div>
+
+        {/* Right glassmorphism retail display + device card silhouette */}
+        <div className="hidden md:block absolute top-28 -right-8 lg:right-12 w-60 h-72 rotate-6 rounded-3xl border border-white/15 bg-white/[0.06] backdrop-blur-md shadow-2xl shadow-indigo-950/30 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/15" />
+            <div className="w-16 h-2.5 rounded-full bg-white/20" />
+          </div>
+          <div className="h-28 rounded-2xl bg-gradient-to-br from-white/10 to-white/[0.03] border border-white/10 mb-4" />
+          <div className="space-y-2.5">
+            <div className="h-3 w-full rounded-full bg-white/15" />
+            <div className="h-3 w-2/3 rounded-full bg-white/10" />
+            <div className="h-8 w-full rounded-xl bg-white/12 border border-white/10 mt-3" />
+          </div>
+        </div>
+
+        {/* Subtle mobile top-left & bottom-right soft glass accents */}
+        <div className="md:hidden absolute -top-10 -left-10 w-44 h-44 rotate-12 rounded-3xl border border-white/12 bg-white/[0.05] backdrop-blur-sm" />
+        <div className="md:hidden absolute -bottom-12 -right-8 w-48 h-48 -rotate-12 rounded-3xl border border-white/12 bg-white/[0.05] backdrop-blur-sm" />
+      </div>
 
       {/* Theme Toggle */}
       <div className="relative z-10 flex justify-end px-4 sm:px-6 pt-4">
@@ -114,26 +160,35 @@ export default function StaffLoginGate({
           type="button"
           onClick={onToggleDarkMode}
           aria-label="Toggle Dark/Light Mode"
-          className="w-10 h-10 inline-flex items-center justify-center rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 shadow-sm transition"
+          className="w-10 h-10 inline-flex items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 dark:bg-slate-900/70 dark:hover:bg-slate-800 text-white border border-white/25 dark:border-slate-700/80 backdrop-blur-md shadow-sm transition cursor-pointer"
         >
           {darkMode ? (
-            <Sun className="w-4 h-4 text-amber-400" />
+            <Sun className="w-4 h-4 text-amber-300" />
           ) : (
-            <Moon className="w-4 h-4 text-slate-700" />
+            <Moon className="w-4 h-4 text-white" />
           )}
         </button>
       </div>
 
       {/* Centered Focused Login Card */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-6 sm:py-12">
-        <section className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm space-y-6">
-          <div className="text-center space-y-3">
-            <div className="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm">
-              <Sparkles className="w-5 h-5" />
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-6 sm:py-10">
+        <section className="w-full max-w-md rounded-2xl border border-white/40 dark:border-indigo-400/25 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-slate-950/35 space-y-6">
+          <div className="text-center space-y-2.5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-white p-2 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-md shadow-blue-900/15">
+              <img
+                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                alt="Logo DigiChoice"
+                className="w-full h-full object-contain"
+              />
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              WELCOME TO DIGICHOICE
-            </h1>
+            <div className="space-y-1">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                WELCOME TO DIGICHOICE
+              </h1>
+              <p className="text-xs sm:text-sm font-semibold tracking-wide text-blue-700 dark:text-blue-300">
+                Digimap Retail Suite
+              </p>
+            </div>
           </div>
 
           {expiredNotice && (
@@ -286,6 +341,10 @@ export default function StaffLoginGate({
               )}
             </button>
           </form>
+
+          <p className="pt-3 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Sistem Manajemen Retail Digimap • Verifikasi Staff
+          </p>
         </section>
       </main>
     </div>
