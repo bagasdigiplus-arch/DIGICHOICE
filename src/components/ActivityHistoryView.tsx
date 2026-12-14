@@ -245,46 +245,93 @@ export default function ActivityHistoryView({
                         Tidak ada batch tercatat pada tanggal operasional ini (0 transaksi).
                       </p>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                        <table className="w-full text-xs">
-                          <thead className="bg-slate-100 text-left text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            <tr>
-                              <th className="p-2.5">Batch</th>
-                              <th className="p-2.5">Staf Penangan</th>
-                              <th className="p-2.5">Member MAP</th>
-                              <th className="p-2.5">Status</th>
-                              <th className="p-2.5 text-right">Qty Item</th>
-                              <th className="p-2.5 text-right">Subtotal</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {entry.batchSnapshots.map((snap, idx) => (
-                              <tr key={`${entry.id}-${idx}`} className="border-t border-slate-100 dark:border-slate-800">
-                                <td className="p-2.5 font-mono font-bold">#{snap.batchNumber}</td>
-                                <td className="p-2.5 font-semibold">{snap.staffName}</td>
-                                <td className="p-2.5 font-mono text-slate-500">
-                                  {snap.memberMapPhone || "—"}
-                                </td>
-                                <td className="p-2.5">
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                      snap.status === "Finish"
-                                        ? "bg-emerald-100 text-emerald-800"
-                                        : "bg-amber-100 text-amber-800"
-                                    }`}
-                                  >
-                                    {snap.status}
+                      <>
+                        {/* Mobile Compact Batch Snapshot Cards (< md) */}
+                        <div className="md:hidden space-y-2">
+                          {entry.batchSnapshots.map((snap, idx) => (
+                            <div
+                              key={`${entry.id}-mob-${idx}`}
+                              className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 p-2.5 space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                    #{snap.batchNumber}
                                   </span>
-                                </td>
-                                <td className="p-2.5 text-right font-mono">{snap.itemCount}</td>
-                                <td className="p-2.5 text-right font-bold text-slate-900 dark:text-slate-100">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                    {snap.staffName}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
+                                    snap.status === "Finish"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {snap.status}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="font-mono truncate">
+                                  MAP: {snap.memberMapPhone || "—"}
+                                </span>
+                                <span className="shrink-0">
+                                  Qty: <strong className="text-slate-700 dark:text-slate-200">{snap.itemCount}</strong>
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+                                <span className="text-[11px] text-slate-500">Subtotal</span>
+                                <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                                   {formatRupiah(snap.subtotal)}
-                                </td>
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Desktop Table (>= md) */}
+                        <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                          <table className="w-full text-xs">
+                            <thead className="bg-slate-100 text-left text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              <tr>
+                                <th className="p-2.5">Batch</th>
+                                <th className="p-2.5">Staf Penangan</th>
+                                <th className="p-2.5">Member MAP</th>
+                                <th className="p-2.5">Status</th>
+                                <th className="p-2.5 text-right">Qty Item</th>
+                                <th className="p-2.5 text-right">Subtotal</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {entry.batchSnapshots.map((snap, idx) => (
+                                <tr key={`${entry.id}-${idx}`} className="border-t border-slate-100 dark:border-slate-800">
+                                  <td className="p-2.5 font-mono font-bold">#{snap.batchNumber}</td>
+                                  <td className="p-2.5 font-semibold">{snap.staffName}</td>
+                                  <td className="p-2.5 font-mono text-slate-500">
+                                    {snap.memberMapPhone || "—"}
+                                  </td>
+                                  <td className="p-2.5">
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                        snap.status === "Finish"
+                                          ? "bg-emerald-100 text-emerald-800"
+                                          : "bg-amber-100 text-amber-800"
+                                      }`}
+                                    >
+                                      {snap.status}
+                                    </span>
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono">{snap.itemCount}</td>
+                                  <td className="p-2.5 text-right font-bold text-slate-900 dark:text-slate-100">
+                                    {formatRupiah(snap.subtotal)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
                     )}
                   </div>
                 )}

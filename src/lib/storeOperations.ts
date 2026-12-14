@@ -9,6 +9,7 @@ import type {
   SohDeductionLog,
   SohItem,
 } from "@/types/ascg";
+import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { normalizeAppleLob } from "./deviceCatalogRules";
 
 export const STORE_TIMEZONE = "Asia/Jakarta";
@@ -332,25 +333,118 @@ export function getSkuLookupCandidates(raw: unknown): string[] {
   return candidates;
 }
 
+export function lookupSkuNumber(
+  qtyOrPriceBySku: Map<string, number> | undefined,
+  sku: unknown,
+  ...altSkus: unknown[]
+): number | undefined {
+  if (!qtyOrPriceBySku) return undefined;
+  const allKeys = [sku, ...altSkus];
+
+  for (const keyVal of allKeys) {
+    const exact = normalizeSkuKey(keyVal);
+    if (exact && qtyOrPriceBySku.has(exact)) return qtyOrPriceBySku.get(exact);
+  }
+
+  for (const keyVal of allKeys) {
+    for (const cand of getSkuLookupCandidates(keyVal)) {
+      if (qtyOrPriceBySku.has(cand)) return qtyOrPriceBySku.get(cand);
+    }
+  }
+  return undefined;
+}
+
 export function lookupSohQty(
   sohQtyBySku: Map<string, number> | undefined,
   sku: unknown,
   ...altSkus: unknown[]
 ): number | undefined {
-  if (!sohQtyBySku) return undefined;
-  const allKeys = [sku, ...altSkus];
+  return lookupSkuNumber(sohQtyBySku, sku, ...altSkus);
+}
 
-  for (const keyVal of allKeys) {
-    const exact = normalizeSkuKey(keyVal);
-    if (exact && sohQtyBySku.has(exact)) return sohQtyBySku.get(exact);
+let cachedSeedDeviceIndex: Map<string, MasterDevice> | null = null;
+let cachedSeedAccessoryIndex: Map<string, AccessoryItem> | null = null;
+
+function getSeedDeviceIndex(): Map<string, MasterDevice> {
+  if (cachedSeedDeviceIndex) return cachedSeedDeviceIndex;
+  const idx = new Map<string, MasterDevice>();
+  for (const d of SEED_MASTER_DEVICES) {
+    const codes = [d?.SAP_Article, d?.Device_ID, d?.Barcode_EAN, d?.UPC];
+    for (const code of codes) {
+      for (const cand of getSkuLookupCandidates(code)) {
+        if (!idx.has(cand)) idx.set(cand, d);
+      }
+    }
   }
+  cachedSeedDeviceIndex = idx;
+  return idx;
+}
 
-  for (const keyVal of allKeys) {
-    for (const cand of getSkuLookupCandidates(keyVal)) {
-      if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+function getSeedAccessoryIndex(): Map<string, AccessoryItem> {
+  if (cachedSeedAccessoryIndex) return cachedSeedAccessoryIndex;
+  const idx = new Map<string, AccessoryItem>();
+  for (const a of SEED_ACCESSORIES) {
+    const codes = [a?.SAP_Article, a?.Acc_ID, a?.Barcode_EAN, a?.Serial_Number];
+    for (const code of codes) {
+      for (const cand of getSkuLookupCandidates(code)) {
+        if (!idx.has(cand)) idx.set(cand, a);
+      }
+    }
+  }
+  cachedSeedAccessoryIndex = idx;
+  return idx;
+}
+
+function findSeedDeviceFallback(entry: {
+  sku?: string;
+  barcode?: string;
+  upc?: string;
+}): MasterDevice | undefined {
+  const idx = getSeedDeviceIndex();
+  const codes = [entry.sku, entry.barcode, entry.upc];
+  for (const code of codes) {
+    for (const cand of getSkuLookupCandidates(code)) {
+      const found = idx.get(cand);
+      if (found) return found;
     }
   }
   return undefined;
+}
+
+function findSeedAccessoryFallback(entry: {
+  sku?: string;
+  barcode?: string;
+  serialNumber?: string;
+}): AccessoryItem | undefined {
+  const idx = getSeedAccessoryIndex();
+  const codes = [entry.sku, entry.barcode, entry.serialNumber];
+  for (const code of codes) {
+    for (const cand of getSkuLookupCandidates(code)) {
+      const found = idx.get(cand);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+export function resolveSeedSohUnitPrice(entry: {
+  sku?: string;
+  itemType?: "Device" | "Accessory";
+  barcode?: string;
+  upc?: string;
+  serialNumber?: string;
+}): number {
+  if (entry.itemType !== "Accessory") {
+    const seedDev = findSeedDeviceFallback(entry);
+    const devPrice = Number(seedDev?.Harga_SRP_Promo || seedDev?.MSRP_Normal || 0) || 0;
+    if (devPrice > 0) return devPrice;
+  }
+  if (entry.itemType !== "Device") {
+    const seedAcc = findSeedAccessoryFallback(entry);
+    const accPrice = Number(seedAcc?.Harga_Promo || seedAcc?.Harga_Normal || 0) || 0;
+    if (accPrice > 0) return accPrice;
+  }
+  return 0;
 }
 
 function buildSohBarcodeAndAliasMap(
@@ -412,6 +506,7 @@ export function buildSeedSohItems(
     const key = normalizeSkuKey(sku);
     if (!sku || !key || seen.has(key)) return;
     seen.add(key);
+    const unitPrice = Number(d?.Harga_SRP_Promo || d?.MSRP_Normal || 0) || 0;
     out.push({
       sku,
       productName:
@@ -423,6 +518,8 @@ export function buildSeedSohItems(
       brand: "Apple",
       lob: d.Kategori || normalizeAppleLob("", d.Model_Varian),
       onHandQty: 5,
+      ...(unitPrice > 0 ? { unitPrice } : {}),
+      ...(d.Barcode_EAN ? { barcode: d.Barcode_EAN } : {}),
       ...(d.UPC ? { upc: d.UPC } : {}),
       updatedAt: nowIso,
     });
@@ -433,6 +530,7 @@ export function buildSeedSohItems(
     const key = normalizeSkuKey(sku);
     if (!sku || !key || seen.has(key)) return;
     seen.add(key);
+    const unitPrice = Number(a?.Harga_Promo || a?.Harga_Normal || 0) || 0;
     out.push({
       sku,
       productName: a.Merek ? `${a.Merek} - ${a.Nama_Produk}` : a.Nama_Produk,
@@ -441,6 +539,8 @@ export function buildSeedSohItems(
       brand: a.Merek || "Apple",
       lob: a.LOB_Target || "Universal",
       onHandQty: 8,
+      ...(unitPrice > 0 ? { unitPrice } : {}),
+      ...(a.Barcode_EAN ? { barcode: a.Barcode_EAN } : {}),
       ...(a.Serial_Number ? { serialNumber: a.Serial_Number } : {}),
       updatedAt: nowIso,
     });
@@ -638,8 +738,22 @@ export function augmentDevicesFromSoh(
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Device") return;
     if (matchedEntryKeys.has(key)) return;
-    const price = Number(entry.unitPrice || 0);
+    const seedDev = findSeedDeviceFallback(entry);
+    const seedPrice = Number(seedDev?.Harga_SRP_Promo || seedDev?.MSRP_Normal || 0) || 0;
+    const entryPrice = Number(entry.unitPrice || 0);
+    const price = entryPrice > 0 ? entryPrice : seedPrice;
     if (price <= 0) return;
+
+    if (seedDev) {
+      extras.push({
+        ...seedDev,
+        ...(entry.barcode ? { Barcode_EAN: entry.barcode } : {}),
+        ...(entry.upc ? { UPC: entry.upc } : {}),
+        MSRP_Normal: entryPrice > 0 ? entryPrice : seedDev.MSRP_Normal || price,
+        Harga_SRP_Promo: price,
+      });
+      return;
+    }
 
     const rawLob = normalizeAppleLob(entry.lob || entry.category, entry.productName);
     const lob: AppleLobCategory =
@@ -715,8 +829,22 @@ export function augmentAccessoriesFromSoh(
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Accessory") return;
     if (matchedEntryKeys.has(key)) return;
-    const price = Number(entry.unitPrice || 0);
+    const seedAcc = findSeedAccessoryFallback(entry);
+    const seedPrice = Number(seedAcc?.Harga_Promo || seedAcc?.Harga_Normal || 0) || 0;
+    const entryPrice = Number(entry.unitPrice || 0);
+    const price = entryPrice > 0 ? entryPrice : seedPrice;
     if (price <= 0) return;
+
+    if (seedAcc) {
+      extras.push({
+        ...seedAcc,
+        ...(entry.barcode ? { Barcode_EAN: entry.barcode } : {}),
+        ...(entry.serialNumber ? { Serial_Number: entry.serialNumber } : {}),
+        Harga_Normal: entryPrice > 0 ? entryPrice : seedAcc.Harga_Normal || price,
+        Harga_Promo: price,
+      });
+      return;
+    }
 
     const kategori = mapRawSohAccCategory(entry.category, entry.productName);
     extras.push({
@@ -745,6 +873,100 @@ export function augmentAccessoriesFromSoh(
   });
 
   return extras.length > 0 ? [...filtered, ...extras] : filtered;
+}
+
+export function getRemainingSohAvailabilityForCartAction(params: {
+  sku: string;
+  altSkus?: string[];
+  category: string;
+  sohItems: SohItem[];
+  batches: CartBatch[];
+  pendingItems?: Array<{ sku: string; qty?: number }>;
+  sohExplicitlyCleared?: boolean;
+}): {
+  tracked: boolean;
+  availableQty: number;
+  onHandQty: number;
+  heldQty: number;
+  productName: string;
+} {
+  const { sku, altSkus = [], category, sohItems, batches, pendingItems = [], sohExplicitlyCleared } = params;
+  if (category !== "Device" && category !== "Accessory") {
+    return {
+      tracked: false,
+      availableQty: Number.POSITIVE_INFINITY,
+      onHandQty: 0,
+      heldQty: 0,
+      productName: sku,
+    };
+  }
+
+  const normalizedSku = normalizeSkuKey(sku);
+  if (!normalizedSku || normalizedSku === "MANUAL") {
+    return {
+      tracked: false,
+      availableQty: Number.POSITIVE_INFINITY,
+      onHandQty: 0,
+      heldQty: 0,
+      productName: sku,
+    };
+  }
+
+  if (!Array.isArray(sohItems) || sohItems.length === 0) {
+    if (sohExplicitlyCleared) {
+      return { tracked: true, availableQty: 0, onHandQty: 0, heldQty: 0, productName: sku };
+    }
+    return {
+      tracked: false,
+      availableQty: Number.POSITIVE_INFINITY,
+      onHandQty: 0,
+      heldQty: 0,
+      productName: sku,
+    };
+  }
+
+  const candidateSet = new Set<string>();
+  [sku, ...altSkus].forEach((code) => {
+    getSkuLookupCandidates(code).forEach((c) => candidateSet.add(c));
+  });
+
+  const effective = computeEffectiveSohList(sohItems, batches);
+  const matched = effective.find((entry) => {
+    const entryCodes = [entry.sku, entry.barcode, entry.upc, entry.serialNumber];
+    return entryCodes.some((code) =>
+      getSkuLookupCandidates(code).some((cand) => candidateSet.has(cand))
+    );
+  });
+
+  if (!matched) {
+    return {
+      tracked: true,
+      availableQty: 0,
+      onHandQty: 0,
+      heldQty: 0,
+      productName: sku,
+    };
+  }
+
+  const matchedCandidates = new Set<string>();
+  [matched.sku, matched.barcode, matched.upc, matched.serialNumber].forEach((code) => {
+    getSkuLookupCandidates(code).forEach((cand) => matchedCandidates.add(cand));
+  });
+
+  const pendingQty = pendingItems.reduce((sum, item) => {
+    const itemMatches = getSkuLookupCandidates(item.sku).some((cand) =>
+      matchedCandidates.has(cand)
+    );
+    return itemMatches ? sum + Math.max(1, Number(item.qty || 1)) : sum;
+  }, 0);
+
+  return {
+    tracked: true,
+    availableQty: Math.max(0, matched.availableQty - pendingQty),
+    onHandQty: matched.onHandQty,
+    heldQty: matched.heldQty,
+    productName: matched.productName || sku,
+  };
 }
 
 /**

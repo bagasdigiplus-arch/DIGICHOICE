@@ -2384,8 +2384,12 @@ export default function ComparisonMatrixView({
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span>
-                          • {modalQoalaPreview.name} ({modalQoalaPreview.duration}{" "}
-                          Bln)
+                          •{" "}
+                          {/\(\s*(12|18|24)\s*(bulan|bln)\s*\)/i.test(
+                            modalQoalaPreview.name
+                          )
+                            ? modalQoalaPreview.name
+                            : `${modalQoalaPreview.name} (${modalQoalaPreview.duration} Bln)`}
                         </span>
                         <span className="font-bold tabular-nums">
                           {formatIDR(modalQoalaPreview.price)}

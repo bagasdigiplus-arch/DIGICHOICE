@@ -1,5 +1,5 @@
 {
-  "version": 244,
+  "version": 306,
   "batches": [],
   "nextBatchNumber": 1,
   "dailyOps": {
@@ -57,7 +57,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 11499000
     },
     {
       "sku": "APPMDQ04ID/A",
@@ -67,7 +68,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 10999000
     },
     {
       "sku": "APPMYEA3ID/A",
@@ -77,7 +79,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 14999000
     },
     {
       "sku": "APPMHRV4ID/A",
@@ -87,7 +90,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 15999000
     },
     {
       "sku": "APPMG6J4ID/A",
@@ -97,7 +101,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 20499000
     },
     {
       "sku": "APPMG2L4ID/A",
@@ -107,7 +112,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 16999000
     },
     {
       "sku": "APPMG8G4ID/A",
@@ -117,7 +123,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 23499000
     },
     {
       "sku": "APPMJRP4ID/A",
@@ -127,7 +134,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 27499000
     },
     {
       "sku": "APPMJXN4ID/A",
@@ -137,7 +145,8 @@
       "brand": "Apple",
       "lob": "iPhone",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-14T13:03:07.339Z",
+      "unitPrice": 29999000
     },
     {
       "sku": "APPMHFA4ID/A",
@@ -147,7 +156,8 @@
       "brand": "Apple",
       "lob": "MacBook",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 12799000
     },
     {
       "sku": "APPMDH74ID/A",
@@ -157,7 +167,8 @@
       "brand": "Apple",
       "lob": "MacBook",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 23299000
     },
     {
       "sku": "APPMDE04ID/A",
@@ -167,7 +178,8 @@
       "brand": "Apple",
       "lob": "MacBook",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 26999000
     },
     {
       "sku": "APPMH304PA/A",
@@ -177,7 +189,8 @@
       "brand": "Apple",
       "lob": "iPad",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 14499000
     },
     {
       "sku": "APPMDWK4PA/A",
@@ -187,7 +200,8 @@
       "brand": "Apple",
       "lob": "iPad",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 24999000
     },
     {
       "sku": "APPMJKR4ID/A",
@@ -197,7 +211,8 @@
       "brand": "Apple",
       "lob": "Apple Watch",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 4599000
     },
     {
       "sku": "APPMEL94ID/A",
@@ -207,7 +222,8 @@
       "brand": "Apple",
       "lob": "Apple Watch",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 7699000
     },
     {
       "sku": "APPMF024ID/A",
@@ -217,7 +233,8 @@
       "brand": "Apple",
       "lob": "Apple Watch",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 14999000
     },
     {
       "sku": "APPMXP93ZA/A",
@@ -227,7 +244,8 @@
       "brand": "Apple",
       "lob": "AirPods",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 3199000
     },
     {
       "sku": "APPMFHP4ZA/A",
@@ -237,7 +255,8 @@
       "brand": "Apple",
       "lob": "AirPods",
       "onHandQty": 5,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 4299000
     },
     {
       "sku": "KRATOS-CLR-IP17",
@@ -247,7 +266,8 @@
       "brand": "Kratos",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 459000
     },
     {
       "sku": "MUTURAL-MAG-IP17",
@@ -257,7 +277,8 @@
       "brand": "Mutural",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 529000
     },
     {
       "sku": "UNIQ-COMBAT-IP17",
@@ -267,7 +288,8 @@
       "brand": "UNIQ",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 619000
     },
     {
       "sku": "ZAGG-CP-IP18P",
@@ -277,7 +299,8 @@
       "brand": "Zagg",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-14T13:03:07.339Z",
+      "unitPrice": 749000
     },
     {
       "sku": "UAG-PATH-IP18PM",
@@ -287,7 +310,8 @@
       "brand": "UAG",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 899000
     },
     {
       "sku": "APPMGF34FE/A",
@@ -297,7 +321,8 @@
       "brand": "Apple Original",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 1099000
     },
     {
       "sku": "MONO-SLV-13",
@@ -307,7 +332,8 @@
       "brand": "Monocozzi",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 399000
     },
     {
       "sku": "APPMHJE3ZA/A",
@@ -317,7 +343,8 @@
       "brand": "Apple Original",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 449000
     },
     {
       "sku": "APPMNW23ZA/A",
@@ -327,7 +354,8 @@
       "brand": "Apple Original",
       "lob": "Universal",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-14T13:03:07.339Z",
+      "unitPrice": 949000
     },
     {
       "sku": "ANKER-B2697-30W",
@@ -337,7 +365,8 @@
       "brand": "Anker",
       "lob": "Universal",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 299000
     },
     {
       "sku": "PANZ-UWP-IP17",
@@ -347,7 +376,8 @@
       "brand": "PanzerGlass",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 449000
     },
     {
       "sku": "ZAGG-XTR4-IP18P",
@@ -357,7 +387,8 @@
       "brand": "Zagg",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-14T13:03:07.339Z",
+      "unitPrice": 599000
     },
     {
       "sku": "UNIQ-OPTIX-IP18P",
@@ -367,7 +398,8 @@
       "brand": "UNIQ",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 299000
     },
     {
       "sku": "PANZ-HOOPS-IP18PM",
@@ -377,7 +409,8 @@
       "brand": "PanzerGlass",
       "lob": "iPhone",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 359000
     },
     {
       "sku": "APPMXL34FE/A",
@@ -387,7 +420,8 @@
       "brand": "Apple Original",
       "lob": "Apple Watch",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 899000
     },
     {
       "sku": "UAG-SCOUT-AW49",
@@ -397,7 +431,8 @@
       "brand": "UAG",
       "lob": "Apple Watch",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 649000
     },
     {
       "sku": "ANK-MAGGO-10K",
@@ -407,7 +442,8 @@
       "brand": "Anker",
       "lob": "Universal",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 999000
     },
     {
       "sku": "ANK-737-24K",
@@ -417,7 +453,8 @@
       "brand": "Anker",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 1899000
     },
     {
       "sku": "STM-MYTH-SLV14",
@@ -427,7 +464,8 @@
       "brand": "STM",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 699000
     },
     {
       "sku": "THULE-SUB-BP15",
@@ -437,7 +475,8 @@
       "brand": "Thule",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 1899000
     },
     {
       "sku": "ANK-HUB-7IN1",
@@ -447,7 +486,8 @@
       "brand": "Anker",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 649000
     },
     {
       "sku": "SNDK-SSD-1TB",
@@ -457,7 +497,8 @@
       "brand": "SanDisk",
       "lob": "MacBook",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 1799000
     },
     {
       "sku": "APPMX2D3ZA/A",
@@ -467,7 +508,8 @@
       "brand": "Apple Original",
       "lob": "iPad",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 2299000
     },
     {
       "sku": "APP-MK-IPADPRO",
@@ -477,7 +519,8 @@
       "brand": "Apple Original",
       "lob": "iPad",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 5299000
     },
     {
       "sku": "APPMXP63ID/A",
@@ -487,7 +530,8 @@
       "brand": "Apple Original",
       "lob": "Universal",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 2249000
     },
     {
       "sku": "APP-EARPODS-USBC",
@@ -497,10 +541,108 @@
       "brand": "Apple Original",
       "lob": "Universal",
       "onHandQty": 8,
-      "updatedAt": "2026-12-11T02:52:27.562Z"
+      "updatedAt": "2026-12-11T02:52:27.562Z",
+      "unitPrice": 349000
     }
   ],
-  "sohDeductionLogs": [],
+  "sohDeductionLogs": [
+    {
+      "id": "SOHLOG-1-APPMJXN4IDA-1797253387339-0",
+      "sku": "APPMJXN4ID/A",
+      "productName": "iPhone 18 Pro Max (256GB)",
+      "qty": 5,
+      "action": "RESTORE",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:07.339Z"
+    },
+    {
+      "id": "SOHLOG-1-ZAGGCPIP18P-1797253387339-1",
+      "sku": "ZAGG-CP-IP18P",
+      "productName": "Zagg - Zagg Crystal Palace Snap MagSafe (Graphene)",
+      "qty": 1,
+      "action": "RESTORE",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:07.339Z"
+    },
+    {
+      "id": "SOHLOG-1-APPMNW23ZAA-1797253387339-2",
+      "sku": "APPMNW23ZA/A",
+      "productName": "Apple Original - Apple 35W Dual USB-C Port Compact Power Adapter",
+      "qty": 1,
+      "action": "RESTORE",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:07.339Z"
+    },
+    {
+      "id": "SOHLOG-1-ZAGGXTR4IP18P-1797253387339-3",
+      "sku": "ZAGG-XTR4-IP18P",
+      "productName": "Zagg - Zagg Glass XTR4 Anti-Reflective Screen Protector",
+      "qty": 1,
+      "action": "RESTORE",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:07.339Z"
+    },
+    {
+      "id": "SOHLOG-1-APPMJXN4IDA-1797253386860-0",
+      "sku": "APPMJXN4ID/A",
+      "productName": "iPhone 18 Pro Max (256GB)",
+      "qty": 5,
+      "action": "DEDUCT",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:06.860Z"
+    },
+    {
+      "id": "SOHLOG-1-ZAGGCPIP18P-1797253386860-1",
+      "sku": "ZAGG-CP-IP18P",
+      "productName": "Zagg - Zagg Crystal Palace Snap MagSafe (Graphene)",
+      "qty": 1,
+      "action": "DEDUCT",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:06.860Z"
+    },
+    {
+      "id": "SOHLOG-1-APPMNW23ZAA-1797253386860-2",
+      "sku": "APPMNW23ZA/A",
+      "productName": "Apple Original - Apple 35W Dual USB-C Port Compact Power Adapter",
+      "qty": 1,
+      "action": "DEDUCT",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:06.860Z"
+    },
+    {
+      "id": "SOHLOG-1-ZAGGXTR4IP18P-1797253386860-3",
+      "sku": "ZAGG-XTR4-IP18P",
+      "productName": "Zagg - Zagg Glass XTR4 Anti-Reflective Screen Protector",
+      "qty": 1,
+      "action": "DEDUCT",
+      "batchId": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "081234567890",
+      "timestamp": "2026-12-14T13:03:06.860Z"
+    }
+  ],
   "activePromos": [
     {
       "id": "PRM-96783 V.1-1",
@@ -6449,6 +6591,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 79,
-  "updatedAt": "2026-12-14T08:17:05.872Z"
+  "masterRevision": 102,
+  "updatedAt": "2026-12-14T13:04:17.772Z"
 }

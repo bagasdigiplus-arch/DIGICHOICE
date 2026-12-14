@@ -264,20 +264,20 @@ export default function ActiveStaffBatchBar({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5">
         {/* Single Compact Row (Desktop & Mobile) */}
         <div className="flex items-center justify-between gap-2 min-h-[34px]">
-          {/* Left: Compact Batch Selector & + Batch */}
+          {/* Left: Compact Batch Selector */}
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
             <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             {batches.length === 1 ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
-                <span>
+              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-900 dark:text-white min-w-0">
+                <span className="truncate">
                   Batch #{activeBatch.batchNumber} • {activeBatch.staffName}
                 </span>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  ({activeItemCount} item)
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                  ({activeItemCount})
                 </span>
               </span>
             ) : (
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
                 {batches.map((b) => {
                   const isSelected = b.id === activeBatch.id;
                   const qty = b.items.reduce((s, i) => s + i.qty, 0);
@@ -301,7 +301,10 @@ export default function ActiveStaffBatchBar({
                 })}
               </div>
             )}
+          </div>
 
+          {/* Right: + Batch, Member MAP (md+), Hold/Finish, ETP Shortcut */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenNewBatchModal}
@@ -310,10 +313,6 @@ export default function ActiveStaffBatchBar({
               <Plus className="w-3 h-3" />
               <span>Batch</span>
             </button>
-          </div>
-
-          {/* Right: Member MAP (md+), Hold/Finish, ETP Shortcut */}
-          <div className="flex items-center gap-1.5 shrink-0">
             <div
               title={hasInvalidActivePhone ? activePhoneCheck.message : "Nomor telepon Member MAP"}
               className={`hidden md:flex items-center gap-1 rounded-lg bg-white dark:bg-slate-800 border px-2 py-1 ${

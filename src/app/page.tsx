@@ -29,20 +29,31 @@ import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import StaffLoginGate from "@/components/StaffLoginGate";
 
+const TabViewFallback = () => (
+  <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+    Memuat tampilan...
+  </div>
+);
+
 const ComparisonMatrixView = dynamic(() => import("@/components/ComparisonMatrixView"), {
   ssr: false,
+  loading: TabViewFallback,
 });
 const AccessoriesCatalogView = dynamic(() => import("@/components/AccessoriesCatalogView"), {
   ssr: false,
+  loading: TabViewFallback,
 });
 const PaymentSimulatorView = dynamic(() => import("@/components/PaymentSimulatorView"), {
   ssr: false,
+  loading: TabViewFallback,
 });
 const MasterPricelistView = dynamic(() => import("@/components/MasterPricelistView"), {
   ssr: false,
+  loading: TabViewFallback,
 });
 const ActivityHistoryView = dynamic(() => import("@/components/ActivityHistoryView"), {
   ssr: false,
+  loading: TabViewFallback,
 });
 const DataUploadModal = dynamic(() => import("@/components/DataUploadModal"), {
   ssr: false,
@@ -163,6 +174,7 @@ import {
   executeBod,
   executeEodArchiveAndReset,
   getOperationalDateParts,
+  getRemainingSohAvailabilityForCartAction,
   getSkuLookupCandidates,
   isCartLockedByBod,
   normalizeSkuKey,
@@ -1944,9 +1956,61 @@ export default function DigiChoiceHomePage() {
     return true;
   }, [isCartLocked]);
 
+  const resolveCatalogAltSkus = useCallback((sku: string): string[] => {
+    const key = normalizeSkuKey(sku);
+    if (!key) return [];
+    const alts: string[] = [];
+    for (const d of latestMasterRef.current.devices || []) {
+      if (
+        normalizeSkuKey(d?.SAP_Article) === key ||
+        normalizeSkuKey(d?.Device_ID) === key
+      ) {
+        if (d.Barcode_EAN) alts.push(d.Barcode_EAN);
+        if (d.UPC) alts.push(d.UPC);
+        break;
+      }
+    }
+    for (const a of latestMasterRef.current.accessories || []) {
+      if (
+        normalizeSkuKey(a?.SAP_Article) === key ||
+        normalizeSkuKey(a?.Acc_ID) === key
+      ) {
+        if (a.Barcode_EAN) alts.push(a.Barcode_EAN);
+        if (a.Serial_Number) alts.push(a.Serial_Number);
+        break;
+      }
+    }
+    return alts;
+  }, []);
+
   // Batch & Cart Actions
   const enqueueCartItem = (newItem: AddableCartItem) => {
     if (guardCartLock()) return;
+    const requestedQty = Math.max(1, Number(newItem.qty || 1));
+    const sohCheck = getRemainingSohAvailabilityForCartAction({
+      sku: newItem.sku,
+      altSkus: resolveCatalogAltSkus(newItem.sku),
+      category: newItem.category,
+      sohItems: sohStateRef.current.items,
+      batches: batchStateRef.current.batches,
+      pendingItems: pendingItemsRef.current,
+      sohExplicitlyCleared: sohStateRef.current.explicitlyCleared,
+    });
+    if (sohCheck.tracked && sohCheck.availableQty < requestedQty) {
+      if (sohCheck.availableQty <= 0) {
+        setNotice({
+          type: "warn",
+          text: `Stok SOH "${newItem.name}" habis atau seluruh unit sedang di-Hold (tersedia 0 unit).`,
+        });
+        return;
+      }
+      newItem = { ...newItem, qty: sohCheck.availableQty };
+      setNotice({
+        type: "warn",
+        text: `Jumlah "${newItem.name}" disesuaikan menjadi ${sohCheck.availableQty} unit sesuai sisa stok SOH tersedia.`,
+      });
+    }
+
     const active = getActiveBatch(batchStateRef.current);
     if (!active) {
       pendingItemsRef.current = [...pendingItemsRef.current, newItem];
@@ -2114,6 +2178,29 @@ export default function DigiChoiceHomePage() {
   const handleUpdateQty = (id: string, delta: number) => {
     const active = getActiveBatch(batchStateRef.current);
     if (!active) return;
+    if (delta > 0) {
+      const targetItem = active.items.find((it) => it.id === id);
+      if (targetItem) {
+        const sohCheck = getRemainingSohAvailabilityForCartAction({
+          sku: targetItem.sku,
+          altSkus: resolveCatalogAltSkus(targetItem.sku),
+          category: targetItem.category,
+          sohItems: sohStateRef.current.items,
+          batches: batchStateRef.current.batches,
+          sohExplicitlyCleared: sohStateRef.current.explicitlyCleared,
+        });
+        if (sohCheck.tracked && sohCheck.availableQty < delta) {
+          if (sohCheck.availableQty <= 0) {
+            setNotice({
+              type: "warn",
+              text: `Stok SOH "${targetItem.name}" mencapai batas maksimal (${sohCheck.onHandQty} unit tersedia / di-Hold).`,
+            });
+            return;
+          }
+          delta = sohCheck.availableQty;
+        }
+      }
+    }
     updateBatchState((prev) => updateBatchItemQty(prev, active.id, id, delta));
   };
 

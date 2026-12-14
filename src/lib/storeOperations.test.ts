@@ -11,12 +11,15 @@ import {
   filterAccessoriesBySoh,
   filterDevicesBySoh,
   getOperationalDateParts,
+  getRemainingSohAvailabilityForCartAction,
   isCartLockedByBod,
   lookupSohQty,
   normalizeSkuKey,
   reconcileSohWithBatchTransitions,
+  resolveSeedSohUnitPrice,
   shouldTriggerAutoEod,
 } from "./storeOperations";
+import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { EMPTY_BATCH_CART_STATE, addItemsToBatch, createBatch, setBatchStatus } from "./batchCart";
 import type { AccessoryItem, MasterDevice, SohItem } from "@/types/ascg";
 
@@ -364,4 +367,95 @@ test("normalizeSkuKey & lookupSohQty ignore slashes, dashes, whitespace, and cas
   assert.equal(lookupSohQty(map, "app mjxn4-id/a"), 5);
   assert.equal(lookupSohQty(map, "APPMJXN4ID/A"), 5);
   assert.equal(lookupSohQty(map, "APPMJXN4ID-A"), 5);
+});
+
+test("buildSeedSohItems sets unitPrice and augment*FromSoh resolves seed prices even when stored SOH unitPrice is missing", () => {
+  const sampleSeedDev = SEED_MASTER_DEVICES[0];
+  const sampleSeedAcc = SEED_ACCESSORIES[0];
+  const seeds = buildSeedSohItems([sampleSeedDev], [sampleSeedAcc]);
+  assert.equal(seeds.length, 2);
+  assert.ok((seeds[0].unitPrice || 0) > 0);
+  assert.ok((seeds[1].unitPrice || 0) > 0);
+
+  // Legacy SOH entry with missing unitPrice should still resolve via seed catalog fallback
+  const unpricedSeedSoh: SohItem[] = [
+    {
+      sku: sampleSeedDev.SAP_Article,
+      productName: sampleSeedDev.Model_Varian,
+      category: sampleSeedDev.Kategori,
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 5,
+    },
+    {
+      sku: sampleSeedAcc.SAP_Article,
+      productName: sampleSeedAcc.Nama_Produk,
+      category: sampleSeedAcc.Kategori_Aksesoris,
+      itemType: "Accessory",
+      brand: sampleSeedAcc.Merek,
+      onHandQty: 8,
+    },
+  ];
+  assert.ok(resolveSeedSohUnitPrice(unpricedSeedSoh[0]) > 0);
+  assert.ok(resolveSeedSohUnitPrice(unpricedSeedSoh[1]) > 0);
+
+  const surfacedDevs = augmentDevicesFromSoh([], unpricedSeedSoh, []);
+  const surfacedAccs = augmentAccessoriesFromSoh([], unpricedSeedSoh, []);
+  assert.equal(surfacedDevs.length, 1);
+  assert.equal(surfacedDevs[0].SAP_Article, sampleSeedDev.SAP_Article);
+  assert.equal(surfacedAccs.length, 1);
+  assert.equal(surfacedAccs[0].SAP_Article, sampleSeedAcc.SAP_Article);
+});
+
+test("getRemainingSohAvailabilityForCartAction enforces SOH stock caps across batches and pending queue while skipping non-SOH items", () => {
+  const sohItems: SohItem[] = [
+    {
+      sku: "APPMD4A4PA/A",
+      productName: "iPad 11th 128GB",
+      category: "iPad",
+      itemType: "Device",
+      brand: "Apple",
+      onHandQty: 2,
+      unitPrice: 8999000,
+    },
+  ];
+  const b1 = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "WIJAYA" });
+  const holdState = addItemsToBatch(b1.state, b1.batch.id, [
+    {
+      id: "D1",
+      sku: "APPMD4A4PA/A",
+      name: "iPad 11th 128GB",
+      category: "Device",
+      price: 8999000,
+      qty: 1,
+    },
+  ]);
+
+  const avail1 = getRemainingSohAvailabilityForCartAction({
+    sku: "APPMD4A4PA/A",
+    category: "Device",
+    sohItems,
+    batches: holdState.batches,
+  });
+  assert.equal(avail1.tracked, true);
+  assert.equal(avail1.availableQty, 1);
+
+  const availWithPending = getRemainingSohAvailabilityForCartAction({
+    sku: "APPMD4A4PA/A",
+    category: "Device",
+    sohItems,
+    batches: holdState.batches,
+    pendingItems: [{ sku: "APPMD4A4PA/A", qty: 1 }],
+  });
+  assert.equal(availWithPending.availableQty, 0);
+
+  // Qoala & Manual services are not SOH-tracked
+  const qoalaAvail = getRemainingSohAvailabilityForCartAction({
+    sku: "KLAPLATINUM-24M",
+    category: "Qoala",
+    sohItems,
+    batches: holdState.batches,
+  });
+  assert.equal(qoalaAvail.tracked, false);
+  assert.equal(qoalaAvail.availableQty, Number.POSITIVE_INFINITY);
 });

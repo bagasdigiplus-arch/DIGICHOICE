@@ -13,7 +13,11 @@ import {
   Upload,
 } from "lucide-react";
 import type { CartBatch, SohDeductionLog, SohItem } from "@/types/ascg";
-import { computeEffectiveSohList, normalizeSkuKey } from "@/lib/storeOperations";
+import {
+  computeEffectiveSohList,
+  lookupSkuNumber,
+  normalizeSkuKey,
+} from "@/lib/storeOperations";
 import {
   buildSohAccessoryCascadeIndex,
   buildSohDeviceCascadeIndex,
@@ -693,7 +697,15 @@ export default function SohStockView({
               <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60">
                 {shown.map((item) => {
                   const unitPrice =
-                    masterPriceBySku?.get(normalizeSkuKey(item.sku)) || item.unitPrice || 0;
+                    lookupSkuNumber(
+                      masterPriceBySku,
+                      item.sku,
+                      item.barcode,
+                      item.upc,
+                      item.serialNumber
+                    ) ||
+                    item.unitPrice ||
+                    0;
                   return (
                     <div key={`mob-soh-${item.sku}`} className="p-3 space-y-2">
                       <div className="flex items-start justify-between gap-2">
@@ -813,7 +825,15 @@ export default function SohStockView({
                   <tbody>
                     {shown.map((item) => {
                       const unitPrice =
-                        masterPriceBySku?.get(normalizeSkuKey(item.sku)) || item.unitPrice || 0;
+                        lookupSkuNumber(
+                          masterPriceBySku,
+                          item.sku,
+                          item.barcode,
+                          item.upc,
+                          item.serialNumber
+                        ) ||
+                        item.unitPrice ||
+                        0;
                       return (
                         <tr
                           key={item.sku}

@@ -18,6 +18,7 @@ import {
   getOperationalDateParts,
   isCartLockedByBod,
   reconcileSohWithBatchTransitions,
+  resolveSeedSohUnitPrice,
   shouldTriggerAutoEod,
 } from "./storeOperations";
 
@@ -204,7 +205,17 @@ function hydrateStateFromParsed(
     activityHistory: Array.isArray(parsed.activityHistory)
       ? parsed.activityHistory
       : [],
-    sohItems: Array.isArray(parsed.sohItems) ? parsed.sohItems : [],
+    sohItems: Array.isArray(parsed.sohItems)
+      ? parsed.sohItems.map((item) => {
+          if (item && (!item.unitPrice || Number(item.unitPrice) <= 0)) {
+            const fallbackPrice = resolveSeedSohUnitPrice(item);
+            if (fallbackPrice > 0) {
+              return { ...item, unitPrice: fallbackPrice };
+            }
+          }
+          return item;
+        })
+      : [],
     sohDeductionLogs: Array.isArray(parsed.sohDeductionLogs)
       ? parsed.sohDeductionLogs
       : [],

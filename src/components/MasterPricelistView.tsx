@@ -21,7 +21,8 @@ import {
   deriveTradeInCascadeMeta,
   getTradeInFilterOptions,
 } from "@/lib/tradeInCascade";
-import { normalizeSkuKey } from "@/lib/storeOperations";
+import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
+import { getSkuLookupCandidates } from "@/lib/storeOperations";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
 import CopyableSku from "./CopyableSku";
@@ -281,20 +282,33 @@ function MasterPricelistContent({
 
   const masterPriceBySku = useMemo(() => {
     const m = new Map<string, number>();
+    const putPrice = (codes: Array<unknown>, price: number) => {
+      if (price <= 0) return;
+      for (const code of codes) {
+        for (const cand of getSkuLookupCandidates(code)) {
+          m.set(cand, price);
+        }
+      }
+    };
+    SEED_MASTER_DEVICES.forEach((d) => {
+      const price = safeNum(d.Harga_SRP_Promo, 0) || safeNum(d.MSRP_Normal, 0);
+      putPrice([d.SAP_Article, d.Device_ID, d.Barcode_EAN, d.UPC], price);
+    });
+    SEED_ACCESSORIES.forEach((a) => {
+      const price = safeNum(a.Harga_Promo, 0) || safeNum(a.Harga_Normal, 0);
+      putPrice([a.SAP_Article, a.Acc_ID, a.Barcode_EAN, a.Serial_Number], price);
+    });
     customDevices.forEach((d) => {
-      const sku = normalizeSkuKey(safeStr(d.SKU));
       const price = safeNum(d.Promo, 0) || safeNum(d.SRP, 0);
-      if (sku && price > 0) m.set(sku, price);
+      putPrice([safeStr(d.SKU), safeStr(d.UPC)], price);
     });
     customAccessories.forEach((a) => {
-      const sku = normalizeSkuKey(safeStr(a.SKU));
       const price = safeNum(a.Promo, 0) || safeNum(a.SRP, 0);
-      if (sku && price > 0) m.set(sku, price);
+      putPrice([safeStr(a.SKU), safeStr(a.SN)], price);
     });
     customMasterVas.forEach((v) => {
-      const sku = normalizeSkuKey(safeStr(v.sku));
       const price = safeNum(v.hargaJualAktif, 0) || safeNum(v.hargaNormal, 0);
-      if (sku && price > 0) m.set(sku, price);
+      putPrice([safeStr(v.sku), safeStr(v.articleMapemall)], price);
     });
     return m;
   }, [customDevices, customAccessories, customMasterVas]);

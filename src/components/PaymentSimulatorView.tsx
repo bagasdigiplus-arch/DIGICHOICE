@@ -62,7 +62,7 @@ import {
   formatBnplAdminLabel,
   resolveBnplSelection,
 } from "@/lib/bnplCascade";
-import { normalizeSkuKey } from "@/lib/storeOperations";
+import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
 import {
   computeTradeInBuybackValue,
   deriveTradeInCascadeMeta,
@@ -1138,51 +1138,79 @@ export default function PaymentSimulatorView({
                   : "Buat atau pilih Batch staf terlebih dahulu untuk mulai mengisi keranjang."}
               </div>
             ) : (
-              cart.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                      {item.category}
+              cart.map((item) => {
+                const isSohTracked =
+                  item.category === "Device" || item.category === "Accessory";
+                const hasActiveSohMap = Boolean(sohQtyBySku && sohQtyBySku.size > 0);
+                const remainingSoh =
+                  isSohTracked && hasActiveSohMap
+                    ? lookupSohQty(sohQtyBySku, item.sku) ?? 0
+                    : undefined;
+                const atSohLimit = remainingSoh !== undefined && remainingSoh <= 0;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 flex items-center gap-1.5">
+                        <span>{item.category}</span>
+                        {remainingSoh !== undefined && !customerMode && (
+                          <span
+                            className={`normal-case tracking-normal font-bold ${
+                              atSohLimit
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-emerald-600 dark:text-emerald-400"
+                            }`}
+                          >
+                            • {atSohLimit ? "SOH maks" : `Sisa SOH: ${remainingSoh}`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-bold truncate">{item.name}</div>
+                      <div className="text-xs font-extrabold text-blue-500">
+                        {formatIDR(item.price * item.qty)}
+                      </div>
                     </div>
-                    <div className="text-xs font-bold truncate">{item.name}</div>
-                    <div className="text-xs font-extrabold text-blue-500">
-                      {formatIDR(item.price * item.qty)}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Kurangi jumlah ${item.name}`}
+                        onClick={() => onUpdateQty(item.id, -1)}
+                        className="p-1 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="w-5 text-center text-xs font-bold">
+                        {item.qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Tambah jumlah ${item.name}`}
+                        disabled={atSohLimit}
+                        title={
+                          atSohLimit
+                            ? "Mencapai batas stok SOH tersedia"
+                            : `Tambah jumlah ${item.name}`
+                        }
+                        onClick={() => onUpdateQty(item.id, 1)}
+                        className="p-1 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Hapus ${item.name}`}
+                        onClick={() => onRemoveItem(item.id)}
+                        className="p-1 text-slate-400 hover:text-red-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      aria-label={`Kurangi jumlah ${item.name}`}
-                      onClick={() => onUpdateQty(item.id, -1)}
-                      className="p-1 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
-                    >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <span className="w-5 text-center text-xs font-bold">
-                      {item.qty}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Tambah jumlah ${item.name}`}
-                      onClick={() => onUpdateQty(item.id, 1)}
-                      className="p-1 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Hapus ${item.name}`}
-                      onClick={() => onRemoveItem(item.id)}
-                      className="p-1 text-slate-400 hover:text-red-500"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 

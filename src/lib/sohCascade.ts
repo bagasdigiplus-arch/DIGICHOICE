@@ -13,7 +13,7 @@ import {
   normalizeAccessoriesForCascade,
   type CascadingAccessoryProduct,
 } from "./essentialBundling";
-import { normalizeSkuKey } from "./storeOperations";
+import { lookupSkuNumber, normalizeSkuKey } from "./storeOperations";
 
 export interface SohDeviceCascadeIndex {
   pool: CascadingDeviceProduct[];
@@ -35,7 +35,15 @@ export function buildSohDeviceCascadeIndex(
     .filter((i) => i.itemType === "Device")
     .map((item) => {
       const price =
-        masterPriceBySku?.get(normalizeSkuKey(item.sku)) || item.unitPrice || 1;
+        lookupSkuNumber(
+          masterPriceBySku,
+          item.sku,
+          item.barcode,
+          item.upc,
+          item.serialNumber
+        ) ||
+        item.unitPrice ||
+        1;
       return {
         Device_ID: item.sku,
         SAP_Article: item.sku,
@@ -66,7 +74,15 @@ export function buildSohAccessoryCascadeIndex(
     .filter((i) => i.itemType === "Accessory")
     .map((item) => {
       const price =
-        masterPriceBySku?.get(normalizeSkuKey(item.sku)) || item.unitPrice || 1;
+        lookupSkuNumber(
+          masterPriceBySku,
+          item.sku,
+          item.barcode,
+          item.upc,
+          item.serialNumber
+        ) ||
+        item.unitPrice ||
+        1;
       return {
         Acc_ID: item.sku,
         SAP_Article: item.sku,
