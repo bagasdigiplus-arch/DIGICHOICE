@@ -111,6 +111,7 @@ export function resolvePromoUnitDetails(
   rawSkus.forEach((rawSku, idx) => {
     const displaySku = String(rawSku || "").trim();
     if (!displaySku) return;
+    const displayUpper = displaySku.toUpperCase().replace(/\s+/g, "");
     const norm = normalizeSkuKey(displaySku);
     if (!norm || seenSkus.has(norm)) return;
     seenSkus.add(norm);
@@ -119,7 +120,7 @@ export function resolvePromoUnitDetails(
       const acc = accBySku.get(norm);
       if (acc) {
         rows.push({
-          key: `${rule.id}-sku-${norm}-${idx}`,
+          key: `${rule.id}-sku-${displayUpper}-${idx}`,
           sku: String(acc.SKU || displaySku).trim(),
           itemType: "Accessory",
           productName: String(acc.Nama_Produk || acc.SKU || displaySku).trim(),
@@ -132,7 +133,7 @@ export function resolvePromoUnitDetails(
       const dev = deviceBySku.get(norm);
       if (dev) {
         rows.push({
-          key: `${rule.id}-sku-${norm}-${idx}`,
+          key: `${rule.id}-sku-${displayUpper}-${idx}`,
           sku: String(dev.SKU || displaySku).trim(),
           itemType: "Accessory",
           productName: formatDeviceFullName(dev),
@@ -146,7 +147,7 @@ export function resolvePromoUnitDetails(
       const dev = deviceBySku.get(norm);
       if (dev) {
         rows.push({
-          key: `${rule.id}-sku-${norm}-${idx}`,
+          key: `${rule.id}-sku-${displayUpper}-${idx}`,
           sku: String(dev.SKU || displaySku).trim(),
           itemType: "Device",
           productName: formatDeviceFullName(dev),
@@ -159,7 +160,7 @@ export function resolvePromoUnitDetails(
       const acc = accBySku.get(norm);
       if (acc) {
         rows.push({
-          key: `${rule.id}-sku-${norm}-${idx}`,
+          key: `${rule.id}-sku-${displayUpper}-${idx}`,
           sku: String(acc.SKU || displaySku).trim(),
           itemType: "Device",
           productName: String(acc.Nama_Produk || acc.SKU || displaySku).trim(),
@@ -178,7 +179,7 @@ export function resolvePromoUnitDetails(
         : displaySku;
 
     rows.push({
-      key: `${rule.id}-fb-sku-${norm}-${idx}`,
+      key: `${rule.id}-fb-sku-${displayUpper}-${idx}`,
       sku: displaySku,
       itemType,
       productName: fallbackName,

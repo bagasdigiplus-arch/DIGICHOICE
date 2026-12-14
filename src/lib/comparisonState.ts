@@ -10,6 +10,7 @@ import {
   type ComparisonSpecDevice,
 } from "./comparisonBaseline";
 import { stripDeviceNoiseTokens } from "./deviceSorting";
+import { isExcludedCatalogStatus } from "./upgradeRecommendation";
 
 export type ComparisonLobCategory =
   | "iPhone"
@@ -310,6 +311,7 @@ export function buildBaselineSelectionPool<T extends ComparisonSpecDevice>(
   // Mode "active": seluruh perangkat Seri Aktif untuk LOB terpilih (tidak terkunci SOH)
   const activeRaw = safeAll.filter((d) => {
     if (!d || d.lob !== lob) return false;
+    if (isExcludedCatalogStatus(d.statusSku)) return false;
     return classifyDeviceEligibility(d) === "upgrade";
   });
 

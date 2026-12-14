@@ -283,32 +283,50 @@ export function normalizeSkuKey(raw: unknown): string {
   return String(raw || "")
     .trim()
     .toUpperCase()
-    .replace(/\s+/g, "");
+    .replace(/[\s/-]+/g, "");
 }
 
 export function getSkuLookupCandidates(raw: unknown): string[] {
+  const rawUpperNoSpace = String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "");
   const exact = normalizeSkuKey(raw);
-  if (!exact) return [];
+  if (!exact && !rawUpperNoSpace) return [];
   const candidates: string[] = [];
   const push = (val: string) => {
     if (val && !candidates.includes(val)) candidates.push(val);
   };
 
-  push(exact);
-  const slashed = exact.replace(/-/g, "/");
-  const dashed = exact.replace(/\//g, "-");
-  push(slashed);
-  push(dashed);
+  if (exact) {
+    push(exact);
+    if (exact.startsWith("APP") && exact.length >= 7) {
+      push(exact.slice(3));
+    } else if (/^[A-Z0-9]{4,}$/.test(exact) && !/^\d+$/.test(exact)) {
+      push(`APP${exact}`);
+    }
+  }
 
-  if (exact.startsWith("APP") && exact.length >= 7) {
-    const bare = exact.slice(3);
-    push(bare);
-    push(bare.replace(/-/g, "/"));
-    push(bare.replace(/\//g, "-"));
-  } else if (/^[A-Z0-9]{4,}(?:[\/-][A-Z0-9]+)?$/.test(exact) && !/^\d+$/.test(exact)) {
-    push(`APP${exact}`);
-    push(`APP${slashed}`);
-    push(`APP${dashed}`);
+  if (rawUpperNoSpace) {
+    push(rawUpperNoSpace);
+    const slashed = rawUpperNoSpace.replace(/-/g, "/");
+    const dashed = rawUpperNoSpace.replace(/\//g, "-");
+    push(slashed);
+    push(dashed);
+
+    if (rawUpperNoSpace.startsWith("APP") && rawUpperNoSpace.length >= 7) {
+      const bare = rawUpperNoSpace.slice(3);
+      push(bare);
+      push(bare.replace(/-/g, "/"));
+      push(bare.replace(/\//g, "-"));
+    } else if (
+      /^[A-Z0-9]{4,}(?:[\/-][A-Z0-9]+)?$/.test(rawUpperNoSpace) &&
+      !/^\d+$/.test(rawUpperNoSpace)
+    ) {
+      push(`APP${rawUpperNoSpace}`);
+      push(`APP${slashed}`);
+      push(`APP${dashed}`);
+    }
   }
 
   return candidates;
@@ -317,20 +335,20 @@ export function getSkuLookupCandidates(raw: unknown): string[] {
 export function lookupSohQty(
   sohQtyBySku: Map<string, number> | undefined,
   sku: unknown,
-  altSku?: unknown
+  ...altSkus: unknown[]
 ): number | undefined {
   if (!sohQtyBySku) return undefined;
-  const exact = normalizeSkuKey(sku);
-  if (exact && sohQtyBySku.has(exact)) return sohQtyBySku.get(exact);
+  const allKeys = [sku, ...altSkus];
 
-  const altExact = normalizeSkuKey(altSku);
-  if (altExact && sohQtyBySku.has(altExact)) return sohQtyBySku.get(altExact);
-
-  for (const cand of getSkuLookupCandidates(sku)) {
-    if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+  for (const keyVal of allKeys) {
+    const exact = normalizeSkuKey(keyVal);
+    if (exact && sohQtyBySku.has(exact)) return sohQtyBySku.get(exact);
   }
-  for (const cand of getSkuLookupCandidates(altSku)) {
-    if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+
+  for (const keyVal of allKeys) {
+    for (const cand of getSkuLookupCandidates(keyVal)) {
+      if (sohQtyBySku.has(cand)) return sohQtyBySku.get(cand);
+    }
   }
   return undefined;
 }

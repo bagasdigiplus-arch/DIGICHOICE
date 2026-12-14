@@ -4,6 +4,7 @@ import {
   classifyDeviceEligibility,
   cleanUpgradeModelGroupName,
   extractFocusedSeriesQueries,
+  extractVariantColorAndStorage,
   filterAccessoriesForFocusedDevice,
   formatSimplifiedVariantLabel,
   getCascadingDeviceLobs,
@@ -298,6 +299,39 @@ test("formatSimplifiedVariantLabel outputs only Color and Storage without repeat
       lob: "iPhone",
     }),
     "Cosmic Orange — 256 GB"
+  );
+});
+
+test("extractVariantColorAndStorage normalizes case and keeps Color + Storage structured", () => {
+  assert.deepEqual(
+    extractVariantColorAndStorage({
+      rawModelName: "IPHONE 18 PRO MAX 512GB GLACIER-IND",
+      groupModelName: "iPhone 18 Pro Max",
+      color: "GLACIER",
+      storage: "512GB",
+      lob: "iPhone",
+    }),
+    { color: "Glacier", storage: "512 GB" }
+  );
+  assert.deepEqual(
+    extractVariantColorAndStorage({
+      rawModelName: "IPHONE 18 PRO MAX 256GB BURGUNDY",
+      groupModelName: "iPhone 18 Pro Max",
+      color: "BURGUNDY",
+      storage: "256GB",
+      lob: "iPhone",
+    }),
+    { color: "Burgundy", storage: "256 GB" }
+  );
+  assert.deepEqual(
+    extractVariantColorAndStorage({
+      rawModelName: "11-inch iPad Air M4 Cellular 256GB Space Grey",
+      groupModelName: 'iPad Air 11" (M4)',
+      color: "Space Grey",
+      storage: "11",
+      lob: "iPad",
+    }),
+    { color: "Space Gray", storage: "256 GB • Cellular" }
   );
 });
 

@@ -1745,6 +1745,10 @@ export default function DigiChoiceHomePage() {
       if (bcKey && !map.has(bcKey)) {
         map.set(bcKey, entry.availableQty);
       }
+      const upcKey = normalizeSkuKey(entry.upc);
+      if (upcKey && !map.has(upcKey)) {
+        map.set(upcKey, entry.availableQty);
+      }
     });
     return map;
   }, [effectiveSohList]);

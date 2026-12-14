@@ -11,6 +11,8 @@ export { compareDeviceModelsDescending };
 export type ComparisonSpecDevice = LobDeviceSpec & {
   barcode?: string;
   upc?: string;
+  color?: string;
+  storage?: string;
   fromLegacyTab?: boolean;
   statusSku?: string;
 };

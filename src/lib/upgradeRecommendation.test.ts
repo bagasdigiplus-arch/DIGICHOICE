@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import {
   filterActiveUpgradeDevices,
   formatUpgradeSohBadge,
+  getAvailableColorsForReadyVariants,
+  getAvailableStoragesForColor,
+  getSohReadyVariantsForModel,
   groupActiveUpgradeModels,
   isExcludedCatalogStatus,
   pickDefaultUpgradeVariant,
+  resolveActiveColorAndStorageSelection,
 } from "./upgradeRecommendation";
 
 describe("isExcludedCatalogStatus", () => {
@@ -184,3 +188,181 @@ describe("groupActiveUpgradeModels", () => {
     assert.equal(base.variants.length, 2);
   });
 });
+
+describe("getSohReadyVariantsForModel", () => {
+  it("filters out all SOH:0 and missing SKUs, deduplicates SKUs, and preserves exact per-variant prices", () => {
+    const variants = [
+      { sku: "SKU-BLK-512", upc: "UPC-512", variant: "Space Black — 512 GB", price: 24999000 },
+      { sku: "SKU-SLV-256", upc: "UPC-256", variant: "Silver — 256 GB", price: 21999000, promoPrice: 20499000 },
+      { sku: "SKU-SLV-512", upc: "UPC-SLV512", variant: "Silver — 512 GB", price: 24999000 },
+      { sku: "SKU-WHT-1TB", upc: "UPC-1TB", variant: "White — 1 TB", price: 28999000 },
+      { sku: "SKU-SLV-256", upc: "UPC-256", variant: "Silver — 256 GB", price: 21999000, promoPrice: 20499000 },
+    ];
+    const sohMap = new Map<string, number>([
+      ["SKU-BLK-512", 2],
+      ["SKU-SLV-256", 4],
+      ["SKU-SLV-512", 0],
+    ]);
+
+    const ready = getSohReadyVariantsForModel({
+      variants,
+      getSohQty: (v) => sohMap.get(v.sku || ""),
+    });
+
+    assert.equal(ready.length, 2);
+    assert.deepEqual(
+      ready.map((r) => ({
+        sku: r.sku,
+        upc: r.upc,
+        variantLabel: r.variantLabel,
+        onHandQty: r.onHandQty,
+        activePrice: r.activePrice,
+      })),
+      [
+        {
+          sku: "SKU-SLV-256",
+          upc: "UPC-256",
+          variantLabel: "Silver — 256 GB",
+          onHandQty: 4,
+          activePrice: 20499000,
+        },
+        {
+          sku: "SKU-BLK-512",
+          upc: "UPC-512",
+          variantLabel: "Space Black — 512 GB",
+          onHandQty: 2,
+          activePrice: 24999000,
+        },
+      ]
+    );
+  });
+
+  it("returns empty list when all variants have SOH 0 or are missing from SOH map", () => {
+    const ready = getSohReadyVariantsForModel({
+      variants: [{ sku: "SKU-0", variant: "Black — 256 GB", price: 19999000 }],
+      getSohQty: () => 0,
+    });
+    assert.equal(ready.length, 0);
+  });
+
+  it("matches variants against normalized SOH keys ignoring '/', '-', spaces, and letter case, and matches UPC", async () => {
+    const { lookupSohQty, normalizeSkuKey } = await import("./storeOperations");
+    const sohMap = new Map<string, number>([
+      [normalizeSkuKey("APP-MJRP4 ID/A"), 3],
+      [normalizeSkuKey("195951412276"), 2],
+      [normalizeSkuKey("APPMJRP5ID/A"), 0],
+    ]);
+    const allDevices: Array<{
+      sku: string;
+      barcode?: string;
+      upc?: string;
+      lob: string;
+      model: string;
+      variant: string;
+      color: string;
+      storage: string;
+      price: number;
+    }> = [
+      {
+        sku: "APPMJRP4ID/A",
+        lob: "iPhone",
+        model: "IPHONE 18 PRO 256GB SILVER-IND",
+        variant: "Silver — 256 GB",
+        color: "Silver",
+        storage: "256 GB",
+        price: 27499000,
+      },
+      {
+        sku: "APPMJRU4ID/A",
+        upc: "195951412276",
+        lob: "iPhone",
+        model: "iPhone 18 Pro 512GB Burgundy",
+        variant: "Burgundy — 512 GB",
+        color: "Burgundy",
+        storage: "512 GB",
+        price: 31499000,
+      },
+      {
+        sku: "app mjrp5-id/a",
+        lob: "iPhone",
+        model: "iPhone 18 Pro",
+        variant: "Black — 512 GB",
+        color: "Black",
+        storage: "512 GB",
+        price: 31499000,
+      },
+      {
+        sku: "APPMJXN4ID/A",
+        lob: "iPhone",
+        model: "iPhone 18 Pro Max",
+        variant: "Black — 256 GB",
+        color: "Black",
+        storage: "256 GB",
+        price: 29999000,
+      },
+    ];
+    const ready = getSohReadyVariantsForModel({
+      allDevices,
+      targetModel: "iPhone 18 Pro",
+      selectedLob: "iPhone",
+      getSohQty: (v) => lookupSohQty(sohMap, v.sku, v.barcode, v.upc),
+    });
+    assert.equal(ready.length, 2);
+    assert.deepEqual(
+      ready.map((r) => ({ sku: r.sku, color: r.color, storage: r.storage, qty: r.onHandQty })),
+      [
+        { sku: "APPMJRP4ID/A", color: "Silver", storage: "256 GB", qty: 3 },
+        { sku: "APPMJRU4ID/A", color: "Burgundy", storage: "512 GB", qty: 2 },
+      ]
+    );
+  });
+});
+
+describe("Two-level Color & Storage selector helpers", () => {
+  it("strictly lists SOH>0 colors and storages for the active color, sorting capacities naturally and auto-syncing storage when color changes", () => {
+    const rawCatalog = [
+      { sku: "BLK-256", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Black", storage: "256 GB", price: 29999000 },
+      { sku: "BLK-512", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Black", storage: "512 GB", price: 33999000 },
+      { sku: "BLK-1TB", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Black", storage: "1 TB", price: 37999000 },
+      { sku: "BRG-256", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Burgundy", storage: "256 GB", price: 29999000 },
+      { sku: "BRG-1TB", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Burgundy", storage: "1 TB", price: 37999000 },
+      { sku: "GLC-512", lob: "iPhone", model: "iPhone 18 Pro Max", color: "Glacier", storage: "512 GB", price: 33999000 },
+    ];
+    // Burgundy 256GB is SOH 0; Glacier 512GB is SOH 0 -> Glacier must NOT appear, Burgundy only shows 1 TB
+    const soh = new Map<string, number>([
+      ["BLK-256", 4],
+      ["BLK-512", 2],
+      ["BLK-1TB", 0],
+      ["BRG-256", 0],
+      ["BRG-1TB", 3],
+      ["GLC-512", 0],
+    ]);
+
+    const ready = getSohReadyVariantsForModel({
+      allDevices: rawCatalog,
+      targetModel: "iPhone 18 Pro Max",
+      selectedLob: "iPhone",
+      getSohQty: (v) => soh.get(v.sku || ""),
+    });
+
+    assert.deepEqual(getAvailableColorsForReadyVariants(ready), ["Black", "Burgundy"]);
+    assert.deepEqual(getAvailableStoragesForColor(ready, "Black"), ["256 GB", "512 GB"]);
+    assert.deepEqual(getAvailableStoragesForColor(ready, "Burgundy"), ["1 TB"]);
+
+    // Initial selection defaults to Black + 256 GB
+    const initial = resolveActiveColorAndStorageSelection(ready, "", "");
+    assert.equal(initial.selectedColor, "Black");
+    assert.equal(initial.selectedStorage, "256 GB");
+    assert.equal(initial.selectedOption?.sku, "BLK-256");
+
+    // Switching Color from Black (256 GB) -> Burgundy auto-syncs Storage to 1 TB!
+    const switchedToBurgundy = resolveActiveColorAndStorageSelection(ready, "Burgundy", "256 GB");
+    assert.equal(switchedToBurgundy.selectedColor, "Burgundy");
+    assert.equal(switchedToBurgundy.selectedStorage, "1 TB");
+    assert.equal(switchedToBurgundy.selectedOption?.sku, "BRG-1TB");
+    assert.equal(switchedToBurgundy.selectedOption?.activePrice, 37999000);
+    assert.equal(switchedToBurgundy.selectedOption?.onHandQty, 3);
+  });
+});
+
+

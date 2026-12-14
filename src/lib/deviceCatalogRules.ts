@@ -179,7 +179,9 @@ export function classifyDeviceEligibility(
  * tanpa mencampur warna & kapasitas ke dalam nama dropdown utama.
  */
 export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCategory): string {
-  let s = String(rawModel || "").trim();
+  let s = String(rawModel || "")
+    .replace(/-(IND25|IND|ID\s*\d*|PAC|SOA)\b/gi, "")
+    .trim();
   if (!s) return "";
 
   if (lob === "iPhone") {
@@ -188,10 +190,11 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
       .replace(/\bULTRA[-\s]?THIN\b/gi, "")
       .replace(/\(\s*PRODUCT\s*\)\s*RED|\bPRODUCT\s*\(?\s*RED\s*\)?/gi, "")
       .replace(
-        /\b(BLACK TITANIUM|WHITE TITANIUM|NATURAL TITANIUM|DESERT TITANIUM|BLUE TITANIUM|COSMIC ORANGE|CLOUD WHITE|LIGHT GOLD|SOFT PINK|DEEP BLUE|MIST BLUE|NIGHT SKY|STAR WHITE|SKY BLUE|SPACE GREY|SPACE GRAY|SPACE BLACK|ROSE GOLD|JET BLACK|DARK TEAL|SAGE GREEN|ALPINE GREEN|SIERRA BLUE|GRAPHITE|ULTRAMARINE|BURGUNDY|GLACIER|TITANIUM|TEAL|STARLIGHT|MIDNIGHT|SILVER|GOLD|BLUE|PINK|PURPLE|GREEN|SAGE|LAVENDER|YELLOW|ORANGE|CORAL|BLACK|WHITE|CLOUD|LIGHT|SOFT|PRODUCT|RED|BASE)\b/gi,
+        /\b(BLACK TITANIUM|WHITE TITANIUM|NATURAL TITANIUM|DESERT TITANIUM|BLUE TITANIUM|COSMIC ORANGE|COSMIC BLUE|CLOUD WHITE|LIGHT GOLD|SOFT PINK|DEEP BLUE|MIST BLUE|NIGHT SKY|STAR WHITE|SKY BLUE|SPACE GREY|SPACE GRAY|SPACE BLACK|ROSE GOLD|JET BLACK|DARK TEAL|SAGE GREEN|ALPINE GREEN|SIERRA BLUE|PACIFIC BLUE|DEEP PURPLE|GRAPHITE|ULTRAMARINE|BURGUNDY|GLACIER|TITANIUM|TEAL|STARLIGHT|MIDNIGHT|SILVER|GOLD|BLUE|PINK|PURPLE|GREEN|SAGE|LAVENDER|YELLOW|ORANGE|CORAL|BLACK|WHITE|CLOUD|LIGHT|SOFT|PRODUCT|RED|BASE|CITRUS|INDIGO|BLUSH|NATURAL|OBSIDIAN|BRONZE|COBALT|SAND|CREAM|SLATE)\b/gi,
         ""
       )
-      .replace(/\(\s*\)/g, "")
+      .replace(/\(\s*(?:20\d{2})?\s*\)/g, "")
+      .replace(/\s*[-•]+\s*$/g, "")
       .replace(/\s+/g, " ")
       .trim();
     // Kapitalisasi rapi bila uppercase penuh
@@ -210,10 +213,10 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
 
   if (lob === "Apple Watch") {
     const upper = s.toUpperCase();
-    if (/ULTRA\s*4\b/.test(upper)) return "Apple Watch Ultra 4";
-    if (/ULTRA\s*3\b/.test(upper)) return "Apple Watch Ultra 3";
-    if (/\bWATCH\s*12\b|SERIES\s*12\b/.test(upper)) return "Apple Watch Series 12";
-    if (/\bWATCH\s*11\b|SERIES\s*11\b/.test(upper)) return "Apple Watch Series 11";
+    if (/\b(?:ULTRA\s*4|AWU4)\b/.test(upper)) return "Apple Watch Ultra 4";
+    if (/\b(?:ULTRA\s*3|AWU3)\b/.test(upper)) return "Apple Watch Ultra 3";
+    if (/\b(?:WATCH\s*12|SERIES\s*12|S12)\b/.test(upper)) return "Apple Watch Series 12";
+    if (/\b(?:WATCH\s*11|SERIES\s*11|S11)\b/.test(upper)) return "Apple Watch Series 11";
     if (/\bSE\s*3\b|\bSE3\b/.test(upper)) return "Apple Watch SE 3";
   }
 
@@ -329,6 +332,8 @@ const MULTI_COLORS: Array<[RegExp, string]> = [
   [/\bMIDNIGHT\b/i, "Midnight"],
   [/\bGRAPHITE\b/i, "Graphite"],
   [/\bBURGUNDY\b/i, "Burgundy"],
+  [/\bGLACIER\b/i, "Glacier"],
+  [/\bNATURAL\b/i, "Natural"],
   [/\bLAVENDER\b/i, "Lavender"],
   [/\bSILVER\b/i, "Silver"],
   [/\bGOLD\b/i, "Gold"],
@@ -381,30 +386,68 @@ function normalizeSapColorName(rawColor: string): string {
     SPG: "Space Gray",
     SG: "Space Gray",
     GRY: "Space Gray",
+    "SPACE GREY": "Space Gray",
+    "SPACE GRAY": "Space Gray",
     SPB: "Space Black",
     SB: "Space Black",
+    "SPACE BLACK": "Space Black",
     SLV: "Silver",
     SL: "Silver",
+    SILVER: "Silver",
     MDN: "Midnight",
     MD: "Midnight",
+    MIDNIGHT: "Midnight",
     STL: "Starlight",
     STAR: "Starlight",
     ST: "Starlight",
+    STARLIGHT: "Starlight",
     SKY: "Sky Blue",
+    "SKY BLUE": "Sky Blue",
     GLD: "Gold",
+    GOLD: "Gold",
     CIT: "Citrus",
+    CITRUS: "Citrus",
     BLS: "Blush",
+    BLUSH: "Blush",
     IND: "Indigo",
+    INDIGO: "Indigo",
     PUR: "Purple",
+    PURPLE: "Purple",
     BLU: "Blue",
     BL: "Blue",
+    BLUE: "Blue",
     PNK: "Pink",
+    PINK: "Pink",
     GRN: "Green",
+    GREEN: "Green",
     BLACK: "Black",
     WHITE: "White",
-    SILVER: "Silver",
+    BURGUNDY: "Burgundy",
+    GLACIER: "Glacier",
+    NATURAL: "Natural",
+    ULTRAMARINE: "Ultramarine",
+    TEAL: "Teal",
+    "STAR WHITE": "Star White",
+    "NIGHT SKY": "Night Sky",
+    "COSMIC ORANGE": "Cosmic Orange",
+    "DEEP BLUE": "Deep Blue",
+    "MIST BLUE": "Mist Blue",
+    "CLOUD WHITE": "Cloud White",
+    "LIGHT GOLD": "Light Gold",
+    "SOFT PINK": "Soft Pink",
+    "BLACK TITANIUM": "Black Titanium",
+    "WHITE TITANIUM": "White Titanium",
+    "NATURAL TITANIUM": "Natural Titanium",
+    "DESERT TITANIUM": "Desert Titanium",
+    "JET BLACK": "Jet Black",
+    "ROSE GOLD": "Rose Gold",
+    SAGE: "Sage",
+    LAVENDER: "Lavender",
+    ORANGE: "Orange",
+    YELLOW: "Yellow",
+    CORAL: "Coral",
   };
-  return map[c.toUpperCase()] || c;
+  return map[c.toUpperCase().replace(/\s+/g, " ")] || c;
 }
 
 function extractWatchCaseAndBand(desc: string): {
@@ -558,14 +601,14 @@ function extractWatchCaseAndBand(desc: string): {
   return { caseColor, bandLabel };
 }
 
-function extractDeviceColor(raw: any, desc: string, lob?: AppleLobCategory): string {
+export function extractDeviceColor(raw: any, desc: string, lob?: AppleLobCategory): string {
   if (lob === "Apple Watch") {
     const watch = extractWatchCaseAndBand(desc);
     if (watch.caseColor) return watch.caseColor;
   }
 
   const explicitColor = normalizeSapColorName(
-    String(raw?.Warna ?? raw?.Color ?? raw?.warna ?? "")
+    String(raw?.Warna ?? raw?.Color ?? raw?.warna ?? raw?.color ?? "")
   );
   if (explicitColor) return explicitColor;
 
@@ -579,7 +622,7 @@ function extractDeviceColor(raw: any, desc: string, lob?: AppleLobCategory): str
   return "";
 }
 
-function extractDeviceStorageSpec(raw: any, desc: string, lob: AppleLobCategory): string {
+export function extractDeviceStorageSpec(raw: any, desc: string, lob: AppleLobCategory): string {
   const ramSsd = desc.match(
     /\b(8|16|18|24|32|36|48|64|96|128|192)(?:GB?)?\s*\/\s*(128G?B?|256G?B?|512G?B?|1TB?|2TB?|4TB?|8TB?)\b/i
   );
@@ -611,7 +654,7 @@ function extractDeviceStorageSpec(raw: any, desc: string, lob: AppleLobCategory)
     if (compactGb) return `${compactGb[1]}GB`;
   }
 
-  const explicitStorage = String(raw?.Storage ?? "").trim();
+  const explicitStorage = String(raw?.Storage ?? raw?.storage ?? "").trim();
   if (
     explicitStorage &&
     explicitStorage !== "-" &&
@@ -901,6 +944,58 @@ export function getCascadingDeviceVariants(
  * Menyederhanakan label varian di bawah dropdown Model agar hanya menampilkan
  * Warna & Kapasitas Penyimpanan (tanpa mengulang nama seri model yang sudah ada di dropdown utama).
  */
+export function extractVariantColorAndStorage(params: {
+  rawModelName: string;
+  groupModelName?: string;
+  storage?: string;
+  color?: string;
+  lob: AppleLobCategory;
+}): { color: string; storage: string } {
+  const { rawModelName, groupModelName = "", lob } = params;
+  const rawStorage = extractDeviceStorageSpec({ Storage: params.storage }, rawModelName, lob);
+  const rawColor = extractDeviceColor({ Warna: params.color }, rawModelName, lob);
+
+  const formattedStorage = rawStorage
+    ? rawStorage.replace(/^(\d+)(GB|TB)$/i, "$1 $2")
+    : "";
+
+  const extras: string[] = [];
+  if (lob === "iPad") {
+    if (/\bCEL(?:LULAR)?\b|\bCL\b|\b5G\b/i.test(rawModelName)) extras.push("Cellular");
+  } else if (lob === "Apple Watch") {
+    const watch = extractWatchCaseAndBand(rawModelName);
+    if (watch.bandLabel) extras.push(watch.bandLabel);
+  }
+
+  let storageLabel = [formattedStorage, ...extras].filter(Boolean).join(" • ");
+  if (!storageLabel) {
+    const fallbackStorage = String(params.storage || "").trim();
+    if (
+      fallbackStorage &&
+      fallbackStorage !== "-" &&
+      fallbackStorage !== "Standard" &&
+      fallbackStorage !== "Standar" &&
+      fallbackStorage !== "Legacy"
+    ) {
+      storageLabel = fallbackStorage;
+    } else if (lob === "AirPods" && groupModelName) {
+      const escaped = groupModelName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const tail = rawModelName
+        .replace(new RegExp(escaped, "i"), "")
+        .replace(/^[\s\-•]+|[\s\-•]+$/g, "")
+        .trim();
+      storageLabel = tail || "Standar";
+    } else {
+      storageLabel = "Standar";
+    }
+  }
+
+  return {
+    color: rawColor || "Standar",
+    storage: storageLabel,
+  };
+}
+
 export function formatSimplifiedVariantLabel(params: {
   rawModelName: string;
   groupModelName?: string;

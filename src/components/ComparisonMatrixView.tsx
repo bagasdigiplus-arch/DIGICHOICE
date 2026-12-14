@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -14,11 +15,13 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  X,
 } from "lucide-react";
 import { LOB_APPLE_DEVICES, LobDeviceSpec } from "../data/lobDevices";
 import {
   classifyDeviceEligibility,
   cleanUpgradeModelGroupName,
+  extractVariantColorAndStorage,
   formatSimplifiedVariantLabel,
   normalizeAppleLob,
   type FocusedDeviceContext,
@@ -49,8 +52,10 @@ import {
   switchComparisonBaselineMode,
 } from "@/lib/comparisonState";
 import {
+  getSohReadyVariantsForModel,
   groupActiveUpgradeModels,
   isExcludedCatalogStatus,
+  resolveActiveColorAndStorageSelection,
 } from "@/lib/upgradeRecommendation";
 import CopyableSku from "./CopyableSku";
 
@@ -100,6 +105,31 @@ const normalizeStorageKey = (storage: string, fallbackName = "") => {
   const m = combined.match(/\b(\d+\s*(?:gb|tb|mm))\b/i);
   return m ? m[1].replace(/\s+/g, "").toLowerCase() : String(storage || "").toLowerCase().trim();
 };
+
+const COLOR_SWATCH_CLASSES: Array<[RegExp, string]> = [
+  [/black|obsidian|graphite/i, "bg-zinc-900 border-zinc-600"],
+  [/white|starlight|cloud/i, "bg-stone-100 border-zinc-300"],
+  [/silver|natural/i, "bg-zinc-300 border-zinc-400"],
+  [/space\s*gr[ae]y|slate/i, "bg-zinc-500 border-zinc-600"],
+  [/desert|gold|sand|cream/i, "bg-amber-200 border-amber-400"],
+  [/cosmic\s*orange|orange|coral/i, "bg-orange-500 border-orange-600"],
+  [/burgundy|red/i, "bg-rose-800 border-rose-950"],
+  [/glacier|sky\s*blue|mist\s*blue/i, "bg-sky-200 border-sky-400"],
+  [/deep\s*blue|ultramarine|indigo|night\s*sky|blue|cobalt/i, "bg-blue-700 border-blue-900"],
+  [/teal|dark\s*teal/i, "bg-teal-600 border-teal-800"],
+  [/green|sage/i, "bg-emerald-500 border-emerald-700"],
+  [/pink|blush|rose/i, "bg-pink-300 border-pink-400"],
+  [/purple|lavender/i, "bg-purple-400 border-purple-600"],
+  [/yellow|citrus/i, "bg-yellow-300 border-yellow-500"],
+  [/midnight/i, "bg-slate-800 border-slate-950"],
+];
+
+function getColorSwatchClass(colorName: string): string {
+  for (const [re, cls] of COLOR_SWATCH_CLASSES) {
+    if (re.test(colorName)) return cls;
+  }
+  return "bg-zinc-400 border-zinc-500";
+}
 
 // Daftar lengkap Baseline Apple Devices (Seri Lama per LOB, bersih per tipe perangkat tanpa warna/storage)
 const EXTRA_LEGACY_DEVICES: LobDeviceSpec[] = [
@@ -367,6 +397,12 @@ export default function ComparisonMatrixView({
   const [isGainsExpanded, setIsGainsExpanded] = useState<boolean>(true);
   const [isMatrixExpanded, setIsMatrixExpanded] = useState<boolean>(true);
   const [collapsedBundleGroups, setCollapsedBundleGroups] = useState<Record<string, boolean>>({});
+  const [variantModalState, setVariantModalState] = useState<{
+    open: boolean;
+    includeBundle: boolean;
+  }>({ open: false, includeBundle: false });
+  const [selectedModalColor, setSelectedModalColor] = useState<string>("");
+  const [selectedModalStorage, setSelectedModalStorage] = useState<string>("");
 
   // Gabungkan data bawaan + Tab 8 Legacy Apple Devices + AirPods + data live Google Sheets/Excel dengan rule Baseline vs Upgrade ketat
   const allDevices: ComparisonDeviceSpec[] = useMemo(() => {
@@ -388,12 +424,20 @@ export default function ComparisonMatrixView({
     const mappedCustom: ComparisonDeviceSpec[] =
       safeCustom.length > 0
         ? safeCustom
-            .filter(
-              (d: any) =>
-                d &&
-                typeof d === "object" &&
-                Number(d.Promo || d.Promo_Price || d.promoPrice || d.SRP || d.Price || d.price || 0) > 0
-            )
+            .filter((d: any) => {
+              if (!d || typeof d !== "object") return false;
+              const price = Number(
+                d.Promo || d.Promo_Price || d.promoPrice || d.SRP || d.Price || d.price || 0
+              );
+              if (price > 0) return true;
+              const sohQty = lookupSohQty(
+                sohQtyBySku,
+                d.SKU || d.sku,
+                d.Barcode || d.barcode,
+                d.UPC || d.upc
+              );
+              return typeof sohQty === "number" && sohQty > 0;
+            })
             .map((d: any, idx: number): ComparisonDeviceSpec | null => {
               const rawModelName = String(
                 d.Model || d.model || d.Nama_Produk || `Apple Device ${idx + 1}`
@@ -475,6 +519,16 @@ export default function ComparisonMatrixView({
                   ? matchedRef.appleIntelligence
                   : detectedLob !== "AirPods" && detectedLob !== "Apple Watch";
 
+              const parsedColorStorage = isUpgrade
+                ? extractVariantColorAndStorage({
+                    rawModelName,
+                    groupModelName,
+                    storage: String(d.Storage || d.Variant || d.variant || ""),
+                    color: String(d.Color || d.Warna || ""),
+                    lob: detectedLob,
+                  })
+                : null;
+
               const simplifiedVariant = isUpgrade
                 ? formatSimplifiedVariantLabel({
                     rawModelName,
@@ -494,6 +548,8 @@ export default function ComparisonMatrixView({
                 sku,
                 barcode: String(d.Barcode || d.Barcode_EAN || d.barcode || "") || undefined,
                 upc: String(d.UPC || d.upc || d.Barcode || d.Barcode_EAN || "") || undefined,
+                color: parsedColorStorage?.color,
+                storage: parsedColorStorage?.storage,
                 lob: detectedLob,
                 model: groupModelName,
                 variant: simplifiedVariant,
@@ -556,10 +612,17 @@ export default function ComparisonMatrixView({
           (f) => normalizeModelKey(f.model) === normalizeModelKey(groupName)
         );
         const apDefaults = resolveFallbackSpecsByLob("AirPods", groupName, isPro);
+        const parsedAp = extractVariantColorAndStorage({
+          rawModelName: rawName,
+          groupModelName: groupName,
+          lob: "AirPods",
+        });
         return {
           id: `live-ap-${sku}`,
           sku,
           barcode: String(a?.Barcode_EAN || a?.barcode || "") || undefined,
+          color: parsedAp.color,
+          storage: parsedAp.storage,
           lob: "AirPods",
           model: groupName,
           variant: formatSimplifiedVariantLabel({
@@ -666,7 +729,7 @@ export default function ComparisonMatrixView({
     });
 
     return basePool;
-  }, [customDevices, accessories, lobDevices]);
+  }, [customDevices, accessories, lobDevices, sohQtyBySku]);
 
   // Kelompokkan seluruh Unit Aktif menjadi 1 entri per tipe model unik (agregasi SOH & harga mulai terendah, tanpa filter SOH > 0)
   const groupedUpgradeModels = useMemo(
@@ -674,7 +737,7 @@ export default function ComparisonMatrixView({
       groupActiveUpgradeModels({
         allDevices,
         selectedLob,
-        getSohQty: (d) => lookupSohQty(sohQtyBySku, d.sku, d.barcode),
+        getSohQty: (d) => lookupSohQty(sohQtyBySku, d.sku, d.barcode, d.upc),
         compareModels: (a, b) => compareDeviceModelsDescending(a, b, selectedLob),
       }),
     [allDevices, selectedLob, sohQtyBySku]
@@ -968,21 +1031,172 @@ export default function ComparisonMatrixView({
     return filtered.length > 0 ? filtered : bundlingPlan.groups;
   }, [bundlingPlan, activeBundleGroupKey]);
 
-  const handlePushToCart = (includeBundle: boolean) => {
-    if (!rightDevice || !onAddToCart) return;
+  const sohReadyModalVariants = useMemo(() => {
+    const targetModel = selectedRightModelName || rightDevice?.model || "";
+    if (!targetModel) return [];
+    return getSohReadyVariantsForModel({
+      allDevices,
+      variants: selectedTargetGroup?.variants,
+      targetModel,
+      selectedLob,
+      getSohQty: (d) => lookupSohQty(sohQtyBySku, d.sku, d.barcode, d.upc),
+    });
+  }, [allDevices, selectedTargetGroup, selectedRightModelName, rightDevice?.model, selectedLob, sohQtyBySku]);
+
+  const modalSelection = useMemo(
+    () =>
+      resolveActiveColorAndStorageSelection(
+        sohReadyModalVariants,
+        selectedModalColor,
+        selectedModalStorage
+      ),
+    [sohReadyModalVariants, selectedModalColor, selectedModalStorage]
+  );
+
+  const selectedModalVariantOption = modalSelection.selectedOption;
+
+  const modalQoalaPreview = useMemo(() => {
+    if (!variantModalState.open || !variantModalState.includeBundle || !rightDevice) {
+      return activeQoalaOption;
+    }
+    const targetOption = selectedModalVariantOption;
+    if (!targetOption) return activeQoalaOption;
+    const chosenDevice = targetOption.variant;
+    const chosenPrice =
+      Number(targetOption.activePrice || chosenDevice.promoPrice || chosenDevice.price || 0);
+    const fullName =
+      chosenDevice.variant && chosenDevice.variant !== "Standar"
+        ? `${chosenDevice.model} ${chosenDevice.variant}`
+        : chosenDevice.model;
+    const recalculated = buildEssentialBundlingPlan({
+      lob: selectedLob,
+      deviceName: fullName,
+      devicePrice: chosenPrice,
+      segment: chosenDevice.segment,
+      accessories,
+      qoalaTiers,
+      sohQtyBySku,
+    });
+    return (
+      recalculated.qoalaOptions.find((q) => q.duration === selectedQoalaDuration) ||
+      recalculated.qoala24
+    );
+  }, [
+    variantModalState.open,
+    variantModalState.includeBundle,
+    rightDevice,
+    selectedModalVariantOption,
+    activeQoalaOption,
+    selectedLob,
+    accessories,
+    qoalaTiers,
+    sohQtyBySku,
+    selectedQoalaDuration,
+  ]);
+
+  useEffect(() => {
+    if (!variantModalState.open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setVariantModalState((prev) => ({ ...prev, open: false }));
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [variantModalState.open]);
+
+  const handleOpenVariantModal = (includeBundle: boolean) => {
+    if (!rightDevice || isCartLocked) return;
+    const preferred =
+      sohReadyModalVariants.find((o) => o.sku === rightDevice.sku) ||
+      sohReadyModalVariants[0];
+    const resolved = resolveActiveColorAndStorageSelection(
+      sohReadyModalVariants,
+      preferred?.color || "",
+      preferred?.storage || ""
+    );
+    setSelectedModalColor(resolved.selectedColor);
+    setSelectedModalStorage(resolved.selectedStorage);
+    setVariantModalState({ open: true, includeBundle });
+  };
+
+  const handleSelectModalColor = (color: string) => {
+    const resolved = resolveActiveColorAndStorageSelection(
+      sohReadyModalVariants,
+      color,
+      ""
+    );
+    setSelectedModalColor(resolved.selectedColor);
+    setSelectedModalStorage(resolved.selectedStorage);
+  };
+
+  const handleSelectModalStorage = (storage: string) => {
+    const resolved = resolveActiveColorAndStorageSelection(
+      sohReadyModalVariants,
+      modalSelection.selectedColor,
+      storage
+    );
+    setSelectedModalColor(resolved.selectedColor);
+    setSelectedModalStorage(resolved.selectedStorage);
+  };
+
+  const handleCloseVariantModal = () => {
+    setVariantModalState((prev) => ({ ...prev, open: false }));
+  };
+
+  const handleConfirmVariantToCart = () => {
+    if (!selectedModalVariantOption || !onAddToCart) return;
+    const chosenDevice = selectedModalVariantOption.variant;
+    const chosenPrice = Number(
+      selectedModalVariantOption.activePrice ||
+        chosenDevice.promoPrice ||
+        chosenDevice.price ||
+        0
+    );
+    const includeBundle = variantModalState.includeBundle;
+    const colorLbl = selectedModalVariantOption.color;
+    const storageLbl = selectedModalVariantOption.storage;
+    const pairLabel =
+      colorLbl === "Standar" && storageLbl === "Standar"
+        ? "Standar"
+        : colorLbl === "Standar"
+        ? storageLbl
+        : storageLbl === "Standar"
+        ? colorLbl
+        : `${colorLbl} • ${storageLbl}`;
+
     onAddToCart({
-      sku: rightDevice.sku,
-      name: `${rightDevice.model} (${rightDevice.variant})`,
-      category: rightDevice.lob,
-      price: Number(rightDevice.promoPrice || rightDevice.price || 0),
+      sku: selectedModalVariantOption.sku || chosenDevice.sku,
+      name: `${chosenDevice.model} (${pairLabel})`,
+      category: chosenDevice.lob,
+      price: chosenPrice,
       qty: 1,
     });
-    if (includeBundle && bundlingPlan && activeQoalaOption) {
+
+    let qDur = selectedQoalaDuration || 24;
+    if (includeBundle) {
+      const fullDeviceLabel =
+        chosenDevice.variant && chosenDevice.variant !== "Standar"
+          ? `${chosenDevice.model} ${chosenDevice.variant}`
+          : chosenDevice.model;
+      const planForVariant = buildEssentialBundlingPlan({
+        lob: selectedLob,
+        deviceName: fullDeviceLabel,
+        devicePrice: chosenPrice,
+        segment: chosenDevice.segment,
+        accessories,
+        qoalaTiers,
+        sohQtyBySku,
+      });
+      const chosenQoala =
+        planForVariant.qoalaOptions.find((q) => q.duration === selectedQoalaDuration) ||
+        planForVariant.qoala24;
+      qDur = chosenQoala.duration;
       onAddToCart({
-        sku: activeQoalaOption.sku,
-        name: activeQoalaOption.name,
+        sku: chosenQoala.sku,
+        name: chosenQoala.name,
         category: "Qoala",
-        price: Number(activeQoalaOption.price || 0),
+        price: Number(chosenQoala.price || 0),
         qty: 1,
       });
       selectedAccessoryItems.forEach((item) =>
@@ -995,11 +1209,16 @@ export default function ComparisonMatrixView({
         })
       );
     }
-    const qDur = activeQoalaOption?.duration || 24;
+
+    updateComparisonState((prev) => ({
+      ...prev,
+      selectedTargetVariantId: chosenDevice.id,
+    }));
+    setVariantModalState((prev) => ({ ...prev, open: false }));
     setAddedFeedback(
       includeBundle
-        ? `Unit + Qoala ${qDur} Bln + ${selectedAccessoryItems.length} Aksesoris Essential Bundling masuk ke Batch Cart!`
-        : "Perangkat masuk ke Batch Cart!"
+        ? `${chosenDevice.model} (${pairLabel}) + Qoala ${qDur} Bln + ${selectedAccessoryItems.length} Aksesoris Essential Bundling masuk ke Batch Cart!`
+        : `${chosenDevice.model} (${pairLabel}) masuk ke Batch Cart!`
     );
     setTimeout(() => setAddedFeedback(null), 3500);
   };
@@ -1140,59 +1359,13 @@ export default function ComparisonMatrixView({
             ))}
           </select>
 
-          {baselineMode === "active" && variantsForLeftModel.length > 1 && leftDevice && (
-            <div className="mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-              {variantsForLeftModel.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() =>
-                    updateComparisonState((prev) => ({
-                      ...prev,
-                      selectedBaselineVariantId: v.id,
-                    }))
-                  }
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    v.id === leftDevice.id
-                      ? "bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                      : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700"
-                  }`}
-                >
-                  {v.variant}
-                </button>
-              ))}
-            </div>
-          )}
-
           {leftDevice ? (
-            baselineMode === "active" ? (
-              <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1 text-xs">
-                {!customerMode ? (
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
-                    <CopyableSku sku={leftDevice.sku} prefix="SKU: " className="text-[11px]" />
-                    {leftDevice.upc && <span>• UPC: {leftDevice.upc}</span>}
-                    {(() => {
-                      const q = lookupSohQty(sohQtyBySku, leftDevice.sku, leftDevice.barcode);
-                      return q !== undefined ? <span>• SOH: {q}</span> : null;
-                    })()}
-                  </div>
-                ) : (
-                  <span className="text-[11px] text-zinc-500 font-medium">
-                    {leftDevice.chip} • {leftDevice.variant}
-                  </span>
-                )}
-                {Number(leftDevice.promoPrice || leftDevice.price || 0) > 0 && (
-                  <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums">
-                    {formatIDR(leftDevice.promoPrice || leftDevice.price)}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <div className="mt-2 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500">
-                <span>Chip: {leftDevice.chip}</span>
-                <span>Tahun: {leftDevice.year}</span>
-              </div>
-            )
+            <div
+              data-testid="baseline-release-year"
+              className="mt-2.5 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400"
+            >
+              <span>Tahun Rilis: {leftDevice.year}</span>
+            </div>
           ) : (
             <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
               {baselineMode === "legacy"
@@ -1216,7 +1389,11 @@ export default function ComparisonMatrixView({
               htmlFor="matrix-right-model"
               className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400"
             >
-              {customerMode
+              {baselineMode === "active"
+                ? customerMode
+                  ? "Pembanding Seri Aktif"
+                  : "Bandingkan Seri Aktif (Unit Aktif)"
+                : customerMode
                 ? "Rekomendasi Upgrade"
                 : "Rekomendasi Upgrade (Unit Aktif)"}
             </label>
@@ -1257,25 +1434,30 @@ export default function ComparisonMatrixView({
             )}
           </select>
 
-          {rightDevice ? (
-            <div className="mt-2.5 sm:mt-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                {!customerMode ? (
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
-                    <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
-                    {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
-                    <span data-testid="upgrade-selected-soh-text">
-                      • SOH: {lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode) ?? 0}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="text-[11px] font-medium text-blue-700 dark:text-blue-300">
-                    {rightDevice.chip}
-                  </span>
-                )}
-                <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                  {formatIDR(rightDevice.promoPrice || rightDevice.price)}
+          {rightDevice && selectedTargetGroup ? (
+            <div className="mt-2.5 sm:mt-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                <span
+                  data-testid="target-release-year"
+                  className="text-[11px] sm:text-xs text-zinc-600 dark:text-zinc-300"
+                >
+                  Tahun Rilis: {rightDevice.year}
                 </span>
+                {(() => {
+                  const startingPrice =
+                    selectedTargetGroup.minPrice ||
+                    Number(rightDevice.promoPrice || rightDevice.price || 0);
+                  return (
+                    <span
+                      data-testid="target-starting-price"
+                      className="font-bold text-blue-600 dark:text-blue-400 tabular-nums"
+                    >
+                      {startingPrice > 0
+                        ? `Mulai ${formatIDR(startingPrice)}`
+                        : "Hubungi Staff"}
+                    </span>
+                  );
+                })()}
               </div>
               {onNavigateToCompatibleAccessories && (
                 <button
@@ -1954,16 +2136,18 @@ export default function ComparisonMatrixView({
               <div className="flex flex-wrap gap-2.5 ml-auto">
                 <button
                   type="button"
+                  data-testid="add-unit-only-btn"
                   disabled={isCartLocked}
-                  onClick={() => handlePushToCart(false)}
+                  onClick={() => handleOpenVariantModal(false)}
                   className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
                 >
                   {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
                 </button>
                 <button
                   type="button"
+                  data-testid="add-unit-bundle-btn"
                   disabled={isCartLocked}
-                  onClick={() => handlePushToCart(true)}
+                  onClick={() => handleOpenVariantModal(true)}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 flex items-center gap-2 shadow transition"
                 >
                   <ShoppingBag className="w-4 h-4" />
@@ -1973,6 +2157,287 @@ export default function ComparisonMatrixView({
             </div>
           )}
         </section>
+      )}
+
+      {/* Modal Pilihan Warna & Storage (Hanya Varian SOH > 0) */}
+      {variantModalState.open && rightDevice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-zinc-950/75 backdrop-blur-sm"
+          onClick={handleCloseVariantModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="variant-picker-modal-title"
+            data-testid="variant-picker-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-zinc-900 dark:text-zinc-100"
+          >
+            {/* Header Modal */}
+            <div className="px-4 sm:px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-3 bg-zinc-50/80 dark:bg-zinc-900/90 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="variant-picker-modal-title"
+                  className="text-sm sm:text-base font-extrabold text-zinc-900 dark:text-white leading-snug"
+                >
+                  Pilih Warna &amp; Storage — {rightDevice.model}
+                </h3>
+                <p
+                  data-testid="variant-modal-mode-subtitle"
+                  className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Mode:{" "}
+                    {variantModalState.includeBundle
+                      ? "Unit & Essential Bundling"
+                      : "Unit Saja"}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseVariantModal}
+                aria-label="Tutup dialog pilihan varian"
+                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body Modal */}
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-4">
+              {sohReadyModalVariants.length === 0 ? (
+                <div
+                  data-testid="variant-modal-empty-soh"
+                  className="rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3"
+                >
+                  <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="text-xs sm:text-sm text-amber-900 dark:text-amber-200 font-medium leading-relaxed">
+                    Stok fisik (SOH) untuk semua warna &amp; storage{" "}
+                    <strong className="font-bold">{rightDevice.model}</strong>{" "}
+                    saat ini kosong (SOH: 0).
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Bagian 1 — Pilih Warna */}
+                  <div
+                    data-testid="variant-picker-color-section"
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                        1. Pilih Warna
+                      </span>
+                      <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        {modalSelection.availableColors.length} warna tersedia (SOH &gt; 0)
+                      </span>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={`Pilih warna untuk ${rightDevice.model}`}
+                      className="flex flex-wrap gap-2"
+                    >
+                      {modalSelection.availableColors.map((color) => {
+                        const isSelected =
+                          color.toLowerCase() ===
+                          modalSelection.selectedColor.toLowerCase();
+                        return (
+                          <button
+                            key={color}
+                            type="button"
+                            aria-pressed={isSelected}
+                            data-testid="variant-modal-color-option"
+                            data-color={color}
+                            onClick={() => handleSelectModalColor(color)}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                              isSelected
+                                ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:border-blue-500 dark:text-blue-200 shadow-sm ring-1 ring-blue-500/30"
+                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-700 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`w-3 h-3 rounded-full border shrink-0 ${getColorSwatchClass(
+                                color
+                              )}`}
+                            />
+                            <span>{color}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Bagian 2 — Pilih Storage */}
+                  <div
+                    data-testid="variant-picker-storage-section"
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                        2. Pilih Storage
+                      </span>
+                      <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        Ready untuk {modalSelection.selectedColor}
+                      </span>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={`Pilih kapasitas storage untuk ${rightDevice.model} warna ${modalSelection.selectedColor}`}
+                      className="flex flex-wrap gap-2"
+                    >
+                      {modalSelection.availableStorages.map((storage) => {
+                        const isSelected =
+                          storage.toLowerCase() ===
+                          modalSelection.selectedStorage.toLowerCase();
+                        return (
+                          <button
+                            key={storage}
+                            type="button"
+                            aria-pressed={isSelected}
+                            data-testid="variant-modal-storage-option"
+                            data-storage={storage}
+                            onClick={() => handleSelectModalStorage(storage)}
+                            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+                              isSelected
+                                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-800 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
+                            }`}
+                          >
+                            {storage}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Kartu Ringkasan Varian Terpilih */}
+                  {selectedModalVariantOption && (
+                    <div
+                      data-testid="variant-modal-summary-card"
+                      className="rounded-xl border-2 border-blue-600/30 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/25 p-3.5 sm:p-4 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                            Varian Terpilih
+                          </div>
+                          <div
+                            data-testid="variant-modal-summary-title"
+                            className="mt-0.5 text-sm sm:text-base font-extrabold text-zinc-900 dark:text-white leading-snug break-words"
+                          >
+                            {rightDevice.model} —{" "}
+                            {selectedModalVariantOption.color === "Standar" &&
+                            selectedModalVariantOption.storage === "Standar"
+                              ? "Standar"
+                              : selectedModalVariantOption.color === "Standar"
+                              ? selectedModalVariantOption.storage
+                              : selectedModalVariantOption.storage === "Standar"
+                              ? selectedModalVariantOption.color
+                              : `${selectedModalVariantOption.color} • ${selectedModalVariantOption.storage}`}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div
+                            data-testid="variant-modal-summary-price"
+                            className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap"
+                          >
+                            {selectedModalVariantOption.activePrice > 0
+                              ? formatIDR(selectedModalVariantOption.activePrice)
+                              : "Hubungi Staff"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-blue-200/70 dark:border-blue-800/50">
+                        <span
+                          data-testid="variant-modal-summary-soh"
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        >
+                          SOH: {selectedModalVariantOption.onHandQty} unit
+                        </span>
+                        <div
+                          data-testid="variant-modal-summary-sku"
+                          className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400"
+                        >
+                          SKU: {selectedModalVariantOption.sku}
+                          {(selectedModalVariantOption.upc ||
+                            selectedModalVariantOption.variant.barcode) && (
+                            <span>
+                              {" "}
+                              • UPC:{" "}
+                              {selectedModalVariantOption.upc ||
+                                selectedModalVariantOption.variant.barcode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {variantModalState.includeBundle && modalQoalaPreview && (
+                    <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-zinc-700 dark:text-zinc-300 space-y-1">
+                      <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                        Termasuk Paket Essential Bundling:
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          • {modalQoalaPreview.name} ({modalQoalaPreview.duration}{" "}
+                          Bln)
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          {formatIDR(modalQoalaPreview.price)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        • {selectedAccessoryItems.length} Aksesoris kompatibel
+                        terpilih (total aksesoris{" "}
+                        {formatIDR(
+                          selectedAccessoryItems.reduce(
+                            (sum, item) => sum + item.price,
+                            0
+                          )
+                        )}
+                        )
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Footer Modal */}
+            <div className="px-4 sm:px-6 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/90 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-testid={
+                  sohReadyModalVariants.length === 0
+                    ? "variant-modal-close-btn"
+                    : "variant-modal-cancel-btn"
+                }
+                onClick={handleCloseVariantModal}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
+              >
+                {sohReadyModalVariants.length === 0 ? "Tutup" : "Batal"}
+              </button>
+              <button
+                type="button"
+                data-testid="variant-modal-confirm-btn"
+                disabled={
+                  sohReadyModalVariants.length === 0 ||
+                  !selectedModalVariantOption
+                }
+                onClick={handleConfirmVariantToCart}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed text-white inline-flex items-center gap-1.5 shadow-sm transition"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Masukkan ke Keranjang</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

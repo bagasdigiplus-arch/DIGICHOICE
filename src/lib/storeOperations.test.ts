@@ -13,6 +13,7 @@ import {
   getOperationalDateParts,
   isCartLockedByBod,
   lookupSohQty,
+  normalizeSkuKey,
   reconcileSohWithBatchTransitions,
   shouldTriggerAutoEod,
 } from "./storeOperations";
@@ -352,4 +353,15 @@ test("executeBod without selecting staff leaves bodStartedBy empty instead of WI
   const augAcc = augmentAccessoriesFromSoh([], sohItems, []);
   assert.equal(augAcc.length, 1);
   assert.equal(augAcc[0].Serial_Number, "SN-ADAPTER-001");
+});
+
+test("normalizeSkuKey & lookupSohQty ignore slashes, dashes, whitespace, and case differences", () => {
+  assert.equal(normalizeSkuKey("app mjxn4-id/a"), "APPMJXN4IDA");
+  assert.equal(normalizeSkuKey("APPMJXN4ID/A"), "APPMJXN4IDA");
+  const map = new Map<string, number>([
+    [normalizeSkuKey("APPMJXN4ID/A"), 5],
+  ]);
+  assert.equal(lookupSohQty(map, "app mjxn4-id/a"), 5);
+  assert.equal(lookupSohQty(map, "APPMJXN4ID/A"), 5);
+  assert.equal(lookupSohQty(map, "APPMJXN4ID-A"), 5);
 });
