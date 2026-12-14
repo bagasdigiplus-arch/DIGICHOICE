@@ -1209,7 +1209,7 @@ export default function ComparisonMatrixView({
           </div>
         </div>
 
-        {/* Right Device Selector (Rekomendasi Upgrade / Unit Aktif per Tipe Model Unik) */}
+        {/* Right Device Selector (Rekomendasi Upgrade / Unit Aktif) */}
         <div className="lg:col-span-5 flex flex-col bg-gradient-to-br from-blue-50/80 to-indigo-50/50 dark:from-blue-950/30 dark:to-zinc-900 border border-blue-200 dark:border-blue-800/60 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm">
           <div className="flex items-center justify-between mb-2 gap-2">
             <label
@@ -1218,32 +1218,18 @@ export default function ComparisonMatrixView({
             >
               {customerMode
                 ? "Rekomendasi Upgrade"
-                : "Rekomendasi Upgrade (Semua Unit Aktif)"}
+                : "Rekomendasi Upgrade (Unit Aktif)"}
             </label>
             {selectedTargetGroup && rightDevice && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {!customerMode && (
-                  <span
-                    data-testid="upgrade-selected-soh-badge"
-                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                      selectedTargetGroup.badge.inStock
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                        : "bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-300/70 dark:border-zinc-700"
-                    }`}
-                  >
-                    {selectedTargetGroup.badge.label}
-                  </span>
-                )}
-                <span
-                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                    selectedTargetGroup.segment === "Pro/Flagship"
-                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                      : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  {selectedTargetGroup.segment}
-                </span>
-              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                  selectedTargetGroup.segment === "Pro/Flagship"
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {selectedTargetGroup.segment}
+              </span>
             )}
           </div>
           <select
@@ -1271,82 +1257,25 @@ export default function ComparisonMatrixView({
             )}
           </select>
 
-          {/* Daftar Kartu Tipe Model Unik (Tanpa Warna & Kapasitas Storage) */}
-          {groupedUpgradeModels.length > 0 && (
-            <div
-              role="group"
-              aria-label="Daftar Tipe Model Rekomendasi Upgrade"
-              className="mt-2.5 max-h-56 overflow-y-auto space-y-1.5 pr-1"
-            >
-              {groupedUpgradeModels.map((group) => {
-                const isSelectedModel = group.model === selectedRightModelName;
-                return (
-                  <button
-                    key={group.key}
-                    type="button"
-                    data-testid="upgrade-model-card"
-                    data-model-name={group.model}
-                    aria-pressed={isSelectedModel}
-                    onClick={() =>
-                      updateComparisonState((prev) =>
-                        selectComparisonTargetModel(prev, group.model)
-                      )
-                    }
-                    className={`w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 transition cursor-pointer ${
-                      isSelectedModel
-                        ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                        : "bg-white/90 dark:bg-zinc-800/90 text-zinc-900 dark:text-zinc-100 border-blue-200/70 dark:border-zinc-700 hover:border-blue-400 hover:bg-blue-50/70 dark:hover:bg-zinc-800"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-bold truncate">
-                        {group.model}
-                      </div>
-                      {group.minPrice > 0 && (
-                        <div
-                          className={`text-[11px] font-semibold tabular-nums mt-0.5 ${
-                            isSelectedModel
-                              ? "text-blue-100"
-                              : "text-blue-700 dark:text-blue-300"
-                          }`}
-                        >
-                          Mulai {formatIDR(group.minPrice)}
-                        </div>
-                      )}
-                    </div>
-                    {!customerMode && (
-                      <span
-                        data-testid="upgrade-card-soh-badge"
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                          isSelectedModel
-                            ? group.badge.inStock
-                              ? "bg-emerald-400/25 text-emerald-50 border-emerald-300/40"
-                              : "bg-white/15 text-blue-50 border-white/25"
-                            : group.badge.inStock
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                            : "bg-zinc-200/80 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border-zinc-300/70 dark:border-zinc-600"
-                        }`}
-                      >
-                        {group.badge.label}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {selectedTargetGroup && rightDevice ? (
-            <div className="mt-2.5 sm:mt-3 space-y-2 pt-2 border-t border-blue-200/70 dark:border-blue-800/50">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                <span className="text-[11px] font-medium text-blue-800 dark:text-blue-200">
-                  {rightDevice.chip}
-                </span>
-                {selectedTargetGroup.minPrice > 0 && (
-                  <span className="font-bold text-blue-700 dark:text-blue-300 tabular-nums">
-                    Mulai {formatIDR(selectedTargetGroup.minPrice)}
+          {rightDevice ? (
+            <div className="mt-2.5 sm:mt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                {!customerMode ? (
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-zinc-500">
+                    <CopyableSku sku={rightDevice.sku} prefix="SKU: " className="text-[11px]" />
+                    {rightDevice.upc && <span>• UPC: {rightDevice.upc}</span>}
+                    <span data-testid="upgrade-selected-soh-text">
+                      • SOH: {lookupSohQty(sohQtyBySku, rightDevice.sku, rightDevice.barcode) ?? 0}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                    {rightDevice.chip}
                   </span>
                 )}
+                <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  {formatIDR(rightDevice.promoPrice || rightDevice.price)}
+                </span>
               </div>
               {onNavigateToCompatibleAccessories && (
                 <button
@@ -1373,7 +1302,7 @@ export default function ComparisonMatrixView({
             </div>
           ) : (
             <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Pilih tipe perangkat di atas untuk melihat perbandingan spesifikasi lengkap, keunggulan, dan Essential Bundling.
+              Pilih perangkat pada dropdown di atas untuk melihat spesifikasi, keunggulan, matriks komparasi, dan Essential Bundling.
             </div>
           )}
         </div>
