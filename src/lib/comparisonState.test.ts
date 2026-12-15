@@ -7,6 +7,7 @@ import {
   createInitialComparisonState,
   formatActiveBaselineModelLabel,
   INITIAL_COMPARISON_STATE,
+  isExcludedActiveBaselineModel,
   readComparisonStateFromStorage,
   resetComparisonState,
   sanitizePersistedComparisonState,
@@ -15,6 +16,7 @@ import {
   switchComparisonBaselineMode,
   writeComparisonStateToStorage,
 } from "./comparisonState";
+import { groupActiveUpgradeModels } from "./upgradeRecommendation";
 import type { ComparisonSpecDevice } from "./comparisonBaseline";
 
 function createMemoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
@@ -239,4 +241,166 @@ test("buildBaselineSelectionPool switches cleanly between Tab 8 Legacy and Activ
 
   const activePool = buildBaselineSelectionPool(sampleDevices, "iPhone", "active");
   assert.deepEqual(activePool.modelOptions, ["iPhone 17 Pro", "iPhone 16"]);
+});
+
+test("active baseline pool excludes the 5 restricted series while keeping them in Target Upgrade Recommendations", () => {
+  const mkDevice = (
+    id: string,
+    lob: ComparisonSpecDevice["lob"],
+    model: string,
+    year = 2026
+  ): ComparisonSpecDevice => ({
+    id,
+    sku: `SKU-${id}`,
+    lob,
+    model,
+    variant: "Standard",
+    year,
+    isActive: true,
+    segment: "Pro/Flagship",
+    price: 15000000,
+    chip: "Apple Silicon",
+    chipScore: 95,
+    display: "OLED",
+    refreshRate: "120Hz",
+    camera: "Pro Camera",
+    battery: "24 jam",
+    port: "USB-C",
+    appleIntelligence: true,
+    keyHighlights: [],
+  });
+
+  const devices: ComparisonSpecDevice[] = [
+    // iPhone
+    mkDevice("ip18pm", "iPhone", "iPhone 18 Pro Max 256GB Black"),
+    mkDevice("ip18p", "iPhone", "iPhone 18 Pro 256GB Burgundy"),
+    mkDevice("ip18", "iPhone", "iPhone 18 128GB Blue"),
+    mkDevice("ip17p", "iPhone", "iPhone 17 Pro 256GB Silver", 2025),
+    mkDevice("ip16", "iPhone", "iPhone 16 128GB Teal", 2024),
+    // MacBook
+    mkDevice("mbp14m5max", "MacBook", 'MacBook Pro 14" (M5 Max)'),
+    mkDevice("mbp16m5max", "MacBook", 'MacBook Pro 16" (M5 Max)'),
+    mkDevice("mbpm5max-raw", "MacBook", "MacBook Pro M5 Max 1TB"),
+    mkDevice("mbp14m5pro", "MacBook", 'MacBook Pro 14" (M5 Pro)'),
+    mkDevice("mbp14m5", "MacBook", 'MacBook Pro 14" (M5)'),
+    mkDevice("mba13m5", "MacBook", 'MacBook Air 13" (M5)'),
+    mkDevice("mbp14m4", "MacBook", 'MacBook Pro 14" (M4)', 2024),
+    // iPad
+    mkDevice("ipadpro11m5", "iPad", 'iPad Pro 11" (M5)'),
+    mkDevice("ipadpro13m5", "iPad", 'iPad Pro 13" (M5)'),
+    mkDevice("ipadprom5raw", "iPad", "iPad Pro M5 Wi-Fi"),
+    mkDevice("ipadprom4", "iPad", 'iPad Pro 11" / 13" (M4)', 2024),
+    mkDevice("ipadairm3", "iPad", 'iPad Air 11" (M3)', 2025),
+    mkDevice("ipadmini7", "iPad", "iPad mini (Gen 7)", 2024),
+    mkDevice("ipad11", "iPad", 'iPad 11" (Gen 11 / A16)', 2025),
+    // Apple Watch
+    mkDevice("aw12-42", "Apple Watch", "Apple Watch Series 12 42mm GPS"),
+    mkDevice("aw12-46", "Apple Watch", "Watch Series 12 46mm Cellular"),
+    mkDevice("awu4", "Apple Watch", "Apple Watch Ultra 4 49mm"),
+    mkDevice("awu4-short", "Apple Watch", "Watch Ultra 4 Cellular"),
+    mkDevice("aw11", "Apple Watch", "Apple Watch Series 11", 2025),
+    mkDevice("awu3", "Apple Watch", "Apple Watch Ultra 3", 2025),
+    mkDevice("awse3", "Apple Watch", "Apple Watch SE 3", 2025),
+    // AirPods
+    mkDevice("ap5", "AirPods", "AirPods 5"),
+    mkDevice("ap5-anc", "AirPods", "AirPods 5 (ANC)"),
+    mkDevice("ap5-wc", "AirPods", "AirPods 5 (Wireless Charging)"),
+    mkDevice("ap4", "AirPods", "AirPods 4", 2024),
+    mkDevice("app3", "AirPods", "AirPods Pro 3", 2025),
+    mkDevice("apmax", "AirPods", "AirPods Max (Gen 2 USB-C)", 2024),
+  ];
+
+  // Baseline Active Mode excludes the 5 restricted groups
+  const iPhoneActive = buildBaselineSelectionPool(devices, "iPhone", "active").modelOptions;
+  assert.ok(!iPhoneActive.some((m) => /18\s*Pro/i.test(m)));
+  assert.deepEqual(iPhoneActive, ["iPhone 18", "iPhone 17 Pro", "iPhone 16"]);
+
+  const macActive = buildBaselineSelectionPool(devices, "MacBook", "active").modelOptions;
+  assert.ok(!macActive.some((m) => /M5\s*Max/i.test(m)));
+  assert.ok(macActive.includes('MacBook Pro 14" (M5 Pro)'));
+  assert.ok(macActive.includes('MacBook Pro 14" (M5)'));
+  assert.ok(macActive.includes('MacBook Air 13" (M5)'));
+  assert.ok(macActive.includes('MacBook Pro 14" (M4)'));
+
+  const ipadActive = buildBaselineSelectionPool(devices, "iPad", "active").modelOptions;
+  assert.ok(!ipadActive.some((m) => /iPad\s*Pro.*M5/i.test(m)));
+  assert.ok(ipadActive.includes('iPad Air 11" (M3)'));
+  assert.ok(ipadActive.includes("iPad mini (Gen 7)"));
+  assert.ok(ipadActive.includes('iPad 11" (Gen 11 / A16)'));
+
+  const watchActive = buildBaselineSelectionPool(devices, "Apple Watch", "active").modelOptions;
+  assert.ok(!watchActive.some((m) => /Series\s*12|Ultra\s*4/i.test(m)));
+  assert.ok(watchActive.includes("Apple Watch Series 11"));
+  assert.ok(watchActive.includes("Apple Watch Ultra 3"));
+  assert.ok(watchActive.includes("Apple Watch SE 3"));
+
+  const airpodsActive = buildBaselineSelectionPool(devices, "AirPods", "active").modelOptions;
+  assert.ok(!airpodsActive.some((m) => /AirPods\s*5/i.test(m)));
+  assert.ok(airpodsActive.includes("AirPods 4"));
+  assert.ok(airpodsActive.includes("AirPods Pro 3"));
+  assert.ok(airpodsActive.includes("AirPods Max (Gen 2 USB-C)"));
+
+  // Target Upgrade Recommendations (Right column) MUST STILL keep all 5 groups!
+  const targetIPhone = groupActiveUpgradeModels({ allDevices: devices, selectedLob: "iPhone", getSohQty: () => 0 }).map((g) => g.model);
+  assert.ok(targetIPhone.some((m) => /iPhone 18 Pro Max/i.test(m)));
+  assert.ok(targetIPhone.some((m) => /iPhone 18 Pro(?!\s*Max)/i.test(m)));
+
+  const targetMac = groupActiveUpgradeModels({ allDevices: devices, selectedLob: "MacBook", getSohQty: () => 0 }).map((g) => g.model);
+  assert.ok(targetMac.some((m) => /M5\s*Max/i.test(m)));
+
+  const targetIpad = groupActiveUpgradeModels({ allDevices: devices, selectedLob: "iPad", getSohQty: () => 0 }).map((g) => g.model);
+  assert.ok(targetIpad.some((m) => /iPad Pro.*M5/i.test(m)));
+
+  const targetWatch = groupActiveUpgradeModels({ allDevices: devices, selectedLob: "Apple Watch", getSohQty: () => 0 }).map((g) => g.model);
+  assert.ok(targetWatch.some((m) => /Series\s*12/i.test(m)));
+  assert.ok(targetWatch.some((m) => /Ultra\s*4/i.test(m)));
+
+  const targetAirpods = groupActiveUpgradeModels({ allDevices: devices, selectedLob: "AirPods", getSohQty: () => 0 }).map((g) => g.model);
+  assert.ok(targetAirpods.some((m) => /AirPods\s*5/i.test(m)));
+});
+
+test("sanitizePersistedComparisonState & sessionStorage reset excluded baseline when baselineMode is active", () => {
+  assert.equal(isExcludedActiveBaselineModel("iPhone 18 Pro Max", "iPhone"), true);
+  assert.equal(isExcludedActiveBaselineModel("iPhone 18", "iPhone"), false);
+  assert.equal(isExcludedActiveBaselineModel('MacBook Pro 16" (M5 Max)', "MacBook"), true);
+  assert.equal(isExcludedActiveBaselineModel('MacBook Pro 14" (M5)', "MacBook"), false);
+  assert.equal(isExcludedActiveBaselineModel('iPad Pro 13" (M5)', "iPad"), true);
+  assert.equal(isExcludedActiveBaselineModel('iPad Air 11" (M3)', "iPad"), false);
+  assert.equal(isExcludedActiveBaselineModel("Apple Watch Series 12", "Apple Watch"), true);
+  assert.equal(isExcludedActiveBaselineModel("Apple Watch Ultra 4", "Apple Watch"), true);
+  assert.equal(isExcludedActiveBaselineModel("Apple Watch Ultra 3", "Apple Watch"), false);
+  assert.equal(isExcludedActiveBaselineModel("AirPods 5 (ANC)", "AirPods"), true);
+  assert.equal(isExcludedActiveBaselineModel("AirPods 4", "AirPods"), false);
+
+  const storage = createMemoryStorage();
+  storage.setItem(
+    COMPARISON_SESSION_STORAGE_KEY,
+    JSON.stringify({
+      selectedLob: "iPhone",
+      baselineMode: "active",
+      selectedBaselineModel: "iPhone 18 Pro Max",
+      selectedBaselineVariantId: "var-1",
+      selectedTargetModel: "iPhone 18 Pro Max",
+      selectedTargetVariantId: "var-2",
+    })
+  );
+
+  const restored = readComparisonStateFromStorage(storage);
+  assert.equal(restored.baselineMode, "active");
+  assert.equal(restored.selectedBaselineModel, "");
+  assert.equal(restored.selectedBaselineVariantId, "");
+  assert.equal(restored.selectedTargetModel, "iPhone 18 Pro Max");
+  assert.equal(restored.selectedTargetVariantId, "var-2");
+
+  // Non-excluded model in active mode stays preserved
+  const kept = sanitizePersistedComparisonState({
+    selectedLob: "AirPods",
+    baselineMode: "active",
+    selectedBaselineModel: "AirPods 4",
+    selectedBaselineVariantId: "ap4-1",
+    selectedTargetModel: "AirPods 5",
+  });
+  assert.equal(kept.selectedBaselineModel, "AirPods 4");
+  assert.equal(kept.selectedBaselineVariantId, "ap4-1");
+  assert.equal(kept.selectedTargetModel, "AirPods 5");
 });

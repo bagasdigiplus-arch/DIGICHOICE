@@ -46,6 +46,7 @@ import {
   buildBaselineSelectionPool,
   changeComparisonLob,
   createInitialComparisonState,
+  isExcludedActiveBaselineModel,
   resetComparisonState,
   selectComparisonBaselineModel,
   selectComparisonTargetModel,
@@ -766,6 +767,26 @@ export default function ComparisonMatrixView({
     );
     return matched || "";
   }, [leftModel, baselinePool.modelOptions]);
+
+  useEffect(() => {
+    if (
+      baselineMode === "active" &&
+      leftModel &&
+      isExcludedActiveBaselineModel(leftModel, selectedLob)
+    ) {
+      updateComparisonState((prev) =>
+        prev.baselineMode === "active" &&
+        prev.selectedBaselineModel &&
+        isExcludedActiveBaselineModel(prev.selectedBaselineModel, prev.selectedLob)
+          ? {
+              ...prev,
+              selectedBaselineModel: "",
+              selectedBaselineVariantId: "",
+            }
+          : prev
+      );
+    }
+  }, [baselineMode, leftModel, selectedLob, updateComparisonState]);
 
   const variantsForLeftModel = useMemo(() => {
     if (baselineMode !== "active" || !selectedBaselineModelName) return [];

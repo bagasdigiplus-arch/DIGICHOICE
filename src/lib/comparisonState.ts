@@ -83,14 +83,22 @@ export function sanitizePersistedComparisonState(
     obj.baselineMode === "active" || obj.baselineMode === "legacy"
       ? obj.baselineMode
       : "legacy";
-  const selectedBaselineModel =
+  let selectedBaselineModel =
     typeof obj.selectedBaselineModel === "string"
       ? obj.selectedBaselineModel
       : "";
-  const selectedBaselineVariantId =
+  let selectedBaselineVariantId =
     typeof obj.selectedBaselineVariantId === "string"
       ? obj.selectedBaselineVariantId
       : "";
+  if (
+    baselineMode === "active" &&
+    selectedBaselineModel &&
+    isExcludedActiveBaselineModel(selectedBaselineModel, selectedLob)
+  ) {
+    selectedBaselineModel = "";
+    selectedBaselineVariantId = "";
+  }
   const selectedTargetModel =
     typeof obj.selectedTargetModel === "string" ? obj.selectedTargetModel : "";
   const selectedTargetVariantId =
@@ -272,6 +280,63 @@ export function formatActiveBaselineModelLabel(
 }
 
 /**
+ * Mengecualikan 5 kelompok seri aktif tertentu KHUSUS dari dropdown
+ * Perangkat Customer (Baseline) -> Mode "Bandingkan dari Seri Aktif":
+ * 1. iPhone 18 Pro & iPhone 18 Pro Max
+ * 2. MacBook M5 Max
+ * 3. iPad Pro M5
+ * 4. Apple Watch Series 12 & Apple Watch Ultra 4
+ * 5. AirPods 5
+ */
+export function isExcludedActiveBaselineModel(
+  rawModel: string,
+  lob?: AppleLobCategory
+): boolean {
+  const s = String(rawModel || "").trim();
+  if (!s) return false;
+  const upper = s.toUpperCase();
+
+  // 1. iPhone 18 Pro & iPhone 18 Pro Max (iPhone 18 non-Pro, 17, 16 tetap tampil)
+  if (
+    /\bIPHONE\s*18\s*PRO(?:\s*MAX)?\b/i.test(upper) ||
+    (lob === "iPhone" && /\b18\s*PRO(?:\s*MAX)?\b/i.test(upper))
+  ) {
+    return true;
+  }
+
+  // 2. MacBook M5 Max (M5 standar, M5 Pro, M4, M3, Air tetap tampil)
+  if (
+    (lob === "MacBook" || /\b(?:MACBOOK|MBP|MBA)\b/i.test(upper)) &&
+    /\bM5\s*MAX\b/i.test(upper)
+  ) {
+    return true;
+  }
+
+  // 3. iPad Pro M5 (iPad Air, iPad mini, iPad standar, iPad Pro M4 tetap tampil)
+  if (/\bIPAD\s*PRO\b/i.test(upper) && /\bM5\b/i.test(upper)) {
+    return true;
+  }
+
+  // 4. Apple Watch Series 12 & Apple Watch Ultra 4 (SE 3, Series 11, Ultra 3 tetap tampil)
+  if (
+    /\b(?:APPLE\s+)?WATCH\s*(?:SERIES\s*)?12\b/i.test(upper) ||
+    /\b(?:APPLE\s+)?WATCH\s*ULTRA\s*4\b/i.test(upper) ||
+    (lob === "Apple Watch" &&
+      (/\b(?:SERIES\s*12|S12)\b/i.test(upper) ||
+        /\b(?:ULTRA\s*4|AWU4)\b/i.test(upper)))
+  ) {
+    return true;
+  }
+
+  // 5. AirPods 5 (termasuk ANC / Wireless Charging; AirPods 4, Pro, Max tetap tampil)
+  if (/\bAIRPODS\s*5\b/i.test(upper)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Menyusun daftar perangkat dan model unik untuk kolom Perangkat Customer (Baseline)
  * sesuai mode:
  * - "legacy": dari Tab 8. Legacy Apple Device (+ fallback legacy bersih)
@@ -315,10 +380,20 @@ export function buildBaselineSelectionPool<T extends ComparisonSpecDevice>(
     return classifyDeviceEligibility(d) === "upgrade";
   });
 
-  const activeEntries = activeRaw.map((d) => ({
-    ...d,
-    model: formatActiveBaselineModelLabel(d.model, lob),
-  }));
+  const activeEntries = activeRaw
+    .map((d) => ({
+      rawModel: String(d.model || ""),
+      item: {
+        ...d,
+        model: formatActiveBaselineModelLabel(d.model, lob),
+      },
+    }))
+    .filter(
+      ({ rawModel, item }) =>
+        !isExcludedActiveBaselineModel(rawModel, lob) &&
+        !isExcludedActiveBaselineModel(item.model, lob)
+    )
+    .map(({ item }) => item);
 
   const seenKeys = new Set<string>();
   const uniqueActiveModels: string[] = [];

@@ -1,15 +1,29 @@
 {
-  "version": 306,
+  "version": 320,
   "batches": [],
   "nextBatchNumber": 1,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-14",
+    "bodCompletedDate": null,
     "bodStartedAt": "2026-12-14T04:32:52.954Z",
     "bodStartedBy": "",
-    "lastEodDate": "2026-12-12",
-    "lastEodAt": "2026-12-13T08:05:44.861Z"
+    "lastEodDate": "2026-12-14",
+    "lastEodAt": "2026-12-15T14:07:36.318Z"
   },
   "activityHistory": [
+    {
+      "id": "EOD-2026-12-14-1797343656318",
+      "dateKey": "2026-12-14",
+      "dayName": "Senin",
+      "dateLabel": "14 Desember 2026",
+      "recordedAt": "2026-12-15T14:07:36.318Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 0,
+      "holdCount": 0,
+      "finishCount": 0,
+      "totalItemQty": 0,
+      "totalRevenue": 0,
+      "batchSnapshots": []
+    },
     {
       "id": "EOD-2026-12-12-1797149144861",
       "dateKey": "2026-12-12",
@@ -6591,6 +6605,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 102,
-  "updatedAt": "2026-12-14T13:04:17.772Z"
+  "masterRevision": 108,
+  "updatedAt": "2026-12-15T14:22:09.420Z"
 }

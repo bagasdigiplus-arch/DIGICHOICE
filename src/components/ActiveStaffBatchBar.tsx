@@ -97,13 +97,13 @@ export default function ActiveStaffBatchBar({
             </span>
           </div>
           {onExecuteBod && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
               <select
                 aria-label="Pilih Nama Staf BOD (Opsional)"
                 disabled={isExecutingBod}
                 value={bodStaffName}
                 onChange={(e) => setBodStaffName(e.target.value)}
-                className="rounded-xl border border-amber-500/40 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-amber-600 focus:outline-none"
+                className="flex-1 min-w-0 sm:flex-initial rounded-xl border border-amber-500/40 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-amber-600 focus:outline-none"
               >
                 <option value="">-- Pilih Staf (Opsional) --</option>
                 {staffOptions.map((staf) => (
@@ -116,7 +116,7 @@ export default function ActiveStaffBatchBar({
                 type="button"
                 disabled={isExecutingBod}
                 onClick={() => onExecuteBod(bodStaffName.trim() || undefined)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0 whitespace-nowrap"
               >
                 {isExecutingBod ? "Memproses BOD..." : "Mulai Hari (BOD)"}
               </button>

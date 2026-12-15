@@ -20,7 +20,22 @@ import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/as
 import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
 import { type FocusedDeviceContext } from '@/lib/deviceCatalogRules';
 import { resolveCompatibleAccessoriesForContext } from '@/lib/essentialBundling';
-import { normalizeSkuKey } from '@/lib/storeOperations';
+import {
+  assignCompareSlot,
+  assignNextEmptyCompareSlot,
+  buildCascadingAccessoryFilterOptions,
+  EMPTY_COMPARE_SLOTS,
+  filterCompareAccessories,
+  formatCompareOptionLabel,
+  getSlotSelectOptions,
+  INITIAL_COMPARE_FILTER_STATE,
+  toggleCompareSlotItem,
+  updateCompareFilterLevel,
+  type AccessoryCompareFilterState,
+  type CompareAccessoryCandidate,
+  type CompareSlotTuple,
+} from '@/lib/accessoriesCompareFilter';
+import { lookupSohQty, normalizeSkuKey } from '@/lib/storeOperations';
 import CopyableSku from './CopyableSku';
 
 interface AccessoriesCatalogViewProps {
@@ -72,7 +87,7 @@ export default function AccessoriesCatalogView({
   focusedDeviceContext = null,
   onClearFocusedDeviceContext,
 }: AccessoriesCatalogViewProps) {
-  const accessories = useMemo<AccessoryArticle[]>(() => {
+  const accessories = useMemo<CompareAccessoryCandidate[]>(() => {
     return rawAccessories.map((raw) => {
       const a = raw as any;
       const sku = String(a.sku ?? a.SAP_Article ?? a.Acc_ID ?? '-');
@@ -87,6 +102,10 @@ export default function AccessoriesCatalogView({
       const labelBest = String(a.Label_Best_Seller ?? a.labelBestSeller ?? '');
       const serialNumber =
         String(a.serialNumber ?? a.Serial_Number ?? a.SN ?? '').trim() || undefined;
+      const upc =
+        String(
+          a.upc ?? a.UPC ?? a.Barcode_EAN ?? a.barcode ?? a.EAN ?? serialNumber ?? ''
+        ).trim() || undefined;
       const varian = String(a.varian ?? a.Varian ?? '').trim() || undefined;
       const materialProteksi =
         String(a.materialProteksi ?? a.Material_Proteksi ?? '').trim() || undefined;
@@ -97,6 +116,7 @@ export default function AccessoriesCatalogView({
         : String(a.tagValue ?? a.Tag_Value_Utama ?? '').trim() || undefined;
       return {
         sku,
+        upc,
         serialNumber,
         brand,
         namaProduk,
@@ -174,7 +194,11 @@ export default function AccessoriesCatalogView({
   const [selectedBundleCategory, setSelectedBundleCategory] = useState<string>('ALL');
 
   // Head-to-Head Comparison & Qoala Helper States (dari versi lama)
-  const [compareSkus, setCompareSkus] = useState<string[]>([]);
+  const [compareSlots, setCompareSlots] = useState<CompareSlotTuple>(EMPTY_COMPARE_SLOTS);
+  const compareSkus = useMemo(() => compareSlots.filter(Boolean), [compareSlots]);
+  const [compareFilter, setCompareFilter] = useState<AccessoryCompareFilterState>(
+    INITIAL_COMPARE_FILTER_STATE
+  );
   const [devicePriceHelper, setDevicePriceHelper] = useState<number>(17499000);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -292,35 +316,53 @@ export default function AccessoriesCatalogView({
     setVisibleCount(ITEMS_PER_PAGE);
   };
 
+  // Filter Bertingkat + Search Manual khusus sub-tab Bandingkan Aksesoris
+  const cascadingCompareOptions = useMemo(
+    () => buildCascadingAccessoryFilterOptions(accessories, compareFilter),
+    [accessories, compareFilter]
+  );
+
+  const filteredCompareAccessories = useMemo(
+    () => filterCompareAccessories(accessories, compareFilter),
+    [accessories, compareFilter]
+  );
+
+  const hasCompareFilterOrSearch =
+    compareFilter.searchQuery.trim() !== '' ||
+    compareFilter.category !== 'ALL' ||
+    compareFilter.brand !== 'ALL' ||
+    compareFilter.compatibility !== 'ALL';
+
+  const quickPickCompareAccessories = useMemo(
+    () => filteredCompareAccessories.slice(0, 8),
+    [filteredCompareAccessories]
+  );
+
+  const resetCompareFilters = () => {
+    setCompareFilter(INITIAL_COMPARE_FILTER_STATE);
+  };
+
   // Head-to-Head Comparison Items (maksimal 3 produk)
   const comparedItems = useMemo(
     () =>
       compareSkus
         .map((sku) => accessories.find((a) => a.sku === sku))
-        .filter((a): a is AccessoryArticle => Boolean(a)),
+        .filter((a): a is CompareAccessoryCandidate => Boolean(a)),
     [accessories, compareSkus]
   );
 
   const toggleCompare = (sku: string) => {
-    setCompareSkus((prev) => {
-      if (prev.includes(sku)) return prev.filter((x) => x !== sku);
-      if (prev.length >= 3) return [...prev.slice(1), sku];
-      return [...prev, sku];
-    });
+    setCompareSlots((prev) => toggleCompareSlotItem(prev, sku));
   };
 
   const setCompareSlot = (slotIdx: number, sku: string) => {
-    setCompareSkus((prev) => {
-      const next = [...prev];
-      if (!sku) {
-        next.splice(slotIdx, 1);
-        return next;
-      }
-      const deduped = next.filter((s, idx) => idx !== slotIdx && s !== sku);
-      const boundedIdx = Math.min(slotIdx, deduped.length);
-      deduped.splice(boundedIdx, 0, sku);
-      return deduped.slice(0, 3);
-    });
+    setCompareSlots((prev) =>
+      assignCompareSlot(prev, (slotIdx === 0 || slotIdx === 1 || slotIdx === 2 ? slotIdx : 0), sku)
+    );
+  };
+
+  const assignCompareQuickNext = (sku: string) => {
+    setCompareSlots((prev) => assignNextEmptyCompareSlot(prev, sku));
   };
 
   // Opsi Filter Kategori untuk Essential Bundles (Tab 4)
@@ -687,7 +729,7 @@ export default function AccessoriesCatalogView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCompareSkus([])}
+                  onClick={() => setCompareSlots(EMPTY_COMPARE_SLOTS)}
                   className="text-xs font-semibold text-slate-500 hover:text-rose-500"
                 >
                   Reset Pilihan
@@ -937,7 +979,10 @@ export default function AccessoriesCatalogView({
                 {accessories.length >= 2 && comparedItems.length === 0 && (
                   <button
                     type="button"
-                    onClick={() => setCompareSkus(accessories.slice(0, 3).map((a) => a.sku))}
+                    onClick={() => {
+                      const sample = accessories.slice(0, 3).map((a) => a.sku);
+                      setCompareSlots([sample[0] || '', sample[1] || '', sample[2] || '']);
+                    }}
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
                   >
                     Bandingkan 3 Sampel Ready
@@ -946,7 +991,7 @@ export default function AccessoriesCatalogView({
                 {compareSkus.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setCompareSkus([])}
+                    onClick={() => setCompareSlots(EMPTY_COMPARE_SLOTS)}
                     className="px-3 py-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition"
                   >
                     Reset Pilihan
@@ -955,9 +1000,276 @@ export default function AccessoriesCatalogView({
               </div>
             </div>
 
+            {/* Search Manual + Indikator Hasil + Reset Filter */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 sm:p-4 space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    data-testid="compare-search-input"
+                    aria-label="Search manual aksesoris untuk perbandingan"
+                    value={compareFilter.searchQuery}
+                    onChange={(e) =>
+                      setCompareFilter((prev) =>
+                        updateCompareFilterLevel(prev, 'searchQuery', e.target.value)
+                      )
+                    }
+                    placeholder="Cari nama aksesoris, brand, kompatibilitas (cth: 20W, MagSafe, iPhone 16), SKU, atau UPC..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                  {compareFilter.searchQuery && (
+                    <button
+                      type="button"
+                      data-testid="compare-search-clear-btn"
+                      onClick={() =>
+                        setCompareFilter((prev) =>
+                          updateCompareFilterLevel(prev, 'searchQuery', '')
+                        )
+                      }
+                      aria-label="Hapus pencarian"
+                      title="Hapus kata kunci"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
+                  <span
+                    data-testid="compare-filter-count"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums"
+                  >
+                    Menampilkan{' '}
+                    <strong className="text-blue-600 dark:text-blue-400">
+                      {filteredCompareAccessories.length.toLocaleString('id-ID')}
+                    </strong>{' '}
+                    dari {accessories.length.toLocaleString('id-ID')} aksesoris
+                  </span>
+
+                  <button
+                    type="button"
+                    data-testid="compare-filter-reset-btn"
+                    disabled={!hasCompareFilterOrSearch}
+                    onClick={resetCompareFilters}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Filter</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Bertingkat 3 Level: Kategori -> Brand -> Kompatibilitas */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="compare-filter-category"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    1. Kategori Aksesoris
+                  </label>
+                  <select
+                    id="compare-filter-category"
+                    data-testid="compare-filter-category"
+                    value={compareFilter.category}
+                    onChange={(e) =>
+                      setCompareFilter((prev) =>
+                        updateCompareFilterLevel(prev, 'category', e.target.value)
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="ALL">
+                      Semua Kategori ({cascadingCompareOptions.categories.length})
+                    </option>
+                    {cascadingCompareOptions.categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="compare-filter-brand"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    2. Brand {compareFilter.category !== 'ALL' ? '(Tersaring)' : ''}
+                  </label>
+                  <select
+                    id="compare-filter-brand"
+                    data-testid="compare-filter-brand"
+                    value={compareFilter.brand}
+                    onChange={(e) =>
+                      setCompareFilter((prev) =>
+                        updateCompareFilterLevel(prev, 'brand', e.target.value)
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="ALL">
+                      Semua Brand ({cascadingCompareOptions.brands.length})
+                    </option>
+                    {cascadingCompareOptions.brands.map((brand) => (
+                      <option key={brand} value={brand}>
+                        {brand}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="compare-filter-compatibility"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    3. Kompatibilitas / Tipe Perangkat
+                  </label>
+                  <select
+                    id="compare-filter-compatibility"
+                    data-testid="compare-filter-compatibility"
+                    value={compareFilter.compatibility}
+                    onChange={(e) =>
+                      setCompareFilter((prev) =>
+                        updateCompareFilterLevel(prev, 'compatibility', e.target.value)
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="ALL">
+                      Semua Kompatibilitas ({cascadingCompareOptions.compatibilities.length})
+                    </option>
+                    {cascadingCompareOptions.compatibilities.map((comp) => (
+                      <option key={comp} value={comp}>
+                        {comp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Daftar Hasil Cepat (Quick Pick List) saat Search / Filter aktif */}
+            {hasCompareFilterOrSearch && (
+              <div
+                data-testid="compare-quick-pick-panel"
+                className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                    Hasil Cepat (Quick Pick) —{' '}
+                    {quickPickCompareAccessories.length > 0
+                      ? `${quickPickCompareAccessories.length} dari ${filteredCompareAccessories.length} cocok`
+                      : '0 cocok'}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Klik <strong>+ #1 / #2 / #3</strong> atau <strong>+ Bandingkan</strong> untuk isi slot langsung
+                  </span>
+                </div>
+
+                {quickPickCompareAccessories.length === 0 ? (
+                  <div className="rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 px-3 py-4 text-center text-xs text-slate-500">
+                    Tidak ada aksesoris yang cocok dengan kombinasi filter atau kata kunci pencarian tersebut.
+                  </div>
+                ) : (
+                  <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                    {quickPickCompareAccessories.map((acc) => {
+                      const sohQty =
+                        lookupSohQty(sohQtyBySku, acc.sku, acc.serialNumber, acc.upc) ?? 0;
+                      const assignedSlotIdx = compareSlots.indexOf(acc.sku);
+                      return (
+                        <div
+                          key={`qp-${acc.sku}`}
+                          data-testid={`quick-pick-row-${acc.sku}`}
+                          className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {acc.namaProduk}
+                              </span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {acc.brand}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  sohQty > 0
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                SOH: {sohQty}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                                {formatRupiah(acc.hargaAktif).replace(/\u00a0/g, ' ')}
+                              </span>
+                              <span>•</span>
+                              <span className="truncate">{acc.kompatibilitas}</span>
+                              {!customerMode && (
+                                <>
+                                  <span>•</span>
+                                  <span className="font-mono text-[10px]">{acc.sku}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {([0, 1, 2] as const).map((slotIdx) => {
+                              const isHere = compareSlots[slotIdx] === acc.sku;
+                              return (
+                                <button
+                                  key={slotIdx}
+                                  type="button"
+                                  data-testid={`quick-pick-slot-${slotIdx}-${acc.sku}`}
+                                  onClick={() => setCompareSlot(slotIdx, acc.sku)}
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition ${
+                                    isHere
+                                      ? 'bg-blue-600 border-blue-600 text-white'
+                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600'
+                                  }`}
+                                >
+                                  {isHere ? `✓ #${slotIdx + 1}` : `+ #${slotIdx + 1}`}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              data-testid={`quick-pick-next-${acc.sku}`}
+                              onClick={() => assignCompareQuickNext(acc.sku)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
+                                assignedSlotIdx !== -1
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              }`}
+                            >
+                              {assignedSlotIdx !== -1
+                                ? `✓ Slot #${assignedSlotIdx + 1}`
+                                : '+ Bandingkan'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dropdown Slot #1, #2, #3 (Mempertahankan Pilihan Sebelumnya Meski Filter Berubah) */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {[0, 1, 2].map((slotIdx) => {
-                const selectedSku = compareSkus[slotIdx] || '';
+                const selectedSku = compareSlots[slotIdx] || '';
+                const { pinnedSelected, filtered } = getSlotSelectOptions(
+                  filteredCompareAccessories,
+                  accessories,
+                  selectedSku
+                );
                 return (
                   <div key={slotIdx} className="space-y-1">
                     <label
@@ -968,16 +1280,36 @@ export default function AccessoriesCatalogView({
                     </label>
                     <select
                       id={`acc-compare-slot-${slotIdx}`}
+                      data-testid={`acc-compare-slot-${slotIdx}`}
                       value={selectedSku}
                       onChange={(e) => setCompareSlot(slotIdx, e.target.value)}
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
                     >
                       <option value="">-- Pilih Aksesoris --</option>
-                      {accessories.map((acc, i) => (
-                        <option key={`${acc.sku}-${i}`} value={acc.sku}>
-                          {acc.brand} — {acc.namaProduk} ({formatRupiah(acc.hargaAktif)})
+                      {pinnedSelected && (
+                        <option value={pinnedSelected.sku}>
+                          [Terpilih]{' '}
+                          {formatCompareOptionLabel(
+                            pinnedSelected,
+                            lookupSohQty(
+                              sohQtyBySku,
+                              pinnedSelected.sku,
+                              pinnedSelected.serialNumber,
+                              pinnedSelected.upc
+                            ) ?? 0,
+                            formatRupiah
+                          )}
                         </option>
-                      ))}
+                      )}
+                      {filtered.map((acc, i) => {
+                        const sohQty =
+                          lookupSohQty(sohQtyBySku, acc.sku, acc.serialNumber, acc.upc) ?? 0;
+                        return (
+                          <option key={`${acc.sku}-${i}`} value={acc.sku}>
+                            {formatCompareOptionLabel(acc, sohQty, formatRupiah)}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 );
