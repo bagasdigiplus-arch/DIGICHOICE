@@ -10,7 +10,11 @@ import {
   type ComparisonSpecDevice,
 } from "./comparisonBaseline";
 import { stripDeviceNoiseTokens } from "./deviceSorting";
-import { isExcludedCatalogStatus } from "./upgradeRecommendation";
+import {
+  getAvailableStoragesForColor,
+  isExcludedCatalogStatus,
+  type SohReadyVariantOption,
+} from "./upgradeRecommendation";
 
 export type ComparisonLobCategory =
   | "iPhone"
@@ -414,3 +418,83 @@ export function buildBaselineSelectionPool<T extends ComparisonSpecDevice>(
     activeEntries,
   };
 }
+
+export interface ModalStoragePriceOption {
+  storage: string;
+  activePrice: number;
+  sku: string;
+  onHandQty: number;
+}
+
+export interface VariantBundleSummary {
+  unitPrice: number;
+  qoalaPrice: number;
+  accessoriesTotal: number;
+  bundlingTotal: number;
+  grandTotal: number;
+}
+
+/**
+ * Mengambil daftar Storage ready (SOH > 0) untuk Warna terpilih beserta harga aktif terendah
+ * per kapasitas sehingga tombol Pilih Storage dapat menampilkan kapasitas + harga sekaligus.
+ */
+export function getModalStorageOptionsWithPrice<T>(
+  options: readonly SohReadyVariantOption<T>[],
+  selectedColor: string
+): ModalStoragePriceOption[] {
+  if (!Array.isArray(options) || options.length === 0) return [];
+  const storages = getAvailableStoragesForColor(options, selectedColor);
+  const colorKey = String(selectedColor || "Standar").trim().toLowerCase();
+
+  return storages.map((storage) => {
+    const storageKey = storage.trim().toLowerCase();
+    const matches = options.filter(
+      (opt) =>
+        String(opt.color || "Standar").trim().toLowerCase() === colorKey &&
+        String(opt.storage || "Standar").trim().toLowerCase() === storageKey
+    );
+    const sorted = [...matches].sort((a, b) => {
+      const pA = a.activePrice > 0 ? a.activePrice : Number.MAX_SAFE_INTEGER;
+      const pB = b.activePrice > 0 ? b.activePrice : Number.MAX_SAFE_INTEGER;
+      if (pA !== pB) return pA - pB;
+      return b.onHandQty - a.onHandQty;
+    });
+    const best = sorted[0];
+    return {
+      storage,
+      activePrice: best?.activePrice || 0,
+      sku: best?.sku || "",
+      onHandQty: best?.onHandQty || 0,
+    };
+  });
+}
+
+export function formatStoragePriceCompact(price: number): string {
+  const numeric = Number(price || 0);
+  if (!Number.isFinite(numeric) || numeric <= 0) return "Hubungi Staff";
+  return `Rp ${Math.round(numeric).toLocaleString("id-ID")}`;
+}
+
+export function calculateVariantBundleSummary(params: {
+  unitPrice: number;
+  qoalaPrice?: number;
+  accessoriesTotal?: number;
+  includeBundle: boolean;
+}): VariantBundleSummary {
+  const unitPrice = Math.max(0, Number(params.unitPrice) || 0);
+  const qoalaPrice = params.includeBundle
+    ? Math.max(0, Number(params.qoalaPrice) || 0)
+    : 0;
+  const accessoriesTotal = params.includeBundle
+    ? Math.max(0, Number(params.accessoriesTotal) || 0)
+    : 0;
+  const bundlingTotal = qoalaPrice + accessoriesTotal;
+  return {
+    unitPrice,
+    qoalaPrice,
+    accessoriesTotal,
+    bundlingTotal,
+    grandTotal: unitPrice + bundlingTotal,
+  };
+}
+

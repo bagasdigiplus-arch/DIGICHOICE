@@ -44,8 +44,11 @@ import {
   type ComparisonLobCategory,
   type PersistedComparisonState,
   buildBaselineSelectionPool,
+  calculateVariantBundleSummary,
   changeComparisonLob,
   createInitialComparisonState,
+  formatStoragePriceCompact,
+  getModalStorageOptionsWithPrice,
   isExcludedActiveBaselineModel,
   resetComparisonState,
   selectComparisonBaselineModel,
@@ -1079,6 +1082,15 @@ export default function ComparisonMatrixView({
 
   const selectedModalVariantOption = modalSelection.selectedOption;
 
+  const modalStoragePriceOptions = useMemo(
+    () =>
+      getModalStorageOptionsWithPrice(
+        sohReadyModalVariants,
+        modalSelection.selectedColor
+      ),
+    [sohReadyModalVariants, modalSelection.selectedColor]
+  );
+
   const modalQoalaPreview = useMemo(() => {
     if (!variantModalState.open || !variantModalState.includeBundle || !rightDevice) {
       return activeQoalaOption;
@@ -1287,11 +1299,10 @@ export default function ComparisonMatrixView({
           data-testid="comparison-reset-btn"
           onClick={handleResetAll}
           disabled={!hasAnySelection}
-          className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-45 disabled:cursor-not-allowed transition shrink-0 whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-semibold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-45 disabled:cursor-not-allowed transition shrink-0 whitespace-nowrap"
         >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span className="sm:hidden">Reset</span>
-          <span className="hidden sm:inline">Reset Pilihan</span>
+          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+          <span>Reset Pilihan</span>
         </button>
       </div>
 
@@ -1300,14 +1311,14 @@ export default function ComparisonMatrixView({
         {/* Left Device Selector: Perangkat Customer (Baseline) with embedded 2-option Switcher */}
         <div
           data-testid="baseline-selector-card"
-          className="lg:col-span-5 flex flex-col bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm"
+          className="lg:col-span-5 flex flex-col bg-white dark:bg-zinc-900/90 border-2 border-zinc-200 dark:border-zinc-700/80 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm"
         >
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <label
               htmlFor="matrix-left-device"
-              className="block text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500"
+              className="block text-[11px] sm:text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300"
             >
-              Perangkat Customer (Baseline)
+              Perangkat Customer
             </label>
             {leftDevice && (
               <span
@@ -1337,9 +1348,9 @@ export default function ComparisonMatrixView({
                   switchComparisonBaselineMode(prev, "legacy")
                 )
               }
-              className={`flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center leading-tight transition ${
+              className={`min-h-[36px] flex items-center justify-center px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center leading-snug whitespace-normal transition ${
                 baselineMode === "legacy"
-                  ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm"
+                  ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm ring-1 ring-zinc-200/80 dark:ring-zinc-700"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
               }`}
             >
@@ -1354,9 +1365,9 @@ export default function ComparisonMatrixView({
                   switchComparisonBaselineMode(prev, "active")
                 )
               }
-              className={`flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center leading-tight transition ${
+              className={`min-h-[36px] flex items-center justify-center px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center leading-snug whitespace-normal transition ${
                 baselineMode === "active"
-                  ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm"
+                  ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm ring-1 ring-zinc-200/80 dark:ring-zinc-700"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
               }`}
             >
@@ -1373,7 +1384,7 @@ export default function ComparisonMatrixView({
                 selectComparisonBaselineModel(prev, e.target.value)
               )
             }
-            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="">-- Pilih Perangkat --</option>
             {baselinePool.modelOptions.map((modelName) => (
@@ -1384,11 +1395,13 @@ export default function ComparisonMatrixView({
           </select>
 
           {leftDevice ? (
-            <div
-              data-testid="baseline-release-year"
-              className="mt-2.5 sm:mt-3 flex items-center justify-between text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400"
-            >
-              <span>Tahun Rilis: {leftDevice.year}</span>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span
+                data-testid="baseline-release-year"
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200/90 dark:border-zinc-700"
+              >
+                Tahun Rilis: {leftDevice.year}
+              </span>
             </div>
           ) : (
             <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
@@ -1407,19 +1420,18 @@ export default function ComparisonMatrixView({
         </div>
 
         {/* Right Device Selector (Rekomendasi Upgrade / Unit Aktif) */}
-        <div className="lg:col-span-5 flex flex-col bg-gradient-to-br from-blue-50/80 to-indigo-50/50 dark:from-blue-950/30 dark:to-zinc-900 border border-blue-200 dark:border-blue-800/60 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm">
-          <div className="flex items-center justify-between mb-2 gap-2">
+        <div
+          data-testid="target-selector-card"
+          className="lg:col-span-5 flex flex-col bg-gradient-to-br from-blue-50/90 via-blue-50/50 to-indigo-50/40 dark:from-blue-950/35 dark:via-blue-950/20 dark:to-zinc-900 border-2 border-blue-300/90 dark:border-blue-700/80 ring-1 ring-blue-500/10 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between mb-2.5 gap-2">
             <label
               htmlFor="matrix-right-model"
-              className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400"
+              className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400"
             >
               {baselineMode === "active"
-                ? customerMode
-                  ? "Pembanding Seri Aktif"
-                  : "Bandingkan Seri Aktif (Unit Aktif)"
-                : customerMode
-                ? "Rekomendasi Upgrade"
-                : "Rekomendasi Upgrade (Unit Aktif)"}
+                ? "Perangkat Pembanding"
+                : "Rekomendasi Upgrade"}
             </label>
             {selectedTargetGroup && rightDevice && (
               <span
@@ -1442,7 +1454,7 @@ export default function ComparisonMatrixView({
                 selectComparisonTargetModel(prev, e.target.value)
               )
             }
-            className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {groupedUpgradeModels.length === 0 ? (
               <option value="">Belum ada unit aktif di LOB {selectedLob}</option>
@@ -1459,11 +1471,11 @@ export default function ComparisonMatrixView({
           </select>
 
           {rightDevice && selectedTargetGroup ? (
-            <div className="mt-2.5 sm:mt-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+            <div className="mt-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span
                   data-testid="target-release-year"
-                  className="text-[11px] sm:text-xs text-zinc-600 dark:text-zinc-300"
+                  className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/90 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 border border-blue-200/90 dark:border-blue-800/80"
                 >
                   Tahun Rilis: {rightDevice.year}
                 </span>
@@ -1474,7 +1486,7 @@ export default function ComparisonMatrixView({
                   return (
                     <span
                       data-testid="target-starting-price"
-                      className="font-bold text-blue-600 dark:text-blue-400 tabular-nums"
+                      className="font-bold text-blue-700 dark:text-blue-300 tabular-nums"
                     >
                       {startingPrice > 0
                         ? `Mulai ${formatIDR(startingPrice)}`
@@ -2201,8 +2213,8 @@ export default function ComparisonMatrixView({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-zinc-900 dark:text-zinc-100"
           >
-            {/* Header Modal */}
-            <div className="px-4 sm:px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-3 bg-zinc-50/80 dark:bg-zinc-900/90 shrink-0">
+            {/* Header Modal (Sticky) */}
+            <div className="sticky top-0 z-10 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-3 bg-zinc-50/95 dark:bg-zinc-900/95 backdrop-blur-sm shrink-0">
               <div className="min-w-0">
                 <h3
                   id="variant-picker-modal-title"
@@ -2234,7 +2246,7 @@ export default function ComparisonMatrixView({
             </div>
 
             {/* Body Modal */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-4">
+            <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto space-y-4">
               {sohReadyModalVariants.length === 0 ? (
                 <div
                   data-testid="variant-modal-empty-soh"
@@ -2279,10 +2291,10 @@ export default function ComparisonMatrixView({
                             data-testid="variant-modal-color-option"
                             data-color={color}
                             onClick={() => handleSelectModalColor(color)}
-                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                            className={`min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
                               isSelected
-                                ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:border-blue-500 dark:text-blue-200 shadow-sm ring-1 ring-blue-500/30"
-                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-700 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
+                                ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:border-blue-500 dark:text-blue-200 shadow-sm ring-1 ring-blue-500/30"
+                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
                             }`}
                           >
                             <span
@@ -2298,7 +2310,7 @@ export default function ComparisonMatrixView({
                     </div>
                   </div>
 
-                  {/* Bagian 2 — Pilih Storage */}
+                  {/* Bagian 2 — Pilih Storage (Menampilkan Kapasitas + Harga) */}
                   <div
                     data-testid="variant-picker-storage-section"
                     className="space-y-2"
@@ -2316,132 +2328,167 @@ export default function ComparisonMatrixView({
                       aria-label={`Pilih kapasitas storage untuk ${rightDevice.model} warna ${modalSelection.selectedColor}`}
                       className="flex flex-wrap gap-2"
                     >
-                      {modalSelection.availableStorages.map((storage) => {
+                      {modalStoragePriceOptions.map((opt) => {
                         const isSelected =
-                          storage.toLowerCase() ===
+                          opt.storage.toLowerCase() ===
                           modalSelection.selectedStorage.toLowerCase();
                         return (
                           <button
-                            key={storage}
+                            key={opt.storage}
                             type="button"
                             aria-pressed={isSelected}
                             data-testid="variant-modal-storage-option"
-                            data-storage={storage}
-                            onClick={() => handleSelectModalStorage(storage)}
-                            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+                            data-storage={opt.storage}
+                            onClick={() => handleSelectModalStorage(opt.storage)}
+                            className={`min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs transition ${
                               isSelected
                                 ? "border-blue-600 bg-blue-600 text-white shadow-sm"
-                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-800 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
+                                : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/70 text-zinc-800 dark:text-zinc-200 hover:border-blue-300 dark:hover:border-blue-700"
                             }`}
                           >
-                            {storage}
+                            <span className="font-bold">{opt.storage}</span>
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums ${
+                                isSelected
+                                  ? "text-blue-100"
+                                  : "text-blue-600 dark:text-blue-400"
+                              }`}
+                            >
+                              • {formatStoragePriceCompact(opt.activePrice)}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Kartu Ringkasan Varian Terpilih */}
-                  {selectedModalVariantOption && (
-                    <div
-                      data-testid="variant-modal-summary-card"
-                      className="rounded-xl border-2 border-blue-600/30 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/25 p-3.5 sm:p-4 space-y-2"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                            Varian Terpilih
-                          </div>
-                          <div
-                            data-testid="variant-modal-summary-title"
-                            className="mt-0.5 text-sm sm:text-base font-extrabold text-zinc-900 dark:text-white leading-snug break-words"
-                          >
-                            {rightDevice.model} —{" "}
-                            {selectedModalVariantOption.color === "Standar" &&
-                            selectedModalVariantOption.storage === "Standar"
-                              ? "Standar"
-                              : selectedModalVariantOption.color === "Standar"
-                              ? selectedModalVariantOption.storage
-                              : selectedModalVariantOption.storage === "Standar"
-                              ? selectedModalVariantOption.color
-                              : `${selectedModalVariantOption.color} • ${selectedModalVariantOption.storage}`}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div
-                            data-testid="variant-modal-summary-price"
-                            className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap"
-                          >
-                            {selectedModalVariantOption.activePrice > 0
-                              ? formatIDR(selectedModalVariantOption.activePrice)
-                              : "Hubungi Staff"}
-                          </div>
-                        </div>
-                      </div>
+                  {/* Kartu Ringkasan Varian Terpilih + Kalkulasi Transparan */}
+                  {selectedModalVariantOption && (() => {
+                    const accessoriesTotal = selectedAccessoryItems.reduce(
+                      (sum, item) => sum + item.price,
+                      0
+                    );
+                    const modalSummary = calculateVariantBundleSummary({
+                      unitPrice: selectedModalVariantOption.activePrice,
+                      qoalaPrice: modalQoalaPreview?.price || 0,
+                      accessoriesTotal,
+                      includeBundle: variantModalState.includeBundle,
+                    });
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-blue-200/70 dark:border-blue-800/50">
-                        <span
-                          data-testid="variant-modal-summary-soh"
-                          className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        >
-                          SOH: {selectedModalVariantOption.onHandQty} unit
-                        </span>
-                        <div
-                          data-testid="variant-modal-summary-sku"
-                          className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400"
-                        >
-                          SKU: {selectedModalVariantOption.sku}
-                          {(selectedModalVariantOption.upc ||
-                            selectedModalVariantOption.variant.barcode) && (
-                            <span>
-                              {" "}
-                              • UPC:{" "}
-                              {selectedModalVariantOption.upc ||
-                                selectedModalVariantOption.variant.barcode}
-                            </span>
-                          )}
+                    return (
+                      <div
+                        data-testid="variant-modal-summary-card"
+                        className="rounded-xl border-2 border-blue-600/30 dark:border-blue-500/40 bg-blue-50/75 dark:bg-blue-950/30 p-3.5 sm:p-4 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                              Varian Terpilih
+                            </div>
+                            <div
+                              data-testid="variant-modal-summary-title"
+                              className="mt-0.5 text-sm sm:text-base font-extrabold text-zinc-900 dark:text-white leading-snug break-words"
+                            >
+                              {rightDevice.model} —{" "}
+                              {selectedModalVariantOption.color === "Standar" &&
+                              selectedModalVariantOption.storage === "Standar"
+                                ? "Standar"
+                                : selectedModalVariantOption.color === "Standar"
+                                ? selectedModalVariantOption.storage
+                                : selectedModalVariantOption.storage === "Standar"
+                                ? selectedModalVariantOption.color
+                                : `${selectedModalVariantOption.color} • ${selectedModalVariantOption.storage}`}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div
+                              data-testid="variant-modal-summary-price"
+                              className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap"
+                            >
+                              {selectedModalVariantOption.activePrice > 0
+                                ? formatIDR(selectedModalVariantOption.activePrice)
+                                : "Hubungi Staff"}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  )}
 
-                  {variantModalState.includeBundle && modalQoalaPreview && (
-                    <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-zinc-700 dark:text-zinc-300 space-y-1">
-                      <div className="font-bold text-emerald-700 dark:text-emerald-300">
-                        Termasuk Paket Essential Bundling:
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          •{" "}
-                          {/\(\s*(12|18|24)\s*(bulan|bln)\s*\)/i.test(
-                            modalQoalaPreview.name
-                          )
-                            ? modalQoalaPreview.name
-                            : `${modalQoalaPreview.name} (${modalQoalaPreview.duration} Bln)`}
-                        </span>
-                        <span className="font-bold tabular-nums">
-                          {formatIDR(modalQoalaPreview.price)}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        • {selectedAccessoryItems.length} Aksesoris kompatibel
-                        terpilih (total aksesoris{" "}
-                        {formatIDR(
-                          selectedAccessoryItems.reduce(
-                            (sum, item) => sum + item.price,
-                            0
-                          )
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-blue-200/70 dark:border-blue-800/50">
+                          <span
+                            data-testid="variant-modal-summary-soh"
+                            className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          >
+                            SOH: {selectedModalVariantOption.onHandQty} unit
+                          </span>
+                          <div
+                            data-testid="variant-modal-summary-sku"
+                            className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400"
+                          >
+                            SKU: {selectedModalVariantOption.sku}
+                            {(selectedModalVariantOption.upc ||
+                              selectedModalVariantOption.variant.barcode) && (
+                              <span>
+                                {" "}
+                                • UPC:{" "}
+                                {selectedModalVariantOption.upc ||
+                                  selectedModalVariantOption.variant.barcode}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {variantModalState.includeBundle && (
+                          <div
+                            data-testid="variant-modal-bundle-breakdown"
+                            className="pt-2.5 border-t border-blue-200/80 dark:border-blue-800/60 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-zinc-700 dark:text-zinc-300">
+                              <span>Harga Unit</span>
+                              <span className="font-bold tabular-nums">
+                                {formatIDR(modalSummary.unitPrice)}
+                              </span>
+                            </div>
+                            <div className="flex items-start justify-between gap-2 text-emerald-700 dark:text-emerald-300">
+                              <div className="min-w-0">
+                                <div className="font-semibold">+ Paket Bundling</div>
+                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                                  {modalQoalaPreview
+                                    ? `${
+                                        /\(\s*(12|18|24)\s*(bulan|bln)\s*\)/i.test(
+                                          modalQoalaPreview.name
+                                        )
+                                          ? modalQoalaPreview.name
+                                          : `${modalQoalaPreview.name} (${modalQoalaPreview.duration} Bln)`
+                                      } (${formatIDR(modalQoalaPreview.price)})`
+                                    : "Tanpa Qoala"}
+                                  {" + "}
+                                  {selectedAccessoryItems.length} Aksesoris (
+                                  {formatIDR(modalSummary.accessoriesTotal)})
+                                </div>
+                              </div>
+                              <span className="font-bold tabular-nums shrink-0">
+                                + {formatIDR(modalSummary.bundlingTotal)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-blue-200/80 dark:border-blue-800/60 text-sm font-extrabold text-zinc-900 dark:text-white">
+                              <span>= Total Estimasi</span>
+                              <span
+                                data-testid="variant-modal-bundle-grand-total"
+                                className="text-blue-700 dark:text-blue-300 tabular-nums"
+                              >
+                                {formatIDR(modalSummary.grandTotal)}
+                              </span>
+                            </div>
+                          </div>
                         )}
-                        )
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </>
               )}
             </div>
 
-            {/* Footer Modal */}
-            <div className="px-4 sm:px-6 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/90 flex items-center justify-end gap-2.5 shrink-0">
+            {/* Footer Modal (Sticky) */}
+            <div className="sticky bottom-0 z-10 px-4 sm:px-6 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/95 dark:bg-zinc-900/95 backdrop-blur-sm flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 data-testid={
@@ -2450,7 +2497,7 @@ export default function ComparisonMatrixView({
                     : "variant-modal-cancel-btn"
                 }
                 onClick={handleCloseVariantModal}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
               >
                 {sohReadyModalVariants.length === 0 ? "Tutup" : "Batal"}
               </button>
@@ -2462,7 +2509,7 @@ export default function ComparisonMatrixView({
                   !selectedModalVariantOption
                 }
                 onClick={handleConfirmVariantToCart}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed text-white inline-flex items-center gap-1.5 shadow-sm transition"
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed text-white inline-flex items-center gap-1.5 shadow-sm transition"
               >
                 <ShoppingBag className="w-3.5 h-3.5" />
                 <span>Masukkan ke Keranjang</span>

@@ -2244,17 +2244,19 @@ export default function DigiChoiceHomePage() {
   if (!authChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-4">
-        <div className="flex items-center gap-3 text-sm font-medium text-slate-600 dark:text-slate-300">
-          <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+        <div className="min-h-[44px] flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
             <span
               aria-hidden="true"
               className="absolute inset-0 rounded-full border-2 border-blue-200 dark:border-blue-900 border-t-blue-600 dark:border-t-blue-400 animate-spin"
             />
-            <div className="w-6 h-6 rounded-lg bg-white p-0.5 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-xs">
+            <div className="w-6 h-6 rounded-lg bg-white p-0.5 border border-slate-200/90 dark:border-slate-700 flex items-center justify-center shadow-xs">
               <img
                 src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
                 alt="Logo DigiChoice"
-                className="w-full h-full object-contain"
+                width={20}
+                height={20}
+                className="w-5 h-5 object-contain"
               />
             </div>
           </div>

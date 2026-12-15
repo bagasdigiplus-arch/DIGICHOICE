@@ -182,10 +182,10 @@ export default function StaffLoginGate({
               />
             </div>
             <div className="space-y-1">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 WELCOME TO DIGICHOICE
               </h1>
-              <p className="text-xs sm:text-sm font-semibold tracking-wide text-blue-700 dark:text-blue-300">
+              <p className="text-xs sm:text-sm font-bold tracking-wide text-blue-700 dark:text-blue-300">
                 Digimap Retail Suite
               </p>
             </div>
@@ -220,7 +220,7 @@ export default function StaffLoginGate({
             <div className="space-y-1.5">
               <label
                 htmlFor="staff-nik-input"
-                className="block text-sm font-semibold text-slate-700 dark:text-slate-200"
+                className="block text-sm font-bold text-slate-800 dark:text-slate-100"
               >
                 Masukkan NIK
               </label>
@@ -238,7 +238,7 @@ export default function StaffLoginGate({
                     if (errorMessage) setErrorMessage(null);
                   }}
                   placeholder="Masukkan NIK"
-                  className="w-full h-12 pl-4 pr-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono text-base tracking-wider tabular-nums placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
+                  className="w-full min-h-[44px] h-12 pl-4 pr-11 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-950 text-slate-950 dark:text-white font-mono text-base tracking-wider tabular-nums placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
                 />
                 {nik && (
                   <button
@@ -277,12 +277,12 @@ export default function StaffLoginGate({
             <div className="space-y-1.5">
               <label
                 htmlFor="staff-password-input"
-                className="block text-sm font-semibold text-slate-700 dark:text-slate-200"
+                className="block text-sm font-bold text-slate-800 dark:text-slate-100"
               >
                 Password
               </label>
               <div className="relative">
-                <div className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                <div className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400">
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <input
@@ -296,7 +296,7 @@ export default function StaffLoginGate({
                     if (errorMessage) setErrorMessage(null);
                   }}
                   placeholder="Masukkan password"
-                  className="w-full h-12 pl-10 pr-12 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-base placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
+                  className="w-full min-h-[44px] h-12 pl-10 pr-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-950 text-slate-950 dark:text-white text-base placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
                 />
                 <button
                   type="button"
@@ -326,7 +326,7 @@ export default function StaffLoginGate({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-600/60 text-white font-bold text-sm sm:text-base shadow-sm transition cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              className="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-600/60 text-white font-bold text-sm sm:text-base shadow-sm transition cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               {isSubmitting ? (
                 <>
@@ -342,7 +342,7 @@ export default function StaffLoginGate({
             </button>
           </form>
 
-          <p className="pt-3 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <p className="pt-3 border-t border-slate-200 dark:border-slate-800 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             Sistem Manajemen Retail Digimap • Verifikasi Staff
           </p>
         </section>

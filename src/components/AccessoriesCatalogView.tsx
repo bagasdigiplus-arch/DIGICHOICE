@@ -12,6 +12,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   X,
@@ -536,61 +537,38 @@ export default function AccessoriesCatalogView({
         </div>
       </div>
 
-      {/* Context Carry-Over Banner Konsisten di Semua Sub-Tab (Semua, Bandingkan, Bundling) */}
+      {/* Context Carry-Over Banner Ringkas 1 Baris di Semua Sub-Tab (Semua, Bandingkan, Bundling) */}
       {activeContextBanner && focusedDeviceContext && (
         <div
           data-testid="acc-focused-context-banner"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl sm:rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/90 dark:bg-blue-950/30 px-3.5 py-2.5 sm:px-4 sm:py-3"
+          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/90 dark:bg-blue-950/35 px-3 py-2 sm:px-4"
         >
-          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-            <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 sm:mt-0" />
-            <div className="min-w-0 text-xs">
-              <div className="font-bold text-blue-900 dark:text-blue-200 truncate">
-                Rekomendasi Konteks Komparasi: {focusedDeviceContext.model}
-              </div>
-              <div
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <span className="font-extrabold text-blue-950 dark:text-blue-100 truncate">
+                Konteks Aktif: {focusedDeviceContext.model}
+              </span>
+              <span
                 data-testid="acc-context-banner-subtext"
-                className="text-[11px] text-blue-700 dark:text-blue-300"
+                className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 tabular-nums whitespace-nowrap"
               >
-                {activeTab === 'all' ? (
-                  <>
-                    Menampilkan{' '}
-                    <span className="font-bold">
-                      {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
-                    </span>{' '}
-                    aksesoris kompatibel lintas{' '}
-                    <span className="font-bold">
-                      {contextMatchedResult.matchedCategories.length} kategori
-                    </span>{' '}
-                    ({contextMatchedResult.matchedCategories.slice(0, 4).join(', ')}
-                    {contextMatchedResult.matchedCategories.length > 4 ? ', dll.' : ''}).
-                  </>
-                ) : activeTab === 'compare' ? (
-                  <>
-                    Menampilkan{' '}
-                    <span className="font-bold">
-                      {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
-                    </span>{' '}
-                    aksesoris kompatibel untuk {focusedDeviceContext.model} siap dibandingkan
-                    head-to-head.
-                  </>
-                ) : (
-                  <>
-                    Menampilkan paket &amp; komponen Essential Bundling yang kompatibel untuk{' '}
-                    {focusedDeviceContext.model}.
-                  </>
-                )}
-              </div>
+                {activeTab === 'all'
+                  ? `• ${contextMatchedResult.filtered.length.toLocaleString('id-ID')} aksesoris cocok`
+                  : activeTab === 'compare'
+                  ? `• ${contextMatchedResult.filtered.length.toLocaleString('id-ID')} aksesoris siap dibandingkan`
+                  : `• ${contextMatchedBundles.length.toLocaleString('id-ID')} paket bundling cocok`}
+              </span>
             </div>
           </div>
           <button
             type="button"
             data-testid="acc-reset-context-btn"
             onClick={handleResetContext}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition shrink-0"
+            className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition shrink-0 whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset ke Semua Aksesoris</span>
+            <RotateCcw className="w-3 h-3 shrink-0" />
+            <span>Tampilkan Semua</span>
           </button>
         </div>
       )}
@@ -1076,9 +1054,10 @@ export default function AccessoriesCatalogView({
               </div>
             </div>
 
-            {/* Search Manual + Indikator Hasil + Reset Filter */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 sm:p-4 space-y-3">
-              <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+            {/* Tata Letak Filter Ringkas 2 Baris (Search + Filter Bertingkat) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 sm:p-4 space-y-2.5">
+              {/* Baris 1: Input Pencarian Lebar + Hapus + Lencana Hasil Cocok */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <div className="relative flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1091,8 +1070,8 @@ export default function AccessoriesCatalogView({
                         updateCompareFilterLevel(prev, 'searchQuery', e.target.value)
                       )
                     }
-                    placeholder="Cari nama aksesoris, brand, kompatibilitas (cth: 20W, MagSafe, iPhone 16), SKU, atau UPC..."
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    placeholder="Cari nama aksesoris, brand, kompatibilitas (cth: 20W, MagSafe), SKU, atau UPC..."
+                    className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-9 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                   />
                   {compareFilter.searchQuery && (
                     <button
@@ -1105,126 +1084,126 @@ export default function AccessoriesCatalogView({
                       }
                       aria-label="Hapus pencarian"
                       title="Hapus kata kunci"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
-                  <span
-                    data-testid="compare-filter-count"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums"
-                  >
-                    Menampilkan{' '}
-                    <strong className="text-blue-600 dark:text-blue-400">
-                      {filteredCompareAccessories.length.toLocaleString('id-ID')}
-                    </strong>{' '}
-                    dari {compareBaseAccessories.length.toLocaleString('id-ID')} aksesoris
-                  </span>
+                <span
+                  data-testid="compare-filter-count"
+                  className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums shrink-0 whitespace-nowrap"
+                >
+                  <strong className="text-blue-600 dark:text-blue-400">
+                    {filteredCompareAccessories.length.toLocaleString('id-ID')}
+                  </strong>{' '}
+                  produk cocok
+                </span>
+              </div>
 
+              {/* Baris 2: Grid 3 Kolom Filter Bertingkat + Reset Filter Kondisional */}
+              <div className="flex flex-col lg:flex-row lg:items-end gap-2">
+                <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="compare-filter-category"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      1. Kategori
+                    </label>
+                    <select
+                      id="compare-filter-category"
+                      data-testid="compare-filter-category"
+                      value={compareFilter.category}
+                      onChange={(e) =>
+                        setCompareFilter((prev) =>
+                          updateCompareFilterLevel(prev, 'category', e.target.value)
+                        )
+                      }
+                      className="w-full h-9 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="ALL">
+                        Semua Kategori ({cascadingCompareOptions.categories.length})
+                      </option>
+                      {cascadingCompareOptions.categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="compare-filter-brand"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      2. Brand {compareFilter.category !== 'ALL' ? '(Tersaring)' : ''}
+                    </label>
+                    <select
+                      id="compare-filter-brand"
+                      data-testid="compare-filter-brand"
+                      value={compareFilter.brand}
+                      onChange={(e) =>
+                        setCompareFilter((prev) =>
+                          updateCompareFilterLevel(prev, 'brand', e.target.value)
+                        )
+                      }
+                      className="w-full h-9 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="ALL">
+                        Semua Brand ({cascadingCompareOptions.brands.length})
+                      </option>
+                      {cascadingCompareOptions.brands.map((brand) => (
+                        <option key={brand} value={brand}>
+                          {brand}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="compare-filter-compatibility"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                    >
+                      3. Kompatibilitas
+                    </label>
+                    <select
+                      id="compare-filter-compatibility"
+                      data-testid="compare-filter-compatibility"
+                      value={compareFilter.compatibility}
+                      onChange={(e) =>
+                        setCompareFilter((prev) =>
+                          updateCompareFilterLevel(prev, 'compatibility', e.target.value)
+                        )
+                      }
+                      className="w-full h-9 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="ALL">
+                        Semua Kompatibilitas ({cascadingCompareOptions.compatibilities.length})
+                      </option>
+                      {cascadingCompareOptions.compatibilities.map((comp) => (
+                        <option key={comp} value={comp}>
+                          {comp}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {hasCompareFilterOrSearch && (
                   <button
                     type="button"
                     data-testid="compare-filter-reset-btn"
-                    disabled={!hasCompareFilterOrSearch}
                     onClick={resetCompareFilters}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition shrink-0 whitespace-nowrap"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     <span>Reset Filter</span>
                   </button>
-                </div>
-              </div>
-
-              {/* Filter Bertingkat 3 Level: Kategori -> Brand -> Kompatibilitas */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="compare-filter-category"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    1. Kategori Aksesoris
-                  </label>
-                  <select
-                    id="compare-filter-category"
-                    data-testid="compare-filter-category"
-                    value={compareFilter.category}
-                    onChange={(e) =>
-                      setCompareFilter((prev) =>
-                        updateCompareFilterLevel(prev, 'category', e.target.value)
-                      )
-                    }
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="ALL">
-                      Semua Kategori ({cascadingCompareOptions.categories.length})
-                    </option>
-                    {cascadingCompareOptions.categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="compare-filter-brand"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    2. Brand {compareFilter.category !== 'ALL' ? '(Tersaring)' : ''}
-                  </label>
-                  <select
-                    id="compare-filter-brand"
-                    data-testid="compare-filter-brand"
-                    value={compareFilter.brand}
-                    onChange={(e) =>
-                      setCompareFilter((prev) =>
-                        updateCompareFilterLevel(prev, 'brand', e.target.value)
-                      )
-                    }
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="ALL">
-                      Semua Brand ({cascadingCompareOptions.brands.length})
-                    </option>
-                    {cascadingCompareOptions.brands.map((brand) => (
-                      <option key={brand} value={brand}>
-                        {brand}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="compare-filter-compatibility"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    3. Kompatibilitas / Tipe Perangkat
-                  </label>
-                  <select
-                    id="compare-filter-compatibility"
-                    data-testid="compare-filter-compatibility"
-                    value={compareFilter.compatibility}
-                    onChange={(e) =>
-                      setCompareFilter((prev) =>
-                        updateCompareFilterLevel(prev, 'compatibility', e.target.value)
-                      )
-                    }
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="ALL">
-                      Semua Kompatibilitas ({cascadingCompareOptions.compatibilities.length})
-                    </option>
-                    {cascadingCompareOptions.compatibilities.map((comp) => (
-                      <option key={comp} value={comp}>
-                        {comp}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                )}
               </div>
             </div>
 
@@ -1242,7 +1221,7 @@ export default function AccessoriesCatalogView({
                       : '0 cocok'}
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Klik <strong>+ #1 / #2 / #3</strong> atau <strong>+ Bandingkan</strong> untuk isi slot langsung
+                    Klik <strong>+ Bandingkan</strong> untuk mengisi slot #1 → #2 → #3 otomatis
                   </span>
                 </div>
 
@@ -1295,33 +1274,15 @@ export default function AccessoriesCatalogView({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            {([0, 1, 2] as const).map((slotIdx) => {
-                              const isHere = compareSlots[slotIdx] === acc.sku;
-                              return (
-                                <button
-                                  key={slotIdx}
-                                  type="button"
-                                  data-testid={`quick-pick-slot-${slotIdx}-${acc.sku}`}
-                                  onClick={() => setCompareSlot(slotIdx, acc.sku)}
-                                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition ${
-                                    isHere
-                                      ? 'bg-blue-600 border-blue-600 text-white'
-                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600'
-                                  }`}
-                                >
-                                  {isHere ? `✓ #${slotIdx + 1}` : `+ #${slotIdx + 1}`}
-                                </button>
-                              );
-                            })}
+                          <div className="flex items-center shrink-0">
                             <button
                               type="button"
                               data-testid={`quick-pick-next-${acc.sku}`}
                               onClick={() => assignCompareQuickNext(acc.sku)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
+                              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-extrabold transition whitespace-nowrap ${
                                 assignedSlotIdx !== -1
-                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                               }`}
                             >
                               {assignedSlotIdx !== -1
@@ -1337,7 +1298,7 @@ export default function AccessoriesCatalogView({
               </div>
             )}
 
-            {/* Dropdown Slot #1, #2, #3 (Mempertahankan Pilihan Sebelumnya Meski Filter Berubah) */}
+            {/* Dropdown Slot #1, #2, #3 dengan Tombol × Hapus Individual */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {[0, 1, 2].map((slotIdx) => {
                 const selectedSku = compareSlots[slotIdx] || '';
@@ -1348,12 +1309,26 @@ export default function AccessoriesCatalogView({
                 );
                 return (
                   <div key={slotIdx} className="space-y-1">
-                    <label
-                      htmlFor={`acc-compare-slot-${slotIdx}`}
-                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                    >
-                      Aksesoris #{slotIdx + 1}
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`acc-compare-slot-${slotIdx}`}
+                        className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                      >
+                        Aksesoris #{slotIdx + 1}
+                      </label>
+                      {selectedSku && (
+                        <button
+                          type="button"
+                          data-testid={`acc-compare-slot-clear-${slotIdx}`}
+                          onClick={() => setCompareSlot(slotIdx, '')}
+                          aria-label={`Kosongkan Aksesoris #${slotIdx + 1}`}
+                          title={`Kosongkan Slot #${slotIdx + 1}`}
+                          className="inline-flex items-center justify-center w-5 h-5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                     <select
                       id={`acc-compare-slot-${slotIdx}`}
                       data-testid={`acc-compare-slot-${slotIdx}`}

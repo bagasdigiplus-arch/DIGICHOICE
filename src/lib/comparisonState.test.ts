@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildBaselineSelectionPool,
+  calculateVariantBundleSummary,
   changeComparisonLob,
   COMPARISON_SESSION_STORAGE_KEY,
   createInitialComparisonState,
   formatActiveBaselineModelLabel,
+  formatStoragePriceCompact,
+  getModalStorageOptionsWithPrice,
   INITIAL_COMPARISON_STATE,
   isExcludedActiveBaselineModel,
   readComparisonStateFromStorage,
@@ -404,3 +407,72 @@ test("sanitizePersistedComparisonState & sessionStorage reset excluded baseline 
   assert.equal(kept.selectedBaselineVariantId, "ap4-1");
   assert.equal(kept.selectedTargetModel, "AirPods 5");
 });
+
+test("getModalStorageOptionsWithPrice returns capacity + price per selected color and calculateVariantBundleSummary computes transparent totals", () => {
+  const readyOptions = [
+    {
+      variant: { id: "v-1" },
+      sku: "IP18PM-512-SLV",
+      upc: "",
+      modelName: "iPhone 18 Pro Max",
+      variantLabel: "512 GB Silver",
+      color: "Silver",
+      storage: "512 GB",
+      activePrice: 31499000,
+      onHandQty: 2,
+    },
+    {
+      variant: { id: "v-2" },
+      sku: "IP18PM-256-SLV",
+      upc: "",
+      modelName: "iPhone 18 Pro Max",
+      variantLabel: "256 GB Silver",
+      color: "Silver",
+      storage: "256 GB",
+      activePrice: 27499000,
+      onHandQty: 4,
+    },
+    {
+      variant: { id: "v-3" },
+      sku: "IP18PM-1TB-BLK",
+      upc: "",
+      modelName: "iPhone 18 Pro Max",
+      variantLabel: "1 TB Space Black",
+      color: "Space Black",
+      storage: "1 TB",
+      activePrice: 35499000,
+      onHandQty: 1,
+    },
+  ];
+
+  const silverStorages = getModalStorageOptionsWithPrice(readyOptions, "Silver");
+  assert.deepEqual(
+    silverStorages.map((s) => ({ storage: s.storage, activePrice: s.activePrice, sku: s.sku })),
+    [
+      { storage: "256 GB", activePrice: 27499000, sku: "IP18PM-256-SLV" },
+      { storage: "512 GB", activePrice: 31499000, sku: "IP18PM-512-SLV" },
+    ]
+  );
+  assert.equal(formatStoragePriceCompact(27499000), "Rp 27.499.000");
+  assert.equal(formatStoragePriceCompact(0), "Hubungi Staff");
+
+  const bundleSummary = calculateVariantBundleSummary({
+    unitPrice: 27499000,
+    qoalaPrice: 1799000,
+    accessoriesTotal: 1148000,
+    includeBundle: true,
+  });
+  assert.equal(bundleSummary.unitPrice, 27499000);
+  assert.equal(bundleSummary.bundlingTotal, 2947000);
+  assert.equal(bundleSummary.grandTotal, 30446000);
+
+  const unitOnlySummary = calculateVariantBundleSummary({
+    unitPrice: 27499000,
+    qoalaPrice: 1799000,
+    accessoriesTotal: 1148000,
+    includeBundle: false,
+  });
+  assert.equal(unitOnlySummary.bundlingTotal, 0);
+  assert.equal(unitOnlySummary.grandTotal, 27499000);
+});
+
