@@ -1704,3 +1704,126 @@ export function resolveCompatibleAccessoriesForContext<
     matchedCategories,
   };
 }
+
+export interface EssentialBundleCardCandidate {
+  bundleId: string;
+  bundleCategory: string;
+  namaPaket: string;
+  itemAksesoris: string;
+  targetDevice: string;
+  lobTarget?: string;
+  segmentTarget?: string;
+  sapArticleAksesoris: string;
+  hargaPaketPromo: number;
+  benefitPelanggan: string;
+  brand?: string;
+  isBestSeller?: boolean;
+}
+
+function inferBrandFromBundleCandidate(bundle: EssentialBundleCardCandidate): string {
+  const explicit = String(bundle.brand || "").trim();
+  if (explicit) return explicit;
+  const text = `${bundle.namaPaket} ${bundle.itemAksesoris}`.trim();
+  if (/\bAPPLE\b/i.test(text)) return "Apple Original";
+  if (/\bMUTU(?:A?LL?|RALL?)\b/i.test(text)) return "Mutural";
+  if (/\bIBACKS\b/i.test(text)) return "Ibacks";
+  const firstWord = text.split(/\s+/)[0] || "";
+  return firstWord;
+}
+
+function resolveBundleTargetLob(bundle: EssentialBundleCardCandidate): AppleLobCategory | "Universal" {
+  const explicitLob = String(bundle.lobTarget || "").trim();
+  const combined = `${explicitLob} ${bundle.targetDevice} ${bundle.namaPaket} ${bundle.itemAksesoris}`.toUpperCase();
+
+  if (/\bUNIVERSAL\b|\bALL\s*APPLE\b/i.test(explicitLob || bundle.targetDevice)) {
+    return "Universal";
+  }
+  if (/\bIPHONE\b/i.test(combined)) return "iPhone";
+  if (/\bIPAD\b/i.test(combined)) return "iPad";
+  if (/\bMACBOOK\b|\bMBK\b|\bMBA\b|\bMBP\b|\bMBN\b|\bMAC\s*SLEEVE\b/i.test(combined)) return "MacBook";
+  if (/\bWATCH\b|\bSTRAP\b/i.test(combined)) return "Apple Watch";
+  if (/\bAIRPODS\b/i.test(combined)) return "AirPods";
+
+  if (explicitLob) {
+    const norm = normalizeAppleLob(explicitLob, combined);
+    if (norm !== "Other") return norm;
+  }
+  return "Universal";
+}
+
+export function doesEssentialBundleMatchContext(
+  bundle: EssentialBundleCardCandidate,
+  ctx: FocusedDeviceContext | null | undefined
+): boolean {
+  if (!ctx || !ctx.model) return true;
+
+  const ctxLobNorm = normalizeAppleLob(String(ctx.lob || "iPhone"), ctx.model);
+  const resolvedLob: AppleLobCategory = ctxLobNorm === "Other" ? "iPhone" : ctxLobNorm;
+  const bundleLob = resolveBundleTargetLob(bundle);
+
+  if (bundleLob !== "Universal" && bundleLob !== resolvedLob) {
+    return false;
+  }
+
+  const deviceIsPro = /\b(PRO|MAX|ULTRA)\b/i.test(ctx.model);
+  const segText = `${bundle.segmentTarget || ""} ${bundle.targetDevice || ""} ${bundle.bundleId || ""}`.toUpperCase();
+  const bundleIsPro = /\bPRO\s*\/\s*FLAGSHIP\b|\bPRO\/FLAGSHIP\b|\bBND-PRO\b/i.test(segText);
+  const bundleIsBase = /\bBASE\s*\/\s*ENTRY\b|\bBASE\/ENTRY\b|\bBND-BASE\b|\bBND-.*-ENTRY\b/i.test(segText);
+
+  if (bundleIsPro && !deviceIsPro) {
+    return false;
+  }
+  if (bundleIsBase && deviceIsPro) {
+    // Base/Entry bundles (e.g. Base/Air casing or MacBook Neo/Air sleeve) target non-Pro devices
+    return false;
+  }
+
+  // Size-range guard for MacBook sleeves/accessories (e.g., 13"-14" must not match 15"/16" MacBooks)
+  if (resolvedLob === "MacBook") {
+    const macTarget = parseMacbookTarget(ctx.model);
+    const itemText = `${bundle.namaPaket} ${bundle.itemAksesoris}`.toUpperCase();
+    const rangeMatch = itemText.match(/\b(13|14|15|16)\s*["”']?\s*[-–\/]\s*(13|14|15|16)\s*["”']?\b/);
+    const targetSize = macTarget.sizeInches ? Math.floor(Number(macTarget.sizeInches)) : undefined;
+    if (rangeMatch && targetSize) {
+      const min = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
+      const max = Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+      if (targetSize < min || targetSize > max) {
+        return false;
+      }
+    }
+  }
+
+  // iPhone explicit model-token guard if bundle text names specific iPhone models
+  if (resolvedLob === "iPhone") {
+    const deviceKeys = extractIphoneVariantKeys(ctx.model);
+    const bundleKeys = extractIphoneVariantKeys(`${bundle.namaPaket} ${bundle.itemAksesoris}`);
+    if (deviceKeys.length > 0 && bundleKeys.length > 0) {
+      return deviceKeys.some((k) => bundleKeys.includes(k));
+    }
+  }
+
+  return true;
+}
+
+export function filterEssentialBundlesForContext<T extends EssentialBundleCardCandidate>(
+  bundles: readonly T[],
+  ctx: FocusedDeviceContext | null | undefined
+): T[] {
+  const safeBundles = Array.isArray(bundles) ? [...bundles] : [];
+  if (!ctx || !ctx.model) return safeBundles;
+
+  const matched = safeBundles.filter((b) => doesEssentialBundleMatchContext(b, ctx));
+  return matched.sort((a, b) => {
+    const rankA = getBundlingBrandPriorityRank(
+      inferBrandFromBundleCandidate(a),
+      Boolean(a.isBestSeller)
+    );
+    const rankB = getBundlingBrandPriorityRank(
+      inferBrandFromBundleCandidate(b),
+      Boolean(b.isBestSeller)
+    );
+    if (rankA !== rankB) return rankA - rankB;
+    return a.hargaPaketPromo - b.hargaPaketPromo;
+  });
+}
+

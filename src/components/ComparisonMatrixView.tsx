@@ -846,6 +846,8 @@ export default function ComparisonMatrixView({
 
   const rightFocusModel = rightDevice?.model || "";
   const rightFocusSku = rightDevice?.sku || "";
+  const rightFocusPrice =
+    selectedTargetGroup?.minPrice || Number(rightDevice?.promoPrice || rightDevice?.price || 0);
   const onFocusedDeviceChangeRef = useRef(onFocusedDeviceChange);
   onFocusedDeviceChangeRef.current = onFocusedDeviceChange;
   const lastEmittedFocusKeyRef = useRef<string | null>(null);
@@ -861,11 +863,12 @@ export default function ComparisonMatrixView({
         lob: selectedLob,
         model: rightFocusModel,
         sku: rightFocusSku,
+        price: rightFocusPrice > 0 ? rightFocusPrice : undefined,
       });
     } else {
       cb(null);
     }
-  }, [rightFocusModel, rightFocusSku, selectedLob]);
+  }, [rightFocusModel, rightFocusSku, rightFocusPrice, selectedLob]);
 
   // Kalkulasi "What You Gain If You Upgrade" secara dinamis
   const upgradeGains = useMemo(() => {
@@ -1489,6 +1492,10 @@ export default function ComparisonMatrixView({
                       lob: selectedLob,
                       model: rightDevice.model,
                       sku: rightDevice.sku,
+                      price:
+                        selectedTargetGroup.minPrice ||
+                        Number(rightDevice.promoPrice || rightDevice.price || 0) ||
+                        undefined,
                     })
                   }
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600/10 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white border border-blue-500/30 transition"

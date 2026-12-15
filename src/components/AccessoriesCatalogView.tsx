@@ -19,7 +19,12 @@ import {
 import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
 import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
 import { type FocusedDeviceContext } from '@/lib/deviceCatalogRules';
-import { resolveCompatibleAccessoriesForContext } from '@/lib/essentialBundling';
+import {
+  buildEssentialBundlingPlan,
+  filterEssentialBundlesForContext,
+  resolveCompatibleAccessoriesForContext,
+  type EssentialBundleCardCandidate,
+} from '@/lib/essentialBundling';
 import {
   assignCompareSlot,
   assignNextEmptyCompareSlot,
@@ -137,7 +142,7 @@ export default function AccessoriesCatalogView({
     });
   }, [rawAccessories]);
 
-  const essentialBundles = useMemo(() => {
+  const essentialBundles = useMemo<EssentialBundleCardCandidate[]>(() => {
     const source = rawEssentialBundles && rawEssentialBundles.length > 0 ? rawEssentialBundles : SEED_ESSENTIAL_BUNDLES;
     return source.map((raw: any) => ({
       bundleId: String(raw.bundleId ?? raw.Bundle_ID ?? ''),
@@ -145,9 +150,15 @@ export default function AccessoriesCatalogView({
       namaPaket: String(raw.namaPaket ?? raw.Nama_Item ?? ''),
       itemAksesoris: String(raw.itemAksesoris ?? raw.Nama_Item ?? ''),
       targetDevice: String(raw.targetDevice ?? `${raw.LOB_Target ?? ''} ${raw.Segmen_Target ?? ''}`.trim()),
+      lobTarget: String(raw.lobTarget ?? raw.LOB_Target ?? '').trim(),
+      segmentTarget: String(raw.segmentTarget ?? raw.Segmen_Target ?? '').trim(),
       sapArticleAksesoris: String(raw.sapArticleAksesoris ?? raw.SAP_Article ?? ''),
       hargaPaketPromo: Number(raw.hargaPaketPromo ?? raw.Harga_Cash ?? 0) || 0,
       benefitPelanggan: String(raw.benefitPelanggan ?? raw.Alasan_Rekomendasi ?? ''),
+      brand: String(raw.brand ?? raw.Merek ?? '').trim(),
+      isBestSeller: Boolean(
+        raw.isBestSeller ?? String(raw.Label_Best_Seller ?? raw.labelBestSeller ?? '').toUpperCase().includes('BEST')
+      ),
     }));
   }, [rawEssentialBundles]);
 
@@ -164,10 +175,8 @@ export default function AccessoriesCatalogView({
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [contextFilterDismissed, setContextFilterDismissed] = useState<boolean>(false);
 
-  useEffect(() => {
-    setContextFilterDismissed(false);
-    setVisibleCount(ITEMS_PER_PAGE);
-  }, [focusedDeviceContext?.model, focusedDeviceContext?.lob]);
+  // Essential Bundles Filter State
+  const [selectedBundleCategory, setSelectedBundleCategory] = useState<string>('ALL');
 
   const contextMatchedResult = useMemo(() => {
     if (!focusedDeviceContext || contextFilterDismissed) {
@@ -186,12 +195,9 @@ export default function AccessoriesCatalogView({
 
   const activeContextBanner = Boolean(
     focusedDeviceContext &&
-      !contextFilterDismissed &&
-      contextMatchedResult.matchedBy !== "none"
+      focusedDeviceContext.model &&
+      !contextFilterDismissed
   );
-
-  // Essential Bundles Filter State
-  const [selectedBundleCategory, setSelectedBundleCategory] = useState<string>('ALL');
 
   // Head-to-Head Comparison & Qoala Helper States (dari versi lama)
   const [compareSlots, setCompareSlots] = useState<CompareSlotTuple>(EMPTY_COMPARE_SLOTS);
@@ -201,6 +207,22 @@ export default function AccessoriesCatalogView({
   );
   const [devicePriceHelper, setDevicePriceHelper] = useState<number>(17499000);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setContextFilterDismissed(false);
+    setVisibleCount(ITEMS_PER_PAGE);
+    setSelectedBundleCategory('ALL');
+    if (focusedDeviceContext?.model) {
+      setCompareFilter(INITIAL_COMPARE_FILTER_STATE);
+    }
+  }, [focusedDeviceContext?.model, focusedDeviceContext?.lob]);
+
+  const handleResetContext = () => {
+    setContextFilterDismissed(true);
+    onClearFocusedDeviceContext?.();
+    setVisibleCount(ITEMS_PER_PAGE);
+    setSelectedBundleCategory('ALL');
+  };
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -311,20 +333,24 @@ export default function AccessoriesCatalogView({
     setSelectedTierHarga('ALL');
     setOnlyBestSeller(false);
     setQuickChip('ALL');
-    setContextFilterDismissed(true);
-    onClearFocusedDeviceContext?.();
-    setVisibleCount(ITEMS_PER_PAGE);
+    handleResetContext();
   };
+
+  // Basis katalog Bandingkan Aksesoris: menghormati Rekomendasi Konteks Komparasi bila aktif
+  const compareBaseAccessories = useMemo(
+    () => (activeContextBanner ? contextMatchedResult.filtered : accessories),
+    [activeContextBanner, contextMatchedResult.filtered, accessories]
+  );
 
   // Filter Bertingkat + Search Manual khusus sub-tab Bandingkan Aksesoris
   const cascadingCompareOptions = useMemo(
-    () => buildCascadingAccessoryFilterOptions(accessories, compareFilter),
-    [accessories, compareFilter]
+    () => buildCascadingAccessoryFilterOptions(compareBaseAccessories, compareFilter),
+    [compareBaseAccessories, compareFilter]
   );
 
   const filteredCompareAccessories = useMemo(
-    () => filterCompareAccessories(accessories, compareFilter),
-    [accessories, compareFilter]
+    () => filterCompareAccessories(compareBaseAccessories, compareFilter),
+    [compareBaseAccessories, compareFilter]
   );
 
   const hasCompareFilterOrSearch =
@@ -365,15 +391,41 @@ export default function AccessoriesCatalogView({
     setCompareSlots((prev) => assignNextEmptyCompareSlot(prev, sku));
   };
 
-  // Opsi Filter Kategori untuk Essential Bundles (Tab 4)
+  // Paket & Komponen Essential Bundles (menghormati Rekomendasi Konteks Komparasi bila aktif)
+  const contextMatchedBundles = useMemo(() => {
+    if (activeContextBanner && focusedDeviceContext) {
+      return filterEssentialBundlesForContext(essentialBundles, focusedDeviceContext);
+    }
+    return essentialBundles;
+  }, [activeContextBanner, focusedDeviceContext, essentialBundles]);
+
+  const contextBundlingPlan = useMemo(() => {
+    if (!activeContextBanner || !focusedDeviceContext) return null;
+    return buildEssentialBundlingPlan({
+      lob: focusedDeviceContext.lob,
+      deviceName: focusedDeviceContext.model,
+      devicePrice: focusedDeviceContext.price || devicePriceHelper,
+      accessories: rawAccessories,
+      qoalaTiers,
+      sohQtyBySku,
+    });
+  }, [
+    activeContextBanner,
+    focusedDeviceContext,
+    devicePriceHelper,
+    rawAccessories,
+    qoalaTiers,
+    sohQtyBySku,
+  ]);
+
   const bundleCategories = useMemo(() => {
-    const set = new Set(essentialBundles.map((b) => b.bundleCategory).filter(Boolean));
+    const set = new Set(contextMatchedBundles.map((b) => b.bundleCategory).filter(Boolean));
     return ['ALL', ...Array.from(set)];
-  }, [essentialBundles]);
+  }, [contextMatchedBundles]);
 
   const filteredBundles = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return essentialBundles.filter((b) => {
+    return contextMatchedBundles.filter((b) => {
       if (selectedBundleCategory !== 'ALL' && b.bundleCategory !== selectedBundleCategory) {
         return false;
       }
@@ -386,7 +438,7 @@ export default function AccessoriesCatalogView({
         b.sapArticleAksesoris.toLowerCase().includes(q)
       );
     });
-  }, [essentialBundles, selectedBundleCategory, searchQuery]);
+  }, [contextMatchedBundles, selectedBundleCategory, searchQuery]);
 
   // Deteksi Otomatis Tier Qoala (jika prop qoalaTiers dikirim oleh parent)
   const recommendedTierId = useMemo(() => {
@@ -479,26 +531,29 @@ export default function AccessoriesCatalogView({
             }`}
           >
             <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span>Bundling ({essentialBundles.length})</span>
+            <span>Bundling ({contextMatchedBundles.length})</span>
           </button>
         </div>
       </div>
 
-      {activeTab === 'all' ? (
-        <>
-          {/* Context Carry-Over Banner dari Tab Komparasi */}
-          {activeContextBanner && focusedDeviceContext && (
-            <div
-              data-testid="acc-focused-context-banner"
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl sm:rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/90 dark:bg-blue-950/30 px-3.5 py-2.5 sm:px-4 sm:py-3"
-            >
-              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 sm:mt-0" />
-                <div className="min-w-0 text-xs">
-                  <div className="font-bold text-blue-900 dark:text-blue-200 truncate">
-                    Rekomendasi Konteks Komparasi: {focusedDeviceContext.model}
-                  </div>
-                  <div className="text-[11px] text-blue-700 dark:text-blue-300">
+      {/* Context Carry-Over Banner Konsisten di Semua Sub-Tab (Semua, Bandingkan, Bundling) */}
+      {activeContextBanner && focusedDeviceContext && (
+        <div
+          data-testid="acc-focused-context-banner"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl sm:rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/90 dark:bg-blue-950/30 px-3.5 py-2.5 sm:px-4 sm:py-3"
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0 text-xs">
+              <div className="font-bold text-blue-900 dark:text-blue-200 truncate">
+                Rekomendasi Konteks Komparasi: {focusedDeviceContext.model}
+              </div>
+              <div
+                data-testid="acc-context-banner-subtext"
+                className="text-[11px] text-blue-700 dark:text-blue-300"
+              >
+                {activeTab === 'all' ? (
+                  <>
                     Menampilkan{' '}
                     <span className="font-bold">
                       {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
@@ -509,24 +564,39 @@ export default function AccessoriesCatalogView({
                     </span>{' '}
                     ({contextMatchedResult.matchedCategories.slice(0, 4).join(', ')}
                     {contextMatchedResult.matchedCategories.length > 4 ? ', dll.' : ''}).
-                  </div>
-                </div>
+                  </>
+                ) : activeTab === 'compare' ? (
+                  <>
+                    Menampilkan{' '}
+                    <span className="font-bold">
+                      {contextMatchedResult.filtered.length.toLocaleString('id-ID')}
+                    </span>{' '}
+                    aksesoris kompatibel untuk {focusedDeviceContext.model} siap dibandingkan
+                    head-to-head.
+                  </>
+                ) : (
+                  <>
+                    Menampilkan paket &amp; komponen Essential Bundling yang kompatibel untuk{' '}
+                    {focusedDeviceContext.model}.
+                  </>
+                )}
               </div>
-              <button
-                type="button"
-                data-testid="acc-reset-context-btn"
-                onClick={() => {
-                  setContextFilterDismissed(true);
-                  onClearFocusedDeviceContext?.();
-                  setVisibleCount(ITEMS_PER_PAGE);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset ke Semua Aksesoris</span>
-              </button>
             </div>
-          )}
+          </div>
+          <button
+            type="button"
+            data-testid="acc-reset-context-btn"
+            onClick={handleResetContext}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset ke Semua Aksesoris</span>
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'all' ? (
+        <>
 
           {/* Filter Bar Lengkap (Search + Collapsible Mobile Dropdowns + Best Seller) */}
           <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 sm:space-y-3 shadow-sm">
@@ -976,11 +1046,17 @@ export default function AccessoriesCatalogView({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {accessories.length >= 2 && comparedItems.length === 0 && (
+                {(filteredCompareAccessories.length >= 2 || compareBaseAccessories.length >= 2) &&
+                  comparedItems.length === 0 && (
                   <button
                     type="button"
+                    data-testid="compare-sample-ready-btn"
                     onClick={() => {
-                      const sample = accessories.slice(0, 3).map((a) => a.sku);
+                      const pool =
+                        filteredCompareAccessories.length >= 2
+                          ? filteredCompareAccessories
+                          : compareBaseAccessories;
+                      const sample = pool.slice(0, 3).map((a) => a.sku);
                       setCompareSlots([sample[0] || '', sample[1] || '', sample[2] || '']);
                     }}
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
@@ -1045,7 +1121,7 @@ export default function AccessoriesCatalogView({
                     <strong className="text-blue-600 dark:text-blue-400">
                       {filteredCompareAccessories.length.toLocaleString('id-ID')}
                     </strong>{' '}
-                    dari {accessories.length.toLocaleString('id-ID')} aksesoris
+                    dari {compareBaseAccessories.length.toLocaleString('id-ID')} aksesoris
                   </span>
 
                   <button
@@ -1479,8 +1555,8 @@ export default function AccessoriesCatalogView({
           )}
         </div>
       ) : (
-        /* Tab Khusus Essential Bundles (4 Essential Bundles) */
-        <div className="space-y-4">
+        /* Tab Khusus Essential Bundles (4 Essential Bundles + Rekomendasi Komponen Konteks) */
+        <div className="space-y-4" data-testid="accessories-bundles-section">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap gap-2">
               {bundleCategories.map((cat) => (
@@ -1501,6 +1577,7 @@ export default function AccessoriesCatalogView({
 
             <input
               type="text"
+              data-testid="bundle-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari paket bundle atau target device..."
@@ -1508,77 +1585,210 @@ export default function AccessoriesCatalogView({
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredBundles.map((b, idx) => (
-              <div
-                key={`${b.bundleCategory}-${b.bundleId}-${idx}`}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4 shadow-sm"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                      {customerMode ? b.bundleCategory : `${b.bundleCategory} • ${b.bundleId}`}
-                    </span>
-                    {!customerMode && (
-                      <CopyableSku sku={b.sapArticleAksesoris} className="text-xs" />
+          {filteredBundles.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/50 p-6 text-center space-y-1.5">
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                {activeContextBanner && focusedDeviceContext
+                  ? `Belum ada paket Essential Bundle preset khusus untuk ${focusedDeviceContext.model}.`
+                  : 'Tidak ada paket Essential Bundle yang cocok dengan filter.'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {activeContextBanner && focusedDeviceContext
+                  ? 'Gunakan rekomendasi komponen Essential Bundling SOH Ready di bawah atau klik "Reset ke Semua Aksesoris" untuk melihat seluruh paket.'
+                  : 'Coba ubah kata kunci pencarian atau kategori bundle.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="bundle-cards-grid">
+              {filteredBundles.map((b, idx) => (
+                <div
+                  key={`${b.bundleCategory}-${b.bundleId}-${idx}`}
+                  data-testid={`bundle-card-${b.bundleId}-${idx}`}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4 shadow-sm"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                          {customerMode ? b.bundleCategory : `${b.bundleCategory} • ${b.bundleId}`}
+                        </span>
+                        {activeContextBanner && focusedDeviceContext && (
+                          <span
+                            data-testid="bundle-context-match-badge"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                          >
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            <span>Cocok untuk {focusedDeviceContext.model}</span>
+                          </span>
+                        )}
+                      </div>
+                      {!customerMode && (
+                        <CopyableSku sku={b.sapArticleAksesoris} className="text-xs" />
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                      {b.namaPaket}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Target:{' '}
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {b.targetDevice}
+                      </span>{' '}
+                      • Item: <span className="font-medium">{b.itemAksesoris}</span>
+                    </p>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 flex justify-between items-center gap-3 text-sm">
+                      <div>
+                        <p className="text-xs text-slate-500">Harga Paket Promo</p>
+                        <p className="text-lg font-extrabold text-blue-600 dark:text-blue-400">
+                          {formatRupiah(b.hargaPaketPromo)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs text-slate-500">Benefit</p>
+                        <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                          {b.benefitPelanggan}
+                        </p>
+                      </div>
+                    </div>
+
+                    {onAddAccToCart && (
+                      <button
+                        type="button"
+                        disabled={isCartLocked}
+                        onClick={() => {
+                          onAddAccToCart({
+                            sku: b.sapArticleAksesoris || b.bundleId,
+                            namaProduk: `${b.namaPaket} (${b.itemAksesoris})`,
+                            brand: b.brand || b.bundleCategory,
+                            kategori: 'Essential Bundle',
+                            kompatibilitas: b.targetDevice,
+                            hargaAktif: b.hargaPaketPromo,
+                            hargaNormal: b.hargaPaketPromo,
+                            nominalDiskon: 0,
+                            tierHarga: b.bundleCategory,
+                          });
+                          triggerToast(`${b.namaPaket} ditambahkan ke Cart`);
+                        }}
+                        className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{isCartLocked ? 'Terkunci (Jalankan BOD)' : 'Masukkan Paket Bundle ke Keranjang'}</span>
+                      </button>
                     )}
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {b.namaPaket}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Target:{' '}
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      {b.targetDevice}
-                    </span>{' '}
-                    • Item: <span className="font-medium">{b.itemAksesoris}</span>
-                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Rekomendasi Komponen Essential Bundling Sesuai Konteks Komparasi (Prioritas: Apple -> Mutural BS -> Ibacks BS -> Kompatibel Lainnya) */}
+          {activeContextBanner &&
+            focusedDeviceContext &&
+            contextBundlingPlan &&
+            contextBundlingPlan.groups.length > 0 && (
+              <div
+                data-testid="bundle-context-components-section"
+                className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                      Komponen Essential Bundling Kompatibel — {focusedDeviceContext.model}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Disusun otomatis sesuai kompatibilitas &amp; SOH toko (Prioritas: Apple → Mutural Best Seller → Ibacks Best Seller → kompatibel lainnya).
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{contextBundlingPlan.groups.length} Kategori Siap Bundling</span>
+                  </span>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 flex justify-between items-center gap-3 text-sm">
-                    <div>
-                      <p className="text-xs text-slate-500">Harga Paket Promo</p>
-                      <p className="text-lg font-extrabold text-blue-600 dark:text-blue-400">
-                        {formatRupiah(b.hargaPaketPromo)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs text-slate-500">Benefit</p>
-                      <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        {b.benefitPelanggan}
-                      </p>
-                    </div>
-                  </div>
-
-                  {onAddAccToCart && (
-                    <button
-                      type="button"
-                      disabled={isCartLocked}
-                      onClick={() => {
-                        onAddAccToCart({
-                          sku: b.sapArticleAksesoris || b.bundleId,
-                          namaProduk: `${b.namaPaket} (${b.itemAksesoris})`,
-                          brand: b.bundleCategory,
-                          kategori: 'Essential Bundle',
-                          kompatibilitas: b.targetDevice,
-                          hargaAktif: b.hargaPaketPromo,
-                          hargaNormal: b.hargaPaketPromo,
-                          nominalDiskon: 0,
-                          tierHarga: b.bundleCategory,
-                        });
-                        triggerToast(`${b.namaPaket} ditambahkan ke Cart`);
-                      }}
-                      className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {contextBundlingPlan.groups.map((group) => (
+                    <div
+                      key={group.key}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5"
                     >
-                      <Plus className="w-4 h-4" />
-                      <span>{isCartLocked ? 'Terkunci (Jalankan BOD)' : 'Masukkan Paket Bundle ke Keranjang'}</span>
-                    </button>
-                  )}
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                            {group.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {group.description}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        {group.options.map((opt, optIdx) => (
+                          <div
+                            key={`${group.key}-${opt.sku}-${optIdx}`}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {opt.name}
+                                </span>
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                  {opt.brand}
+                                </span>
+                                {opt.isBestSeller && (
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                    BEST SELLER
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                                  {formatRupiah(opt.price)}
+                                </span>
+                                {!customerMode && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="font-mono text-[10px]">{opt.sku}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {onAddAccToCart && (
+                              <button
+                                type="button"
+                                disabled={isCartLocked}
+                                onClick={() => {
+                                  onAddAccToCart({
+                                    sku: opt.sku,
+                                    namaProduk: opt.name,
+                                    brand: opt.brand,
+                                    kategori: opt.categoryLabel,
+                                    kompatibilitas: focusedDeviceContext.model,
+                                    hargaAktif: opt.price,
+                                    hargaNormal: opt.normalPrice,
+                                    nominalDiskon: Math.max(0, opt.normalPrice - opt.price),
+                                    tierHarga: opt.tierLabel || opt.categoryLabel,
+                                  });
+                                  triggerToast(`${opt.name} ditambahkan ke Cart`);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-[11px] font-bold shrink-0 transition"
+                              >
+                                + Keranjang
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
+            )}
         </div>
       )}
 

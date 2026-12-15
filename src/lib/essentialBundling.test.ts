@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   buildEssentialBundlingPlan,
   doesAccessoryMatchDevice,
+  doesEssentialBundleMatchContext,
   extractIphoneVariantKeys,
+  filterEssentialBundlesForContext,
   getBundlingBrandPriorityRank,
   getCascadingBrands,
   getCascadingCategories,
@@ -13,7 +15,7 @@ import {
   resolveQoala24TierOption,
   resolveQoalaOptionsForPrice,
 } from "./essentialBundling";
-import { SEED_ACCESSORIES, SEED_QOALA_TIERS } from "../data/seedData";
+import { SEED_ACCESSORIES, SEED_ESSENTIAL_BUNDLES, SEED_QOALA_TIERS } from "../data/seedData";
 
 test("resolveQoala24TierOption and resolveQoalaOptionsForPrice return 12, 18, and recommended 24 months", () => {
   const tier19M = resolveQoala24TierOption(19999000, SEED_QOALA_TIERS);
@@ -572,4 +574,130 @@ test("Essential Bundling prioritizes Apple > Mutuall Best Seller > Ibacks Best S
     ["AP-PRO3-UNIT", "CASE-APPLE-MAG"]
   );
 });
+
+test("filterEssentialBundlesForContext filters SEED_ESSENTIAL_BUNDLES accurately per LOB/segment/size and prioritizes Apple > Mutural BS > Ibacks BS", () => {
+  const normalizedBundles = SEED_ESSENTIAL_BUNDLES.map((raw) => ({
+    bundleId: raw.Bundle_ID,
+    bundleCategory: raw.Kategori_Blok,
+    namaPaket: raw.Nama_Item,
+    itemAksesoris: raw.Nama_Item,
+    targetDevice: `${raw.LOB_Target} ${raw.Segmen_Target}`.trim(),
+    lobTarget: raw.LOB_Target,
+    segmentTarget: raw.Segmen_Target,
+    sapArticleAksesoris: raw.SAP_Article,
+    hargaPaketPromo: raw.Harga_Cash,
+    benefitPelanggan: raw.Alasan_Rekomendasi,
+    brand: raw.Merek,
+    isBestSeller: raw.Label_Best_Seller === "BEST SELLER",
+  }));
+
+  // 1. No context -> all 7 bundles
+  assert.equal(filterEssentialBundlesForContext(normalizedBundles, null).length, 7);
+
+  // 2. iPhone 18 Pro Max -> matches BND-PRO-01 (3 items), Apple adapter prioritized first
+  const proRes = filterEssentialBundlesForContext(normalizedBundles, {
+    lob: "iPhone",
+    model: "iPhone 18 Pro Max",
+  });
+  assert.equal(proRes.length, 3);
+  assert.ok(proRes.every((b) => b.bundleId === "BND-PRO-01"));
+  assert.equal(proRes[0].brand, "Apple Original");
+
+  // 3. iPhone 17 (Base) -> matches BND-BASE-01 (3 items), Apple > Mutural BS > PanzerGlass BS
+  const baseRes = filterEssentialBundlesForContext(normalizedBundles, {
+    lob: "iPhone",
+    model: "iPhone 17",
+  });
+  assert.equal(baseRes.length, 3);
+  assert.ok(baseRes.every((b) => b.bundleId === "BND-BASE-01"));
+  assert.deepEqual(
+    baseRes.map((b) => b.brand),
+    ["Apple Original", "Mutural", "PanzerGlass"]
+  );
+
+  // 4. MacBook Air 13" (M5) -> matches BND-MAC-ENTRY (13"-14" sleeve)
+  const mac13Res = filterEssentialBundlesForContext(normalizedBundles, {
+    lob: "MacBook",
+    model: 'MacBook Air 13" (M5)',
+  });
+  assert.equal(mac13Res.length, 1);
+  assert.equal(mac13Res[0].bundleId, "BND-MAC-ENTRY");
+
+  // 5. MacBook Pro 16" (M5 Max) -> excludes Base/Entry 13"-14" sleeve
+  assert.equal(
+    doesEssentialBundleMatchContext(normalizedBundles[6], {
+      lob: "MacBook",
+      model: 'MacBook Pro 16" (M5 Max)',
+    }),
+    false
+  );
+
+  // 6. Custom synthetic bundles verify Apple -> Mutural BS -> Ibacks BS -> Others order
+  const priorityTest = filterEssentialBundlesForContext(
+    [
+      {
+        bundleId: "B1",
+        bundleCategory: "Casing",
+        namaPaket: "UAG Case",
+        itemAksesoris: "UAG Case",
+        targetDevice: "iPhone Pro/Flagship",
+        lobTarget: "iPhone",
+        segmentTarget: "Pro/Flagship",
+        sapArticleAksesoris: "UAG-1",
+        hargaPaketPromo: 799000,
+        benefitPelanggan: "Drop test",
+        brand: "UAG",
+        isBestSeller: true,
+      },
+      {
+        bundleId: "B2",
+        bundleCategory: "Casing",
+        namaPaket: "Ibacks Shield",
+        itemAksesoris: "Ibacks Shield",
+        targetDevice: "iPhone Pro/Flagship",
+        lobTarget: "iPhone",
+        segmentTarget: "Pro/Flagship",
+        sapArticleAksesoris: "IB-1",
+        hargaPaketPromo: 349000,
+        benefitPelanggan: "Clear",
+        brand: "Ibacks",
+        isBestSeller: true,
+      },
+      {
+        bundleId: "B3",
+        bundleCategory: "Casing",
+        namaPaket: "Mutural Crystal",
+        itemAksesoris: "Mutural Crystal",
+        targetDevice: "iPhone Pro/Flagship",
+        lobTarget: "iPhone",
+        segmentTarget: "Pro/Flagship",
+        sapArticleAksesoris: "MUT-1",
+        hargaPaketPromo: 399000,
+        benefitPelanggan: "Anti-yellowing",
+        brand: "Mutural",
+        isBestSeller: true,
+      },
+      {
+        bundleId: "B4",
+        bundleCategory: "Casing",
+        namaPaket: "Apple Silicone Case",
+        itemAksesoris: "Apple Silicone Case",
+        targetDevice: "iPhone Pro/Flagship",
+        lobTarget: "iPhone",
+        segmentTarget: "Pro/Flagship",
+        sapArticleAksesoris: "APP-1",
+        hargaPaketPromo: 949000,
+        benefitPelanggan: "Official Apple",
+        brand: "Apple Original",
+        isBestSeller: false,
+      },
+    ],
+    { lob: "iPhone", model: "iPhone 17 Pro" }
+  );
+  assert.deepEqual(
+    priorityTest.map((b) => b.sapArticleAksesoris),
+    ["APP-1", "MUT-1", "IB-1", "UAG-1"]
+  );
+});
+
 

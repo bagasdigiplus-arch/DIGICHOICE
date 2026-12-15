@@ -247,3 +247,37 @@ test("formatCompareOptionLabel outputs clean Nama — Brand • Harga (SOH: N) f
   const label = formatCompareOptionLabel(SAMPLE_ACCESSORIES[0], 4, fmt);
   assert.equal(label, "20W USB-C Power Adapter — Apple Original • Rp 499.000 (SOH: 4)");
 });
+
+test("context-scoped pool narrows cascading options while preserving already-chosen compare slots on context reset", () => {
+  // Simulate context pool for iPhone 18 Pro Max (only universal adapter + iPhone 18 Pro Max items)
+  const iphone18PmPool = SAMPLE_ACCESSORIES.filter(
+    (a) => a.kompatibilitas.includes("Universal") || a.kompatibilitas.includes("iPhone 18 Pro Max")
+  );
+  const ctxCascade = buildCascadingAccessoryFilterOptions(iphone18PmPool, {
+    category: "ALL",
+    brand: "ALL",
+  });
+  assert.deepEqual(ctxCascade.categories, ["Adapter & Charger", "Case & Cover"]);
+  assert.ok(!ctxCascade.brands.includes("Mutural"), "iPhone 16 only Mutural case must be excluded");
+
+  // User picks slot #1 from context pool, then resets context back to full SAMPLE_ACCESSORIES
+  let slots = assignNextEmptyCompareSlot(EMPTY_COMPARE_SLOTS, "UAG-CASE-IP18PM");
+  assert.deepEqual(slots, ["UAG-CASE-IP18PM", "", ""]);
+
+  // User also picks slot #2 from a narrower filter; switching context keeps pinned slot accessible
+  const narrowedPool = filterCompareAccessories(iphone18PmPool, {
+    ...INITIAL_COMPARE_FILTER_STATE,
+    category: "Adapter & Charger",
+  });
+  const slot1Opts = getSlotSelectOptions(narrowedPool, SAMPLE_ACCESSORIES, slots[0]);
+  assert.equal(slot1Opts.pinnedSelected?.sku, "UAG-CASE-IP18PM");
+
+  // Resetting context restores full catalog in cascading options while slots remain intact
+  const resetCascade = buildCascadingAccessoryFilterOptions(SAMPLE_ACCESSORIES, {
+    category: "ALL",
+    brand: "ALL",
+  });
+  assert.equal(resetCascade.categories.length, 3);
+  assert.deepEqual(slots, ["UAG-CASE-IP18PM", "", ""]);
+});
+

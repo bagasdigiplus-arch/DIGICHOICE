@@ -1045,6 +1045,7 @@ export interface FocusedDeviceContext {
   lob: AppleLobCategory | string;
   model: string;
   sku?: string;
+  price?: number;
 }
 
 export function extractFocusedSeriesQueries(ctx: FocusedDeviceContext): {
