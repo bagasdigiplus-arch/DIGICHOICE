@@ -22,8 +22,10 @@ function resolveAppsScriptEndpoint(): {
   configError?: string;
 } {
   const raw = String(
-    process.env.GOOGLE_APPS_SCRIPT_URL ||
+    process.env.APPS_SCRIPT_PRICE_LIST_URL ||
+      process.env.GOOGLE_APPS_SCRIPT_URL ||
       process.env.APPS_SCRIPT_WEB_APP_URL ||
+      process.env.NEXT_PUBLIC_APPS_SCRIPT_URL ||
       ""
   ).trim();
 
@@ -50,7 +52,7 @@ function resolveAppsScriptEndpoint(): {
   } catch {
     return {
       configured: false,
-      configError: "Format GOOGLE_APPS_SCRIPT_URL di server tidak valid.",
+      configError: "Format APPS_SCRIPT_PRICE_LIST_URL di server tidak valid.",
     };
   }
 }
@@ -112,7 +114,7 @@ export async function POST(req: Request) {
           code: "APPS_SCRIPT_NOT_CONFIGURED",
           error:
             endpoint.configError ||
-            "URL Google Apps Script Web App (GOOGLE_APPS_SCRIPT_URL) belum dikonfigurasi di server (.env / Vercel). Data Google Sheets belum diubah.",
+            "URL Google Apps Script Web App (APPS_SCRIPT_PRICE_LIST_URL) belum dikonfigurasi di server (.env / Vercel). Data Google Sheets belum diubah.",
         },
         { status: 503, headers: { "Cache-Control": "no-store" } }
       );
@@ -158,19 +160,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const values = body.values;
-    if (!Array.isArray(values) || values.length === 0 || values.length > 1000) {
+    const rows = Array.isArray(body.rows) ? body.rows : body.values;
+    if (!Array.isArray(rows) || rows.length === 0 || rows.length > 1000) {
       return NextResponse.json(
         {
           ok: false,
-          code: "INVALID_VALUES",
+          code: "INVALID_ROWS",
           error: "Jumlah baris per batch harus antara 1 sampai 1.000 baris.",
         },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const expectedCols = Array.isArray(values[0]) ? values[0].length : 0;
+    const expectedCols = Array.isArray(rows[0]) ? rows[0].length : 0;
     if (expectedCols <= 0 || expectedCols > 50) {
       return NextResponse.json(
         {
@@ -181,8 +183,8 @@ export async function POST(req: Request) {
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
-    for (let i = 0; i < values.length; i++) {
-      if (!Array.isArray(values[i]) || values[i].length !== expectedCols) {
+    for (let i = 0; i < rows.length; i++) {
+      if (!Array.isArray(rows[i]) || rows[i].length !== expectedCols) {
         return NextResponse.json(
           {
             ok: false,
@@ -200,13 +202,7 @@ export async function POST(req: Request) {
       sheetName,
       mode,
       startRow,
-      chunkIndex: Number(body.chunkIndex || 0),
-      totalChunks: Number(body.totalChunks || 1),
-      totalRows: Number(body.totalRows || values.length),
-      totalCols: expectedCols,
-      sourceSheetName: String(body.sourceSheetName || ""),
-      fileName: String(body.fileName || ""),
-      values,
+      rows,
       ...(sharedSecret ? { secret: sharedSecret } : {}),
     };
 
@@ -290,8 +286,8 @@ export async function POST(req: Request) {
         sheetName: parsed.sheetName || sheetName,
         mode: parsed.mode || mode,
         startRow: parsed.startRow || startRow,
-        rowsWritten: parsed.rowsWritten || values.length,
-        colsWritten: parsed.colsWritten || expectedCols,
+        rowsWritten: parsed.rowsWritten ?? rows.length,
+        colsWritten: parsed.colsWritten ?? expectedCols,
         chunkIndex: parsed.chunkIndex ?? body.chunkIndex ?? 0,
         totalChunks: parsed.totalChunks ?? body.totalChunks ?? 1,
         updatedAt: parsed.updatedAt || new Date().toISOString(),

@@ -87,7 +87,7 @@ export async function syncPriceListMatrixToMasterSheet(params: {
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const startRow = chunk.startRow;
-    const endRow = chunk.startRow + chunk.values.length - 1;
+    const endRow = chunk.startRow + chunk.rows.length - 1;
     params.onProgress?.({
       chunkIndex: i,
       totalChunks: chunk.totalChunks,
@@ -103,7 +103,17 @@ export async function syncPriceListMatrixToMasterSheet(params: {
       res = await fetch("/api/master-pricelist-sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(chunk),
+        body: JSON.stringify({
+          action: chunk.action,
+          sheetName: chunk.sheetName,
+          mode: chunk.mode,
+          startRow: chunk.startRow,
+          rows: chunk.rows,
+          chunkIndex: chunk.chunkIndex,
+          totalChunks: chunk.totalChunks,
+          totalRows: chunk.totalRows,
+          totalCols: chunk.totalCols,
+        }),
       });
     } catch (err) {
       return {

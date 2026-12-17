@@ -106,7 +106,7 @@ function doPost(e) {
 
     var mode = String(body.mode || "replace");
     var startRow = Number(body.startRow || 1);
-    var values = body.values;
+    var values = Array.isArray(body.rows) ? body.rows : body.values;
 
     if (!Array.isArray(values) || values.length === 0) {
       return jsonResponse_({

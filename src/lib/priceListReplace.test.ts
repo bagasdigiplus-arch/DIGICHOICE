@@ -139,18 +139,19 @@ test("buildPriceListSyncChunks splits 4,209 rows cleanly with replace chunk 0 an
   });
 
   assert.equal(chunks.length, 11);
+  assert.equal(chunks[0].action, "replacePriceList");
   assert.equal(chunks[0].sheetName, "PRICE LIST ACCESSORIES");
   assert.equal(chunks[0].mode, "replace");
   assert.equal(chunks[0].startRow, 1);
-  assert.equal(chunks[0].values.length, 400);
+  assert.equal(chunks[0].rows.length, 400);
 
   assert.equal(chunks[1].mode, "append_at");
   assert.equal(chunks[1].startRow, 401);
-  assert.equal(chunks[1].values.length, 400);
+  assert.equal(chunks[1].rows.length, 400);
 
   assert.equal(chunks[10].mode, "append_at");
   assert.equal(chunks[10].startRow, 4001);
-  assert.equal(chunks[10].values.length, 209);
+  assert.equal(chunks[10].rows.length, 209);
   assert.equal(chunks[10].totalRows, 4209);
   assert.equal(chunks[10].totalCols, 3);
 });

@@ -2026,7 +2026,7 @@ export default function DataUploadModal({
                           Klik <strong>Deploy → Manage deployments → Edit (ikon pensil) → Version: New version → Deploy</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).
                         </li>
                         <li>
-                          Pastikan URL Web App (<code className="font-mono">/exec</code>) tersimpan di environment variable server <code className="font-mono">GOOGLE_APPS_SCRIPT_URL</code>.
+                          Pastikan URL Web App (<code className="font-mono">/exec</code>) tersimpan di environment variable server <code className="font-mono">APPS_SCRIPT_PRICE_LIST_URL</code>.
                         </li>
                       </ol>
                     </div>

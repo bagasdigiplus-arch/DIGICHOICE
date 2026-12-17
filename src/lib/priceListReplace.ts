@@ -473,7 +473,7 @@ export interface PriceListChunkPayload {
   totalCols: number;
   sourceSheetName: string;
   fileName: string;
-  values: SanitizedSheetCell[][];
+  rows: SanitizedSheetCell[][];
 }
 
 export function buildPriceListSyncChunks(params: {
@@ -517,7 +517,7 @@ export function buildPriceListSyncChunks(params: {
       totalCols,
       sourceSheetName,
       fileName,
-      values: slice,
+      rows: slice,
     });
   }
 
