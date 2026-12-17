@@ -1,15 +1,29 @@
 {
-  "version": 335,
+  "version": 354,
   "batches": [],
   "nextBatchNumber": 1,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-16",
+    "bodCompletedDate": null,
     "bodStartedAt": "2026-12-15T18:04:18.872Z",
     "bodStartedBy": "",
-    "lastEodDate": "2026-12-14",
-    "lastEodAt": "2026-12-15T14:07:36.318Z"
+    "lastEodDate": "2026-12-16",
+    "lastEodAt": "2026-12-17T09:20:26.168Z"
   },
   "activityHistory": [
+    {
+      "id": "EOD-2026-12-16-1797499226168",
+      "dateKey": "2026-12-16",
+      "dayName": "Rabu",
+      "dateLabel": "16 Desember 2026",
+      "recordedAt": "2026-12-17T09:20:26.168Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 0,
+      "holdCount": 0,
+      "finishCount": 0,
+      "totalItemQty": 0,
+      "totalRevenue": 0,
+      "batchSnapshots": []
+    },
     {
       "id": "EOD-2026-12-14-1797343656318",
       "dateKey": "2026-12-14",
@@ -6605,6 +6619,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 115,
-  "updatedAt": "2026-12-15T18:04:52.063Z"
+  "masterRevision": 124,
+  "updatedAt": "2026-12-17T09:31:24.078Z"
 }

@@ -6,6 +6,8 @@ import {
   CameraOff,
   CheckCircle2,
   Filter,
+  ImagePlus,
+  Loader2,
   Plus,
   ScanBarcode,
   Search,
@@ -14,7 +16,17 @@ import {
   X,
 } from "lucide-react";
 import { AccessoryItem, AppleLobCategory, MasterDevice } from "@/types/ascg";
-import { normalizeSkuKey } from "@/lib/storeOperations";
+import { lookupSohQty } from "@/lib/storeOperations";
+import {
+  cleanScannedBarcodeValue,
+  computeScannerCropRect,
+  doesBarcodeMatchRecord,
+} from "@/lib/barcodeScanner";
+import {
+  acquireBarcodeDetector,
+  triggerScanSuccessFeedback,
+  type BarcodeDetectorInstance,
+} from "@/lib/barcodeEngine";
 import {
   formatBarcodeAccOptionLabel,
   formatBarcodeDeviceOptionLabel,
@@ -85,7 +97,12 @@ export default function BarcodeModal({
 }: BarcodeModalProps) {
   const [query, setQuery] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState<
+    "idle" | "preparing-wasm" | "active" | "detected"
+  >("idle");
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [scanSuccessCode, setScanSuccessCode] = useState<string | null>(null);
+  const [isPhotoDecoding, setIsPhotoDecoding] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
 
   // Fitur Pilihan Bertingkat (Revisi 1 Poin 3)
@@ -95,18 +112,33 @@ export default function BarcodeModal({
   const [selectedItemId, setSelectedItemId] = useState<string>("");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
+  const isDecodingRef = useRef(false);
+  const scanCycleRef = useRef(0);
+  const cooldownUntilRef = useRef(0);
+  const detectorRef = useRef<BarcodeDetectorInstance | null>(null);
+
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
+  const cameraActiveRef = useRef(cameraActive);
+  cameraActiveRef.current = cameraActive;
 
   const stopCamera = useCallback(() => {
-    if (scanTimerRef.current) {
-      window.clearInterval(scanTimerRef.current);
+    if (scanTimerRef.current !== null) {
+      window.clearTimeout(scanTimerRef.current);
       scanTimerRef.current = null;
     }
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
+    isDecodingRef.current = false;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -115,6 +147,7 @@ export default function BarcodeModal({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setCameraStatus("idle");
   }, []);
 
   // Lifecycle kamera hanya bergantung pada isOpen (bukan referensi inline onClose)
@@ -122,6 +155,7 @@ export default function BarcodeModal({
     if (!isOpen) {
       stopCamera();
       setCameraError(null);
+      setScanSuccessCode(null);
       return;
     }
     setSelectedItemId("");
@@ -138,41 +172,140 @@ export default function BarcodeModal({
     };
   }, [isOpen, stopCamera]);
 
-  // Pasang stream ke videoRef dan jalankan loop BarcodeDetector secara deterministik saat cameraActive === true
+  // Pasang stream ke videoRef dan jalankan loop offscreen canvas -> BarcodeDetector (Native / ZXing-WASM)
   useEffect(() => {
     if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    let cancelled = false;
     const videoEl = videoRef.current;
+
+    // Pastikan atribut wajib iOS/iPadOS WebKit terpasang di DOM element
+    videoEl.playsInline = true;
+    videoEl.muted = true;
+    videoEl.setAttribute("playsinline", "true");
+    videoEl.setAttribute("webkit-playsinline", "true");
     videoEl.srcObject = streamRef.current;
     videoEl.play().catch(() => {});
 
-    const DetectorClass = (window as any).BarcodeDetector;
-    if (DetectorClass) {
-      if (scanTimerRef.current) {
-        window.clearInterval(scanTimerRef.current);
-        scanTimerRef.current = null;
+    const scheduleNextFrame = () => {
+      if (cancelled || !isOpenRef.current || !cameraActiveRef.current) return;
+      scanTimerRef.current = window.setTimeout(runScanTick, 180);
+    };
+
+    const runScanTick = async () => {
+      if (cancelled || !isOpenRef.current || !cameraActiveRef.current) return;
+      const vid = videoRef.current;
+      const canvas = canvasRef.current;
+      const detector = detectorRef.current;
+
+      if (
+        !vid ||
+        !canvas ||
+        !detector ||
+        isDecodingRef.current ||
+        Date.now() < cooldownUntilRef.current ||
+        vid.readyState < 2 ||
+        vid.videoWidth <= 0 ||
+        vid.videoHeight <= 0
+      ) {
+        scheduleNextFrame();
+        return;
       }
-      const detector = new DetectorClass({
-        formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
-      });
-      scanTimerRef.current = window.setInterval(async () => {
-        if (!videoRef.current || videoRef.current.readyState < 2) return;
-        try {
-          const barcodes = await detector.detect(videoRef.current);
-          if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-            setQuery(String(barcodes[0].rawValue).trim());
-            stopCamera();
-          }
-        } catch {
-          // Abaikan frame blur
+
+      isDecodingRef.current = true;
+      try {
+        // Bergantian ROI kotak hijau (3 siklus) & full-frame fallback (1 siklus)
+        const useRoi = scanCycleRef.current % 4 !== 3;
+        scanCycleRef.current += 1;
+
+        const { sx, sy, sw, sh } = computeScannerCropRect(
+          vid.videoWidth,
+          vid.videoHeight,
+          useRoi
+        );
+
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(sw, sh));
+        const targetW = Math.max(1, Math.round(sw * scale));
+        const targetH = Math.max(1, Math.round(sh * scale));
+
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
         }
-      }, 350);
-    }
+
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (ctx) {
+          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, targetW, targetH);
+          const barcodes = await detector.detect(canvas);
+          if (!cancelled && barcodes && barcodes.length > 0) {
+            const cleaned = cleanScannedBarcodeValue(barcodes[0]?.rawValue);
+            if (cleaned) {
+              cooldownUntilRef.current = Date.now() + 1500;
+              setScanSuccessCode(cleaned);
+              setCameraStatus("detected");
+              setQuery(cleaned);
+              triggerScanSuccessFeedback();
+
+              finishTimerRef.current = window.setTimeout(() => {
+                if (!cancelled) {
+                  stopCamera();
+                }
+              }, 400);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Abaikan frame blur / sementara gagal decode
+      } finally {
+        isDecodingRef.current = false;
+      }
+
+      scheduleNextFrame();
+    };
+
+    const initAndStartLoop = async () => {
+      try {
+        if (!detectorRef.current) {
+          const acquired = await acquireBarcodeDetector(() => {
+            if (!cancelled) {
+              setCameraStatus("preparing-wasm");
+            }
+          });
+          if (cancelled) return;
+          detectorRef.current = acquired.detector;
+        }
+        if (!cancelled) {
+          setCameraStatus("active");
+          scheduleNextFrame();
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : "Gagal memuat modul scanner barcode (WASM).";
+          setCameraError(
+            `${msg} Periksa koneksi internet toko, atau gunakan tombol "Scan via Foto" / scanner Bluetooth.`
+          );
+          stopCamera();
+        }
+      }
+    };
+
+    initAndStartLoop();
 
     return () => {
-      if (scanTimerRef.current) {
-        window.clearInterval(scanTimerRef.current);
+      cancelled = true;
+      if (scanTimerRef.current !== null) {
+        window.clearTimeout(scanTimerRef.current);
         scanTimerRef.current = null;
       }
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+      }
+      isDecodingRef.current = false;
     };
   }, [cameraActive, stopCamera]);
 
@@ -194,36 +327,161 @@ export default function BarcodeModal({
 
   const startCameraScanner = async () => {
     setCameraError(null);
+    setScanSuccessCode(null);
+
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Browser tidak mendukung kamera. Gunakan scanner Bluetooth atau fitur pilihan di bawah.");
+      setCameraError(
+        'Kamera live tidak tersedia di browser ini. Gunakan tombol "Scan via Foto" atau pilih produk di bawah.'
+      );
       return;
     }
+
     // Bersihkan stream lama sebelum meminta stream baru
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
         audio: false,
       });
+
       if (!isOpenRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      streamRef.current = stream;
-      setCameraActive(true);
 
-      const DetectorClass = (window as any).BarcodeDetector;
-      if (!DetectorClass) {
-        setCameraError(
-          "Kamera aktif sebagai viewfinder. Auto-scan barcode mendukung Chrome/Edge; pada Safari silakan gunakan scanner Bluetooth atau pilihan produk di bawah."
-        );
+      // Terapkan constraint lanjutan (autofocus & zoom ringan) secara aman pada iOS/Android
+      try {
+        const [videoTrack] = stream.getVideoTracks();
+        if (videoTrack && typeof videoTrack.getCapabilities === "function") {
+          const caps = videoTrack.getCapabilities() as {
+            focusMode?: string[];
+            zoom?: { min?: number; max?: number };
+          };
+          const advanced: Record<string, unknown>[] = [];
+          if (
+            Array.isArray(caps?.focusMode) &&
+            caps.focusMode.includes("continuous")
+          ) {
+            advanced.push({ focusMode: "continuous" });
+          }
+          if (
+            caps?.zoom &&
+            typeof caps.zoom.min === "number" &&
+            typeof caps.zoom.max === "number" &&
+            caps.zoom.max > caps.zoom.min
+          ) {
+            const targetZoom = Math.min(
+              caps.zoom.max,
+              Math.max(caps.zoom.min, 1.5)
+            );
+            if (targetZoom > caps.zoom.min) {
+              advanced.push({ zoom: targetZoom });
+            }
+          }
+          if (
+            advanced.length > 0 &&
+            typeof videoTrack.applyConstraints === "function"
+          ) {
+            await videoTrack.applyConstraints({
+              advanced: advanced as MediaTrackConstraintSet[],
+            });
+          }
+        }
+      } catch {
+        // Tidak semua perangkat/Safari mendukung constraint lanjutan — lanjutkan normal
       }
+
+      streamRef.current = stream;
+      setCameraStatus("preparing-wasm");
+      setCameraActive(true);
     } catch {
-      setCameraError("Izin kamera ditolak atau kamera tidak tersedia.");
+      setCameraError(
+        'Izin kamera ditolak atau kamera tidak tersedia. Pastikan akses kamera diizinkan, atau gunakan tombol "Scan via Foto".'
+      );
       stopCamera();
+    }
+  };
+
+  const handlePhotoScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setCameraError(null);
+    setScanSuccessCode(null);
+    setIsPhotoDecoding(true);
+
+    let objectUrl: string | null = null;
+    try {
+      if (!detectorRef.current) {
+        setCameraStatus("preparing-wasm");
+        const acquired = await acquireBarcodeDetector(() => {
+          setCameraStatus("preparing-wasm");
+        });
+        detectorRef.current = acquired.detector;
+      }
+
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Gagal membaca file foto."));
+        image.src = objectUrl!;
+      });
+
+      const canvas = canvasRef.current || document.createElement("canvas");
+      const maxDim = 1600;
+      const naturalW = Math.max(1, img.naturalWidth || img.width || 1);
+      const naturalH = Math.max(1, img.naturalHeight || img.height || 1);
+      const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH));
+      canvas.width = Math.max(1, Math.round(naturalW * scale));
+      canvas.height = Math.max(1, Math.round(naturalH * scale));
+
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) {
+        throw new Error("Canvas tidak didukung di browser ini.");
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      const barcodes = await detectorRef.current.detect(canvas);
+      const cleaned = cleanScannedBarcodeValue(barcodes?.[0]?.rawValue);
+      if (!cleaned) {
+        setCameraError(
+          "Barcode tidak terbaca dari foto. Pastikan kode barcode jelas, fokus, dan tidak terpotong."
+        );
+        return;
+      }
+
+      cooldownUntilRef.current = Date.now() + 1500;
+      setScanSuccessCode(cleaned);
+      setQuery(cleaned);
+      triggerScanSuccessFeedback();
+      if (cameraActiveRef.current) {
+        stopCamera();
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Gagal memindai barcode dari foto.";
+      setCameraError(msg);
+    } finally {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      setIsPhotoDecoding(false);
+      if (!cameraActiveRef.current) {
+        setCameraStatus("idle");
+      }
     }
   };
 
@@ -299,19 +557,25 @@ export default function BarcodeModal({
     );
   }, [selectedItemId, filteredDropdownItems, productGroup]);
 
-  // Hasil Pencarian Teks / Barcode EAN / UPC (Device) / SN (Aksesoris)
+  // Hasil Pencarian Teks / Barcode EAN-13 / UPC-A (Device) / SN (Aksesoris)
   const matchedResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return { matchedDevices: [], matchedAcc: [] };
+    const cleaned = cleanScannedBarcodeValue(query);
+    if (!cleaned) return { matchedDevices: [], matchedAcc: [] };
 
     const matchedDevices = devices.filter((d: any) =>
-      [d.UPC, d.Barcode_EAN, d.UPC_EAN, d.EAN, d.SAP_Article, d.Device_ID, d.Model_Varian]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
+      doesBarcodeMatchRecord(cleaned, [
+        d.UPC,
+        d.Barcode_EAN,
+        d.UPC_EAN,
+        d.EAN,
+        d.SAP_Article,
+        d.Device_ID,
+        d.Model_Varian,
+      ])
     );
 
     const matchedAcc = accessories.filter((a: any) =>
-      [
+      doesBarcodeMatchRecord(cleaned, [
         a.Serial_Number,
         a.SN,
         a.Barcode_EAN,
@@ -321,9 +585,7 @@ export default function BarcodeModal({
         a.Acc_ID,
         a.Nama_Produk,
         a.Merek,
-      ]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
+      ])
     );
 
     return {
@@ -375,64 +637,166 @@ export default function BarcodeModal({
 
         {/* Body */}
         <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto">
+          {/* Offscreen canvas tersembunyi untuk decode frame & foto */}
+          <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            data-testid="barcode-photo-file-input"
+            onChange={handlePhotoScan}
+            className="hidden"
+          />
+
           {cameraActive && (
-            <div className="relative rounded-xl overflow-hidden bg-black aspect-video border-2 border-blue-500">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-64 h-28 border-2 border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center">
-                  <div className="w-full h-0.5 bg-red-500 animate-pulse" />
+            <div className="space-y-2">
+              <div
+                className={`relative rounded-xl overflow-hidden bg-black aspect-video border-2 transition-colors ${
+                  cameraStatus === "detected"
+                    ? "border-emerald-400"
+                    : "border-blue-500"
+                }`}
+              >
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  {...({ "webkit-playsinline": "true" } as Record<string, string>)}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div
+                    className={`w-64 h-28 rounded-xl border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center transition-colors ${
+                      cameraStatus === "detected"
+                        ? "border-emerald-300 bg-emerald-400/25"
+                        : "border-emerald-400"
+                    }`}
+                  >
+                    <div
+                      className={`w-full h-0.5 ${
+                        cameraStatus === "detected"
+                          ? "bg-emerald-300"
+                          : "bg-red-500 animate-pulse"
+                      }`}
+                    />
+                  </div>
                 </div>
+              </div>
+
+              {/* Indikator Status Dinamis Kamera */}
+              <div
+                data-testid="barcode-camera-status"
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border ${
+                  cameraStatus === "detected"
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                    : cameraStatus === "preparing-wasm"
+                    ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300"
+                    : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                }`}
+              >
+                {cameraStatus === "preparing-wasm" ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Menyiapkan engine scanner untuk perangkat Apple...</span>
+                  </>
+                ) : cameraStatus === "detected" ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Barcode terbaca: {scanSuccessCode}</span>
+                  </>
+                ) : (
+                  <>
+                    <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Scanner aktif — arahkan barcode ke dalam kotak hijau
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           )}
 
+          {!cameraActive && scanSuccessCode && !cameraError && (
+            <div
+              data-testid="barcode-scan-success-banner"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Barcode terbaca: {scanSuccessCode}</span>
+            </div>
+          )}
+
           {cameraError && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
+            <div
+              data-testid="barcode-camera-error"
+              className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 font-medium"
+            >
               {cameraError}
             </div>
           )}
 
-          {/* Input Scan + Tombol Kamera */}
-          <div className="flex gap-2">
-            <div className="relative flex-1">
+          {/* Input Scan + Tombol Kamera + Fallback Scan via Foto */}
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 autoFocus
+                data-testid="barcode-search-input"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Scan atau ketik UPC (Device) / SN (Aksesoris) / Barcode / SKU..."
-                className="w-full pl-10 pr-3 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
+                className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
               />
             </div>
 
-            <button
-              type="button"
-              onClick={cameraActive ? stopCamera : startCameraScanner}
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition ${
-                cameraActive
-                  ? "bg-red-600 hover:bg-red-700 text-white"
-                  : "bg-blue-600 hover:bg-blue-700 text-white"
-              }`}
-            >
-              {cameraActive ? (
-                <>
-                  <CameraOff className="w-4 h-4" />
-                  <span>Tutup</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="w-4 h-4" />
-                  <span>Kamera</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+              <button
+                type="button"
+                data-testid="barcode-camera-toggle-btn"
+                onClick={cameraActive ? stopCamera : startCameraScanner}
+                className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition ${
+                  cameraActive
+                    ? "bg-red-600 hover:bg-red-700 text-white"
+                    : "bg-blue-600 hover:bg-blue-700 text-white"
+                }`}
+              >
+                {cameraActive ? (
+                  <>
+                    <CameraOff className="w-4 h-4" />
+                    <span>Tutup</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4" />
+                    <span>Kamera</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="barcode-photo-scan-btn"
+                disabled={isPhotoDecoding}
+                onClick={() => photoInputRef.current?.click()}
+                title="Ambil foto atau pilih gambar barcode"
+                className="flex-1 sm:flex-initial min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-60"
+              >
+                {isPhotoDecoding ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Memindai...</span>
+                  </>
+                ) : (
+                  <>
+                    <ImagePlus className="w-4 h-4" />
+                    <span>Scan via Foto</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {addedFeedback && (
@@ -455,7 +819,12 @@ export default function BarcodeModal({
               ) : (
                 <div className="space-y-2">
                   {matchedResults.matchedDevices.map((d: any) => {
-                    const readyQty = sohQtyBySku?.get(normalizeSkuKey(d.SAP_Article));
+                    const readyQty = lookupSohQty(
+                      sohQtyBySku,
+                      d.SAP_Article,
+                      d.UPC,
+                      d.Barcode_EAN
+                    );
                     const devUpc = String(d.UPC || d.Barcode_EAN || "").trim();
                     return (
                       <div
@@ -496,7 +865,12 @@ export default function BarcodeModal({
                   })}
 
                   {matchedResults.matchedAcc.map((a: any) => {
-                    const readyQty = sohQtyBySku?.get(normalizeSkuKey(a.SAP_Article));
+                    const readyQty = lookupSohQty(
+                      sohQtyBySku,
+                      a.SAP_Article,
+                      a.Serial_Number,
+                      a.Barcode_EAN
+                    );
                     const accSn = String(a.Serial_Number || "").trim();
                     const accBarcode = String(a.Barcode_EAN || "").trim();
                     return (
@@ -673,11 +1047,27 @@ export default function BarcodeModal({
                       : (selectedDropdownObject as any).Serial_Number && (
                           <span>• SN: {(selectedDropdownObject as any).Serial_Number}</span>
                         )}
-                    {sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(selectedDropdownObject.SAP_Article)) && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
-                        SOH Ready: {sohQtyBySku.get(normalizeSkuKey(selectedDropdownObject.SAP_Article))}
-                      </span>
-                    )}
+                    {(() => {
+                      const selReadyQty =
+                        productGroup === "DEVICE"
+                          ? lookupSohQty(
+                              sohQtyBySku,
+                              selectedDropdownObject.SAP_Article,
+                              (selectedDropdownObject as any).UPC,
+                              (selectedDropdownObject as any).Barcode_EAN
+                            )
+                          : lookupSohQty(
+                              sohQtyBySku,
+                              selectedDropdownObject.SAP_Article,
+                              (selectedDropdownObject as any).Serial_Number,
+                              (selectedDropdownObject as any).Barcode_EAN
+                            );
+                      return selReadyQty !== undefined ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                          SOH Ready: {selReadyQty}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="text-xs font-bold truncate mt-0.5">
                     {productGroup === "DEVICE"
