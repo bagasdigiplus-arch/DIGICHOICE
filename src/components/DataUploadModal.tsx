@@ -57,6 +57,22 @@ import {
   GEMINI_PROMPT_COPIED_TOAST,
 } from "@/lib/geminiConverterLink";
 import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
+import {
+  PRICE_LIST_REPLACE_TARGETS,
+  checkPriceListSlotCompatibility,
+  extractAndSanitizeFirstSheetMatrix,
+  isPriceListReplaceDataset,
+  normalizeRawSheetMatrix,
+  type FirstSheetMatrixExtraction,
+  type SlotCompatibilityResult,
+} from "@/lib/priceListReplace";
+import {
+  fetchMasterPricelistSyncStatus,
+  syncPriceListMatrixToMasterSheet,
+  type PriceListSyncProgress,
+  type PriceListSyncStatusInfo,
+  type PriceListSyncVerification,
+} from "@/lib/priceListSyncClient";
 
 export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 
@@ -76,7 +92,10 @@ interface DataUploadModalProps {
   sohItems?: SohItem[];
   activePromos?: ActivePromoRule[];
   masterVas?: MasterVasItem[];
-  onApplyBundle?: (bundle: ParsedWorkbookBundle) => void;
+  onApplyBundle?: (
+    bundle: ParsedWorkbookBundle,
+    options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
+  ) => void;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
   onApplyMasterVas?: (updated: MasterVasItem[]) => void;
@@ -125,16 +144,16 @@ const DATASET_META: Record<
       "Kode Promo, Nama Promo, Scope (VAS), Target SKU, Target Keyword (Qoala / Telkomsel / Indosat / XL), Tipe Diskon, Nominal Diskon, Periode",
   },
   DEVICES: {
-    label: "Master Devices (SKU Apple Devices)",
-    desc: "Mendukung langsung tab '1. Master Devices' (SKU / Article Code, Nama Produk Lengkap, Harga Normal (SRP), Harga Jual Aktif) maupun 'PRICE LIST APPLE DEVICE'.",
+    label: "Price List Apple Device (Replace Tab Master Database)",
+    desc: "Membaca tab pertama (index 0) file Excel raw PRICE LIST DIGIMAP lalu me-replace penuh tab 'PRICE LIST APPLE DEVICE' di Master Database - DigiChoice.",
     acceptedCols:
-      "SKU / Article Code / SAP Article, Nama Produk Lengkap / SAP Description, Kategori / LOB, Kapasitas / Ukuran, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
+      "Tab Index 0 (18 kolom A:R): Infinite Article, SAP Article, SAPDescription, Category, Normal Price, Promotion Price",
   },
   ACCESSORIES: {
-    label: "Master Accessories (SKU Aksesoris)",
-    desc: "Mendukung langsung tab '3. Master Accessories' maupun 'PRICE LIST ACCESSORIES' tanpa batas jumlah baris.",
+    label: "Price List Accessories (Replace Tab Master Database)",
+    desc: "Membaca tab pertama (index 0) file Excel raw Accessories (4.200+ baris) lalu me-replace penuh tab 'PRICE LIST ACCESSORIES' di Master Database dengan chunking otomatis.",
     acceptedCols:
-      "SKU / Article Code / SAP Article, Brand / Merek, Kategori Aksesoris, Nama Produk Lengkap / SAP Description, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
+      "Tab Index 0 (10 kolom A:J): Brand, SAP Article, Article Mapemall, SAP Description, Category, Reference SRP, Current SRP Cash, Repricing Cash, BR/ Zoutn, Remarks",
   },
   QOALA: {
     label: "Proteksi Qoala (Tier Matrix & Pricelist SAP)",
@@ -143,10 +162,10 @@ const DATASET_META: Record<
       "Harga Unit Gadget, QOALA Description, 12/18/24 Months — ATAU — Brand, SAP Article, SAP Description, Reference SRP, Current SRP Cash, Repricing Cash",
   },
   MASTER_VAS: {
-    label: "Master VAS (Value Added Services)",
-    desc: "Mendukung langsung tab 'PRICELIST VAS' maupun '12. Master VAS' (.xlsx, .xls, .csv) dengan strategi Gabung & Update SKU (Merge) maupun Ganti Total Modul (Replace).",
+    label: "Price List VAS (Replace Tab Master Database)",
+    desc: "Membaca tab pertama (index 0) file Excel raw Provider & Protection lalu me-replace penuh tab 'PRICELIST VAS' (tanpa spasi) di Master Database.",
     acceptedCols:
-      "SKU / Article Code / SAP Article, Article Mapemall, Provider / Brand, Nama Layanan VAS / SAP Description, Harga Normal (SRP) / Reference SRP, Harga Jual Aktif / Current SRP Cash / Repricing Cash",
+      "Tab Index 0 (14 kolom A:N): Brand, SAP Article, SAP Description, Bundling Promo, BR, Remarks (Indosat, QOALA, Telkomsel, XXL, TAMAT, BTS MOP)",
   },
   PROMO_CC: {
     label: "Promo Kartu Kredit & Bank (0% / Cashback)",
@@ -231,7 +250,10 @@ export default function DataUploadModal({
   const selectedType: UploadDatasetType =
     selectedMode === "SHEET_BANK_BNPL" ? "PROMO_CC" : selectedMode;
   const [updateMode, setUpdateMode] = useState<UploadUpdateMode>(
-    initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
+    initialDataset === "SOH" ||
+      initialDataset === "PROMO" ||
+      initialDataset === "PROMO_VAS" ||
+      isPriceListReplaceDataset(initialDataset)
       ? "replace"
       : "merge"
   );
@@ -239,6 +261,19 @@ export default function DataUploadModal({
   const [rawSheets, setRawSheets] = useState<
     { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[] | null
   >(null);
+  const [firstSheetExtract, setFirstSheetExtract] =
+    useState<FirstSheetMatrixExtraction | null>(null);
+  const [slotCompatibility, setSlotCompatibility] =
+    useState<SlotCompatibilityResult | null>(null);
+  const [confirmSlotMismatch, setConfirmSlotMismatch] = useState<boolean>(false);
+  const [appsScriptStatus, setAppsScriptStatus] =
+    useState<PriceListSyncStatusInfo | null>(null);
+  const [isSyncingPriceListDb, setIsSyncingPriceListDb] = useState<boolean>(false);
+  const [syncProgress, setSyncProgress] = useState<PriceListSyncProgress | null>(null);
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string>("");
+  const [syncVerification, setSyncVerification] =
+    useState<PriceListSyncVerification | null>(null);
+  const [showAppsScriptGuide, setShowAppsScriptGuide] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [previewSummary, setPreviewSummary] = useState<ParseResultSummary | null>(null);
   const [promoConversion, setPromoConversion] = useState<PromoConversionResult | null>(null);
@@ -274,7 +309,10 @@ export default function DataUploadModal({
     if (initialDataset) {
       setSelectedMode(initialDataset);
       setUpdateMode(
-        initialDataset === "SOH" || initialDataset === "PROMO" || initialDataset === "PROMO_VAS"
+        initialDataset === "SOH" ||
+          initialDataset === "PROMO" ||
+          initialDataset === "PROMO_VAS" ||
+          isPriceListReplaceDataset(initialDataset)
           ? "replace"
           : "merge"
       );
@@ -285,6 +323,14 @@ export default function DataUploadModal({
       setGeminiToast("");
       setPromptCopiedFlag(false);
       setIsDraggingStandard(false);
+      setFirstSheetExtract(null);
+      setSlotCompatibility(null);
+      setConfirmSlotMismatch(false);
+      setIsSyncingPriceListDb(false);
+      setSyncProgress(null);
+      setSyncErrorMsg("");
+      setSyncVerification(null);
+      setShowAppsScriptGuide(false);
       try {
         setLastPromoUploadedAt(
           window.localStorage.getItem(PROMO_LAST_UPLOADED_KEY) || ""
@@ -303,6 +349,12 @@ export default function DataUploadModal({
       .catch(() => {
         // retain safe defaults
       });
+
+    void fetchMasterPricelistSyncStatus().then((status) => {
+      if (active && status) {
+        setAppsScriptStatus(status);
+      }
+    });
 
     return () => {
       active = false;
@@ -401,20 +453,43 @@ export default function DataUploadModal({
   };
 
   const readWorkbookSheets = async (
-    file: File
-  ): Promise<{ name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[]> => {
+    file: File,
+    targetType: UploadDatasetType
+  ): Promise<{
+    sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[];
+    firstExtract: FirstSheetMatrixExtraction | null;
+  }> => {
     const ext = file.name.split(".").pop()?.toLowerCase();
     const buffer = await file.arrayBuffer();
+    const isStrictPriceList = isPriceListReplaceDataset(targetType);
 
     const parseDelimitedFallback = () => {
       const text = decodeSpreadsheetTextBuffer(buffer);
       const parsed = Papa.parse<unknown[]>(text, {
         header: false,
-        skipEmptyLines: true,
+        skipEmptyLines: isStrictPriceList ? false : true,
         delimiter: text.includes("\t") ? "\t" : undefined,
       });
-      const matrix = parsed.data || [];
-      return [{ name: file.name, rows: matrixToObjects(matrix), rawMatrix: matrix }];
+      const rawMatrix = parsed.data || [];
+      const normalized = normalizeRawSheetMatrix(rawMatrix);
+      const firstExtract: FirstSheetMatrixExtraction = {
+        sourceSheetName: file.name,
+        values: normalized.values,
+        rowCount: normalized.rowCount,
+        colCount: normalized.colCount,
+        nonEmptyRowCount: normalized.nonEmptyRowCount,
+        ignoredSheetNames: [],
+      };
+      return {
+        sheets: [
+          {
+            name: file.name,
+            rows: matrixToObjects(isStrictPriceList ? normalized.values : rawMatrix),
+            rawMatrix: isStrictPriceList ? normalized.values : rawMatrix,
+          },
+        ],
+        firstExtract,
+      };
     };
 
     if (ext === "csv" || ext === "tsv" || ext === "txt") {
@@ -422,7 +497,23 @@ export default function DataUploadModal({
     }
 
     try {
-      const workbook = XLSX.read(buffer, { type: "array" });
+      const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+      const firstExtract = extractAndSanitizeFirstSheetMatrix(workbook);
+
+      if (isStrictPriceList) {
+        // WAJIB ambil sheet index 0 saja — abaikan tab ke-2 dan seterusnya
+        return {
+          sheets: [
+            {
+              name: firstExtract.sourceSheetName,
+              rows: matrixToObjects(firstExtract.values),
+              rawMatrix: firstExtract.values,
+            },
+          ],
+          firstExtract,
+        };
+      }
+
       const parsedSheets = workbook.SheetNames.map((sheetName) => {
         const { rows, rawMatrix } = sheetToObjectsAndMatrix(workbook.Sheets[sheetName]);
         return {
@@ -432,9 +523,12 @@ export default function DataUploadModal({
         };
       });
       if (parsedSheets.some((s) => s.rows.length > 0 || s.rawMatrix.length > 0)) {
-        return parsedSheets;
+        return { sheets: parsedSheets, firstExtract };
       }
     } catch {
+      if (isStrictPriceList) {
+        return parseDelimitedFallback();
+      }
       // Fallback ke parser TSV/CSV apabila .xls adalah ekspor teks/UTF-16LE
     }
 
@@ -446,6 +540,11 @@ export default function DataUploadModal({
     forcedDataset?: UploadDatasetType
   ) => {
     setErrorMsg("");
+    setSyncErrorMsg("");
+    setSyncVerification(null);
+    setSyncProgress(null);
+    setConfirmSlotMismatch(false);
+    setSlotCompatibility(null);
     setPreviewSummary(null);
     setPendingBundle(null);
     setFileName(file.name);
@@ -456,8 +555,24 @@ export default function DataUploadModal({
     }
 
     try {
-      const sheets = await readWorkbookSheets(file);
+      const { sheets, firstExtract } = await readWorkbookSheets(file, targetType);
       setRawSheets(sheets);
+      setFirstSheetExtract(firstExtract);
+
+      if (isPriceListReplaceDataset(targetType)) {
+        if (!firstExtract || firstExtract.nonEmptyRowCount === 0 || firstExtract.values.length === 0) {
+          setErrorMsg(
+            `Tab pertama ("${firstExtract?.sourceSheetName || file.name}") kosong atau gagal diparsing. Data lama di Master Database tidak diubah.`
+          );
+          return;
+        }
+        setUpdateMode("replace");
+        const compat = checkPriceListSlotCompatibility(targetType, firstExtract.values);
+        setSlotCompatibility(compat);
+        evaluateSheets([sheets[0]], targetType, "replace");
+        return;
+      }
+
       const detectedTypes = sheets
         .map((s) => detectSheetDatasetType(s.name, s.rows, s.rawMatrix))
         .filter((t): t is NonNullable<typeof t> => Boolean(t));
@@ -478,6 +593,7 @@ export default function DataUploadModal({
       evaluateSheets(sheets, targetType, nextMode);
     } catch (err) {
       setRawSheets(null);
+      setFirstSheetExtract(null);
       setErrorMsg(
         `Gagal membaca file: ${err instanceof Error ? err.message : "Unknown error"}`
       );
@@ -552,18 +668,57 @@ export default function DataUploadModal({
 
   const handleSelectMode = (nextModeValue: SyncHubMode) => {
     setSelectedMode(nextModeValue);
+    setSyncErrorMsg("");
+    setSyncVerification(null);
+    setSyncProgress(null);
+    setConfirmSlotMismatch(false);
+
     if (nextModeValue === "SHEET_BANK_BNPL") {
       setPreviewSummary(null);
       setPromoConversion(null);
       setPendingBundle(null);
+      setSlotCompatibility(null);
       setErrorMsg("");
       return;
     }
+
     const nextMode: UploadUpdateMode =
-      nextModeValue === "SOH" || nextModeValue === "PROMO" || nextModeValue === "PROMO_VAS"
+      nextModeValue === "SOH" ||
+      nextModeValue === "PROMO" ||
+      nextModeValue === "PROMO_VAS" ||
+      isPriceListReplaceDataset(nextModeValue)
         ? "replace"
         : "merge";
     setUpdateMode(nextMode);
+
+    if (isPriceListReplaceDataset(nextModeValue)) {
+      if (firstSheetExtract && firstSheetExtract.nonEmptyRowCount > 0) {
+        setSlotCompatibility(
+          checkPriceListSlotCompatibility(nextModeValue, firstSheetExtract.values)
+        );
+        const tabZeroSheet = {
+          name: firstSheetExtract.sourceSheetName,
+          rows: matrixToObjects(firstSheetExtract.values),
+          rawMatrix: firstSheetExtract.values,
+        };
+        evaluateSheets([tabZeroSheet], nextModeValue, "replace");
+      } else if (rawSheets && rawSheets.length > 0) {
+        const normalized = normalizeRawSheetMatrix(rawSheets[0].rawMatrix || []);
+        setSlotCompatibility(
+          checkPriceListSlotCompatibility(nextModeValue, normalized.values)
+        );
+        evaluateSheets([rawSheets[0]], nextModeValue, "replace");
+      } else {
+        setPreviewSummary(null);
+        setPromoConversion(null);
+        setPendingBundle(null);
+        setSlotCompatibility(null);
+        setErrorMsg("");
+      }
+      return;
+    }
+
+    setSlotCompatibility(null);
     if (rawSheets) {
       evaluateSheets(rawSheets, nextModeValue, nextMode);
     } else {
@@ -575,14 +730,92 @@ export default function DataUploadModal({
   };
 
   const handleSelectUpdateMode = (nextMode: UploadUpdateMode) => {
+    if (isPriceListReplaceDataset(selectedType)) {
+      setUpdateMode("replace");
+      return;
+    }
     setUpdateMode(nextMode);
     if (rawSheets && selectedMode !== "SHEET_BANK_BNPL") {
       evaluateSheets(rawSheets, selectedType, nextMode);
     }
   };
 
-  const handleApply = () => {
+  const handleApply = async () => {
     if (!pendingBundle) return;
+
+    if (isPriceListReplaceDataset(selectedType)) {
+      if (!firstSheetExtract || firstSheetExtract.nonEmptyRowCount === 0) {
+        setSyncErrorMsg(
+          "File tidak memiliki baris data valid pada tab pertama (index 0). Data lama di Master Database tidak dihapus."
+        );
+        return;
+      }
+      if (slotCompatibility && !slotCompatibility.compatible && !confirmSlotMismatch) {
+        setSyncErrorMsg(
+          "Harap centang konfirmasi ketidakcocokan slot atau pindahkan ke slot yang sesuai sebelum me-replace Master Database."
+        );
+        return;
+      }
+
+      setIsSyncingPriceListDb(true);
+      setSyncErrorMsg("");
+      setSyncVerification(null);
+      setSyncProgress(null);
+
+      const syncResult = await syncPriceListMatrixToMasterSheet({
+        dataset: selectedType,
+        sourceSheetName: firstSheetExtract.sourceSheetName,
+        fileName: fileName || "pricelist.xlsx",
+        values: firstSheetExtract.values,
+        onProgress: (prog) => setSyncProgress(prog),
+      });
+
+      if (!syncResult.ok) {
+        setIsSyncingPriceListDb(false);
+        setSyncErrorMsg(syncResult.error);
+        if (
+          syncResult.code === "APPS_SCRIPT_NOT_CONFIGURED" ||
+          syncResult.code === "APPS_SCRIPT_HTML_RESPONSE" ||
+          syncResult.code === "UNSUPPORTED_ACTION" ||
+          syncResult.code === "APPS_SCRIPT_NON_JSON"
+        ) {
+          setShowAppsScriptGuide(true);
+        }
+        return;
+      }
+
+      if (onApplyBundle) {
+        onApplyBundle(pendingBundle, {
+          fromMasterDbReplace: true,
+          targetSheetName: syncResult.targetSheetName,
+        });
+      } else {
+        if (pendingBundle.devices && pendingBundle.devices.length > 0) {
+          onApplyDevices(pendingBundle.devices);
+        }
+        if (pendingBundle.accessories && pendingBundle.accessories.length > 0) {
+          onApplyAccessories(pendingBundle.accessories);
+        }
+        if (pendingBundle.masterVas && pendingBundle.masterVas.length > 0 && onApplyMasterVas) {
+          onApplyMasterVas(pendingBundle.masterVas);
+        }
+        if (pendingBundle.qoala && pendingBundle.qoala.length > 0) {
+          onApplyQoala(pendingBundle.qoala);
+        }
+      }
+
+      if (onSyncSheets) {
+        try {
+          await onSyncSheets("full");
+        } catch {
+          // Local bundle & verification remain intact even if background CSV refresh fails temporarily
+        }
+      }
+
+      setSyncVerification(syncResult);
+      setIsSyncingPriceListDb(false);
+      return;
+    }
 
     if (pendingBundle.activePromos !== undefined) {
       const nowLabel = `${new Intl.DateTimeFormat("id-ID", {
@@ -1019,13 +1252,25 @@ export default function DataUploadModal({
     );
   };
 
+  const isPriceListMode = isPriceListReplaceDataset(selectedType);
+  const priceListTargetSpec = isPriceListMode
+    ? PRICE_LIST_REPLACE_TARGETS[selectedType]
+    : null;
+  const isSlotBlockedByMismatch = Boolean(
+    isPriceListMode &&
+      slotCompatibility &&
+      !slotCompatibility.compatible &&
+      !confirmSlotMismatch
+  );
   const hasWidePreview =
     activeConversion &&
     (activeConversion.rows.length > 0 || activeConversion.rowErrors.length > 0);
   const canApplyActiveTab =
     modalTab === "STANDARD" &&
     selectedMode !== "SHEET_BANK_BNPL" &&
-    Boolean(pendingBundle);
+    Boolean(pendingBundle) &&
+    !isSyncingPriceListDb &&
+    !isSlotBlockedByMismatch;
   const resolvedGeminiUrl =
     backendLinks.geminiConverterUrl || DEFAULT_GEMINI_CONVERTER_URL;
 
@@ -1451,35 +1696,68 @@ export default function DataUploadModal({
               ) : (
                 <>
                   {/* Update Strategy Selector (Merge vs Replace) */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/80 border border-slate-200">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Strategi Update Data:
-                    </span>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectUpdateMode("merge")}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                          updateMode === "merge"
-                            ? "bg-blue-600 text-white shadow-sm"
-                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        Gabung &amp; Update SKU (Merge)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectUpdateMode("replace")}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                          updateMode === "replace"
-                            ? "bg-amber-600 text-white shadow-sm"
-                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        Ganti Total Modul (Replace)
-                      </button>
+                  {isPriceListMode && priceListTargetSpec ? (
+                    <div
+                      data-testid="pricelist-replace-target-banner"
+                      className="p-3 rounded-xl bg-amber-50/90 border border-amber-200 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                          <Database className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>
+                            Target Replace Penuh Master Database:{" "}
+                            <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-300 text-amber-900">
+                              {priceListTargetSpec.sheetName}
+                            </span>
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                            appsScriptStatus?.configured
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                              : "bg-rose-50 border-rose-200 text-rose-800"
+                          }`}
+                        >
+                          {appsScriptStatus?.configured
+                            ? "Apps Script Terhubung"
+                            : "Apps Script Belum Dikonfigurasi"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                        Hanya membaca <strong>tab sheet pertama (index 0)</strong> ({priceListTargetSpec.expectedColsHint}), membersihkan isi lama dengan <code className="font-mono text-[10px]">clearContents()</code>, lalu menulis ulang seluruh baris mulai sel A1 dalam batch aman tanpa menyentuh tab turunan lainnya.
+                      </p>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/80 border border-slate-200">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Strategi Update Data:
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectUpdateMode("merge")}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                            updateMode === "merge"
+                              ? "bg-blue-600 text-white shadow-sm"
+                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          Gabung &amp; Update SKU (Merge)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectUpdateMode("replace")}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                            updateMode === "replace"
+                              ? "bg-amber-600 text-white shadow-sm"
+                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          Ganti Total Modul (Replace)
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Info & Template Download */}
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
@@ -1594,9 +1872,216 @@ export default function DataUploadModal({
               )}
 
               {errorMsg && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs text-rose-700">
+                <div
+                  data-testid="upload-error-banner"
+                  className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs text-rose-700"
+                >
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {isPriceListMode && firstSheetExtract && (
+                <div
+                  data-testid="pricelist-tab0-metadata"
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900">
+                      Tab Sumber (Index 0):{" "}
+                      <span className="font-mono text-blue-700">
+                        {firstSheetExtract.sourceSheetName}
+                      </span>
+                    </span>
+                    <span>•</span>
+                    <span className="tabular-nums font-semibold">
+                      {firstSheetExtract.rowCount.toLocaleString("id-ID")} baris ×{" "}
+                      {firstSheetExtract.colCount} kolom
+                    </span>
+                  </div>
+                  {firstSheetExtract.ignoredSheetNames.length > 0 && (
+                    <span className="text-[10px] text-slate-500">
+                      Tab diabaikan ({firstSheetExtract.ignoredSheetNames.length}):{" "}
+                      {firstSheetExtract.ignoredSheetNames.slice(0, 3).join(", ")}
+                      {firstSheetExtract.ignoredSheetNames.length > 3 ? ", ..." : ""}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {isPriceListMode &&
+                slotCompatibility &&
+                !slotCompatibility.compatible && (
+                  <div
+                    data-testid="pricelist-slot-mismatch-warning"
+                    className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5 text-xs text-amber-950"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-bold">
+                          Peringatan Kecocokan File &amp; Slot Master Database
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-amber-900">
+                          {slotCompatibility.warningMessage}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/80">
+                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="confirm-slot-mismatch-checkbox"
+                          checked={confirmSlotMismatch}
+                          onChange={(e) => setConfirmSlotMismatch(e.target.checked)}
+                          className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span>
+                          Saya yakin tetap ingin me-replace tab{" "}
+                          <strong>{priceListTargetSpec?.sheetName}</strong>
+                        </span>
+                      </label>
+
+                      {slotCompatibility.likelyDataset && (
+                        <button
+                          type="button"
+                          data-testid="switch-to-suggested-slot-btn"
+                          onClick={() => handleSelectMode(slotCompatibility.likelyDataset!)}
+                          className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                        >
+                          Pindah ke{" "}
+                          {
+                            PRICE_LIST_REPLACE_TARGETS[slotCompatibility.likelyDataset]
+                              .sheetName
+                          }
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              {isSyncingPriceListDb && syncProgress && (
+                <div
+                  data-testid="pricelist-sync-progress"
+                  className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs font-bold text-blue-900">
+                    <span className="inline-flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                      Mengirim baris {syncProgress.sentStartRow.toLocaleString("id-ID")}–
+                      {syncProgress.sentEndRow.toLocaleString("id-ID")} dari{" "}
+                      {syncProgress.totalRows.toLocaleString("id-ID")} ke{" "}
+                      {syncProgress.sheetName} (Batch {syncProgress.chunkIndex + 1}/
+                      {syncProgress.totalChunks})...
+                    </span>
+                    <span className="tabular-nums">{syncProgress.percent}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-blue-100 overflow-hidden">
+                    <div
+                      className="h-full bg-blue-600 transition-all duration-200"
+                      style={{ width: `${syncProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {syncErrorMsg && (
+                <div
+                  data-testid="pricelist-sync-error"
+                  className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 space-y-2 text-xs text-rose-800"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1 flex-1">
+                      <p className="font-bold">
+                        Gagal Replace ke Google Sheets Master Database
+                      </p>
+                      <p className="text-[11px] leading-relaxed">{syncErrorMsg}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAppsScriptGuide((prev) => !prev)}
+                    className="text-[11px] font-bold text-rose-900 underline hover:text-rose-700"
+                  >
+                    {showAppsScriptGuide
+                      ? "Sembunyikan Panduan Redeploy Code.gs"
+                      : "Lihat Panduan Setup & Redeploy Code.gs Apps Script"}
+                  </button>
+                  {showAppsScriptGuide && (
+                    <div className="p-2.5 rounded-lg bg-white border border-rose-200 text-[11px] text-slate-700 space-y-1">
+                      <p className="font-bold text-slate-900">
+                        Langkah Setup / Redeploy Google Apps Script (Master Database - DigiChoice):
+                      </p>
+                      <ol className="list-decimal list-inside space-y-0.5">
+                        <li>
+                          Buka spreadsheet <strong>Master Database - DigiChoice</strong> →{" "}
+                          <strong>Extensions → Apps Script</strong>.
+                        </li>
+                        <li>
+                          Tempel kode terbaru dari <code className="font-mono">google-apps-script/Code.gs</code> ke <code className="font-mono">Code.gs</code> lalu Save.
+                        </li>
+                        <li>
+                          Klik <strong>Deploy → Manage deployments → Edit (ikon pensil) → Version: New version → Deploy</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).
+                        </li>
+                        <li>
+                          Pastikan URL Web App (<code className="font-mono">/exec</code>) tersimpan di environment variable server <code className="font-mono">GOOGLE_APPS_SCRIPT_URL</code>.
+                        </li>
+                      </ol>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {syncVerification && (
+                <div
+                  data-testid="pricelist-sync-verification"
+                  className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2 text-xs text-emerald-950"
+                >
+                  <div className="flex items-center gap-2 font-bold text-emerald-800 text-sm">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Master Database Google Sheets Berhasil Di-Replace &amp; Disinkronkan!
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg bg-white/90 border border-emerald-200 p-3 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">Sheet Sumber (Index 0)</span>
+                      <strong className="font-mono text-slate-900">
+                        {syncVerification.sourceSheetName}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Tab Tujuan Master Database</span>
+                      <strong className="font-mono text-emerald-800">
+                        {syncVerification.targetSheetName}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Total Baris &amp; Kolom</span>
+                      <strong className="tabular-nums text-slate-900">
+                        {syncVerification.totalRows.toLocaleString("id-ID")} baris ×{" "}
+                        {syncVerification.totalCols} kolom ({syncVerification.totalChunks} batch)
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Waktu Pembaruan Terakhir</span>
+                      <strong className="text-slate-900">
+                        {new Intl.DateTimeFormat("id-ID", {
+                          timeZone: "Asia/Jakarta",
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                          hour12: false,
+                        }).format(new Date(syncVerification.updatedAt))}{" "}
+                        WIB
+                      </strong>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1912,20 +2397,32 @@ export default function DataUploadModal({
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
+              disabled={isSyncingPriceListDb}
               onClick={onClose}
-              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition"
             >
-              {modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
+              {syncVerification ? "Selesai & Tutup" : modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
             </button>
-            {modalTab === "STANDARD" && (
+            {modalTab === "STANDARD" && !syncVerification && (
               <button
                 type="button"
+                data-testid="upload-apply-btn"
                 disabled={!canApplyActiveTab}
-                onClick={handleApply}
+                onClick={() => void handleApply()}
                 className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
               >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Terapkan</span>
+                {isSyncingPriceListDb ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4" />
+                )}
+                <span>
+                  {isSyncingPriceListDb
+                    ? "Mengirim ke Master DB..."
+                    : isPriceListMode
+                    ? "Replace ke Master Database"
+                    : "Terapkan"}
+                </span>
               </button>
             )}
           </div>

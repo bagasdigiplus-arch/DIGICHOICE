@@ -1,6 +1,11 @@
 import { normalizeSkuKey } from "./storeOperations";
 
 const IGNORED_HEADER_LINES = new Set([
+  "13. PRODUK BEST SELLER",
+  "13. PRODUK FOKUS",
+  "PRODUK BEST SELLER",
+  "DAFTAR PRODUK BEST SELLER",
+  "PRODUK BEST SELLER ADALAH BEST SELLER",
   "PRODUK FOKUS",
   "PRODUK FOKUS ADALAH BEST SELLER",
   "ACCESSORIES",
@@ -35,14 +40,20 @@ function isIgnoredEntry(value: string): boolean {
   const upper = value.toUpperCase().trim();
   if (!upper || upper === "-" || upper === "N/A") return true;
   if (IGNORED_HEADER_LINES.has(upper)) return true;
-  if (upper.startsWith("PRODUK FOKUS ADALAH")) return true;
+  if (
+    upper.startsWith("PRODUK BEST SELLER ADALAH") ||
+    upper.startsWith("PRODUK FOKUS ADALAH") ||
+    upper.startsWith("BEST SELLER ADALAH")
+  ) {
+    return true;
+  }
   if (upper.startsWith("CATATAN:") || upper.startsWith("NOTE:")) return true;
   if (/^\d+$/.test(upper) && upper.length <= 3) return true;
   return false;
 }
 
 /**
- * Parses rows from Google Sheets tab `13. Produk Fokus`.
+ * Parses rows from Google Sheets tab `13. Produk Best Seller` (fallback: `13. Produk Fokus`).
  * Supports single-column lists as well as multi-column tables (SKU / Brand / Nama Produk).
  */
 export function parseProdukFokusRows(rows: string[][]): string[] {
@@ -98,7 +109,7 @@ function containsWholePhrase(haystack: string, needle: string): boolean {
 }
 
 /**
- * Checks whether an item exclusively matches the curated `13. Produk Fokus` list
+ * Checks whether an item exclusively matches the curated `13. Produk Best Seller` list
  * by SKU / Article Code, Brand, or Product Name.
  */
 export function isItemInProdukFokus(
@@ -156,7 +167,7 @@ export function isItemInProdukFokus(
 }
 
 /**
- * Enforces exclusive BEST SELLER marking driven strictly by `13. Produk Fokus`.
+ * Enforces exclusive BEST SELLER marking driven strictly by `13. Produk Best Seller`.
  * Any static/legacy Label_Best_Seller or isBestSeller not matching `fokusEntries`
  * is cleared to "Regular" / false.
  */

@@ -7,8 +7,11 @@ import {
   parseProdukFokusRows,
 } from "./produkFokus";
 
-test("parseProdukFokusRows extracts curated brands/SKUs and ignores title/section headers", () => {
+test("parseProdukFokusRows extracts curated brands/SKUs and ignores title/section headers including 13. Produk Best Seller", () => {
   const rows = [
+    ["13. Produk Best Seller"],
+    ["PRODUK BEST SELLER"],
+    ["Produk Best Seller adalah Best Seller"],
     ["PRODUK FOKUS"],
     ["Produk Fokus adalah Best Seller"],
     ["Accessories"],

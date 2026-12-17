@@ -1161,6 +1161,7 @@ export function parseMasterVasObjects(
       "Repricing Cash",
       "Current SRP Cash",
       "Promotion Price",
+      "Bundling Promo",
       "Harga Jual",
       "Harga Aktif"
     );
@@ -1230,7 +1231,16 @@ export function parseMasterVasObjects(
       hargaJualAktif: hargaAktif || hargaNormal,
       nominalDiskon: nominalDiskon,
       keteranganPromoBr:
-        pickMeaningfulStr(r, ni, "Keterangan Promo & BR", "Keterangan_Promo_BR", "Keterangan Promo", "Remarks") ||
+        pickMeaningfulStr(
+          r,
+          ni,
+          "Keterangan Promo & BR",
+          "Keterangan_Promo_BR",
+          "Keterangan Promo",
+          "Bundling Promo",
+          "BR",
+          "Remarks"
+        ) ||
         existing?.keteranganPromoBr ||
         "-",
       statusLayanan:
@@ -3219,15 +3229,9 @@ export function parseWorkbookSheetsBundle(
     };
   }
 
-  // MODE MODUL TUNGGAL
+  // MODE MODUL TUNGGAL (Wajib Tab Index 0 saja untuk Price List Apple Device, Accessories, VAS)
   if (selectedType === "DEVICES") {
-    const targetSheets = findSheetsByName([
-      "price list apple device",
-      "pricelist device",
-      "master devices",
-      "device",
-    ]);
-    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    const sheetsToUse = [sheets[0]];
     let currDevices = updateMode === "replace" ? [] : [...currentData.devices];
     let matchedCount = 0;
     let priceChangedCount = 0;
@@ -3269,13 +3273,7 @@ export function parseWorkbookSheetsBundle(
   }
 
   if (selectedType === "ACCESSORIES") {
-    const targetSheets = findSheetsByName([
-      "price list accessories",
-      "pricelist accessories",
-      "master accessories",
-      "accessor",
-    ]);
-    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    const sheetsToUse = [sheets[0]];
     let currAcc = updateMode === "replace" ? [] : [...currentData.accessories];
     let matchedCount = 0;
     let priceChangedCount = 0;
@@ -3318,8 +3316,7 @@ export function parseWorkbookSheetsBundle(
   }
 
   if (selectedType === "MASTER_VAS") {
-    const targetSheets = findSheetsByName(["master vas", "pricelist vas", "vas"]);
-    const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
+    const sheetsToUse = [sheets[0]];
     let currVas = updateMode === "replace" ? [] : [...(currentData.masterVas || [])];
     let matchedCount = 0;
     let priceChangedCount = 0;

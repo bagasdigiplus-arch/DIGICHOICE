@@ -33,7 +33,10 @@ export const SHEET_TAB_GIDS = {
   SIMULASI_ETP_TESTER: process.env.NEXT_PUBLIC_GID_SIMULASI_ETP_TESTER || "106",       // Tab: 7 Simulasi ETP Tester
   MASTER_PROMO_ACC: process.env.NEXT_PUBLIC_GID_MASTER_PROMO_ACC || "107",             // Tab: 10. Master Promo Acc
   MASTER_VAS: process.env.NEXT_PUBLIC_GID_MASTER_VAS || "108",                         // Tab: 12. Master VAS
-  PRODUK_FOKUS: process.env.NEXT_PUBLIC_GID_PRODUK_FOKUS || "109",                     // Tab: 13. Produk Fokus
+  PRODUK_FOKUS:
+    process.env.NEXT_PUBLIC_GID_PRODUK_BEST_SELLER ||
+    process.env.NEXT_PUBLIC_GID_PRODUK_FOKUS ||
+    "109", // Tab: 13. Produk Best Seller
   LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "1471052982",     // Tab: 8. Legacy Apple Devices
   STAFF_SALES: process.env.NEXT_PUBLIC_GID_STAFF_SALES || "1602587998",                       // Tab: Daftar Nama Sales Aktif
 };
@@ -137,8 +140,8 @@ export const SHEET_TAB_REGISTRY: SheetTabRegistryItem[] = [
   },
   {
     key: "PRODUK_FOKUS",
-    tabName: "13. Produk Fokus",
-    description: "Daftar eksklusif produk fokus penentu badge BEST SELLER",
+    tabName: "13. Produk Best Seller",
+    description: "Daftar eksklusif produk best seller penentu badge BEST SELLER (A1:G23)",
     layoutType: "vertical",
   },
   {
@@ -181,8 +184,9 @@ export const GOOGLE_SHEET_CSV_URLS = {
     process.env.NEXT_PUBLIC_CSV_MASTER_VAS ||
     sheetNameCsvUrl("12. Master VAS"),
   PRODUK_FOKUS:
+    process.env.NEXT_PUBLIC_CSV_PRODUK_BEST_SELLER ||
     process.env.NEXT_PUBLIC_CSV_PRODUK_FOKUS ||
-    sheetNameCsvUrl("13. Produk Fokus"),
+    sheetNameCsvUrl("13. Produk Best Seller"),
   PROMO_BANK:
     process.env.NEXT_PUBLIC_CSV_PROMO_BANK || "",
   BNPL_PROMO:
@@ -233,7 +237,9 @@ const CUSTOM_ENV_CSV_BY_KEY: Partial<Record<keyof typeof GOOGLE_SHEET_CSV_URLS, 
   PROTEKSI_QOALA: process.env.NEXT_PUBLIC_CSV_PROTEKSI_QOALA,
   PROMO_CC_BNPL: process.env.NEXT_PUBLIC_CSV_PROMO_CC_BNPL,
   MASTER_VAS: process.env.NEXT_PUBLIC_CSV_MASTER_VAS,
-  PRODUK_FOKUS: process.env.NEXT_PUBLIC_CSV_PRODUK_FOKUS,
+  PRODUK_FOKUS:
+    process.env.NEXT_PUBLIC_CSV_PRODUK_BEST_SELLER ||
+    process.env.NEXT_PUBLIC_CSV_PRODUK_FOKUS,
   PROMO_BANK: process.env.NEXT_PUBLIC_CSV_PROMO_BANK,
   BNPL_PROMO: process.env.NEXT_PUBLIC_CSV_BNPL,
   TRADEIN_LAKU6: process.env.NEXT_PUBLIC_CSV_TRADEIN_LAKU6,
@@ -286,11 +292,15 @@ export function getSheetCsvUrlCandidatesByKey(
   const gidValue = SHEET_TAB_GIDS[gidKey];
 
   if (SHEET_NAME_PRIMARY_KEYS.has(key)) {
-    // 2. Sheet name URL -> Fallback alt sheetName (untuk PROMO_CC_BNPL) -> 3. Fallback GID URL
+    // 2. Sheet name URL -> Fallback alt sheetName -> 3. Fallback GID URL
     if (key === "PROMO_CC_BNPL") {
       pushCandidate(sheetNameCsvUrl("11 Promo CC BNPL"), "sheetName");
     }
     if (tabName) pushCandidate(sheetNameCsvUrl(tabName), "sheetName");
+    if (key === "PRODUK_FOKUS") {
+      // Fallback ke nama tab lama apabila spreadsheet belum memublikasikan rename terbaru
+      pushCandidate(sheetNameCsvUrl("13. Produk Fokus"), "sheetName");
+    }
     if (gidValue) pushCandidate(sheetCsvUrl(gidValue), "gid");
   } else {
     // Standard tabs: GID URL -> Sheet name fallback

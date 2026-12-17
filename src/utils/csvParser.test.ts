@@ -17,7 +17,11 @@ import {
   isHtmlOrInvalidCsvPayload,
   loadAllAscgSheetData,
 } from "./csvParser";
-import { getSheetCsvUrlCandidatesByKey } from "../config/sheets";
+import {
+  getSheetCsvUrlCandidatesByKey,
+  getSheetTabDisplayName,
+  GOOGLE_SHEET_CSV_URLS,
+} from "../config/sheets";
 import { parseQoalaCsvToTiers } from "../lib/qoalaSheetSync";
 import { normalizeAccessoryRows, normalizeDeviceRows } from "../lib/dataNormalizer";
 
@@ -554,6 +558,81 @@ test("parseLobDevicesRows maps all 5 LOB horizontal blocks cleanly without colum
   assert.equal(airpods.Layar_atau_Desain, "Open-ear tangkai panjang, universal fit");
   assert.equal(airpods.Apple_Intelligence, "Tidak Mendukung");
   assert.match(airpods.Baterai || "", /24 jam/);
+});
+
+test("PRODUK_FOKUS targets 13. Produk Best Seller with fallback order (Best Seller -> Produk Fokus -> GID) and rejects wrong tab headers", async () => {
+  assert.equal(getSheetTabDisplayName("PRODUK_FOKUS"), "13. Produk Best Seller");
+  assert.ok(GOOGLE_SHEET_CSV_URLS.PRODUK_FOKUS.includes("13.%20Produk%20Best%20Seller"));
+
+  const candidates = getSheetCsvUrlCandidatesByKey("PRODUK_FOKUS");
+  assert.ok(candidates.length >= 3);
+  assert.ok(candidates[0].url.includes("sheet=13.%20Produk%20Best%20Seller"));
+  assert.equal(candidates[0].source, "sheetName");
+  assert.ok(candidates[1].url.includes("sheet=13.%20Produk%20Fokus"));
+  assert.equal(candidates[1].source, "sheetName");
+  assert.ok(candidates[2].url.includes("gid=109"));
+  assert.equal(candidates[2].source, "gid");
+
+  const origFetch = globalThis.fetch;
+  try {
+    // 1) Primary 13. Produk Best Seller succeeds cleanly
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("sheet=13.%20Produk%20Best%20Seller")) {
+        return new Response("13. Produk Best Seller\nAccessories\nRaptic\nSpigen\n", {
+          status: 200,
+          headers: { "content-type": "text/csv" },
+        });
+      }
+      return new Response("<html>not found</html>", {
+        status: 404,
+        headers: { "content-type": "text/html" },
+      });
+    }) as typeof fetch;
+
+    const okRes = await fetchSheetCsvRowsWithFallback(candidates, {
+      key: "PRODUK_FOKUS",
+      tabName: getSheetTabDisplayName("PRODUK_FOKUS"),
+    });
+    assert.equal(okRes.status.status, "ok");
+    assert.equal(okRes.status.tabName, "13. Produk Best Seller");
+    assert.equal(okRes.status.rowCount, 4);
+
+    // 2) Primary returns wrong tab (PRICE LIST APPLE DEVICE) -> rejects & falls back to GID 109
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("sheet=13.%20Produk%20Best%20Seller")) {
+        return new Response("Infinite Article,SAPDescription,Normal Price\n1001,iPhone 18,19999000", {
+          status: 200,
+          headers: { "content-type": "text/csv" },
+        });
+      }
+      if (u.includes("sheet=13.%20Produk%20Fokus")) {
+        return new Response("<html>missing</html>", {
+          status: 404,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (u.includes("gid=109")) {
+        return new Response("PRODUK BEST SELLER\nMutural\nCASETiFY\n", {
+          status: 200,
+          headers: { "content-type": "text/csv" },
+        });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const gidFallbackRes = await fetchSheetCsvRowsWithFallback(candidates, {
+      key: "PRODUK_FOKUS",
+      tabName: getSheetTabDisplayName("PRODUK_FOKUS"),
+    });
+    assert.equal(gidFallbackRes.status.status, "fallback_gid");
+    assert.equal(gidFallbackRes.status.usedFallbackGid, true);
+    assert.equal(gidFallbackRes.status.tabName, "13. Produk Best Seller");
+    assert.equal(gidFallbackRes.status.rowCount, 3);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 

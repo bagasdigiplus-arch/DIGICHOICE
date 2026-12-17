@@ -787,7 +787,7 @@ function MasterPricelistContent({
                     onClick={() => onSyncSheets("quick")}
                     disabled={isSyncing}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-1.5 sm:py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 shadow-sm transition hover:bg-amber-500/25 disabled:opacity-50"
-                    title="Sync Cepat Promo, CC/BNPL, Produk Fokus, Trade-In, & Staff"
+                    title="Sync Cepat Promo, CC/BNPL, Produk Best Seller, Trade-In, & Staff"
                   >
                     {isSyncing ? "Syncing..." : "Sync Cepat"}
                   </button>

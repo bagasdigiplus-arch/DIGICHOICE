@@ -1482,13 +1482,13 @@ export default function DigiChoiceHomePage() {
           setCcBnplTable(sheetData.ccBnplTable);
           masterUpdates.ccBnplTable = sheetData.ccBnplTable;
         }
-        if (Array.isArray(sheetData.produkFokus)) {
+        if (Array.isArray(sheetData.produkFokus) && sheetData.produkFokus.length > 0) {
           setProdukFokus(sheetData.produkFokus);
           setHasSyncedProdukFokus(true);
           masterUpdates.produkFokus = sheetData.produkFokus;
 
           // Dalam Sync Cepat, perbarui badge BEST SELLER pada katalog existing tanpa menarik sheet katalog besar
-          if (!manualOverrideLocked && !isFullSync && sheetData.produkFokus.length > 0) {
+          if (!manualOverrideLocked && !isFullSync) {
             const reflaggedDevices = latestMasterRef.current.devices.map((d) =>
               applyProdukFokusToDevice(d, sheetData.produkFokus)
             );
@@ -1610,7 +1610,7 @@ export default function DigiChoiceHomePage() {
                 ? `${sheetData.masterDevices.length} Devices, ${sheetData.masterAccessories.length} Accessories${
                     sheetData.masterVas.length > 0 ? `, ${sheetData.masterVas.length} Master VAS` : ""
                   }, ${resolvedQoala.length} Tier Qoala`
-                : `${sheetData.produkFokus.length} Produk Fokus, ${sheetData.tradeInDevices.length} Trade-In`
+                : `${sheetData.produkFokus.length} Produk Best Seller, ${sheetData.tradeInDevices.length} Trade-In`
             }${syncedPromosCount > 0 ? `, ${syncedPromosCount} Promo Aktif` : ""}${
               fallbackCount > 0 ? ` (${fallbackCount} tab via fallback GID)` : ""
             }${failedCount > 0 ? ` • ${failedCount} tab gagal dimuat` : ""}.`,
@@ -3076,7 +3076,10 @@ export default function DigiChoiceHomePage() {
         onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
         isSyncingSheets={isSyncingSheets}
         sheetSyncStatuses={sheetSyncStatuses}
-        onApplyBundle={(bundle: ParsedWorkbookBundle) => {
+        onApplyBundle={(
+          bundle: ParsedWorkbookBundle,
+          options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
+        ) => {
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];
 
@@ -3195,7 +3198,11 @@ export default function DigiChoiceHomePage() {
           if (Object.keys(nextPersist).length > 0) {
             persistMaster(nextPersist, true);
             try {
-              window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+              if (options?.fromMasterDbReplace) {
+                window.localStorage.removeItem(MANUAL_OVERRIDE_KEY);
+              } else {
+                window.localStorage.setItem(MANUAL_OVERRIDE_KEY, "1");
+              }
             } catch {}
             updateBatchState((prev) => ({
               ...prev,
@@ -3211,7 +3218,9 @@ export default function DigiChoiceHomePage() {
 
           setNotice({
             type: "ok",
-            text: `Pembaruan Excel/CSV diterapkan & disinkronkan real-time: ${summaryParts.join(", ")}.`,
+            text: options?.fromMasterDbReplace
+              ? `Tab "${options.targetSheetName || "Master Database"}" berhasil di-replace & disinkronkan (${summaryParts.join(", ")}).`
+              : `Pembaruan Excel/CSV diterapkan & disinkronkan real-time: ${summaryParts.join(", ")}.`,
           });
         }}
         onApplyDevices={(updated) => {

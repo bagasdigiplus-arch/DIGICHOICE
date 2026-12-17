@@ -335,6 +335,21 @@ export async function fetchSheetCsvRowsWithFallback(
           lastError = "Respons fallback tab utama (nama tab tidak cocok)";
           continue;
         }
+        if (key === "PRODUK_FOKUS") {
+          const looksLikeWrongTab =
+            sampleHead.includes("INFINITE ARTICLE") ||
+            (sampleHead.includes("SAPDESCRIPTION") && sampleHead.includes("NORMAL PRICE")) ||
+            (sampleHead.includes("ARTICLE MAPEMALL") && sampleHead.includes("CURRENT SRP CASH")) ||
+            (sampleHead.includes("DEVICE_ID") && sampleHead.includes("MODEL_VARIAN")) ||
+            (sampleHead.includes("ACC_ID") && sampleHead.includes("NAMA_PRODUK")) ||
+            (sampleHead.includes("PROMO ID") && sampleHead.includes("KATEGORI PAYMENT")) ||
+            sampleHead.includes("TRADEIN ID");
+          if (looksLikeWrongTab || parseProdukFokusRows(rows).length === 0) {
+            sawNonEmptyError = true;
+            lastError = "Header/isi tab bukan 13. Produk Best Seller";
+            continue;
+          }
+        }
       }
 
       const nonEmptyRowCount = rows.filter(
@@ -1955,10 +1970,14 @@ export async function loadAllAscgSheetData(options?: {
   const produkFokus = parseProdukFokusRows(produkFokusRows);
   const rawDevices = isFull ? parseMergedMasterDevices(masterDevRows, plDeviceRows) : [];
   const rawAccessories = isFull ? parseMergedMasterAccessories(masterAccRows, plAccRows) : [];
-  const masterDevices = rawDevices.map((d) => applyProdukFokusToDevice(d, produkFokus));
-  const masterAccessories = rawAccessories.map((a) =>
-    applyProdukFokusToAccessory(a, produkFokus)
-  );
+  const masterDevices =
+    produkFokus.length > 0
+      ? rawDevices.map((d) => applyProdukFokusToDevice(d, produkFokus))
+      : rawDevices;
+  const masterAccessories =
+    produkFokus.length > 0
+      ? rawAccessories.map((a) => applyProdukFokusToAccessory(a, produkFokus))
+      : rawAccessories;
   const ccBnplTable = parsePromoCcBnplTableRows(bnplSheetRows);
   const masterVas = isFull ? parseMasterVasRows(masterVasRows) : [];
 
