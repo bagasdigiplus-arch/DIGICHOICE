@@ -64,6 +64,9 @@ const BarcodeModal = dynamic(() => import("@/components/BarcodeModal"), {
 const StaffBatchModal = dynamic(() => import("@/components/StaffBatchModal"), {
   ssr: false,
 });
+const TargetCartModal = dynamic(() => import("@/components/TargetCartModal"), {
+  ssr: false,
+});
 import {
   DEFAULT_STAFF_DIRECTORY,
   StaffDirectoryEntry,
@@ -153,9 +156,12 @@ import {
 import { normalizeAppleLob, type FocusedDeviceContext } from "@/lib/deviceCatalogRules";
 import {
   type PersistedComparisonState,
+  changeComparisonLob,
   createInitialComparisonState,
+  isValidComparisonLob,
   readComparisonStateFromStorage,
   resetComparisonState,
+  selectComparisonTargetModel,
   writeComparisonStateToStorage,
 } from "@/lib/comparisonState";
 import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
@@ -189,7 +195,13 @@ import {
   shouldApplyRemoteBatchState,
 } from "@/lib/batchSyncGuard";
 
-type NavTab = "COMPARISON" | "ACCESSORIES" | "SIMULATOR" | "PRICELIST" | "HISTORY";
+type NavTab =
+  | "CHECK_PRICE"
+  | "ACCESSORIES"
+  | "COMPARISON"
+  | "PRICELIST"
+  | "SIMULATOR"
+  | "HISTORY";
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
@@ -422,7 +434,9 @@ function mapUploadedDevices(rawRows: any[], existingDevices: MasterDevice[] = []
         Warna: pickMeaningfulMasterText(r.Warna ?? r["Warna / Finish"], existing?.Warna) || undefined,
         MSRP_Normal: normal || promo,
         Harga_SRP_Promo: promo,
-        Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+        Nominal_Diskon:
+          asNumber(r.Nominal_Diskon ?? r["Nominal Diskon"] ?? r.Diskon ?? r.Discount ?? r.discount) ||
+          Math.max(0, (normal || promo) - promo),
         Periode_Promo: pickMeaningfulMasterText(
           r.Periode_Promo ?? r["Periode & Kode Promo"],
           existing?.Periode_Promo
@@ -597,7 +611,9 @@ function mapUploadedAccessories(
         ),
         Harga_Normal: normal || promo,
         Harga_Promo: promo,
-        Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+        Nominal_Diskon:
+          asNumber(r.Nominal_Diskon ?? r["Nominal Diskon"] ?? r.Diskon ?? r.Discount ?? r.discount) ||
+          Math.max(0, (normal || promo) - promo),
         Keterangan_Promo: pickMeaningfulMasterText(
           r.Keterangan_Promo ?? r["Keterangan Promo"],
           existing?.Keterangan_Promo
@@ -615,14 +631,17 @@ function mapUploadedAccessories(
 }
 
 export default function DigiChoiceHomePage() {
-  const [activeTab, setActiveTab] = useState<NavTab>("COMPARISON");
+  const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
   const [customerMode, setCustomerMode] = useState<boolean>(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [uploadInitialDataset, setUploadInitialDataset] =
     useState<UploadDatasetType>("ALL_SHEETS");
-  const [isBarcodeOpen, setIsBarcodeOpen] = useState<boolean>(false);
+  const [targetCartModal, setTargetCartModal] = useState<{
+    open: boolean;
+    items: AddableCartItem[];
+  }>({ open: false, items: [] });
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [sheetSyncStatuses, setSheetSyncStatuses] = useState<SheetTabSyncStatus[]>([]);
   const [lastSyncMode, setLastSyncMode] = useState<SheetSyncMode | null>(null);
@@ -660,7 +679,7 @@ export default function DigiChoiceHomePage() {
       const next = !prev;
       if (next) {
         setActiveTab((curr) =>
-          curr === "PRICELIST" || curr === "HISTORY" ? "COMPARISON" : curr
+          curr === "PRICELIST" || curr === "HISTORY" ? "CHECK_PRICE" : curr
         );
       }
       return next;
@@ -1595,6 +1614,37 @@ export default function DigiChoiceHomePage() {
           }
         }
 
+        const syncedDevices = masterUpdates.devices ?? latestMasterRef.current.devices;
+        const syncedAccessories = masterUpdates.accessories ?? latestMasterRef.current.accessories;
+        console.debug("[DigiChoice Promo Audit — Sync State]", {
+          mode: isFullSync ? "full" : "quick",
+          promoBerjalanCount: syncedPromosCount,
+          deviceWithExplicitDiscount: syncedDevices.filter((d) => Number(d.Nominal_Diskon || 0) > 0).length,
+          accWithExplicitDiscount: syncedAccessories.filter((a) => Number(a.Nominal_Diskon || 0) > 0).length,
+          samplePromoSkus: [
+            ...syncedDevices
+              .filter((d) => Number(d.Nominal_Diskon || 0) > 0 || (d.MSRP_Normal || 0) > (d.Harga_SRP_Promo || 0))
+              .slice(0, 2)
+              .map((d) => ({
+                sku: d.SAP_Article,
+                name: d.Model_Varian,
+                normal: d.MSRP_Normal,
+                promo: d.Harga_SRP_Promo,
+                nominalDiskon: d.Nominal_Diskon,
+              })),
+            ...syncedAccessories
+              .filter((a) => Number(a.Nominal_Diskon || 0) > 0 || (a.Harga_Normal || 0) > (a.Harga_Promo || 0))
+              .slice(0, 2)
+              .map((a) => ({
+                sku: a.SAP_Article,
+                name: a.Nama_Produk,
+                normal: a.Harga_Normal,
+                promo: a.Harga_Promo,
+                nominalDiskon: a.Nominal_Diskon,
+              })),
+          ].slice(0, 3),
+        });
+
         if (showFeedback) {
           const failedCount = (sheetData.tabStatuses || []).filter(
             (s) => s.status === "failed"
@@ -1983,48 +2033,116 @@ export default function DigiChoiceHomePage() {
     return alts;
   }, []);
 
-  // Batch & Cart Actions
-  const enqueueCartItem = (newItem: AddableCartItem) => {
+  // Batch & Cart Actions (All additions route through TargetCartModal)
+  const openTargetCartModal = (rawItems: AddableCartItem[]) => {
     if (guardCartLock()) return;
-    const requestedQty = Math.max(1, Number(newItem.qty || 1));
-    const sohCheck = getRemainingSohAvailabilityForCartAction({
-      sku: newItem.sku,
-      altSkus: resolveCatalogAltSkus(newItem.sku),
-      category: newItem.category,
-      sohItems: sohStateRef.current.items,
-      batches: batchStateRef.current.batches,
-      pendingItems: pendingItemsRef.current,
-      sohExplicitlyCleared: sohStateRef.current.explicitlyCleared,
-    });
-    if (sohCheck.tracked && sohCheck.availableQty < requestedQty) {
-      if (sohCheck.availableQty <= 0) {
-        setNotice({
-          type: "warn",
-          text: `Stok SOH "${newItem.name}" habis atau seluruh unit sedang di-Hold (tersedia 0 unit).`,
-        });
-        return;
-      }
-      newItem = { ...newItem, qty: sohCheck.availableQty };
-      setNotice({
-        type: "warn",
-        text: `Jumlah "${newItem.name}" disesuaikan menjadi ${sohCheck.availableQty} unit sesuai sisa stok SOH tersedia.`,
+    if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+
+    const validatedItems: AddableCartItem[] = [];
+    const accumulatedPending: AddableCartItem[] = [];
+    const warnings: string[] = [];
+
+    for (const rawItem of rawItems) {
+      const requestedQty = Math.max(1, Number(rawItem.qty || 1));
+      const sohCheck = getRemainingSohAvailabilityForCartAction({
+        sku: rawItem.sku,
+        altSkus: resolveCatalogAltSkus(rawItem.sku),
+        category: rawItem.category,
+        sohItems: sohStateRef.current.items,
+        batches: batchStateRef.current.batches,
+        pendingItems: accumulatedPending,
+        sohExplicitlyCleared: sohStateRef.current.explicitlyCleared,
       });
+      if (sohCheck.tracked && sohCheck.availableQty < requestedQty) {
+        if (sohCheck.availableQty <= 0) {
+          warnings.push(
+            `Stok SOH "${rawItem.name}" habis atau sedang di-Hold (tersedia 0 unit).`
+          );
+          continue;
+        }
+        const adjusted = { ...rawItem, qty: sohCheck.availableQty };
+        validatedItems.push(adjusted);
+        accumulatedPending.push(adjusted);
+        warnings.push(
+          `Jumlah "${rawItem.name}" disesuaikan menjadi ${sohCheck.availableQty} unit sesuai sisa stok SOH.`
+        );
+        continue;
+      }
+      const validItem = { ...rawItem, qty: requestedQty };
+      validatedItems.push(validItem);
+      accumulatedPending.push(validItem);
     }
 
-    const active = getActiveBatch(batchStateRef.current);
-    if (!active) {
-      pendingItemsRef.current = [...pendingItemsRef.current, newItem];
-      setPendingQueue([...pendingItemsRef.current]);
-      setStaffModal({ open: true, mode: "onboarding_add" });
+    if (validatedItems.length === 0) {
+      setNotice({
+        type: "warn",
+        text: warnings[0] || "Stok SOH item yang dipilih tidak mencukupi.",
+      });
       return;
     }
-    if (active.status === "Finish") {
-      pendingItemsRef.current = [...pendingItemsRef.current, newItem];
-      setPendingQueue([...pendingItemsRef.current]);
-      setStaffModal({ open: true, mode: "finished_guard" });
+
+    if (warnings.length > 0) {
+      setNotice({ type: "warn", text: warnings[0] });
+    }
+
+    setTargetCartModal({ open: true, items: validatedItems });
+  };
+
+  const enqueueCartItem = (newItem: AddableCartItem) => {
+    openTargetCartModal([newItem]);
+  };
+
+  const handleSelectExistingTargetBatch = (batchId: string) => {
+    if (guardCartLock()) return;
+    const itemsToAdd = targetCartModal.items;
+    if (itemsToAdd.length === 0) {
+      setTargetCartModal({ open: false, items: [] });
       return;
     }
-    updateBatchState((prev) => addItemsToBatch(prev, active.id, [newItem]));
+    const chosenBatch = batchStateRef.current.batches.find((b) => b.id === batchId);
+    updateBatchState((prev) => {
+      const base =
+        chosenBatch && chosenBatch.status !== "Hold"
+          ? setBatchStatus(prev, batchId, "Hold")
+          : prev;
+      const added = addItemsToBatch(base, batchId, itemsToAdd);
+      return { ...added, activeBatchId: batchId };
+    });
+    setTargetCartModal({ open: false, items: [] });
+    const qtyAdded = itemsToAdd.reduce((s, it) => s + Math.max(1, Number(it.qty || 1)), 0);
+    setNotice({
+      type: "ok",
+      text: `${qtyAdded} item masuk ke Batch #${chosenBatch?.batchNumber ?? ""} (${chosenBatch?.staffName ?? "Staf"}).`,
+    });
+  };
+
+  const handleCreateNewTargetBatch = (input: {
+    staffName: string;
+    memberMapPhone: string;
+  }) => {
+    if (guardCartLock()) return;
+    const itemsToAdd = targetCartModal.items;
+    let createdNumber = batchStateRef.current.nextBatchNumber;
+    updateBatchState((prev) => {
+      const created = createBatch(prev, {
+        staffName: input.staffName,
+        memberMapPhone: input.memberMapPhone,
+        status: "Hold",
+      });
+      createdNumber = created.batch.batchNumber;
+      return itemsToAdd.length > 0
+        ? addItemsToBatch(created.state, created.batch.id, itemsToAdd)
+        : created.state;
+    });
+    setTargetCartModal({ open: false, items: [] });
+    const qtyAdded = itemsToAdd.reduce((s, it) => s + Math.max(1, Number(it.qty || 1)), 0);
+    setNotice({
+      type: "ok",
+      text:
+        qtyAdded > 0
+          ? `Batch #${createdNumber} (${input.staffName}) dibuat & ${qtyAdded} item ditambahkan.`
+          : `Batch #${createdNumber} (${input.staffName}) siap digunakan.`,
+    });
   };
 
   const handleCreateBatchFromModal = (input: {
@@ -2278,6 +2396,7 @@ export default function DigiChoiceHomePage() {
           saveCachedStaffSession(user);
           setAuthUser(user);
           setAuthExpiredNotice(false);
+          setActiveTab("CHECK_PRICE");
         }}
       />
     );
@@ -2314,18 +2433,8 @@ export default function DigiChoiceHomePage() {
             </div>
           </div>
 
-          {/* Right Action Controls — Max 3 Primary Actions + ⋮ Lainnya (Staff Only) */}
+          {/* Right Action Controls — Customer Mode, Keranjang ETP & ⋮ Lainnya (Staff Only) */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              data-testid="header-barcode-btn"
-              onClick={() => setIsBarcodeOpen(true)}
-              className="inline-flex items-center gap-1.5 p-1.5 sm:p-2 md:px-3 md:py-2 rounded-lg sm:rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-slate-900 hover:bg-blue-500/15 border border-slate-300/60 dark:border-slate-800 transition whitespace-nowrap"
-              title="Scan Barcode / Cari Produk"
-            >
-              <ScanBarcode className="w-4 h-4 text-blue-500 shrink-0" />
-              <span className="hidden md:inline">Scan Barcode</span>
-            </button>
 
             <button
               type="button"
@@ -2592,19 +2701,21 @@ export default function DigiChoiceHomePage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               type="button"
-              onClick={() => setActiveTab("COMPARISON")}
+              data-testid="nav-tab-check-price"
+              onClick={() => setActiveTab("CHECK_PRICE")}
               className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                activeTab === "COMPARISON"
+                activeTab === "CHECK_PRICE"
                   ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
-              Komparasi &amp; Upgrade
+              <ScanBarcode className="w-3.5 h-3.5" />
+              Cek Harga
             </button>
 
             <button
               type="button"
+              data-testid="nav-tab-accessories"
               onClick={() => setActiveTab("ACCESSORIES")}
               className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "ACCESSORIES"
@@ -2613,11 +2724,43 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              {customerMode ? "Aksesoris & Paket Hemat" : "Aksesoris & Qoala"}
+              Aksesoris
             </button>
 
             <button
               type="button"
+              data-testid="nav-tab-comparison"
+              onClick={() => setActiveTab("COMPARISON")}
+              className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                activeTab === "COMPARISON"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Komparasi
+            </button>
+
+            {!customerMode && (
+              <button
+                type="button"
+                data-testid="nav-tab-pricelist"
+                onClick={() => setActiveTab("PRICELIST")}
+                className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                  activeTab === "PRICELIST"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Price List (
+                {(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="nav-tab-simulator"
               onClick={() => setActiveTab("SIMULATOR")}
               className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
                 activeTab === "SIMULATOR"
@@ -2626,40 +2769,23 @@ export default function DigiChoiceHomePage() {
               }`}
             >
               <Calculator className="w-3.5 h-3.5" />
-              {customerMode ? "Simulasi Pembayaran" : "Simulasi Trade-In & ETP"}
+              Simulasi
             </button>
 
             {!customerMode && (
-              <>
-                <button
-                  type="button"
-                  data-testid="nav-tab-pricelist"
-                  onClick={() => setActiveTab("PRICELIST")}
-                  className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                    activeTab === "PRICELIST"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-                  }`}
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  Price List, SOH &amp; Promo (
-                  {(safeDevices.length + safeAccessories.length).toLocaleString("id-ID")})
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="nav-tab-history"
-                  onClick={() => setActiveTab("HISTORY")}
-                  className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
-                    activeTab === "HISTORY"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
-                  }`}
-                >
-                  <History className="w-3.5 h-3.5" />
-                  Riwayat Aktivitas
-                </button>
-              </>
+              <button
+                type="button"
+                data-testid="nav-tab-history"
+                onClick={() => setActiveTab("HISTORY")}
+                className={`px-3 py-1.5 rounded-xl text-xs lg:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${
+                  activeTab === "HISTORY"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800/70"
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                Riwayat
+              </button>
             )}
           </div>
         </div>
@@ -2712,6 +2838,39 @@ export default function DigiChoiceHomePage() {
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
+        {activeTab === "CHECK_PRICE" && (
+          <BarcodeModal
+            mode="page"
+            isOpen={true}
+            onClose={() => {}}
+            devices={sohAvailableDevices}
+            accessories={sohAvailableAccessories}
+            qoalaTiers={safeQoala}
+            activePromos={activePromos}
+            isCartLocked={isCartLocked}
+            sohQtyBySku={sohQtyBySku}
+            onAddDeviceToCart={handleAddDeviceToCart}
+            onAddAccToCart={handleAddAccToCart}
+            onAddBundleToCart={openTargetCartModal}
+            onNavigateToCompatibleAccessories={(ctx) => {
+              handleFocusedDeviceChange(ctx);
+              setActiveTab("ACCESSORIES");
+            }}
+            onNavigateToComparison={(ctx) => {
+              const targetLob = isValidComparisonLob(ctx.lob) ? ctx.lob : "iPhone";
+              setComparisonState((prev) => ({
+                ...selectComparisonTargetModel(
+                  changeComparisonLob(prev, targetLob),
+                  ctx.model
+                ),
+                ...(ctx.deviceId ? { selectedTargetVariantId: ctx.deviceId } : {}),
+              }));
+              handleFocusedDeviceChange(ctx);
+              setActiveTab("COMPARISON");
+            }}
+          />
+        )}
+
         {activeTab === "COMPARISON" && (
           <ComparisonMatrixView
             customDevices={comparisonDevices.map((d: any) => ({
@@ -2758,6 +2917,7 @@ export default function DigiChoiceHomePage() {
                 price: item.price,
               })
             }
+            onAddBundleToCart={openTargetCartModal}
             onFocusedDeviceChange={handleFocusedDeviceChange}
             onNavigateToCompatibleAccessories={(ctx) => {
               handleFocusedDeviceChange(ctx);
@@ -2812,7 +2972,7 @@ export default function DigiChoiceHomePage() {
             onAddAccToCart={handleAddAccToCart}
             onAddQoalaToCart={handleAddQoalaToCart}
             onAddManualItem={handleAddManualItem}
-            onOpenBarcodeModal={() => setIsBarcodeOpen(true)}
+            onOpenBarcodeModal={() => setActiveTab("CHECK_PRICE")}
           />
         )}
 
@@ -2828,6 +2988,7 @@ export default function DigiChoiceHomePage() {
               Segmen: asText(d.Segmen_Target),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
+              Nominal_Diskon: asNumber(d.Nominal_Diskon),
               Badge: asText(d.Label_Best_Seller),
             }))}
             customAccessories={safeAccessories.map((a: any) => ({
@@ -2841,6 +3002,7 @@ export default function DigiChoiceHomePage() {
               Nama_Produk: asText(a.Nama_Produk),
               SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
               Promo: asNumber(a.Harga_Promo),
+              Nominal_Diskon: asNumber(a.Nominal_Diskon),
               Badge: asText(a.Label_Best_Seller),
             }))}
             customMasterVas={masterVas}
@@ -2971,50 +3133,86 @@ export default function DigiChoiceHomePage() {
       {/* Mobile Fixed Bottom Navigation Bar (< md) */}
       <nav
         aria-label="Navigasi Utama Smartphone"
+        data-testid="mobile-bottom-nav"
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid ${
-          customerMode ? "grid-cols-3" : "grid-cols-5"
+          customerMode ? "grid-cols-4" : "grid-cols-6"
         } px-0.5`}
       >
         <button
           type="button"
-          onClick={() => setActiveTab("COMPARISON")}
-          aria-current={activeTab === "COMPARISON" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
-            activeTab === "COMPARISON"
+          data-testid="mobile-nav-check-price"
+          onClick={() => setActiveTab("CHECK_PRICE")}
+          aria-current={activeTab === "CHECK_PRICE" ? "page" : undefined}
+          className={`min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
+            activeTab === "CHECK_PRICE"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
           }`}
         >
-          <Layers className="w-4 h-4" />
-          <span>Komparasi</span>
+          <ScanBarcode className="w-4 h-4 shrink-0" />
+          <span>Cek Harga</span>
         </button>
 
         <button
           type="button"
+          data-testid="mobile-nav-accessories"
           onClick={() => setActiveTab("ACCESSORIES")}
           aria-current={activeTab === "ACCESSORIES" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
+          className={`min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
             activeTab === "ACCESSORIES"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
           }`}
         >
-          <ShieldCheck className="w-4 h-4" />
+          <ShieldCheck className="w-4 h-4 shrink-0" />
           <span>Aksesoris</span>
         </button>
 
         <button
           type="button"
+          data-testid="mobile-nav-comparison"
+          onClick={() => setActiveTab("COMPARISON")}
+          aria-current={activeTab === "COMPARISON" ? "page" : undefined}
+          className={`min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
+            activeTab === "COMPARISON"
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <Layers className="w-4 h-4 shrink-0" />
+          <span>Komparasi</span>
+        </button>
+
+        {!customerMode && (
+          <button
+            type="button"
+            data-testid="mobile-nav-pricelist"
+            onClick={() => setActiveTab("PRICELIST")}
+            aria-current={activeTab === "PRICELIST" ? "page" : undefined}
+            className={`min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
+              activeTab === "PRICELIST"
+                ? "text-blue-600 dark:text-blue-400"
+                : "text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4 shrink-0" />
+            <span>Pricelist</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="mobile-nav-simulator"
           onClick={() => setActiveTab("SIMULATOR")}
           aria-current={activeTab === "SIMULATOR" ? "page" : undefined}
-          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
+          className={`relative min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
             activeTab === "SIMULATOR"
               ? "text-blue-600 dark:text-blue-400"
               : "text-slate-500 dark:text-slate-400"
           }`}
         >
           <div className="relative">
-            <Calculator className="w-4 h-4" />
+            <Calculator className="w-4 h-4 shrink-0" />
             {totalCartQty > 0 && (
               <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[14px] h-3.5 rounded-full bg-blue-600 text-white text-[9px] font-extrabold flex items-center justify-center">
                 {totalCartQty}
@@ -3025,35 +3223,20 @@ export default function DigiChoiceHomePage() {
         </button>
 
         {!customerMode && (
-          <>
-            <button
-              type="button"
-              onClick={() => setActiveTab("PRICELIST")}
-              aria-current={activeTab === "PRICELIST" ? "page" : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
-                activeTab === "PRICELIST"
-                  ? "text-blue-600 dark:text-blue-400"
-                  : "text-slate-500 dark:text-slate-400"
-              }`}
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>Pricelist</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("HISTORY")}
-              aria-current={activeTab === "HISTORY" ? "page" : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] font-bold transition ${
-                activeTab === "HISTORY"
-                  ? "text-blue-600 dark:text-blue-400"
-                  : "text-slate-500 dark:text-slate-400"
-              }`}
-            >
-              <History className="w-4 h-4" />
-              <span>Riwayat</span>
-            </button>
-          </>
+          <button
+            type="button"
+            data-testid="mobile-nav-history"
+            onClick={() => setActiveTab("HISTORY")}
+            aria-current={activeTab === "HISTORY" ? "page" : undefined}
+            className={`min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-[9.5px] leading-tight font-bold whitespace-nowrap transition ${
+              activeTab === "HISTORY"
+                ? "text-blue-600 dark:text-blue-400"
+                : "text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            <History className="w-4 h-4 shrink-0" />
+            <span>Riwayat</span>
+          </button>
         )}
       </nav>
 
@@ -3306,16 +3489,19 @@ export default function DigiChoiceHomePage() {
         onResetAllToDefault={handleResetAllToDefault}
       />
 
-      {/* Barcode / SAP Lookup Modal (SOH-filtered Ready Stock) */}
-      <BarcodeModal
-        isOpen={isBarcodeOpen}
-        onClose={() => setIsBarcodeOpen(false)}
-        devices={sohAvailableDevices}
-        accessories={sohAvailableAccessories}
+      {/* Pop-up Pilih Keranjang Tujuan (HOLD vs Keranjang Baru) */}
+      <TargetCartModal
+        isOpen={targetCartModal.open}
+        pendingItems={targetCartModal.items}
+        batches={batchState.batches}
+        activeBatchId={batchState.activeBatchId}
+        currentStaffName={authUser.name}
+        staffPresets={staffPresets}
+        knownStaffNames={knownStaffNames}
         isCartLocked={isCartLocked}
-        sohQtyBySku={sohQtyBySku}
-        onAddDeviceToCart={handleAddDeviceToCart}
-        onAddAccToCart={handleAddAccToCart}
+        onClose={() => setTargetCartModal({ open: false, items: [] })}
+        onSelectExistingBatch={handleSelectExistingTargetBatch}
+        onCreateNewBatch={handleCreateNewTargetBatch}
       />
 
       {/* Staff Identity & Batch Creation Modal */}

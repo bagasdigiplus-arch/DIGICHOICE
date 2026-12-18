@@ -760,9 +760,6 @@ export default function PaymentSimulatorView({
                 <h2 className="text-xs sm:text-base font-extrabold truncate">
                   Batch Multi-Staf ({batches.length})
                 </h2>
-                <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">
-                  Pisahkan transaksi per staf &amp; nomor batch agar antrean kasir tidak tercampur.
-                </p>
               </div>
             </div>
 
@@ -1093,8 +1090,8 @@ export default function PaymentSimulatorView({
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {activeBatch.status === "Hold"
-                    ? "Hold: Transaksi masih ditunda karena staf akan menambah item atau menunggu pembayaran."
-                    : "Finish: Pesanan lengkap dan siap diteruskan / diinput ke sistem kasir ETP."}
+                    ? "Hold: Masih bisa ditambah item."
+                    : "Finish: Siap proses kasir ETP."}
                 </p>
               </div>
             </div>

@@ -498,3 +498,79 @@ export function buildEtpBatchSummary(
 
   return lines.join("\n");
 }
+
+function normalizeStaffKey(name: string): string {
+  return String(name || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Memisahkan daftar batch terbuka (status bukan Finish) untuk modal "Pilih Keranjang Tujuan":
+ * - Batch milik staf yang sedang login muncul paling atas (Hold & aktif didahulukan)
+ * - Batch milik staf lain dikelompokkan terpisah agar tidak salah masuk keranjang
+ */
+export function partitionTargetBatches(
+  batches: CartBatch[],
+  currentStaffName: string,
+  activeBatchId: string | null = null
+): {
+  ownBatches: CartBatch[];
+  otherStaffBatches: CartBatch[];
+} {
+  const staffKey = normalizeStaffKey(currentStaffName);
+  const openBatches = (Array.isArray(batches) ? batches : []).filter(
+    (b) => b && b.status !== "Finish"
+  );
+
+  const sortBatches = (list: CartBatch[]) =>
+    [...list].sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === "Hold" ? -1 : 1;
+      }
+      if (activeBatchId) {
+        if (a.id === activeBatchId && b.id !== activeBatchId) return -1;
+        if (b.id === activeBatchId && a.id !== activeBatchId) return 1;
+      }
+      const timeDiff =
+        new Date(b.updatedAt || b.createdAt || 0).getTime() -
+        new Date(a.updatedAt || a.createdAt || 0).getTime();
+      if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff;
+      return a.batchNumber - b.batchNumber;
+    });
+
+  const ownBatches: CartBatch[] = [];
+  const otherStaffBatches: CartBatch[] = [];
+
+  for (const batch of openBatches) {
+    if (staffKey && normalizeStaffKey(batch.staffName) === staffKey) {
+      ownBatches.push(batch);
+    } else {
+      otherStaffBatches.push(batch);
+    }
+  }
+
+  return {
+    ownBatches: sortBatches(ownBatches),
+    otherStaffBatches: sortBatches(otherStaffBatches),
+  };
+}
+
+export function summarizeTargetItems(items: AddableCartItem[]): {
+  totalQty: number;
+  totalPrice: number;
+} {
+  return (Array.isArray(items) ? items : []).reduce(
+    (acc, item) => {
+      const qty = Math.max(1, Number(item.qty || 1));
+      const price = Math.max(0, Number(item.price || 0));
+      return {
+        totalQty: acc.totalQty + qty,
+        totalPrice: acc.totalPrice + price * qty,
+      };
+    },
+    { totalQty: 0, totalPrice: 0 }
+  );
+}
+

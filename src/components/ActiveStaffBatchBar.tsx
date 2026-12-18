@@ -93,7 +93,7 @@ export default function ActiveStaffBatchBar({
           <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold min-w-0">
             <UserCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="truncate sm:whitespace-normal">
-              Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.
+              Keranjang terkunci sebelum BOD hari ini.
             </span>
           </div>
           {onExecuteBod && (

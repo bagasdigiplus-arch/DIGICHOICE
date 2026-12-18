@@ -5,7 +5,7 @@ import type {
   CartItem,
   DetectedPromoMatch,
 } from "@/types/ascg";
-import { STORE_TIMEZONE, getOperationalDateParts } from "./storeOperations";
+import { STORE_TIMEZONE, getOperationalDateParts, normalizeSkuKey } from "./storeOperations";
 
 export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
   {
@@ -206,14 +206,14 @@ function matchesPromoRule(
   lobOrCat: string,
   rule: ActivePromoRule
 ): boolean {
-  const upperSku = String(sku || "").trim().toUpperCase();
+  const normSku = normalizeSkuKey(sku);
   const upperName = String(name || "").trim().toUpperCase();
   const upperLob = String(lobOrCat || "").trim().toUpperCase();
 
   if (
     rule.targetSkus.length > 0 &&
-    upperSku &&
-    rule.targetSkus.some((s) => s.trim().toUpperCase() === upperSku)
+    normSku &&
+    rule.targetSkus.some((s) => normalizeSkuKey(s) === normSku)
   ) {
     return true;
   }
@@ -271,7 +271,7 @@ export function detectPwpPromoForAccessory(params: {
 
   const resolvedDateKey =
     operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
-  const normalizedDeviceSku = String(deviceSku || "").trim().toUpperCase();
+  const normalizedDeviceSku = normalizeSkuKey(deviceSku);
   let best: PwpOptionPromo | null = null;
   for (const rule of activePromos) {
     if (!isPromoRuleCurrentlyValid(rule, resolvedDateKey) || rule.scope !== "Accessory") continue;
@@ -280,7 +280,7 @@ export function detectPwpPromoForAccessory(params: {
       rule.requiredDeviceSkus.length > 0 &&
       normalizedDeviceSku &&
       !rule.requiredDeviceSkus.some(
-        (ds) => ds.trim().toUpperCase() === normalizedDeviceSku
+        (ds) => normalizeSkuKey(ds) === normalizedDeviceSku
       )
     ) {
       continue;
@@ -394,7 +394,7 @@ export function detectApplicableCartPromos(params: {
   const cartDeviceSkus = new Set(
     items
       .filter((i) => i.category === "Device")
-      .map((i) => String(i.sku || "").trim().toUpperCase())
+      .map((i) => normalizeSkuKey(i.sku))
       .filter(Boolean)
   );
   const hasDeviceInCart = items.some((i) => i.category === "Device");
@@ -417,7 +417,7 @@ export function detectApplicableCartPromos(params: {
       if (
         rule.requiredDeviceSkus &&
         rule.requiredDeviceSkus.length > 0 &&
-        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(ds.trim().toUpperCase()))
+        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(normalizeSkuKey(ds)))
       ) {
         continue;
       }
@@ -471,7 +471,7 @@ export function detectApplicableCartPromos(params: {
       if (
         rule.requiredDeviceSkus &&
         rule.requiredDeviceSkus.length > 0 &&
-        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(ds.trim().toUpperCase()))
+        !rule.requiredDeviceSkus.some((ds) => cartDeviceSkus.has(normalizeSkuKey(ds)))
       ) {
         continue;
       }
@@ -540,7 +540,7 @@ export function detectApplicableCartPromos(params: {
       ].filter(Boolean);
       const skuMatch =
         rule.targetSkus.length > 0 &&
-        rule.targetSkus.some((s) => s.trim().toUpperCase() === String(item.sku || "").trim().toUpperCase());
+        rule.targetSkus.some((s) => normalizeSkuKey(s) === normalizeSkuKey(item.sku));
       const kwMatch =
         keywords.length > 0 &&
         keywords.some(
@@ -630,3 +630,60 @@ export function detectApplicableCartPromos(params: {
     totalPromoDiscount: devicePromoTotal + accessoryPromoTotal + vasPromoTotal,
   };
 }
+
+/**
+ * Cari potongan promo mandiri (non-PWP / tanpa syarat bundling device) yang cocok
+ * untuk satu SKU atau nama produk pada Cek Harga & Price List.
+ */
+export function detectBestStandalonePromoDiscount(params: {
+  sku: string;
+  name?: string;
+  scope?: "Device" | "Accessory";
+  lobOrCat?: string;
+  basePrice: number;
+  activePromos: ActivePromoRule[];
+  operationalDateKey?: string;
+}): { rule: ActivePromoRule; discountAmount: number; promoPrice: number } | null {
+  const {
+    sku,
+    name = "",
+    scope,
+    lobOrCat = "",
+    basePrice,
+    activePromos,
+    operationalDateKey,
+  } = params;
+  if (!Array.isArray(activePromos) || activePromos.length === 0 || basePrice <= 0) {
+    return null;
+  }
+  const resolvedDateKey =
+    operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
+  const normSku = normalizeSkuKey(sku);
+  let best: { rule: ActivePromoRule; discountAmount: number; promoPrice: number } | null = null;
+
+  for (const rule of activePromos) {
+    if (!isPromoRuleCurrentlyValid(rule, resolvedDateKey)) continue;
+    if (scope && rule.scope !== scope) continue;
+    if (rule.requiredWithDevice || (rule.requiredDeviceSkus && rule.requiredDeviceSkus.length > 0)) {
+      continue;
+    }
+    // Match exact normalized SKU first, fallback to matchesPromoRule if no targetSkus
+    const matched =
+      rule.targetSkus.length > 0
+        ? Boolean(normSku && rule.targetSkus.some((s) => normalizeSkuKey(s) === normSku))
+        : matchesPromoRule(sku, name, lobOrCat, rule);
+    if (!matched) continue;
+
+    const disc = computeRuleDiscount(basePrice, rule);
+    if (disc <= 0) continue;
+    if (!best || disc > best.discountAmount) {
+      best = {
+        rule,
+        discountAmount: disc,
+        promoPrice: Math.max(0, basePrice - disc),
+      };
+    }
+  }
+  return best;
+}
+

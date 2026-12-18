@@ -23,6 +23,7 @@ import {
 } from "@/lib/tradeInCascade";
 import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { getSkuLookupCandidates } from "@/lib/storeOperations";
+import { detectBestStandalonePromoDiscount } from "@/lib/promoEngine";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
 import CopyableSku from "./CopyableSku";
@@ -37,6 +38,7 @@ export interface MasterDeviceRow {
   Segmen?: string;
   SRP: number;
   Promo?: number;
+  Nominal_Diskon?: number;
   Badge?: string;
 }
 
@@ -48,6 +50,7 @@ export interface MasterAccessoryRow {
   Nama_Produk: string;
   SRP: number;
   Promo?: number;
+  Nominal_Diskon?: number;
   Badge?: string;
 }
 
@@ -138,6 +141,7 @@ interface Row {
   gradeC?: number;
   srp: number;
   promo?: number;
+  nominalDiskon?: number;
   premi?: number;
   tenor?: string;
   benefit?: string;
@@ -322,10 +326,35 @@ function MasterPricelistContent({
         const storage = safeStr(d.Storage).trim();
         const warna = safeStr(d.Warna).trim();
         const srp = safeNum(d.SRP, 0);
-        const promo = safeNum(d.Promo, 0);
+        const rawPromo = safeNum(d.Promo, 0);
+        const explicitDisc = safeNum(d.Nominal_Diskon, 0);
+        const baseActivePrice =
+          rawPromo > 0
+            ? rawPromo
+            : explicitDisc > 0 && srp > explicitDisc
+            ? srp - explicitDisc
+            : srp;
+        const standalonePromo = detectBestStandalonePromoDiscount({
+          sku,
+          name: storage && storage !== "-" ? `${model} (${storage})` : model,
+          scope: "Device",
+          lobOrCat: safeStr(d.LOB, "Lainnya"),
+          basePrice: baseActivePrice > 0 ? baseActivePrice : srp,
+          activePromos,
+        });
+        const finalPromo =
+          standalonePromo && standalonePromo.promoPrice < (baseActivePrice || srp)
+            ? standalonePromo.promoPrice
+            : baseActivePrice;
+        const refSrp = srp > 0 ? srp : finalPromo;
+        const resolvedDiscount = Math.max(
+          explicitDisc,
+          refSrp > finalPromo ? refSrp - finalPromo : 0,
+          standalonePromo?.discountAmount ?? 0
+        );
         const badge = safeStr(d.Badge).trim();
         if (JUNK_ROW_RE.test(sku) || JUNK_ROW_RE.test(model)) return null;
-        if (requirePrice && isJunkRow(sku, model, srp, promo)) return null;
+        if (requirePrice && isJunkRow(sku, model, srp, rawPromo)) return null;
         const meta = deriveMasterDeviceCascadeMeta({
           SKU: sku,
           LOB: safeStr(d.LOB, "Lainnya"),
@@ -344,10 +373,11 @@ function MasterPricelistContent({
           lobCat: meta.lob,
           deviceType: meta.deviceType,
           variantLabel: meta.variantLabel,
-          srp,
-          promo: promo > 0 ? promo : srp,
+          srp: refSrp,
+          promo: finalPromo > 0 ? finalPromo : refSrp,
+          nominalDiskon: resolvedDiscount,
           badge: badge && badge !== "Regular" ? badge : undefined,
-          canAddToCart: srp > 0 || promo > 0,
+          canAddToCart: refSrp > 0 || finalPromo > 0,
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
@@ -361,10 +391,11 @@ function MasterPricelistContent({
         .map((a, i) => {
           const sku = safeStr(a.SKU).trim();
           const srp = safeNum(a.SRP, 0);
-          const promo = safeNum(a.Promo, 0);
+          const rawPromo = safeNum(a.Promo, 0);
+          const explicitDisc = safeNum(a.Nominal_Diskon, 0);
           const badge = safeStr(a.Badge);
           const namaProduk = safeStr(a.Nama_Produk, sku || "Aksesoris").trim();
-          if (isJunkRow(sku, namaProduk, srp, promo)) return null;
+          if (isJunkRow(sku, namaProduk, srp, rawPromo)) return null;
           const tier = safeStr(a.Tier, "Aksesoris");
           const brand = safeStr(a.Merk, "-");
           const meta = deriveMasterAccessoryCascadeMeta({
@@ -372,6 +403,30 @@ function MasterPricelistContent({
             Merk: brand,
             Nama_Produk: namaProduk,
           });
+          const baseActivePrice =
+            rawPromo > 0
+              ? rawPromo
+              : explicitDisc > 0 && srp > explicitDisc
+              ? srp - explicitDisc
+              : srp;
+          const standalonePromo = detectBestStandalonePromoDiscount({
+            sku,
+            name: `${meta.accBrand} ${namaProduk}`.trim(),
+            scope: "Accessory",
+            lobOrCat: meta.accCategory,
+            basePrice: baseActivePrice > 0 ? baseActivePrice : srp,
+            activePromos,
+          });
+          const finalPromo =
+            standalonePromo && standalonePromo.promoPrice < (baseActivePrice || srp)
+              ? standalonePromo.promoPrice
+              : baseActivePrice;
+          const refSrp = srp > 0 ? srp : finalPromo;
+          const resolvedDiscount = Math.max(
+            explicitDisc,
+            refSrp > finalPromo ? refSrp - finalPromo : 0,
+            standalonePromo?.discountAmount ?? 0
+          );
           return {
             key: `acc-${sku}-${i}`,
             sku,
@@ -382,8 +437,9 @@ function MasterPricelistContent({
             accCategory: meta.accCategory,
             accBrand: meta.accBrand,
             accModel: meta.accModel,
-            srp,
-            promo: promo > 0 ? promo : srp,
+            srp: refSrp,
+            promo: finalPromo > 0 ? finalPromo : refSrp,
+            nominalDiskon: resolvedDiscount,
             badge: badge && badge !== "Regular" ? badge : undefined,
             canAddToCart: true,
           };
@@ -484,6 +540,7 @@ function MasterPricelistContent({
       customMasterVas,
       customQoala,
       customTradeIn,
+      activePromos,
     ]
   );
 
@@ -771,12 +828,12 @@ function MasterPricelistContent({
           <div className="flex flex-col gap-2.5 sm:gap-3 rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/60 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                Master Price List &amp; Database Lengkap
+                Master Price List
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
                 {isSyncing
-                  ? "Sedang menarik seluruh data terbaru dari Google Sheets..."
-                  : `Total ${totalAllItems.toLocaleString("id-ID")} item katalog induk (tidak dipotong SOH harian).`}
+                  ? "Menarik data Google Sheets..."
+                  : `${totalAllItems.toLocaleString("id-ID")} SKU induk`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1269,8 +1326,8 @@ function MasterPricelistContent({
           {list.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-6 sm:p-8 text-center text-xs sm:text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
               {isMasterVas
-                ? 'Belum ada data Master VAS dari tab "12. Master VAS". Klik "Sync Sheets" atau unggah file melalui "Upload Excel & CSV".'
-                : 'Belum ada data untuk tab ini. Klik “Sync Sheets” atau “Upload Excel”.'}
+                ? 'Belum ada data Master VAS. Klik "Sync Sheets" atau "Upload Excel & CSV".'
+                : 'Belum ada data. Klik "Sync Sheets" atau "Upload Excel".'}
             </div>
           ) : (
             <>
@@ -1357,8 +1414,12 @@ function MasterPricelistContent({
                   }
 
                   const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
+                  const effectiveDiscount = Math.max(
+                    r.nominalDiskon || 0,
+                    activePrice < r.srp ? r.srp - activePrice : 0
+                  );
                   const hasDiscount =
-                    (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+                    (isDevice || isAccessory) && (effectiveDiscount > 0 || activePrice < r.srp);
                   const displayPrice =
                     isQoala && r.premi ? rupiah(r.premi) : rupiah(activePrice);
 
@@ -1422,6 +1483,11 @@ function MasterPricelistContent({
                             {hasDiscount && (
                               <div className="text-[10px] text-slate-400 line-through whitespace-nowrap">
                                 {rupiah(r.srp)}
+                              </div>
+                            )}
+                            {hasDiscount && effectiveDiscount > 0 && (
+                              <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                                Hemat {rupiah(effectiveDiscount)}
                               </div>
                             )}
                           </div>
@@ -1583,7 +1649,10 @@ function MasterPricelistContent({
                             : "Harga Normal (SRP)"}
                         </th>
                         {(isDevice || isAccessory) && (
-                          <th className="p-2.5 text-right">Harga Promo</th>
+                          <>
+                            <th className="p-2.5 text-right">Harga Promo</th>
+                            <th className="p-2.5 text-right">Nominal Diskon</th>
+                          </>
                         )}
                         {isQoala && <th className="p-2.5 text-right">Premi</th>}
                         {onAddToCart && !isTradeIn && <th className="p-2.5" />}
@@ -1592,8 +1661,13 @@ function MasterPricelistContent({
                     <tbody>
                       {shown.map((r) => {
                         const activePrice = r.promo && r.promo > 0 ? r.promo : r.srp;
+                        const effectiveDiscount = Math.max(
+                          r.nominalDiskon || 0,
+                          activePrice < r.srp ? r.srp - activePrice : 0
+                        );
                         const hasDiscount =
-                          (isDevice || isAccessory) && r.promo && r.promo > 0 && r.promo < r.srp;
+                          (isDevice || isAccessory) &&
+                          (effectiveDiscount > 0 || activePrice < r.srp);
 
                         return (
                           <tr
@@ -1665,9 +1739,14 @@ function MasterPricelistContent({
                             </td>
 
                             {(isDevice || isAccessory) && (
-                              <td className="whitespace-nowrap p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400">
-                                {rupiah(activePrice)}
-                              </td>
+                              <>
+                                <td className="whitespace-nowrap p-2.5 text-right font-semibold text-blue-600 dark:text-blue-400">
+                                  {rupiah(activePrice)}
+                                </td>
+                                <td className="whitespace-nowrap p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                                  {effectiveDiscount > 0 ? `-${rupiah(effectiveDiscount)}` : "—"}
+                                </td>
+                              </>
                             )}
 
                             {isQoala && (

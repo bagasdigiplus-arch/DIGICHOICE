@@ -2,21 +2,32 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowRight,
   Camera,
   CameraOff,
+  Check,
   CheckCircle2,
   Filter,
+  Headphones,
   ImagePlus,
+  Layers,
   Loader2,
   Plus,
   ScanBarcode,
   Search,
   Shield,
+  ShieldCheck,
+  ShoppingBag,
   Smartphone,
   X,
 } from "lucide-react";
-import { AccessoryItem, AppleLobCategory, MasterDevice } from "@/types/ascg";
-import { lookupSohQty } from "@/lib/storeOperations";
+import {
+  AccessoryItem,
+  ActivePromoRule,
+  AppleLobCategory,
+  MasterDevice,
+} from "@/types/ascg";
+import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
 import {
   cleanScannedBarcodeValue,
   computeScannerCropRect,
@@ -31,9 +42,19 @@ import {
   formatBarcodeAccOptionLabel,
   formatBarcodeDeviceOptionLabel,
 } from "@/lib/barcodeDropdownFormat";
-import { normalizeAppleLob } from "@/lib/deviceCatalogRules";
+import {
+  cleanUpgradeModelGroupName,
+  normalizeAppleLob,
+  type FocusedDeviceContext,
+} from "@/lib/deviceCatalogRules";
 import { compareDeviceModelsDescending } from "@/lib/deviceSorting";
 import { formatBaselineDeviceTypeLabel } from "@/lib/comparisonBaseline";
+import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
+import {
+  detectBestStandalonePromoDiscount,
+  detectPwpPromoForAccessory,
+} from "@/lib/promoEngine";
+import type { AddableCartItem } from "@/lib/batchCart";
 import CopyableSku from "./CopyableSku";
 
 const BARCODE_LOB_ORDER: AppleLobCategory[] = [
@@ -47,10 +68,16 @@ const BARCODE_LOB_ORDER: AppleLobCategory[] = [
 interface BarcodeModalProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: "modal" | "page";
   devices: MasterDevice[];
   accessories: AccessoryItem[];
+  qoalaTiers?: any[];
+  activePromos?: ActivePromoRule[];
   onAddDeviceToCart: (device: MasterDevice) => void;
   onAddAccToCart: (acc: AccessoryItem) => void;
+  onAddBundleToCart?: (items: AddableCartItem[]) => void;
+  onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
+  onNavigateToComparison?: (ctx: FocusedDeviceContext & { deviceId?: string }) => void;
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
 }
@@ -61,6 +88,69 @@ const formatIDR = (val: number) =>
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(val || 0);
+
+function computePriceCheckBreakdown(params: {
+  kind: "DEVICE" | "ACC";
+  item: any;
+  activePromos: ActivePromoRule[];
+}) {
+  const { kind, item, activePromos } = params;
+  const sku = String(item?.SAP_Article || "").trim();
+  const name =
+    kind === "DEVICE"
+      ? `${item?.Model_Varian || ""} ${item?.Storage || ""}`.trim()
+      : String(item?.Nama_Produk || "").trim();
+  const lobOrCat =
+    kind === "DEVICE"
+      ? String(item?.Kategori || item?.LOB || "")
+      : String(item?.Kategori_Aksesoris || "");
+  const rawNormal =
+    kind === "DEVICE"
+      ? Number(item?.MSRP_Normal ?? item?.Harga_Normal ?? item?.Harga_SRP_Promo ?? 0)
+      : Number(item?.Harga_Normal ?? item?.Harga_Promo ?? 0);
+  const rawPromo =
+    kind === "DEVICE"
+      ? Number(item?.Harga_SRP_Promo ?? item?.Harga_Normal ?? 0)
+      : Number(item?.Harga_Promo ?? item?.Harga_Normal ?? 0);
+  const explicitDiscount = Math.max(0, Number(item?.Nominal_Diskon || 0));
+
+  const normalPrice = Math.max(rawNormal, rawPromo, 0);
+  const catalogPromoPrice = rawPromo > 0 ? rawPromo : normalPrice;
+
+  const standalone = detectBestStandalonePromoDiscount({
+    sku,
+    name,
+    scope: kind === "DEVICE" ? "Device" : "Accessory",
+    lobOrCat,
+    basePrice: normalPrice > 0 ? normalPrice : catalogPromoPrice,
+    activePromos,
+  });
+
+  const catalogDiff =
+    explicitDiscount > 0 ? explicitDiscount : Math.max(0, normalPrice - catalogPromoPrice);
+  const bestPromoPrice =
+    standalone && standalone.promoPrice < catalogPromoPrice
+      ? standalone.promoPrice
+      : catalogPromoPrice;
+  const nominalDiskon = Math.max(
+    catalogDiff,
+    Math.max(0, normalPrice - bestPromoPrice)
+  );
+  const activePrice =
+    nominalDiskon > 0 && bestPromoPrice >= normalPrice
+      ? Math.max(0, normalPrice - nominalDiskon)
+      : bestPromoPrice;
+
+  return {
+    normalPrice: normalPrice || activePrice,
+    activePrice,
+    nominalDiskon,
+    promoLabel:
+      standalone?.rule?.title ||
+      (kind === "DEVICE" ? item?.Periode_Promo : item?.Keterangan_Promo) ||
+      "",
+  };
+}
 
 function detectDeviceCategory(d: any): string {
   const raw = `${d.Kategori || ""} ${d.LOB || ""} ${d.Model_Varian || ""}`.toLowerCase();
@@ -88,10 +178,16 @@ function detectAccCategory(a: any): string {
 export default function BarcodeModal({
   isOpen,
   onClose,
+  mode = "modal",
   devices = [],
   accessories = [],
+  qoalaTiers = [],
+  activePromos = [],
   onAddDeviceToCart,
   onAddAccToCart,
+  onAddBundleToCart,
+  onNavigateToCompatibleAccessories,
+  onNavigateToComparison,
   isCartLocked = false,
   sohQtyBySku,
 }: BarcodeModalProps) {
@@ -105,11 +201,17 @@ export default function BarcodeModal({
   const [isPhotoDecoding, setIsPhotoDecoding] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
 
-  // Fitur Pilihan Bertingkat (Revisi 1 Poin 3)
+  // Fitur Pilihan Bertingkat & Cek Harga + Essential Bundling Sinkron
   const [productGroup, setProductGroup] = useState<"DEVICE" | "ACC">("DEVICE");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedBrand, setSelectedBrand] = useState<string>("ALL");
   const [selectedItemId, setSelectedItemId] = useState<string>("");
+  const [inspectedTarget, setInspectedTarget] = useState<
+    { kind: "DEVICE"; item: any } | { kind: "ACC"; item: any } | null
+  >(null);
+  const [selectedQoalaDuration, setSelectedQoalaDuration] = useState<12 | 18 | 24>(24);
+  const [selectedBundleSkus, setSelectedBundleSkus] = useState<Record<string, boolean>>({});
+  const [activeBundleGroupKey, setActiveBundleGroupKey] = useState<string>("ALL");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -150,7 +252,7 @@ export default function BarcodeModal({
     setCameraStatus("idle");
   }, []);
 
-  // Lifecycle kamera hanya bergantung pada isOpen (bukan referensi inline onClose)
+  // Lifecycle kamera hanya bergantung pada isOpen & mode (cleanup kamera saat pindah tab/tutup)
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
@@ -158,19 +260,24 @@ export default function BarcodeModal({
       setScanSuccessCode(null);
       return;
     }
-    setSelectedItemId("");
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+    if (mode === "modal") {
+      setSelectedItemId("");
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          stopCamera();
+          onCloseRef.current();
+        }
+      };
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("keydown", handleKeyDown);
         stopCamera();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
+      };
+    }
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
       stopCamera();
     };
-  }, [isOpen, stopCamera]);
+  }, [isOpen, mode, stopCamera]);
 
   // Pasang stream ke videoRef dan jalankan loop offscreen canvas -> BarcodeDetector (Native / ZXing-WASM)
   useEffect(() => {
@@ -596,7 +703,189 @@ export default function BarcodeModal({
 
   const handleFeedback = (label: string) => {
     setAddedFeedback(label);
-    setTimeout(() => setAddedFeedback(null), 1800);
+    setTimeout(() => setAddedFeedback(null), 2200);
+  };
+
+  // Sinkronkan pilihan dropdown ke inspectedTarget (Kartu Cek Harga)
+  useEffect(() => {
+    if (selectedDropdownObject) {
+      setInspectedTarget({
+        kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
+        item: selectedDropdownObject,
+      });
+    }
+  }, [selectedDropdownObject, productGroup]);
+
+  // Jika hasil scan / pencarian SKU mengarah tepat ke 1 produk, otomatis tampilkan di Kartu Cek Harga
+  useEffect(() => {
+    const devLen = matchedResults.matchedDevices.length;
+    const accLen = matchedResults.matchedAcc.length;
+    if (devLen + accLen === 1) {
+      if (devLen === 1) {
+        setInspectedTarget({ kind: "DEVICE", item: matchedResults.matchedDevices[0] });
+      } else {
+        setInspectedTarget({ kind: "ACC", item: matchedResults.matchedAcc[0] });
+      }
+    }
+  }, [matchedResults]);
+
+  const inspectedTargetKey = inspectedTarget
+    ? `${inspectedTarget.kind}:${String(
+        inspectedTarget.item?.SAP_Article ||
+          inspectedTarget.item?.Device_ID ||
+          inspectedTarget.item?.Acc_ID ||
+          ""
+      )}`
+    : "";
+
+  useEffect(() => {
+    setSelectedQoalaDuration(24);
+    setSelectedBundleSkus({});
+    setActiveBundleGroupKey("ALL");
+  }, [inspectedTargetKey]);
+
+  const inspectedPricing = useMemo(() => {
+    if (!inspectedTarget) return null;
+    return computePriceCheckBreakdown({
+      kind: inspectedTarget.kind,
+      item: inspectedTarget.item,
+      activePromos,
+    });
+  }, [inspectedTarget, activePromos]);
+
+  const inspectedDeviceMeta = useMemo(() => {
+    if (!inspectedTarget || inspectedTarget.kind !== "DEVICE" || !inspectedPricing) {
+      return null;
+    }
+    const d = inspectedTarget.item;
+    const lobRaw = normalizeAppleLob(
+      String(d.Kategori || d.LOB || ""),
+      String(d.Model_Varian || "")
+    );
+    const lob: AppleLobCategory = lobRaw === "Other" ? "iPhone" : lobRaw;
+    const modelGroup = cleanUpgradeModelGroupName(String(d.Model_Varian || ""), lob);
+    const deviceLabel = `${d.Model_Varian || ""} ${d.Storage || ""}`.trim();
+    const segment =
+      d.Segmen_Target === "Pro/Flagship" ? "Pro/Flagship" : "Base/Entry";
+
+    const bundlingPlan = buildEssentialBundlingPlan({
+      lob,
+      deviceName: deviceLabel || modelGroup,
+      devicePrice: inspectedPricing.activePrice,
+      segment,
+      accessories,
+      qoalaTiers,
+      sohQtyBySku,
+    });
+
+    return {
+      lob,
+      modelGroup: modelGroup || String(d.Model_Varian || ""),
+      bundlingPlan,
+    };
+  }, [inspectedTarget, inspectedPricing, accessories, qoalaTiers, sohQtyBySku]);
+
+  const activeQoalaOption = useMemo(() => {
+    if (!inspectedDeviceMeta) return null;
+    return (
+      inspectedDeviceMeta.bundlingPlan.qoalaOptions.find(
+        (q) => q.duration === selectedQoalaDuration
+      ) || inspectedDeviceMeta.bundlingPlan.qoala24
+    );
+  }, [inspectedDeviceMeta, selectedQoalaDuration]);
+
+  const effectiveSelectedBundleSkus = useMemo(() => {
+    if (!inspectedDeviceMeta) return new Set<string>();
+    const set = new Set<string>();
+    const hasCustom = Object.keys(selectedBundleSkus).length > 0;
+    if (!hasCustom) {
+      inspectedDeviceMeta.bundlingPlan.groups.slice(0, 3).forEach((g) => {
+        const best = g.options.find((o) => o.isBestSeller) || g.options[0];
+        if (best) set.add(best.sku);
+      });
+    } else {
+      Object.entries(selectedBundleSkus).forEach(([sku, checked]) => {
+        if (checked) set.add(sku);
+      });
+    }
+    return set;
+  }, [inspectedDeviceMeta, selectedBundleSkus]);
+
+  const toggleBundlingAcc = (sku: string) => {
+    const baseSelected = Array.from(effectiveSelectedBundleSkus);
+    setSelectedBundleSkus((prev) => {
+      const next =
+        Object.keys(prev).length > 0
+          ? { ...prev }
+          : Object.fromEntries(baseSelected.map((s) => [s, true]));
+      next[sku] = !next[sku];
+      return next;
+    });
+  };
+
+  const selectedBundleAccessoryItems = useMemo(() => {
+    if (!inspectedDeviceMeta) return [];
+    const items: Array<{
+      sku: string;
+      name: string;
+      price: number;
+      brand: string;
+    }> = [];
+    const seen = new Set<string>();
+    inspectedDeviceMeta.bundlingPlan.groups.forEach((grp) => {
+      grp.options.forEach((opt) => {
+        if (effectiveSelectedBundleSkus.has(opt.sku) && !seen.has(opt.sku)) {
+          seen.add(opt.sku);
+          const pwp = detectPwpPromoForAccessory({
+            sku: opt.sku,
+            name: `${opt.brand} ${opt.name}`,
+            price: opt.price,
+            deviceLob: inspectedDeviceMeta.lob,
+            deviceSku: String(inspectedTarget?.item?.SAP_Article || ""),
+            activePromos,
+          });
+          items.push({
+            sku: opt.sku,
+            name: `${opt.brand} - ${opt.name}`,
+            price: pwp ? pwp.promoPrice : opt.price,
+            brand: opt.brand,
+          });
+        }
+      });
+    });
+    return items;
+  }, [inspectedDeviceMeta, effectiveSelectedBundleSkus, inspectedTarget, activePromos]);
+
+  const accSnBySku = useMemo(() => {
+    const map = new Map<string, string>();
+    accessories.forEach((a: any) => {
+      const key = normalizeSkuKey(a?.SAP_Article ?? "");
+      const sn = String(a?.Serial_Number ?? "").trim();
+      if (key && sn) map.set(key, sn);
+    });
+    return map;
+  }, [accessories]);
+
+  const emitAddableItems = (
+    items: AddableCartItem[],
+    feedbackLabel: string,
+    rawDevice?: MasterDevice,
+    rawAcc?: AccessoryItem
+  ) => {
+    if (onAddBundleToCart) {
+      onAddBundleToCart(items);
+      handleFeedback(feedbackLabel);
+      return;
+    }
+    if (rawDevice) {
+      onAddDeviceToCart(rawDevice);
+      handleFeedback(feedbackLabel);
+      return;
+    }
+    if (rawAcc) {
+      onAddAccToCart(rawAcc);
+      handleFeedback(feedbackLabel);
+    }
   };
 
   if (!isOpen) return null;
@@ -604,24 +893,33 @@ export default function BarcodeModal({
   const totalFound =
     matchedResults.matchedDevices.length + matchedResults.matchedAcc.length;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
-        {/* Header */}
-        <div className="bg-slate-950 text-white px-4 py-3 sm:px-5 sm:py-4 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="p-1.5 sm:p-2 rounded-xl bg-blue-500/15 text-blue-400 shrink-0">
-              <ScanBarcode className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold truncate">
-                Scan Barcode UPC (Device) / SN (Aksesoris) / Kode SKU
-              </h3>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                Kamera, scanner Bluetooth, pencarian UPC/SN/SKU, atau pilih produk bertingkat
-              </p>
-            </div>
+  const isPageMode = mode === "page";
+
+  const cardShellClass = isPageMode
+    ? "w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col"
+    : "w-full max-w-3xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]";
+
+  const innerContent = (
+    <div
+      data-testid={isPageMode ? "check-price-page" : "barcode-modal-dialog"}
+      className={cardShellClass}
+    >
+      {/* Header */}
+      <div className="bg-slate-950 text-white px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-1.5 sm:p-2 rounded-xl bg-blue-500/15 text-blue-400 shrink-0">
+            <ScanBarcode className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold truncate">
+              Scan / Cek Harga
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate">
+              Kamera, scanner Bluetooth, UPC / SN / SKU, atau pilih varian produk
+            </p>
+          </div>
+        </div>
+        {!isPageMode && (
           <button
             type="button"
             aria-label="Tutup modal barcode"
@@ -633,479 +931,1023 @@ export default function BarcodeModal({
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Body */}
-        <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto">
-          {/* Offscreen canvas tersembunyi untuk decode frame & foto */}
-          <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
-          <input
-            ref={photoInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            data-testid="barcode-photo-file-input"
-            onChange={handlePhotoScan}
-            className="hidden"
-          />
+      {/* Body */}
+      <div
+        className={`p-3.5 sm:p-5 space-y-4 ${
+          isPageMode ? "" : "overflow-y-auto"
+        }`}
+      >
+        {/* Offscreen canvas tersembunyi untuk decode frame & foto */}
+        <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          data-testid="barcode-photo-file-input"
+          onChange={handlePhotoScan}
+          className="hidden"
+        />
 
-          {cameraActive && (
-            <div className="space-y-2">
-              <div
-                className={`relative rounded-xl overflow-hidden bg-black aspect-video border-2 transition-colors ${
-                  cameraStatus === "detected"
-                    ? "border-emerald-400"
-                    : "border-blue-500"
-                }`}
-              >
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  {...({ "webkit-playsinline": "true" } as Record<string, string>)}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div
-                    className={`w-64 h-28 rounded-xl border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center transition-colors ${
-                      cameraStatus === "detected"
-                        ? "border-emerald-300 bg-emerald-400/25"
-                        : "border-emerald-400"
-                    }`}
-                  >
-                    <div
-                      className={`w-full h-0.5 ${
-                        cameraStatus === "detected"
-                          ? "bg-emerald-300"
-                          : "bg-red-500 animate-pulse"
-                      }`}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Indikator Status Dinamis Kamera */}
-              <div
-                data-testid="barcode-camera-status"
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border ${
-                  cameraStatus === "detected"
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                    : cameraStatus === "preparing-wasm"
-                    ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300"
-                    : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                }`}
-              >
-                {cameraStatus === "preparing-wasm" ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span>Menyiapkan engine scanner untuk perangkat Apple...</span>
-                  </>
-                ) : cameraStatus === "detected" ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Barcode terbaca: {scanSuccessCode}</span>
-                  </>
-                ) : (
-                  <>
-                    <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Scanner aktif — arahkan barcode ke dalam kotak hijau
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {!cameraActive && scanSuccessCode && !cameraError && (
+        {cameraActive && (
+          <div className="space-y-2">
             <div
-              data-testid="barcode-scan-success-banner"
-              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+              className={`relative rounded-xl overflow-hidden bg-black aspect-video max-h-[340px] border-2 transition-colors ${
+                cameraStatus === "detected"
+                  ? "border-emerald-400"
+                  : "border-blue-500"
+              }`}
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Barcode terbaca: {scanSuccessCode}</span>
-            </div>
-          )}
-
-          {cameraError && (
-            <div
-              data-testid="barcode-camera-error"
-              className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 font-medium"
-            >
-              {cameraError}
-            </div>
-          )}
-
-          {/* Input Scan + Tombol Kamera + Fallback Scan via Foto */}
-          <div className="flex flex-wrap sm:flex-nowrap gap-2">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                autoFocus
-                data-testid="barcode-search-input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Scan atau ketik UPC (Device) / SN (Aksesoris) / Barcode / SKU..."
-                className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                {...({ "webkit-playsinline": "true" } as Record<string, string>)}
+                className="w-full h-full object-cover"
               />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-              <button
-                type="button"
-                data-testid="barcode-camera-toggle-btn"
-                onClick={cameraActive ? stopCamera : startCameraScanner}
-                className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition ${
-                  cameraActive
-                    ? "bg-red-600 hover:bg-red-700 text-white"
-                    : "bg-blue-600 hover:bg-blue-700 text-white"
-                }`}
-              >
-                {cameraActive ? (
-                  <>
-                    <CameraOff className="w-4 h-4" />
-                    <span>Tutup</span>
-                  </>
-                ) : (
-                  <>
-                    <Camera className="w-4 h-4" />
-                    <span>Kamera</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                data-testid="barcode-photo-scan-btn"
-                disabled={isPhotoDecoding}
-                onClick={() => photoInputRef.current?.click()}
-                title="Ambil foto atau pilih gambar barcode"
-                className="flex-1 sm:flex-initial min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-60"
-              >
-                {isPhotoDecoding ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Memindai...</span>
-                  </>
-                ) : (
-                  <>
-                    <ImagePlus className="w-4 h-4" />
-                    <span>Scan via Foto</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {addedFeedback && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-              <CheckCircle2 className="w-4 h-4" />
-              {addedFeedback} masuk ke Keranjang ETP!
-            </div>
-          )}
-
-          {/* Hasil Pencarian Barcode/Teks */}
-          {query.trim() !== "" && (
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Hasil Scan / Pencarian ({totalFound})
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div
+                  className={`w-64 h-28 rounded-xl border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center transition-colors ${
+                    cameraStatus === "detected"
+                      ? "border-emerald-300 bg-emerald-400/25"
+                      : "border-emerald-400"
+                  }`}
+                >
+                  <div
+                    className={`w-full h-0.5 ${
+                      cameraStatus === "detected"
+                        ? "bg-emerald-300"
+                        : "bg-red-500 animate-pulse"
+                    }`}
+                  />
+                </div>
               </div>
-              {totalFound === 0 ? (
-                <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                  Kode <strong>{query}</strong> tidak ditemukan pada stok SOH tersedia ({`> 0`}).
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {matchedResults.matchedDevices.map((d: any) => {
-                    const readyQty = lookupSohQty(
-                      sohQtyBySku,
-                      d.SAP_Article,
-                      d.UPC,
-                      d.Barcode_EAN
-                    );
-                    const devUpc = String(d.UPC || d.Barcode_EAN || "").trim();
-                    return (
-                      <div
-                        key={d.Device_ID}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
-                            <Smartphone className="w-3 h-3 shrink-0" />
-                            <CopyableSku sku={d.SAP_Article} prefix="SKU: " className="text-[10px]" />
-                            {devUpc && <span>• UPC: {devUpc}</span>}
-                            {readyQty !== undefined && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
-                                SOH: {readyQty}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-bold truncate mt-0.5">
-                            {d.Model_Varian} ({d.Storage})
-                          </div>
-                          <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                            {formatIDR(d.Harga_SRP_Promo)}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isCartLocked}
-                          onClick={() => {
-                            onAddDeviceToCart(d);
-                            handleFeedback(`${d.Model_Varian} (${d.Storage})`);
-                          }}
-                          className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Cart"}
-                        </button>
-                      </div>
-                    );
-                  })}
+            </div>
 
-                  {matchedResults.matchedAcc.map((a: any) => {
-                    const readyQty = lookupSohQty(
-                      sohQtyBySku,
-                      a.SAP_Article,
-                      a.Serial_Number,
-                      a.Barcode_EAN
-                    );
-                    const accSn = String(a.Serial_Number || "").trim();
-                    const accBarcode = String(a.Barcode_EAN || "").trim();
-                    return (
-                      <div
-                        key={a.Acc_ID}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
-                            <Shield className="w-3 h-3 shrink-0" />
-                            <CopyableSku sku={a.SAP_Article} prefix="SKU: " className="text-[10px]" />
-                            {accSn && <span>• SN: {accSn}</span>}
-                            {accBarcode && accBarcode !== accSn && accBarcode !== a.SAP_Article && (
-                              <span>• Barcode: {accBarcode}</span>
-                            )}
-                            {readyQty !== undefined && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
-                                SOH: {readyQty}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-bold truncate mt-0.5">
-                            {a.Merek} - {a.Nama_Produk}
-                          </div>
-                          <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                            {formatIDR(a.Harga_Promo)}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isCartLocked}
-                          onClick={() => {
-                            onAddAccToCart(a);
-                            handleFeedback(a.Nama_Produk);
-                          }}
-                          className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Cart"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+            {/* Indikator Status Dinamis Kamera */}
+            <div
+              data-testid="barcode-camera-status"
+              className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border ${
+                cameraStatus === "detected"
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                  : cameraStatus === "preparing-wasm"
+                  ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300"
+                  : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {cameraStatus === "preparing-wasm" ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Menyiapkan scanner...</span>
+                </>
+              ) : cameraStatus === "detected" ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Barcode terbaca: {scanSuccessCode}</span>
+                </>
+              ) : (
+                <>
+                  <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+                  <span>Arahkan barcode ke kotak hijau</span>
+                </>
               )}
             </div>
-          )}
+          </div>
+        )}
 
-          {/* FITUR PILIHAN BERTINGKAT (PENGGANTI SIMULASI CEPAT SCAN KOTAK PRODUK) */}
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                <Filter className="w-3.5 h-3.5" />
-                <span>Pilihan Produk Bertingkat (SOH Ready)</span>
+        {!cameraActive && scanSuccessCode && !cameraError && (
+          <div
+            data-testid="barcode-scan-success-banner"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Barcode terbaca: {scanSuccessCode}</span>
+          </div>
+        )}
+
+        {cameraError && (
+          <div
+            data-testid="barcode-camera-error"
+            className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 font-medium"
+          >
+            {cameraError}
+          </div>
+        )}
+
+        {/* Input Scan + Tombol Kamera + Fallback Scan via Foto */}
+        <div className="flex flex-wrap sm:flex-nowrap gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              autoFocus={!isPageMode}
+              data-testid="barcode-search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Scan / ketik UPC, SN, Barcode, atau SKU..."
+              className="w-full min-h-[42px] pl-10 pr-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              data-testid="barcode-camera-toggle-btn"
+              onClick={cameraActive ? stopCamera : startCameraScanner}
+              className={`flex-1 sm:flex-initial min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition ${
+                cameraActive
+                  ? "bg-red-600 hover:bg-red-700 text-white"
+                  : "bg-blue-600 hover:bg-blue-700 text-white"
+              }`}
+            >
+              {cameraActive ? (
+                <>
+                  <CameraOff className="w-4 h-4" />
+                  <span>Tutup</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="w-4 h-4" />
+                  <span>Kamera</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="barcode-photo-scan-btn"
+              disabled={isPhotoDecoding}
+              onClick={() => photoInputRef.current?.click()}
+              title="Ambil foto atau pilih gambar barcode"
+              className="flex-1 sm:flex-initial min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-60"
+            >
+              {isPhotoDecoding ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memindai...</span>
+                </>
+              ) : (
+                <>
+                  <ImagePlus className="w-4 h-4" />
+                  <span>Scan via Foto</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {addedFeedback && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{addedFeedback} siap dimasukkan ke Keranjang Tujuan.</span>
+          </div>
+        )}
+
+        {/* Hasil Pencarian Barcode/Teks */}
+        {query.trim() !== "" && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Hasil Scan / Pencarian ({totalFound})
+            </div>
+            {totalFound === 0 ? (
+              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
+                Kode <strong>{query}</strong> tidak ditemukan pada stok SOH &gt; 0.
               </div>
-              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                Hanya stok &gt; 0
-              </span>
-            </div>
-
-            {/* 1. Kategori Produk: Device / Acc */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setProductGroup("DEVICE")}
-                className={`py-2 rounded-xl text-xs font-bold border transition ${
-                  productGroup === "DEVICE"
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                Device ({devices.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setProductGroup("ACC")}
-                className={`py-2 rounded-xl text-xs font-bold border transition ${
-                  productGroup === "ACC"
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                Acc ({accessories.length})
-              </button>
-            </div>
-
-            {/* 2. Kategori Device / Kategori Acc & 3. Merek */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  {productGroup === "DEVICE" ? "2. Kategori Device" : "2. Kategori Acc"}
-                </label>
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="ALL">Semua Kategori</option>
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  3. Merek
-                </label>
-                <select
-                  value={selectedBrand}
-                  onChange={(e) => setSelectedBrand(e.target.value)}
-                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="ALL">Semua Merek</option>
-                  {brandOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* 4. Tipe Device / Tipe Acc */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                {productGroup === "DEVICE"
-                  ? `4. Tipe Device (${filteredDropdownItems.length} Varian)`
-                  : `4. Tipe Acc (${filteredDropdownItems.length} Varian)`}
-              </label>
-              <select
-                value={selectedItemId}
-                onChange={(e) => setSelectedItemId(e.target.value)}
-                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
-              >
-                <option value="">
-                  {productGroup === "DEVICE"
-                    ? "-- Pilih Tipe Device --"
-                    : "-- Pilih Tipe Acc --"}
-                </option>
-                {productGroup === "DEVICE"
-                  ? filteredDropdownItems.map((d: any) => (
-                      <option key={d.Device_ID} value={d.Device_ID}>
-                        {formatBarcodeDeviceOptionLabel(d)}
-                      </option>
-                    ))
-                  : filteredDropdownItems.map((a: any) => (
-                      <option key={a.Acc_ID} value={a.Acc_ID}>
-                        {formatBarcodeAccOptionLabel(a)}
-                      </option>
-                    ))}
-              </select>
-            </div>
-
-            {/* Preview Kartu Produk Terpilih + Tombol Masuk Cart */}
-            {selectedDropdownObject && (
-              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-500/30 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                    <CopyableSku
-                      sku={selectedDropdownObject.SAP_Article}
-                      prefix="SKU: "
-                      className="text-[10px]"
-                    />
-                    {productGroup === "DEVICE"
-                      ? ((selectedDropdownObject as any).UPC || (selectedDropdownObject as any).Barcode_EAN) && (
-                          <span>
-                            • UPC:{" "}
-                            {(selectedDropdownObject as any).UPC ||
-                              (selectedDropdownObject as any).Barcode_EAN}
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {matchedResults.matchedDevices.map((d: any) => {
+                  const readyQty = lookupSohQty(
+                    sohQtyBySku,
+                    d.SAP_Article,
+                    d.UPC,
+                    d.Barcode_EAN
+                  );
+                  const devUpc = String(d.UPC || d.Barcode_EAN || "").trim();
+                  const pricing = computePriceCheckBreakdown({
+                    kind: "DEVICE",
+                    item: d,
+                    activePromos,
+                  });
+                  const isFocused =
+                    inspectedTarget?.kind === "DEVICE" &&
+                    inspectedTarget.item?.SAP_Article === d.SAP_Article;
+                  return (
+                    <div
+                      key={d.Device_ID}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition ${
+                        isFocused
+                          ? "bg-blue-50/80 dark:bg-blue-950/30 border-blue-500"
+                          : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInspectedTarget({ kind: "DEVICE", item: d })}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-blue-600 dark:text-blue-400">
+                          <Smartphone className="w-3 h-3 shrink-0" />
+                          <span>SKU: {d.SAP_Article}</span>
+                          {devUpc && <span>• UPC: {devUpc}</span>}
+                          {readyQty !== undefined && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                              SOH: {readyQty}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold truncate mt-0.5 text-slate-900 dark:text-white">
+                          {d.Model_Varian} ({d.Storage})
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {formatIDR(pricing.activePrice)}
                           </span>
-                        )
-                      : (selectedDropdownObject as any).Serial_Number && (
-                          <span>• SN: {(selectedDropdownObject as any).Serial_Number}</span>
-                        )}
-                    {(() => {
-                      const selReadyQty =
-                        productGroup === "DEVICE"
-                          ? lookupSohQty(
-                              sohQtyBySku,
-                              selectedDropdownObject.SAP_Article,
-                              (selectedDropdownObject as any).UPC,
-                              (selectedDropdownObject as any).Barcode_EAN
-                            )
-                          : lookupSohQty(
-                              sohQtyBySku,
-                              selectedDropdownObject.SAP_Article,
-                              (selectedDropdownObject as any).Serial_Number,
-                              (selectedDropdownObject as any).Barcode_EAN
-                            );
-                      return selReadyQty !== undefined ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
-                          SOH Ready: {selReadyQty}
-                        </span>
-                      ) : null;
-                    })()}
-                  </div>
-                  <div className="text-xs font-bold truncate mt-0.5">
-                    {productGroup === "DEVICE"
-                      ? `${(selectedDropdownObject as any).Model_Varian} (${(selectedDropdownObject as any).Storage})`
-                      : `${(selectedDropdownObject as any).Merek} - ${(selectedDropdownObject as any).Nama_Produk}`}
-                  </div>
-                  <div className="text-xs font-extrabold text-blue-600 dark:text-blue-400">
-                    {formatIDR(
-                      productGroup === "DEVICE"
-                        ? (selectedDropdownObject as any).Harga_SRP_Promo
-                        : (selectedDropdownObject as any).Harga_Promo
-                    )}
-                  </div>
-                </div>
+                          {pricing.nominalDiskon > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                              Hemat {formatIDR(pricing.nominalDiskon)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCartLocked}
+                        onClick={() =>
+                          emitAddableItems(
+                            [
+                              {
+                                id: d.Device_ID || d.SAP_Article,
+                                sku: d.SAP_Article,
+                                name: `${d.Model_Varian} (${d.Storage})`,
+                                category: "Device",
+                                segmen: d.Segmen_Target,
+                                brand: "Apple",
+                                price: pricing.activePrice,
+                                qty: 1,
+                              },
+                            ],
+                            `${d.Model_Varian} (${d.Storage})`,
+                            d
+                          )
+                        }
+                        className="px-2.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isCartLocked ? "BOD" : "Cart"}</span>
+                      </button>
+                    </div>
+                  );
+                })}
 
-                <button
-                  type="button"
-                  disabled={isCartLocked}
-                  onClick={() => {
-                    if (productGroup === "DEVICE") {
-                      onAddDeviceToCart(selectedDropdownObject as MasterDevice);
-                      handleFeedback(
-                        `${(selectedDropdownObject as any).Model_Varian} (${(selectedDropdownObject as any).Storage})`
-                      );
-                    } else {
-                      onAddAccToCart(selectedDropdownObject as AccessoryItem);
-                      handleFeedback((selectedDropdownObject as any).Nama_Produk);
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-400 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {isCartLocked ? "BOD Lock" : "Tambah"}
-                </button>
+                {matchedResults.matchedAcc.map((a: any) => {
+                  const readyQty = lookupSohQty(
+                    sohQtyBySku,
+                    a.SAP_Article,
+                    a.Serial_Number,
+                    a.Barcode_EAN
+                  );
+                  const accSn = String(a.Serial_Number || "").trim();
+                  const pricing = computePriceCheckBreakdown({
+                    kind: "ACC",
+                    item: a,
+                    activePromos,
+                  });
+                  const isFocused =
+                    inspectedTarget?.kind === "ACC" &&
+                    inspectedTarget.item?.SAP_Article === a.SAP_Article;
+                  return (
+                    <div
+                      key={a.Acc_ID}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition ${
+                        isFocused
+                          ? "bg-blue-50/80 dark:bg-blue-950/30 border-blue-500"
+                          : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInspectedTarget({ kind: "ACC", item: a })}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                          <Shield className="w-3 h-3 shrink-0" />
+                          <span>SKU: {a.SAP_Article}</span>
+                          {accSn && <span>• SN: {accSn}</span>}
+                          {readyQty !== undefined && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-sans font-bold">
+                              SOH: {readyQty}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold truncate mt-0.5 text-slate-900 dark:text-white">
+                          {a.Merek} - {a.Nama_Produk}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {formatIDR(pricing.activePrice)}
+                          </span>
+                          {pricing.nominalDiskon > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                              Hemat {formatIDR(pricing.nominalDiskon)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCartLocked}
+                        onClick={() =>
+                          emitAddableItems(
+                            [
+                              {
+                                id: a.Acc_ID || `ACC-${a.SAP_Article}`,
+                                sku: a.SAP_Article,
+                                name: `${a.Merek} - ${a.Nama_Produk}`,
+                                category: "Accessory",
+                                brand: a.Merek,
+                                price: pricing.activePrice,
+                                qty: 1,
+                              },
+                            ],
+                            a.Nama_Produk,
+                            undefined,
+                            a
+                          )
+                        }
+                        className="px-2.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isCartLocked ? "BOD" : "Cart"}</span>
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
+        )}
+
+        {/* KARTU CEK HARGA TERFOKUS + ESSENTIAL BUNDLING OTOMATIS (KHUSUS DEVICE) */}
+        {inspectedTarget && inspectedPricing && (() => {
+          const isDevice = inspectedTarget.kind === "DEVICE";
+          const item = inspectedTarget.item;
+          const readyQty = isDevice
+            ? lookupSohQty(sohQtyBySku, item.SAP_Article, item.UPC, item.Barcode_EAN)
+            : lookupSohQty(
+                sohQtyBySku,
+                item.SAP_Article,
+                item.Serial_Number,
+                item.Barcode_EAN
+              );
+          const codeExtra = isDevice
+            ? item.UPC || item.Barcode_EAN
+            : item.Serial_Number || item.Barcode_EAN;
+          const displayTitle = isDevice
+            ? `${item.Model_Varian}${item.Storage && item.Storage !== "-" ? ` (${item.Storage})` : ""}${
+                item.Warna ? ` • ${item.Warna}` : ""
+              }`
+            : `${item.Merek} - ${item.Nama_Produk}`;
+
+          const bundlingPlan = inspectedDeviceMeta?.bundlingPlan || null;
+          const visibleGroups =
+            bundlingPlan && activeBundleGroupKey !== "ALL"
+              ? bundlingPlan.groups.filter((g) => g.key === activeBundleGroupKey)
+              : bundlingPlan?.groups || [];
+          const accSubtotal = selectedBundleAccessoryItems.reduce(
+            (sum, x) => sum + x.price,
+            0
+          );
+          const qoalaPrice = activeQoalaOption?.price || 0;
+          const grandTotal = inspectedPricing.activePrice + qoalaPrice + accSubtotal;
+
+          return (
+            <div className="space-y-4">
+              {/* Kartu Cek Harga Utama */}
+              <div
+                data-testid="check-price-card"
+                className="rounded-2xl border-2 border-blue-500/40 bg-gradient-to-br from-blue-50/80 via-white to-slate-50 dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 space-y-3.5 shadow-sm"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                          isDevice
+                            ? "bg-blue-600 text-white"
+                            : "bg-amber-500 text-slate-950"
+                        }`}
+                      >
+                        {isDevice ? "Unit Apple" : "Aksesoris"}
+                      </span>
+                      <CopyableSku
+                        sku={item.SAP_Article}
+                        prefix="SKU: "
+                        className="text-[11px]"
+                      />
+                      {codeExtra && (
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          • {isDevice ? "UPC" : "SN"}: {codeExtra}
+                        </span>
+                      )}
+                      {readyQty !== undefined && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                          SOH: {readyQty}
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
+                      {displayTitle}
+                    </h3>
+                  </div>
+
+                  <div className="sm:text-right shrink-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Harga Promo
+                    </div>
+                    <div
+                      data-testid="check-price-active-price"
+                      className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums"
+                    >
+                      {formatIDR(inspectedPricing.activePrice)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Grid Harga Normal, Harga Promo, Nominal Diskon */}
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 p-3 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Harga Normal
+                    </div>
+                    <div
+                      className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 ${
+                        inspectedPricing.nominalDiskon > 0
+                          ? "line-through text-slate-400"
+                          : "text-slate-800 dark:text-slate-200"
+                      }`}
+                    >
+                      {formatIDR(inspectedPricing.normalPrice)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Harga Promo
+                    </div>
+                    <div className="text-xs sm:text-sm font-extrabold text-blue-600 dark:text-blue-400 tabular-nums mt-0.5">
+                      {formatIDR(inspectedPricing.activePrice)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Nominal Diskon
+                    </div>
+                    <div
+                      data-testid="check-price-discount-amount"
+                      className={`text-xs sm:text-sm font-extrabold tabular-nums mt-0.5 ${
+                        inspectedPricing.nominalDiskon > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {inspectedPricing.nominalDiskon > 0
+                        ? `Hemat ${formatIDR(inspectedPricing.nominalDiskon)}`
+                        : "Rp 0"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tombol Aksi Aksesoris (Non-Device: tanpa Essential Bundling) */}
+                {!isDevice && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      data-testid="check-price-add-acc-btn"
+                      disabled={isCartLocked}
+                      onClick={() =>
+                        emitAddableItems(
+                          [
+                            {
+                              id: item.Acc_ID || `ACC-${item.SAP_Article}`,
+                              sku: item.SAP_Article,
+                              name: `${item.Merek} - ${item.Nama_Produk}`,
+                              category: "Accessory",
+                              brand: item.Merek,
+                              price: inspectedPricing.activePrice,
+                              qty: 1,
+                            },
+                          ],
+                          item.Nama_Produk,
+                          undefined,
+                          item
+                        )
+                      }
+                      className="min-h-[42px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>
+                        {isCartLocked ? "Terkunci (BOD)" : "+ Masukkan ke Keranjang"}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Essential Bundling Otomatis (HANYA untuk Device) */}
+              {isDevice && bundlingPlan && activeQoalaOption && inspectedDeviceMeta && (
+                <section
+                  data-testid="check-price-essential-bundling"
+                  aria-label="Essential Bundling"
+                  className="rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white p-4 sm:p-5 border border-zinc-700/80 shadow-md space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-700/80">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>
+                          Essential Bundling • {bundlingPlan.lob} ({bundlingPlan.segment})
+                        </span>
+                      </div>
+                      <h4 className="text-sm sm:text-base font-extrabold mt-0.5">
+                        {inspectedDeviceMeta.modelGroup}
+                      </h4>
+                    </div>
+
+                    <div className="sm:text-right shrink-0">
+                      <div className="text-[11px] text-zinc-400">
+                        Total Estimasi (Unit + Qoala {activeQoalaOption.duration}B +{" "}
+                        {selectedBundleAccessoryItems.length} Acc)
+                      </div>
+                      <div
+                        data-testid="check-price-bundle-grand-total"
+                        className="text-lg sm:text-xl font-black text-emerald-400 tabular-nums"
+                      >
+                        {formatIDR(grandTotal)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Proteksi Qoala 12 / 18 / 24 Bulan (Default 24★) */}
+                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-white">
+                          {activeQoalaOption.name}
+                        </div>
+                        <div className="text-[11px] text-emerald-200/90">
+                          Tier {activeQoalaOption.rangeLabel} • SKU: {activeQoalaOption.sku}
+                        </div>
+                      </div>
+                      <div className="text-base font-extrabold text-emerald-300 tabular-nums">
+                        {formatIDR(activeQoalaOption.price)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-500/25">
+                      {bundlingPlan.qoalaOptions.map((qOpt) => {
+                        const isSel = qOpt.duration === activeQoalaOption.duration;
+                        return (
+                          <button
+                            key={qOpt.duration}
+                            type="button"
+                            aria-pressed={isSel}
+                            onClick={() => setSelectedQoalaDuration(qOpt.duration)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition ${
+                              isSel
+                                ? "bg-emerald-500 text-zinc-950 border-emerald-400"
+                                : "bg-black/25 text-zinc-200 border-white/15 hover:bg-white/10"
+                            }`}
+                          >
+                            <span>{qOpt.duration} Bln</span>
+                            {qOpt.isRecommended && (
+                              <span
+                                className={`px-1 py-0.5 rounded text-[9px] font-black uppercase ${
+                                  isSel
+                                    ? "bg-zinc-950 text-emerald-300"
+                                    : "bg-amber-400 text-zinc-950"
+                                }`}
+                              >
+                                ★ Rekomendasi
+                              </span>
+                            )}
+                            <span className="font-mono opacity-85">
+                              ({formatIDR(qOpt.price)})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Aksesoris Kompatibel SOH > 0 */}
+                  {bundlingPlan.groups.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setActiveBundleGroupKey("ALL")}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                            activeBundleGroupKey === "ALL"
+                              ? "bg-blue-600 text-white"
+                              : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                          }`}
+                        >
+                          Semua ({bundlingPlan.groups.length})
+                        </button>
+                        {bundlingPlan.groups.map((grp) => (
+                          <button
+                            key={grp.key}
+                            type="button"
+                            onClick={() => setActiveBundleGroupKey(grp.key)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                              activeBundleGroupKey === grp.key
+                                ? "bg-blue-600 text-white"
+                                : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                            }`}
+                          >
+                            {grp.key === "airpods" && <Headphones className="w-3 h-3" />}
+                            <span>{grp.label}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {visibleGroups.map((grp) => (
+                          <div
+                            key={grp.key}
+                            className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-white">
+                                {grp.label}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-300">
+                                {grp.options.length} Opsi
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              {grp.options.map((opt) => {
+                                const isChecked = effectiveSelectedBundleSkus.has(opt.sku);
+                                const pwp = detectPwpPromoForAccessory({
+                                  sku: opt.sku,
+                                  name: `${opt.brand} ${opt.name}`,
+                                  price: opt.price,
+                                  deviceLob: inspectedDeviceMeta.lob,
+                                  deviceSku: item.SAP_Article,
+                                  activePromos,
+                                });
+                                const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
+                                const sohQty = lookupSohQty(sohQtyBySku, opt.sku);
+
+                                return (
+                                  <button
+                                    key={opt.sku}
+                                    type="button"
+                                    aria-pressed={isChecked}
+                                    onClick={() => toggleBundlingAcc(opt.sku)}
+                                    className={`w-full text-left p-2 rounded-lg border flex items-center justify-between gap-2 transition ${
+                                      isChecked
+                                        ? "bg-blue-500/20 border-blue-400/60"
+                                        : "bg-black/25 border-white/10 hover:bg-white/5"
+                                    }`}
+                                  >
+                                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                                      <span
+                                        className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                          isChecked
+                                            ? "bg-blue-500 border-blue-500 text-white"
+                                            : "border-zinc-500"
+                                        }`}
+                                      >
+                                        {isChecked && <Check className="w-3 h-3" />}
+                                      </span>
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
+                                            {opt.brand}
+                                          </span>
+                                          {opt.isBestSeller && (
+                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950">
+                                              ★ BEST SELLER
+                                            </span>
+                                          )}
+                                          {pwp && (
+                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
+                                              {pwp.badgeText}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-xs font-semibold text-white truncate mt-0.5">
+                                          {opt.name}
+                                        </div>
+                                        <div className="text-[10px] font-mono text-zinc-400 truncate">
+                                          SKU: {opt.sku}
+                                          {sn ? ` • SN: ${sn}` : ""}
+                                          {sohQty !== undefined ? ` • SOH: ${sohQty}` : ""}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                                        {formatIDR(pwp ? pwp.promoPrice : opt.price)}
+                                      </div>
+                                      {pwp && (
+                                        <div className="text-[10px] text-zinc-400 line-through whitespace-nowrap">
+                                          {formatIDR(opt.price)}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Breakdown Harga + 4 Tombol Aksi Wajib */}
+                  <div className="pt-3 border-t border-zinc-700/80 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-black/30 rounded-xl p-2.5 border border-white/10">
+                      <div>
+                        <div className="text-[10px] text-zinc-400">Harga Unit</div>
+                        <div className="font-bold tabular-nums">
+                          {formatIDR(inspectedPricing.activePrice)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-zinc-400">
+                          Qoala ({activeQoalaOption.duration}B)
+                        </div>
+                        <div className="font-bold text-emerald-300 tabular-nums">
+                          {formatIDR(qoalaPrice)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-zinc-400">
+                          Aksesoris ({selectedBundleAccessoryItems.length})
+                        </div>
+                        <div className="font-bold text-emerald-300 tabular-nums">
+                          {formatIDR(accSubtotal)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-zinc-400">Total Estimasi</div>
+                        <div className="font-black text-emerald-400 tabular-nums">
+                          {formatIDR(grandTotal)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 justify-between">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onNavigateToCompatibleAccessories && (
+                          <button
+                            type="button"
+                            data-testid="check-price-to-acc-btn"
+                            onClick={() =>
+                              onNavigateToCompatibleAccessories({
+                                lob: inspectedDeviceMeta.lob,
+                                model: inspectedDeviceMeta.modelGroup,
+                                sku: item.SAP_Article,
+                                price: inspectedPricing.activePrice,
+                              })
+                            }
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Lihat Aksesoris Kompatibel</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onNavigateToComparison && (
+                          <button
+                            type="button"
+                            data-testid="check-price-to-compare-btn"
+                            onClick={() =>
+                              onNavigateToComparison({
+                                lob: inspectedDeviceMeta.lob,
+                                model: inspectedDeviceMeta.modelGroup,
+                                sku: item.SAP_Article,
+                                price: inspectedPricing.activePrice,
+                                deviceId: item.Device_ID,
+                              })
+                            }
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-blue-400" />
+                            <span>Bandingkan / Upgrade</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        <button
+                          type="button"
+                          data-testid="check-price-add-unit-btn"
+                          disabled={isCartLocked}
+                          onClick={() =>
+                            emitAddableItems(
+                              [
+                                {
+                                  id: item.Device_ID || item.SAP_Article,
+                                  sku: item.SAP_Article,
+                                  name: `${item.Model_Varian} (${item.Storage})`,
+                                  category: "Device",
+                                  segmen: item.Segmen_Target,
+                                  brand: "Apple",
+                                  price: inspectedPricing.activePrice,
+                                  qty: 1,
+                                },
+                              ],
+                              `${item.Model_Varian} (${item.Storage})`,
+                              item
+                            )
+                          }
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-45 text-white text-xs font-bold transition"
+                        >
+                          {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="check-price-add-bundle-btn"
+                          disabled={isCartLocked}
+                          onClick={() => {
+                            const bundleItems: AddableCartItem[] = [
+                              {
+                                id: item.Device_ID || item.SAP_Article,
+                                sku: item.SAP_Article,
+                                name: `${item.Model_Varian} (${item.Storage})`,
+                                category: "Device",
+                                segmen: item.Segmen_Target,
+                                brand: "Apple",
+                                price: inspectedPricing.activePrice,
+                                qty: 1,
+                              },
+                              {
+                                id: `QOALA-${activeQoalaOption.sku}`,
+                                sku: activeQoalaOption.sku,
+                                name: activeQoalaOption.name,
+                                category: "Qoala",
+                                brand: "Qoala",
+                                price: Number(activeQoalaOption.price || 0),
+                                qty: 1,
+                              },
+                              ...selectedBundleAccessoryItems.map((acc) => ({
+                                id: `ACC-${acc.sku}`,
+                                sku: acc.sku,
+                                name: acc.name,
+                                category: "Accessory" as const,
+                                brand: acc.brand,
+                                price: acc.price,
+                                qty: 1,
+                              })),
+                            ];
+                            emitAddableItems(
+                              bundleItems,
+                              `${item.Model_Varian} + Essential Bundling`,
+                              item
+                            );
+                          }}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow transition"
+                        >
+                          <ShoppingBag className="w-4 h-4" />
+                          <span>
+                            {isCartLocked
+                              ? "Jalankan BOD untuk Cart"
+                              : "+ Unit & Essential Bundling"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* FITUR PILIHAN PRODUK BERTINGKAT (SOH READY) */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              <Filter className="w-3.5 h-3.5" />
+              <span>Pilihan Produk</span>
+            </div>
+            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              Cek Stok SOH &gt; 0
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setProductGroup("DEVICE")}
+              className={`py-2 rounded-xl text-xs font-bold border transition ${
+                productGroup === "DEVICE"
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              Device ({devices.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setProductGroup("ACC")}
+              className={`py-2 rounded-xl text-xs font-bold border transition ${
+                productGroup === "ACC"
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              Acc ({accessories.length})
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {productGroup === "DEVICE" ? "Kategori Device" : "Kategori Acc"}
+              </label>
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="ALL">Semua Kategori</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                Merek
+              </label>
+              <select
+                value={selectedBrand}
+                onChange={(e) => setSelectedBrand(e.target.value)}
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="ALL">Semua Merek</option>
+                {brandOptions.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Pilih Varian ({filteredDropdownItems.length})
+            </label>
+            <select
+              data-testid="check-price-variant-select"
+              value={selectedItemId}
+              onChange={(e) => setSelectedItemId(e.target.value)}
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+            >
+              <option value="">
+                {productGroup === "DEVICE" ? "-- Pilih Device --" : "-- Pilih Aksesoris --"}
+              </option>
+              {productGroup === "DEVICE"
+                ? filteredDropdownItems.map((d: any) => (
+                    <option key={d.Device_ID} value={d.Device_ID}>
+                      {formatBarcodeDeviceOptionLabel(d)}
+                    </option>
+                  ))
+                : filteredDropdownItems.map((a: any) => (
+                    <option key={a.Acc_ID} value={a.Acc_ID}>
+                      {formatBarcodeAccOptionLabel(a)}
+                    </option>
+                  ))}
+            </select>
+          </div>
         </div>
       </div>
+    </div>
+  );
+
+  if (isPageMode) {
+    return innerContent;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm">
+      {innerContent}
     </div>
   );
 }

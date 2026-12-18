@@ -30,6 +30,7 @@ import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { detectPwpPromoForAccessory } from "@/lib/promoEngine";
 import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
 import type { ActivePromoRule, LobDevice } from "@/types/ascg";
+import type { AddableCartItem } from "@/lib/batchCart";
 import {
   type ComparisonSpecDevice,
   compareDeviceModelsDescending,
@@ -82,6 +83,7 @@ interface ComparisonMatrixViewProps {
     price: number;
     qty: number;
   }) => void;
+  onAddBundleToCart?: (items: AddableCartItem[]) => void;
   onFocusedDeviceChange?: (ctx: FocusedDeviceContext | null) => void;
   onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
 }
@@ -378,6 +380,7 @@ export default function ComparisonMatrixView({
   onComparisonStateChange,
   onResetComparison,
   onAddToCart,
+  onAddBundleToCart,
   onFocusedDeviceChange,
   onNavigateToCompatibleAccessories,
 }: ComparisonMatrixViewProps) {
@@ -400,6 +403,7 @@ export default function ComparisonMatrixView({
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [isGainsExpanded, setIsGainsExpanded] = useState<boolean>(true);
   const [isMatrixExpanded, setIsMatrixExpanded] = useState<boolean>(true);
+  const [showBundlingDetail, setShowBundlingDetail] = useState<boolean>(false);
   const [collapsedBundleGroups, setCollapsedBundleGroups] = useState<Record<string, boolean>>({});
   const [variantModalState, setVariantModalState] = useState<{
     open: boolean;
@@ -1181,7 +1185,7 @@ export default function ComparisonMatrixView({
   };
 
   const handleConfirmVariantToCart = () => {
-    if (!selectedModalVariantOption || !onAddToCart) return;
+    if (!selectedModalVariantOption || (!onAddBundleToCart && !onAddToCart)) return;
     const chosenDevice = selectedModalVariantOption.variant;
     const chosenPrice = Number(
       selectedModalVariantOption.activePrice ||
@@ -1201,13 +1205,19 @@ export default function ComparisonMatrixView({
         ? colorLbl
         : `${colorLbl} • ${storageLbl}`;
 
-    onAddToCart({
-      sku: selectedModalVariantOption.sku || chosenDevice.sku,
-      name: `${chosenDevice.model} (${pairLabel})`,
-      category: chosenDevice.lob,
-      price: chosenPrice,
-      qty: 1,
-    });
+    const deviceSku = selectedModalVariantOption.sku || chosenDevice.sku;
+    const bundlePayload: AddableCartItem[] = [
+      {
+        id: chosenDevice.id || `DEV-${deviceSku}`,
+        sku: deviceSku,
+        name: `${chosenDevice.model} (${pairLabel})`,
+        category: "Device",
+        segmen: chosenDevice.segment,
+        brand: "Apple",
+        price: chosenPrice,
+        qty: 1,
+      },
+    ];
 
     let qDur = selectedQoalaDuration || 24;
     if (includeBundle) {
@@ -1228,22 +1238,40 @@ export default function ComparisonMatrixView({
         planForVariant.qoalaOptions.find((q) => q.duration === selectedQoalaDuration) ||
         planForVariant.qoala24;
       qDur = chosenQoala.duration;
-      onAddToCart({
+      bundlePayload.push({
+        id: `QOALA-${chosenQoala.sku}-${qDur}M`,
         sku: chosenQoala.sku,
         name: chosenQoala.name,
         category: "Qoala",
+        brand: "Qoala",
         price: Number(chosenQoala.price || 0),
         qty: 1,
       });
-      selectedAccessoryItems.forEach((item) =>
-        onAddToCart({
+      selectedAccessoryItems.forEach((item) => {
+        bundlePayload.push({
+          id: `ACC-${item.sku}`,
           sku: item.sku,
           name: item.name,
           category: "Accessory",
+          brand: item.brand,
           price: Number(item.price || 0),
           qty: 1,
-        })
-      );
+        });
+      });
+    }
+
+    if (onAddBundleToCart) {
+      onAddBundleToCart(bundlePayload);
+    } else if (onAddToCart) {
+      bundlePayload.forEach((item, idx) => {
+        onAddToCart({
+          sku: item.sku,
+          name: item.name,
+          category: idx === 0 ? chosenDevice.lob : item.category,
+          price: item.price,
+          qty: 1,
+        });
+      });
     }
 
     updateComparisonState((prev) => ({
@@ -1253,8 +1281,8 @@ export default function ComparisonMatrixView({
     setVariantModalState((prev) => ({ ...prev, open: false }));
     setAddedFeedback(
       includeBundle
-        ? `${chosenDevice.model} (${pairLabel}) + Qoala ${qDur} Bln + ${selectedAccessoryItems.length} Aksesoris Essential Bundling masuk ke Batch Cart!`
-        : `${chosenDevice.model} (${pairLabel}) masuk ke Batch Cart!`
+        ? `${chosenDevice.model} (${pairLabel}) + Qoala ${qDur} Bln + ${selectedAccessoryItems.length} Aksesoris dipilih.`
+        : `${chosenDevice.model} (${pairLabel}) dipilih.`
     );
     setTimeout(() => setAddedFeedback(null), 3500);
   };
@@ -1406,8 +1434,8 @@ export default function ComparisonMatrixView({
           ) : (
             <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
               {baselineMode === "legacy"
-                ? "Pilih tipe perangkat lama customer (Tab 8 Legacy) untuk melihat perbandingan upgrade."
-                : "Pilih tipe seri aktif untuk dibandingkan spesifikasi dan harganya."}
+                ? "Pilih seri lama customer."
+                : "Pilih seri aktif pembanding."}
             </div>
           )}
         </div>
@@ -1524,7 +1552,7 @@ export default function ComparisonMatrixView({
             </div>
           ) : (
             <div className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Pilih perangkat pada dropdown di atas untuk melihat spesifikasi, keunggulan, matriks komparasi, dan Essential Bundling.
+              Pilih Target Upgrade.
             </div>
           )}
         </div>
@@ -1542,11 +1570,6 @@ export default function ComparisonMatrixView({
                 <h3 className="text-sm sm:text-base font-bold truncate">
                   What You Gain: {rightDevice.model}
                 </h3>
-                <p className="text-[11px] sm:text-xs text-zinc-500 hidden sm:block">
-                  {customerMode
-                    ? "Nilai tambah utama yang langsung Anda rasakan pada perangkat pilihan ini"
-                    : "Poin nilai tambah utama untuk disampaikan saat konsultasi customer"}
-                </p>
               </div>
             </div>
             <button
@@ -1815,12 +1838,23 @@ export default function ComparisonMatrixView({
                   Essential Bundling • LOB {bundlingPlan.lob} ({bundlingPlan.segment})
                 </span>
               </div>
-              <h3 className="text-lg font-bold">
-                Rekomendasi Essential Bundling untuk {rightDevice.model}
-              </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Proteksi Qoala (Rekomendasi 24 Bulan, tersedia juga opsi 12 &amp; 18 Bulan) + aksesoris khusus yang sesuai tipe unit &amp; tersedia di stok.
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <h3 className="text-lg font-bold">
+                  Essential Bundling — {rightDevice.model}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowBundlingDetail((prev) => !prev)}
+                  className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                >
+                  {showBundlingDetail ? "Tutup Detail" : "Detail"}
+                </button>
+              </div>
+              {showBundlingDetail && (
+                <p className="text-xs text-zinc-400 mt-1">
+                  Proteksi Qoala (12 / 18 / Rekomendasi 24 Bulan) + aksesoris kompatibel ber-SOH ready.
+                </p>
+              )}
             </div>
             <div className="text-left md:text-right shrink-0">
               <div className="text-xs text-zinc-400">
@@ -2169,7 +2203,7 @@ export default function ComparisonMatrixView({
                 </div>
               ) : (
                 <span className="text-xs text-zinc-400">
-                  Centang opsi aksesoris di atas atau langsung masukkan paket ke Batch Keranjang ETP:
+                  Pilih varian unit untuk keranjang:
                 </span>
               )}
 

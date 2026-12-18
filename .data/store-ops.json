@@ -1,10 +1,84 @@
 {
-  "version": 418,
-  "batches": [],
-  "nextBatchNumber": 1,
+  "version": 428,
+  "batches": [
+    {
+      "id": "BATCH-1",
+      "batchNumber": 1,
+      "staffName": "WIJAYA",
+      "memberMapPhone": "",
+      "status": "Hold",
+      "items": [
+        {
+          "id": "PL-DEV-1102",
+          "sku": "APPMJXN4ID/A",
+          "name": "IPHONE 18 PRO MAX 256GB BLACK (256GB)",
+          "category": "Device",
+          "segmen": "Pro/Flagship",
+          "brand": "Apple",
+          "price": 29499000,
+          "qty": 1
+        },
+        {
+          "id": "QOALA-KLAPLATINUM-24M",
+          "sku": "KLAPLATINUM-24M",
+          "name": "Proteksi Qoala KLAPLATINUM (24 Bulan)",
+          "category": "Qoala",
+          "brand": "Qoala",
+          "price": 2645000,
+          "qty": 1
+        },
+        {
+          "id": "ACC-APPMGF34FE/A",
+          "sku": "APPMGF34FE/A",
+          "name": "Apple Original - Apple Clear / Silicone Case with MagSafe & Camera Control",
+          "category": "Accessory",
+          "brand": "Apple Original",
+          "price": 1099000,
+          "qty": 1
+        },
+        {
+          "id": "ACC-APPMNW23ZA/A",
+          "sku": "APPMNW23ZA/A",
+          "name": "Apple Original - Apple 35W Dual USB-C Port Compact Power Adapter",
+          "category": "Accessory",
+          "brand": "Apple Original",
+          "price": 949000,
+          "qty": 1
+        },
+        {
+          "id": "ACC-ZAGG-XTR4-IP18P",
+          "sku": "ZAGG-XTR4-IP18P",
+          "name": "Zagg - Zagg Glass XTR4 Anti-Reflective Screen Protector",
+          "category": "Accessory",
+          "brand": "Zagg",
+          "price": 599000,
+          "qty": 1
+        }
+      ],
+      "createdAt": "2026-12-18T15:32:44.007Z",
+      "updatedAt": "2026-12-18T15:32:44.008Z",
+      "paymentConfig": {
+        "selectedTradeInId": "",
+        "tradeInGrade": "A",
+        "tradeInBonus": 0,
+        "tradeInManualPrice": 0,
+        "selectedBankId": "",
+        "manualBankDiscount": 0,
+        "voucherAmount": 0,
+        "mapclubPoints": 0,
+        "paymentMethod": "CC_0",
+        "tenor": 12,
+        "selectedBnplId": "",
+        "selectedBnplProgramId": "",
+        "splitDpCash": 0,
+        "promoDisabled": false
+      }
+    }
+  ],
+  "nextBatchNumber": 2,
   "dailyOps": {
-    "bodCompletedDate": null,
-    "bodStartedAt": "2026-12-15T18:04:18.872Z",
+    "bodCompletedDate": "2026-12-18",
+    "bodStartedAt": "2026-12-18T15:30:16.171Z",
     "bodStartedBy": "",
     "lastEodDate": "2026-12-16",
     "lastEodAt": "2026-12-17T09:20:26.168Z"
@@ -6619,6 +6693,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 159,
-  "updatedAt": "2026-12-18T04:22:47.974Z"
+  "masterRevision": 163,
+  "updatedAt": "2026-12-18T15:33:42.005Z"
 }

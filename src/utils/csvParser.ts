@@ -166,12 +166,25 @@ export const DEFAULT_QOALA_TIERS: QoalaTier[] = [
 export function parseCurrency(raw: unknown): number {
   if (typeof raw === "number") return isNaN(raw) ? 0 : Math.round(raw);
   if (!raw) return 0;
-  const str = String(raw).trim();
+  let str = String(raw).trim();
   if (!str || str === "-" || str.startsWith("#")) return 0;
   if (/^[+-]?\d+(\.\d+)?e[+-]?\d+$/i.test(str)) {
     return Math.round(Number(str));
   }
-  const isNegative = str.startsWith("(") && str.endsWith(")");
+  const isNegative = (str.startsWith("(") && str.endsWith(")")) || str.startsWith("-");
+  str = str.replace(/rp|idr/gi, "").replace(/\s+/g, "").replace(/[()]/g, "");
+  str = str.replace(/,-$/, "").replace(/[.,]00$/, "");
+  if (/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(str)) {
+    str = str.replace(/,\d{1,2}$/, "").replace(/\./g, "");
+  } else if (/^-?\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(str)) {
+    str = str.replace(/\.\d{1,2}$/, "").replace(/,/g, "");
+  } else if (/^-?\d+([.,]\d{1,2})?$/.test(str)) {
+    const normalized = str.replace(",", ".");
+    const parsedSimple = parseFloat(normalized);
+    if (!isNaN(parsedSimple)) {
+      return Math.round(isNegative ? -Math.abs(parsedSimple) : parsedSimple);
+    }
+  }
   const cleaned = str.replace(/[^0-9.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "");
   const val = parseFloat(cleaned);
   if (isNaN(val)) return 0;
@@ -502,7 +515,14 @@ export function parseMergedMasterDevices(
   const colIndexMap = new Map<string, number>();
   for (let i = 0; i < Math.min(12, masterRows.length); i++) {
     const r = masterRows[i] || [];
-    const normalizedCells = r.map((c) => String(c || "").trim().toLowerCase());
+    const normalizedCells = r.map((c, cIdx) => {
+      let s = String(c || "").replace(/\s+/g, " ").trim();
+      if (cIdx === 0 && /SKU\s*\/\s*Article Code/i.test(s)) {
+        const m = s.match(/(SKU\s*\/\s*Article Code)$/i);
+        if (m) s = m[1];
+      }
+      return s.toLowerCase();
+    });
     if (
       normalizedCells.some(
         (c) =>
@@ -599,7 +619,7 @@ export function parseMergedMasterDevices(
       Warna: (row[idxWarna] || "").trim() || existing?.Warna,
       MSRP_Normal: normal,
       Harga_SRP_Promo: promo,
-      Nominal_Diskon: parseCurrency(row[idxDiskon]) || Math.max(0, normal - promo),
+      Nominal_Diskon: Math.abs(parseCurrency(row[idxDiskon])) || Math.max(0, normal - promo),
       Periode_Promo: (row[idxPeriode] || "").trim() || existing?.Periode_Promo,
       Status_SKU: (row[idxStatus] || "").trim() || existing?.Status_SKU || "Active",
       Tahun_Rilis: (row[idxTahun] || "").trim(),
@@ -702,7 +722,14 @@ export function parseMergedMasterAccessories(
   const accColMap = new Map<string, number>();
   for (let i = 0; i < Math.min(12, masterRows.length); i++) {
     const r = masterRows[i] || [];
-    const normalizedCells = r.map((c) => String(c || "").trim().toLowerCase());
+    const normalizedCells = r.map((c, cIdx) => {
+      let s = String(c || "").replace(/\s+/g, " ").trim();
+      if (cIdx === 0 && /SKU\s*\/\s*Article Code/i.test(s)) {
+        const m = s.match(/(SKU\s*\/\s*Article Code)$/i);
+        if (m) s = m[1];
+      }
+      return s.toLowerCase();
+    });
     if (
       normalizedCells.some(
         (c) =>
@@ -797,7 +824,7 @@ export function parseMergedMasterAccessories(
         (row[idxAccKompat] || "").trim() || existing?.Kompatibilitas_Segmen || detectAccessoryCompatibility(nama),
       Harga_Normal: normal,
       Harga_Promo: promo,
-      Nominal_Diskon: parseCurrency(row[idxAccDiskon]) || Math.max(0, normal - promo),
+      Nominal_Diskon: Math.abs(parseCurrency(row[idxAccDiskon])) || Math.max(0, normal - promo),
       Keterangan_Promo: (row[idxAccKetPromo] || "").trim() || existing?.Keterangan_Promo,
       Status_SKU: (row[idxAccStatus] || "").trim() || existing?.Status_SKU || "Active",
       Material_Proteksi: (row[idxAccMaterial] || "").trim() || existing?.Material_Proteksi || "-",
@@ -1980,6 +2007,23 @@ export async function loadAllAscgSheetData(options?: {
       : rawAccessories;
   const ccBnplTable = parsePromoCcBnplTableRows(bnplSheetRows);
   const masterVas = isFull ? parseMasterVasRows(masterVasRows) : [];
+
+  if (isFull && typeof console !== "undefined") {
+    const discountedAcc = masterAccessories.filter((a) => Number(a.Nominal_Diskon || 0) > 0);
+    const discountedDev = masterDevices.filter((d) => Number(d.Nominal_Diskon || 0) > 0);
+    console.debug("[DigiChoice Promo Audit — Google Sheets]", {
+      masterDevicesWithDiscount: discountedDev.length,
+      masterAccessoriesWithDiscount: discountedAcc.length,
+      sampleDiscountedAccessorySkus: discountedAcc.slice(0, 3).map((a) => ({
+        sku: a.SAP_Article,
+        nama: a.Nama_Produk,
+        hargaNormal: a.Harga_Normal,
+        hargaPromo: a.Harga_Promo,
+        nominalDiskon: a.Nominal_Diskon,
+      })),
+      masterPromoAccRawRows: Math.max(0, masterPromoAccRows.length - 1),
+    });
+  }
 
   return {
     syncMode: mode,

@@ -43,6 +43,7 @@ export default function ActivityHistoryView({
   );
   const [confirmManualEod, setConfirmManualEod] = useState(false);
   const [bodStaffName, setBodStaffName] = useState("");
+  const [showRuleDetail, setShowRuleDetail] = useState(false);
   const staffOptions =
     Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
 
@@ -56,13 +57,24 @@ export default function ActivityHistoryView({
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900/60 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <History className="w-5 h-5 text-blue-600" />
-              Riwayat Aktivitas &amp; Siklus Operasional Harian (BOD / EOD)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Setiap hari pukul <strong>23:59 WIB</strong>, End of Day (EOD) berjalan otomatis untuk merekap total batch Hold &amp; Finish dan mereset batch aktif kembali ke 0.
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <History className="w-5 h-5 text-blue-600" />
+                Riwayat Aktivitas &amp; BOD / EOD
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowRuleDetail((prev) => !prev)}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 underline underline-offset-2"
+              >
+                {showRuleDetail ? "Tutup Detail" : "Detail"}
+              </button>
+            </div>
+            {showRuleDetail && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Setiap hari pukul <strong>23:59 WIB</strong>, Auto-EOD merekap batch Hold &amp; Finish dan mereset batch aktif kembali ke 0.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

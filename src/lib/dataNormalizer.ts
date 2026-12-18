@@ -23,6 +23,7 @@ export interface NormalizedAccessory {
   kompatibilitas: string;
   hargaNormal: number;
   hargaAktif: number;
+  nominalDiskon: number;
   isBestSeller: boolean;
   tagValue: string;
   tierCasing: string;
@@ -31,13 +32,21 @@ export interface NormalizedAccessory {
 function parseRupiahNumber(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val) : 0;
   if (!val) return 0;
-  const s = String(val)
+  let s = String(val)
     .trim()
     .replace(/rp|idr/gi, '')
     .replace(/\s+/g, '')
     .replace(/,-$/, '')
     .replace(/[.,]00$/, '');
   if (!s || s === '-' || s.startsWith('#')) return 0;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) {
+    s = s.replace(/,\d{1,2}$/, '').replace(/\./g, '');
+  } else if (/^-?\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(s)) {
+    s = s.replace(/\.\d{1,2}$/, '').replace(/,/g, '');
+  } else if (/^-?\d+([.,]\d{1,2})?$/.test(s)) {
+    const parsedSimple = parseFloat(s.replace(',', '.'));
+    return Number.isFinite(parsedSimple) ? Math.round(parsedSimple) : 0;
+  }
   const cleaned = s.replace(/[^0-9]/g, '');
   return cleaned ? Number(cleaned) : 0;
 }
@@ -104,6 +113,10 @@ export function normalizeAccessories(
         row.hargaAktif ?? row['Repricing Cash'] ?? row['Current SRP Cash'] ?? row.Harga_Promo ?? 0
       ) || hargaNormal;
 
+    const finalNormal = hargaNormal || hargaAktif;
+    const explicitDiskon = parseRupiahNumber(
+      row.nominalDiskon ?? row.Nominal_Diskon ?? row['Nominal Diskon']
+    );
     const key = (sku || namaProduk).toUpperCase();
     mapBySku.set(key, {
       sku: sku || '-',
@@ -111,8 +124,9 @@ export function normalizeAccessories(
       namaProduk: namaProduk || sku,
       kategori,
       kompatibilitas: pickField(row, ['kompatibilitas', 'Kompatibilitas', 'Compatibility']) || 'Universal / Cek Tipe',
-      hargaNormal: hargaNormal || hargaAktif,
+      hargaNormal: finalNormal,
       hargaAktif,
+      nominalDiskon: explicitDiskon > 0 ? explicitDiskon : Math.max(0, finalNormal - hargaAktif),
       isBestSeller: false,
       tagValue: '',
       tierCasing: '',
@@ -142,6 +156,10 @@ export function normalizeAccessories(
       parseRupiahNumber(row.hargaAktif ?? row.Harga_Promo ?? row['Repricing Cash'] ?? row['Current SRP Cash']) ||
       existing?.hargaAktif ||
       hargaNormal;
+    const finalNormal = hargaNormal || hargaAktif;
+    const explicitDiskon = parseRupiahNumber(
+      row.nominalDiskon ?? row.Nominal_Diskon ?? row['Nominal Diskon']
+    );
 
     const bestSellerRaw = pickField(row, ['isBestSeller', 'Label_Best_Seller', 'Best_Seller', 'Badge']);
     const isBestSeller =
@@ -153,8 +171,12 @@ export function normalizeAccessories(
       namaProduk: namaProduk || existing?.namaProduk || sku,
       kategori,
       kompatibilitas,
-      hargaNormal: hargaNormal || hargaAktif,
+      hargaNormal: finalNormal,
       hargaAktif,
+      nominalDiskon:
+        explicitDiskon > 0
+          ? explicitDiskon
+          : Math.max(0, finalNormal - hargaAktif) || existing?.nominalDiskon || 0,
       isBestSeller,
       tagValue: pickField(row, ['tagValue', 'Tag_Value', 'Highlight_Value', 'Value']) || existing?.tagValue || '',
       tierCasing: pickField(row, ['tierCasing', 'Tier_Casing', 'Tier']) || existing?.tierCasing || '',
@@ -217,6 +239,10 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
         ? segmenRaw
         : detectDeviceSegmen(lob, model);
 
+    const explicitDiskon = parseRupiahNumber(
+      r.Nominal_Diskon ?? r['Nominal Diskon'] ?? r.nominalDiskon
+    );
+
     out.push({
       Device_ID: pickField(r, ['Device_ID', 'id']) || `DEV-${idx + 1}`,
       SAP_Article: sku,
@@ -230,7 +256,7 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
       Warna: pickField(r, ['Warna', 'Warna / Finish']) || undefined,
       MSRP_Normal: normal || promo,
       Harga_SRP_Promo: promo,
-      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+      Nominal_Diskon: explicitDiskon > 0 ? explicitDiskon : Math.max(0, (normal || promo) - promo),
       Periode_Promo: pickField(r, ['Periode_Promo', 'Periode & Kode Promo']) || undefined,
       Status_SKU: pickField(r, ['Status_SKU', 'Status SKU']) || 'Active',
       Tahun_Rilis: pickField(r, ['Tahun_Rilis']) || undefined,
@@ -271,6 +297,10 @@ export function normalizeAccessoryRows(rawRows: unknown): AccessoryItem[] {
       ? tagValueRaw.map((t: unknown) => String(t).trim()).filter(Boolean)
       : [kat, merek].filter(Boolean);
 
+    const explicitDiskon = parseRupiahNumber(
+      r.Nominal_Diskon ?? r['Nominal Diskon'] ?? r.nominalDiskon
+    );
+
     out.push({
       Acc_ID: pickField(r, ['Acc_ID', 'id']) || `ACC-${idx + 1}`,
       SAP_Article: sku,
@@ -287,7 +317,7 @@ export function normalizeAccessoryRows(rawRows: unknown): AccessoryItem[] {
       Kompatibilitas_Segmen: pickField(r, ['Kompatibilitas_Segmen', 'Kompatibilitas Device', 'kompatibilitas']) || 'Universal Apple',
       Harga_Normal: normal || promo,
       Harga_Promo: promo,
-      Nominal_Diskon: Math.max(0, (normal || promo) - promo),
+      Nominal_Diskon: explicitDiskon > 0 ? explicitDiskon : Math.max(0, (normal || promo) - promo),
       Keterangan_Promo: pickField(r, ['Keterangan_Promo', 'Keterangan Promo']) || undefined,
       Status_SKU: pickField(r, ['Status_SKU', 'Status SKU']) || 'Active',
       Material_Proteksi: pickField(r, ['Material_Proteksi', 'Material & Fitur Utama']) || '-',

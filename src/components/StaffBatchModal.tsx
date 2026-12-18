@@ -123,8 +123,8 @@ export default function StaffBatchModal({
               </h3>
               <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
                 {mode === "finished_guard"
-                  ? "Pisahkan item baru ke Batch baru atau buka kembali status Hold."
-                  : "Isi nama staf agar keranjang antar-staf tidak tercampur."}
+                  ? "Pisahkan ke Batch baru atau buka kembali Hold."
+                  : "Pilih staf penanggung jawab batch."}
               </p>
             </div>
           </div>

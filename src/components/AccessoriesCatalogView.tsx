@@ -208,6 +208,7 @@ export default function AccessoriesCatalogView({
   );
   const [devicePriceHelper, setDevicePriceHelper] = useState<number>(17499000);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [showBundlingRuleDetail, setShowBundlingRuleDetail] = useState<boolean>(false);
 
   useEffect(() => {
     setContextFilterDismissed(false);
@@ -1670,12 +1671,23 @@ export default function AccessoriesCatalogView({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
                   <div>
-                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
-                      Komponen Essential Bundling Kompatibel — {focusedDeviceContext.model}
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Disusun otomatis sesuai kompatibilitas &amp; SOH toko (Prioritas: Apple → Mutural Best Seller → Ibacks Best Seller → kompatibel lainnya).
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                        Komponen Essential Bundling — {focusedDeviceContext.model}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowBundlingRuleDetail((prev) => !prev)}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 underline underline-offset-2"
+                      >
+                        {showBundlingRuleDetail ? 'Tutup Detail' : 'Detail'}
+                      </button>
+                    </div>
+                    {showBundlingRuleDetail && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Prioritas stok: Apple → Mutural Best Seller → Ibacks Best Seller → kompatibel lainnya.
+                      </p>
+                    )}
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
                     <CheckCircle2 className="w-3.5 h-3.5" />

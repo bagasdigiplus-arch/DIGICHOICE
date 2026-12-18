@@ -4,6 +4,7 @@ import {
   isSpreadsheetHeaderOrJunk,
   normalizeLob,
   parseBankAndBnplRows,
+  parseCurrency,
   parseLobDevicesRows,
   parseMasterVasRows,
   parseMergedMasterAccessories,
@@ -633,6 +634,99 @@ test("PRODUK_FOKUS targets 13. Produk Best Seller with fallback order (Best Sell
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("parseCurrency, explicit Nominal_Diskon priority, and gviz merged A1 header parsing work accurately", () => {
+  assert.equal(parseCurrency("Rp 1.500.000"), 1500000);
+  assert.equal(parseCurrency("Rp1,500,000.00"), 1500000);
+  assert.equal(parseCurrency("-Rp 250.000"), -250000);
+
+  // gviz merges A1 title into first header cell ("MASTER DATABASE - ... SKU / Article Code")
+  const gvizDevRows: string[][] = [
+    [
+      "MASTER DATABASE - APPLE DEVICES SKU / Article Code",
+      "Clean SKU / MPN",
+      "S/N / UPC",
+      "Kategori / LOB",
+      "Nama Produk Lengkap",
+      "Model Series",
+      "Kapasitas / Ukuran",
+      "Warna / Finish",
+      "Harga Normal (SRP)",
+      "Harga Jual Aktif",
+      "Nominal Diskon",
+    ],
+    [
+      "APPMXYZ1ID/A",
+      "APPMXYZ1ID-A",
+      "195950000001",
+      "iPhone",
+      "IPHONE 17 PRO 256GB",
+      "iPhone 17 Pro",
+      "256GB",
+      "Silver",
+      "Rp23,499,000",
+      "Rp23,499,000",
+      "-Rp750,000",
+    ],
+  ];
+  const parsedDevs = parseMergedMasterDevices(gvizDevRows, []);
+  assert.equal(parsedDevs.length, 1);
+  assert.equal(parsedDevs[0].SAP_Article, "APPMXYZ1ID/A");
+  assert.equal(parsedDevs[0].Nominal_Diskon, 750000);
+
+  const gvizAccRows: string[][] = [
+    [
+      "MASTER DATABASE - APPLE ACCESSORIES SKU / Article Code",
+      "S/N",
+      "Brand / Merek",
+      "Kategori Aksesoris",
+      "Nama Produk Lengkap",
+      "Kompatibilitas Device",
+      "Varian / Spesifikasi",
+      "Harga Normal (SRP)",
+      "Harga Jual Aktif",
+      "Nominal Diskon",
+    ],
+    [
+      "ACC-CASE-01",
+      "SN-999",
+      "APPLE",
+      "Casing",
+      "Silicone Case iPhone 17 Pro",
+      "iPhone 17 Pro",
+      "MagSafe",
+      "Rp999,000",
+      "Rp999,000",
+      "Rp200,000",
+    ],
+  ];
+  const parsedAccs = parseMergedMasterAccessories(gvizAccRows, []);
+  assert.equal(parsedAccs.length, 1);
+  assert.equal(parsedAccs[0].SAP_Article, "ACC-CASE-01");
+  assert.equal(parsedAccs[0].Nominal_Diskon, 200000);
+
+  const normDevs = normalizeDeviceRows([
+    {
+      SAP_Article: "APPMXYZ1ID/A",
+      Model_Varian: "iPhone 17 Pro 256GB",
+      MSRP_Normal: 23499000,
+      Harga_SRP_Promo: 23499000,
+      Nominal_Diskon: 750000,
+    },
+  ]);
+  assert.equal(normDevs[0].Nominal_Diskon, 750000);
+
+  const normAccs = normalizeAccessoryRows([
+    {
+      SAP_Article: "ACC-CASE-01",
+      Nama_Produk: "Silicone Case",
+      Harga_Normal: 999000,
+      Harga_Promo: 999000,
+      Nominal_Diskon: 200000,
+    },
+  ]);
+  assert.equal(normAccs[0].Nominal_Diskon, 200000);
 });
 
 

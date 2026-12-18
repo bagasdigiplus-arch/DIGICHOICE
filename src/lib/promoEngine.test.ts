@@ -4,6 +4,7 @@ import {
   SEED_ACTIVE_PROMOS,
   deduplicateActivePromos,
   detectApplicableCartPromos,
+  detectBestStandalonePromoDiscount,
   detectPwpPromoForAccessory,
   isPromoRuleCurrentlyValid,
 } from "./promoEngine";
@@ -265,6 +266,29 @@ test("detectApplicableCartPromos enforces maxPromos=1 (no double promo) and supp
   });
   assert.equal(clearedRes.matches.length, 0);
   assert.equal(clearedRes.totalPromoDiscount, 0);
+});
+
+test("detectBestStandalonePromoDiscount matches normalized SKUs and ignores requiredWithDevice PWP rules", () => {
+  const resDevice = detectBestStandalonePromoDiscount({
+    sku: " appmg8g4id/a ",
+    name: "iPhone 17 Pro",
+    scope: "Device",
+    basePrice: 23499000,
+    activePromos: SEED_ACTIVE_PROMOS,
+  });
+  assert.ok(resDevice);
+  assert.equal(resDevice.discountAmount, 750000);
+  assert.equal(resDevice.promoPrice, 22749000);
+
+  // Accessory rule with requiredWithDevice=true must not leak as standalone discount
+  const resAccPwpOnly = detectBestStandalonePromoDiscount({
+    sku: "APPMHJE3ZA/A",
+    name: "Apple 20W USB-C Power Adapter",
+    scope: "Accessory",
+    basePrice: 449000,
+    activePromos: SEED_ACTIVE_PROMOS,
+  });
+  assert.equal(resAccPwpOnly, null);
 });
 
 

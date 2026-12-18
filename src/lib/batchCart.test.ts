@@ -11,8 +11,10 @@ import {
   deleteBatch,
   normalizeMemberMapPhone,
   normalizeStoredBatchState,
+  partitionTargetBatches,
   removeBatchItem,
   setBatchStatus,
+  summarizeTargetItems,
   syncBatchesWithMasterData,
   updateBatchItemQty,
   updateBatchMetadata,
@@ -217,4 +219,24 @@ test("syncBatchesWithMasterData updates prices across all staff batches and buil
   assert.equal(roundTripped.batches.length, 1);
   assert.equal(roundTripped.batches[0].status, "Finish");
   assert.equal(roundTripped.batches[0].memberMapPhone, "081122334455");
+});
+
+test("partitionTargetBatches excludes Finish batches, puts own Hold batches first, and summarizeTargetItems totals qty/price", () => {
+  const b1 = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "ANDI", status: "Hold" });
+  const b2 = createBatch(b1.state, { staffName: "WIJAYA", status: "Hold" });
+  const b3 = createBatch(b2.state, { staffName: "WIJAYA", status: "Hold" });
+  const stateWithFinish = setBatchStatus(b3.state, b2.batch.id, "Finish");
+
+  const partitioned = partitionTargetBatches(stateWithFinish.batches, "wijaya", b3.batch.id);
+  assert.equal(partitioned.ownBatches.length, 1);
+  assert.equal(partitioned.ownBatches[0].id, b3.batch.id);
+  assert.equal(partitioned.otherStaffBatches.length, 1);
+  assert.equal(partitioned.otherStaffBatches[0].staffName, "ANDI");
+
+  const summary = summarizeTargetItems([
+    { id: "1", sku: "SKU-1", name: "iPhone 17 Pro", category: "Device", price: 23499000, qty: 1 },
+    { id: "2", sku: "SKU-2", name: "Case", category: "Accessory", price: 799000, qty: 2 },
+  ]);
+  assert.equal(summary.totalQty, 3);
+  assert.equal(summary.totalPrice, 25097000);
 });
