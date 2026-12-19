@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -54,6 +54,109 @@ export default function ActiveStaffBatchBar({
   const [bodStaffName, setBodStaffName] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
   const [mobileExpanded, setMobileExpanded] = useState(false);
+
+  // Separate local draft state for Member MAP phone so background polling/re-renders never wipe typed digits
+  const [memberPhoneDraft, setMemberPhoneDraft] = useState<string>(
+    activeBatch?.memberMapPhone ?? ""
+  );
+  const activeBatchId = activeBatch?.id ?? null;
+  const activeBatchPhone = activeBatch?.memberMapPhone ?? "";
+  const lastSyncedBatchIdRef = useRef<string | null>(activeBatchId);
+  const isPhoneFocusedRef = useRef(false);
+  const isPhoneDirtyRef = useRef(false);
+  const lastLocalPhoneEditAtRef = useRef(0);
+  const phoneSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestDraftRef = useRef(memberPhoneDraft);
+  const latestBatchIdRef = useRef<string | null>(activeBatchId);
+  const onUpdateMemberPhoneRef = useRef(onUpdateMemberPhone);
+
+  useEffect(() => {
+    onUpdateMemberPhoneRef.current = onUpdateMemberPhone;
+  }, [onUpdateMemberPhone]);
+
+  const flushMemberPhoneSave = useCallback(() => {
+    if (phoneSaveTimerRef.current) {
+      clearTimeout(phoneSaveTimerRef.current);
+      phoneSaveTimerRef.current = null;
+    }
+    if (isPhoneDirtyRef.current && latestBatchIdRef.current) {
+      onUpdateMemberPhoneRef.current(latestBatchIdRef.current, latestDraftRef.current);
+      isPhoneDirtyRef.current = false;
+      lastLocalPhoneEditAtRef.current = Date.now();
+    }
+  }, []);
+
+  useEffect(() => {
+    const prevBatchId = lastSyncedBatchIdRef.current;
+    if (activeBatchId !== prevBatchId) {
+      if (phoneSaveTimerRef.current) {
+        clearTimeout(phoneSaveTimerRef.current);
+        phoneSaveTimerRef.current = null;
+      }
+      if (isPhoneDirtyRef.current && prevBatchId) {
+        onUpdateMemberPhoneRef.current(prevBatchId, latestDraftRef.current);
+      }
+      lastSyncedBatchIdRef.current = activeBatchId;
+      latestBatchIdRef.current = activeBatchId;
+      isPhoneDirtyRef.current = false;
+      isPhoneFocusedRef.current = false;
+      latestDraftRef.current = activeBatchPhone;
+      setMemberPhoneDraft(activeBatchPhone);
+      return;
+    }
+
+    latestBatchIdRef.current = activeBatchId;
+    if (
+      !isPhoneFocusedRef.current &&
+      !isPhoneDirtyRef.current &&
+      Date.now() - lastLocalPhoneEditAtRef.current > 2500 &&
+      activeBatchPhone !== latestDraftRef.current
+    ) {
+      latestDraftRef.current = activeBatchPhone;
+      setMemberPhoneDraft(activeBatchPhone);
+    }
+  }, [activeBatchId, activeBatchPhone]);
+
+  useEffect(() => {
+    return () => {
+      if (phoneSaveTimerRef.current) {
+        clearTimeout(phoneSaveTimerRef.current);
+        phoneSaveTimerRef.current = null;
+      }
+      if (isPhoneDirtyRef.current && latestBatchIdRef.current) {
+        onUpdateMemberPhoneRef.current(latestBatchIdRef.current, latestDraftRef.current);
+        isPhoneDirtyRef.current = false;
+      }
+    };
+  }, []);
+
+  const handleMemberPhoneChange = (nextValue: string) => {
+    setMemberPhoneDraft(nextValue);
+    latestDraftRef.current = nextValue;
+    isPhoneDirtyRef.current = true;
+    lastLocalPhoneEditAtRef.current = Date.now();
+    if (phoneSaveTimerRef.current) {
+      clearTimeout(phoneSaveTimerRef.current);
+    }
+    const targetBatchId = latestBatchIdRef.current;
+    if (!targetBatchId) return;
+    phoneSaveTimerRef.current = setTimeout(() => {
+      phoneSaveTimerRef.current = null;
+      if (latestBatchIdRef.current === targetBatchId && isPhoneDirtyRef.current) {
+        onUpdateMemberPhoneRef.current(targetBatchId, latestDraftRef.current);
+        isPhoneDirtyRef.current = false;
+        lastLocalPhoneEditAtRef.current = Date.now();
+      }
+    }, 450);
+  };
+
+  const handleMemberPhoneKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      flushMemberPhoneSave();
+      e.currentTarget.blur();
+    }
+  };
 
   const basePresets =
     Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
@@ -251,9 +354,9 @@ export default function ActiveStaffBatchBar({
   }
 
   const activeItemCount = activeBatch.items.reduce((s, i) => s + i.qty, 0);
-  const activePhoneCheck = validateMemberMapPhone(activeBatch.memberMapPhone);
+  const activePhoneCheck = validateMemberMapPhone(memberPhoneDraft);
   const hasInvalidActivePhone =
-    activeBatch.memberMapPhone.trim() !== "" && !activePhoneCheck.valid;
+    memberPhoneDraft.trim() !== "" && !activePhoneCheck.valid;
 
   return (
     <section
@@ -326,8 +429,16 @@ export default function ActiveStaffBatchBar({
                 type="tel"
                 inputMode="numeric"
                 aria-label={`Member MAP Batch #${activeBatch.batchNumber}`}
-                value={activeBatch.memberMapPhone}
-                onChange={(e) => onUpdateMemberPhone(activeBatch.id, e.target.value)}
+                value={memberPhoneDraft}
+                onFocus={() => {
+                  isPhoneFocusedRef.current = true;
+                }}
+                onChange={(e) => handleMemberPhoneChange(e.target.value)}
+                onBlur={() => {
+                  isPhoneFocusedRef.current = false;
+                  flushMemberPhoneSave();
+                }}
+                onKeyDown={handleMemberPhoneKeyDown}
                 placeholder="Member MAP"
                 className="w-28 bg-transparent text-[11px] font-mono focus:outline-none"
               />
@@ -400,8 +511,16 @@ export default function ActiveStaffBatchBar({
                 type="tel"
                 inputMode="numeric"
                 aria-label={`Member MAP Mobile Batch #${activeBatch.batchNumber}`}
-                value={activeBatch.memberMapPhone}
-                onChange={(e) => onUpdateMemberPhone(activeBatch.id, e.target.value)}
+                value={memberPhoneDraft}
+                onFocus={() => {
+                  isPhoneFocusedRef.current = true;
+                }}
+                onChange={(e) => handleMemberPhoneChange(e.target.value)}
+                onBlur={() => {
+                  isPhoneFocusedRef.current = false;
+                  flushMemberPhoneSave();
+                }}
+                onKeyDown={handleMemberPhoneKeyDown}
                 placeholder="Member MAP (No. HP)"
                 className="w-full bg-transparent text-[11px] font-mono focus:outline-none"
               />

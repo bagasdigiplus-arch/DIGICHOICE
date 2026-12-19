@@ -566,8 +566,15 @@ export default function ComparisonMatrixView({
                 statusSku: statusRaw || "Active",
                 segment: isPro ? "Pro/Flagship" : "Base/Entry",
                 price: Number(d.SRP || d.Price || d.price || 0),
-                promoPrice:
-                  Number(d.Promo || d.Promo_Price || d.promoPrice || 0) || undefined,
+                promoPrice: (() => {
+                  const srpVal = Number(d.SRP || d.Price || d.price || 0);
+                  const rawPromoVal = Number(d.Promo || d.Promo_Price || d.promoPrice || 0);
+                  const discVal = Math.max(0, Number(d.Nominal_Diskon || d.nominalDiskon || 0));
+                  if (rawPromoVal > 0 && rawPromoVal < srpVal) return rawPromoVal;
+                  if (rawPromoVal > 0 && srpVal <= 0) return rawPromoVal;
+                  if (discVal > 0 && srpVal > discVal) return srpVal - discVal;
+                  return rawPromoVal || undefined;
+                })(),
                 chip: resolvedChip,
                 chipScore: Number(d.chipScore || matchedRef?.chipScore || (isPro ? 95 : 85)),
                 display: resolvedDisplay,
@@ -1511,15 +1518,34 @@ export default function ComparisonMatrixView({
                   const startingPrice =
                     selectedTargetGroup.minPrice ||
                     Number(rightDevice.promoPrice || rightDevice.price || 0);
+                  const matchingBase =
+                    selectedTargetGroup.variants.find(
+                      (v) => Number(v.promoPrice || v.price || 0) === startingPrice
+                    ) || rightDevice;
+                  const normalRef = Number(matchingBase.price || 0);
+                  const hasPromo =
+                    startingPrice > 0 && normalRef > startingPrice;
                   return (
-                    <span
-                      data-testid="target-starting-price"
-                      className="font-bold text-blue-700 dark:text-blue-300 tabular-nums"
-                    >
-                      {startingPrice > 0
-                        ? `Mulai ${formatIDR(startingPrice)}`
-                        : "Hubungi Staff"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                      {hasPromo && (
+                        <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                          {formatIDR(normalRef)}
+                        </span>
+                      )}
+                      <span
+                        data-testid="target-starting-price"
+                        className="font-bold text-blue-700 dark:text-blue-300 tabular-nums"
+                      >
+                        {startingPrice > 0
+                          ? `Mulai ${formatIDR(startingPrice)}`
+                          : "Hubungi Staff"}
+                      </span>
+                      {hasPromo && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">
+                          Hemat {formatIDR(normalRef - startingPrice)}
+                        </span>
+                      )}
+                    </div>
                   );
                 })()}
               </div>
@@ -1828,62 +1854,62 @@ export default function ComparisonMatrixView({
       {rightDevice && bundlingPlan && activeQoalaOption && (
         <section
           aria-label="Rekomendasi Essential Bundling"
-          className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white rounded-xl sm:rounded-2xl p-3.5 sm:p-6 border border-zinc-700/80 shadow-lg space-y-3.5 sm:space-y-5"
+          className="bg-teal-50/90 border border-teal-300 border-l-4 border-l-teal-500 text-teal-950 dark:bg-teal-950/60 dark:border-teal-500/45 dark:border-l-4 dark:border-l-teal-400 dark:text-teal-50 rounded-xl sm:rounded-2xl p-3.5 sm:p-6 shadow-md space-y-3.5 sm:space-y-5"
         >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-zinc-700/80">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-teal-200 dark:border-teal-500/30">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-teal-300" />
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
                   Essential Bundling • LOB {bundlingPlan.lob} ({bundlingPlan.segment})
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                <h3 className="text-lg font-bold">
+                <h3 className="text-lg font-bold text-teal-950 dark:text-white">
                   Essential Bundling — {rightDevice.model}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowBundlingDetail((prev) => !prev)}
-                  className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                  className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 dark:text-teal-300 dark:hover:text-teal-100 underline underline-offset-2"
                 >
                   {showBundlingDetail ? "Tutup Detail" : "Detail"}
                 </button>
               </div>
               {showBundlingDetail && (
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-slate-600 dark:text-teal-200/80 mt-1">
                   Proteksi Qoala (12 / 18 / Rekomendasi 24 Bulan) + aksesoris kompatibel ber-SOH ready.
                 </p>
               )}
             </div>
             <div className="text-left md:text-right shrink-0">
-              <div className="text-xs text-zinc-400">
+              <div className="text-xs text-slate-600 dark:text-teal-200/80">
                 Estimasi Qoala {activeQoalaOption.duration} Bln + {selectedAccessoryItems.length} Aksesoris Terpilih
               </div>
-              <div className="text-xl font-extrabold text-emerald-400">
+              <div className="text-xl font-extrabold text-emerald-700 dark:text-emerald-300">
                 {formatIDR(bundleTotal)}
               </div>
             </div>
           </div>
 
           {/* Pilihan VAS Proteksi Qoala: 12 Bulan, 18 Bulan, 24 Bulan (Rekomendasi) */}
-          <div className="p-3.5 sm:p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-3">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-white border border-teal-200/90 dark:bg-slate-900/75 dark:border-teal-500/35 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-zinc-950">
+                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-600 text-white">
                     {activeQoalaOption.duration === 24
                       ? "VAS • Proteksi Qoala (Rekomendasi 24 Bulan)"
                       : `VAS • Proteksi Qoala (${activeQoalaOption.duration} Bulan)`}
                   </span>
-                  <span className="text-[11px] font-mono text-emerald-300">
+                  <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
                     Tier Harga: {activeQoalaOption.rangeLabel}
                   </span>
                 </div>
-                <div className="text-sm font-bold text-white">
+                <div className="text-sm font-bold text-slate-900 dark:text-white">
                   {activeQoalaOption.name}
                 </div>
-                <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-1.5">
+                <div className="text-xs text-slate-600 dark:text-teal-100/80 flex flex-wrap items-center gap-1.5">
                   <span>{activeQoalaOption.coverage}</span>
                   {!customerMode && (
                     <>
@@ -1891,21 +1917,24 @@ export default function ComparisonMatrixView({
                       <CopyableSku
                         sku={activeQoalaOption.sku}
                         prefix="SKU: "
-                        className="bg-black/30 text-emerald-300 hover:bg-black/50 text-[11px]"
+                        className="bg-teal-100 text-teal-900 hover:bg-teal-200 dark:bg-teal-900/60 dark:text-teal-200 dark:hover:bg-teal-800/70 text-[11px]"
                       />
                     </>
                   )}
                 </div>
               </div>
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                <div className="text-lg font-extrabold text-emerald-300">
+                <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-300">
                   {formatIDR(activeQoalaOption.price)}
                 </div>
                 {onAddToCart && (
                   <button
                     type="button"
+                    data-testid="comparison-add-qoala-btn"
                     disabled={isCartLocked}
-                    onClick={() => {
+                    aria-label={`Tambah ${activeQoalaOption.name} ke keranjang`}
+                    onClick={(e) => {
+                      e.stopPropagation();
                       onAddToCart({
                         sku: activeQoalaOption.sku,
                         name: activeQoalaOption.name,
@@ -1916,17 +1945,19 @@ export default function ComparisonMatrixView({
                       setAddedFeedback(`${activeQoalaOption.name} ditambahkan ke Batch Cart!`);
                       setTimeout(() => setAddedFeedback(null), 2500);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1 transition"
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 disabled:text-white text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 whitespace-nowrap transition"
                   >
-                    <Plus className="w-3.5 h-3.5" />{" "}
-                    {isCartLocked ? "Terkunci (BOD)" : `Tambah Qoala ${activeQoalaOption.duration}B`}
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {isCartLocked ? "Terkunci (BOD)" : `Keranjang Qoala ${activeQoalaOption.duration}B`}
+                    </span>
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="pt-2.5 border-t border-emerald-500/25 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-zinc-300 mr-1">
+            <div className="pt-2.5 border-t border-teal-200/70 dark:border-teal-500/25 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-200 mr-1">
                 Pilih Tenor Qoala:
               </span>
               {bundlingPlan.qoalaOptions.map((qOpt) => {
@@ -1944,8 +1975,8 @@ export default function ComparisonMatrixView({
                     }
                     className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition ${
                       isSelected
-                        ? "bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm"
-                        : "bg-black/25 text-zinc-200 border-white/15 hover:bg-white/10"
+                        ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                        : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                     }`}
                   >
                     <span>{qOpt.duration} Bulan</span>
@@ -1953,8 +1984,8 @@ export default function ComparisonMatrixView({
                       <span
                         className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
                           isSelected
-                            ? "bg-zinc-950 text-emerald-300"
-                            : "bg-amber-400 text-zinc-950"
+                            ? "bg-white/20 text-white"
+                            : "bg-amber-400 text-slate-950"
                         }`}
                       >
                         ★ Rekomendasi
@@ -1971,9 +2002,9 @@ export default function ComparisonMatrixView({
 
           {/* Filter Tab Kategori Essential Bundling */}
           {bundlingPlan.groups.length === 0 ? (
-            <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-300">
+            <div className="p-4 rounded-xl bg-white border border-teal-200/80 dark:bg-slate-900/75 dark:border-teal-500/30 text-xs text-slate-600 dark:text-teal-200/80">
               Belum ada aksesoris ber-SOH &gt; 0 yang sesuai dengan tipe{" "}
-              <strong className="text-white">{rightDevice.model}</strong>.
+              <strong className="text-slate-900 dark:text-white">{rightDevice.model}</strong>.
             </div>
           ) : (
             <>
@@ -1986,10 +2017,10 @@ export default function ComparisonMatrixView({
                       activeBundleGroupKey: "ALL",
                     }))
                   }
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 border transition ${
                     activeBundleGroupKey === "ALL"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                      ? "bg-teal-600 text-white border-teal-600"
+                      : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                   }`}
                 >
                   Semua ({bundlingPlan.groups.length})
@@ -2004,12 +2035,10 @@ export default function ComparisonMatrixView({
                         activeBundleGroupKey: grp.key,
                       }))
                     }
-                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition ${
                       activeBundleGroupKey === grp.key
-                        ? "bg-blue-600 text-white"
-                        : grp.key === "airpods"
-                        ? "bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/30"
-                        : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                        ? "bg-teal-600 text-white border-teal-600"
+                        : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                     }`}
                   >
                     {grp.key === "airpods" && <Headphones className="w-3 h-3" />}
@@ -2025,24 +2054,24 @@ export default function ComparisonMatrixView({
                   return (
                   <div
                     key={group.key}
-                    className="rounded-xl bg-white/5 border border-white/10 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
+                    className="rounded-xl bg-white border border-teal-200/80 text-slate-900 dark:bg-slate-900/75 dark:border-teal-500/30 dark:text-slate-100 p-3 sm:p-4 space-y-2.5 sm:space-y-3"
                   >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
                       {group.key === "airpods" && (
-                        <Headphones className="w-4 h-4 text-indigo-400" />
+                        <Headphones className="w-4 h-4 text-teal-600 dark:text-teal-300" />
                       )}
-                      <h4 className="text-sm font-bold text-white">
+                      <h4 className="text-sm font-bold text-teal-950 dark:text-teal-50">
                         {group.label}
                       </h4>
                     </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                    <p className="text-[11px] text-slate-600 dark:text-teal-200/75 mt-0.5">
                       {group.description}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-300 whitespace-nowrap">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-teal-500/20 dark:text-teal-200 whitespace-nowrap">
                       {group.options.length} Opsi
                     </span>
                     <button
@@ -2055,7 +2084,7 @@ export default function ComparisonMatrixView({
                       }
                       aria-expanded={!isGroupCollapsed}
                       aria-label={`Toggle grup ${group.label}`}
-                      className="lg:hidden p-1 rounded bg-white/10 hover:bg-white/20 text-zinc-200"
+                      className="lg:hidden p-1 rounded bg-teal-100 hover:bg-teal-200 text-teal-900 dark:bg-teal-900/50 dark:hover:bg-teal-800/60 dark:text-teal-100"
                     >
                       {isGroupCollapsed ? (
                         <ChevronDown className="w-3.5 h-3.5" />
@@ -2082,8 +2111,8 @@ export default function ComparisonMatrixView({
                         key={opt.sku}
                         className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 transition ${
                           isChecked
-                            ? "bg-blue-500/15 border-blue-400/60"
-                            : "bg-black/25 border-white/10"
+                            ? "bg-teal-50 border-teal-500 dark:bg-teal-500/20 dark:border-teal-400/60"
+                            : "bg-slate-50/70 border-teal-200/60 dark:bg-slate-950/50 dark:border-teal-500/20"
                         }`}
                       >
                         <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -2094,8 +2123,8 @@ export default function ComparisonMatrixView({
                             aria-label={`Pilih bundling ${opt.name}`}
                             className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition ${
                               isChecked
-                                ? "bg-blue-500 border-blue-500 text-white"
-                                : "border-zinc-500 bg-transparent hover:border-zinc-300"
+                                ? "bg-teal-600 border-teal-600 text-white"
+                                : "border-teal-400 bg-transparent hover:border-teal-600 dark:border-teal-500/60"
                             }`}
                           >
                             {isChecked && <Check className="w-3 h-3" />}
@@ -2108,30 +2137,30 @@ export default function ComparisonMatrixView({
                               className="text-left w-full block"
                             >
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
+                                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 dark:bg-teal-500/20 dark:text-teal-200">
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950">
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
                                     ★ BEST SELLER
                                   </span>
                                 )}
                                 {pwp && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950">
                                     {pwp.badgeText}
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs font-semibold text-white mt-1 truncate">
+                              <div className="text-xs font-semibold text-slate-900 dark:text-white mt-1 whitespace-normal break-words">
                                 {opt.name}
                               </div>
                             </button>
                             {!customerMode && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-teal-200/75">
                                 <CopyableSku
                                   sku={opt.sku}
                                   prefix="SKU: "
-                                  className="bg-white/10 text-zinc-200 hover:bg-white/20 text-[10px]"
+                                  className="bg-teal-100 text-teal-900 hover:bg-teal-200 dark:bg-teal-900/60 dark:text-teal-200 dark:hover:bg-teal-800/70 text-[10px]"
                                 />
                                 {(() => {
                                   const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
@@ -2149,15 +2178,15 @@ export default function ComparisonMatrixView({
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           {pwp ? (
                             <div className="text-right">
-                              <div className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                              <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                                 {formatIDR(pwp.promoPrice)}
                               </div>
-                              <div className="text-[10px] text-zinc-400 line-through whitespace-nowrap">
+                              <div className="text-[10px] text-slate-400 dark:text-teal-200/60 line-through whitespace-nowrap">
                                 {formatIDR(opt.price)}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                            <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                               {formatIDR(opt.price)}
                             </span>
                           )}
@@ -2177,7 +2206,7 @@ export default function ComparisonMatrixView({
                                 setTimeout(() => setAddedFeedback(null), 2500);
                               }}
                               aria-label={`Tambah ${opt.name} ke keranjang`}
-                              className="px-2 py-1 rounded bg-white/10 hover:bg-blue-600 disabled:opacity-40 text-[10px] font-bold text-white transition"
+                              className="px-2 py-1 rounded bg-white border border-teal-300 hover:bg-teal-600 hover:text-white hover:border-teal-600 disabled:opacity-40 text-[10px] font-bold text-teal-900 dark:bg-teal-900/50 dark:border-teal-500/40 dark:text-teal-100 dark:hover:bg-teal-600 transition"
                             >
                               {isCartLocked ? "BOD Lock" : "+ Cart"}
                             </button>
@@ -2195,14 +2224,14 @@ export default function ComparisonMatrixView({
           )}
 
           {onAddToCart && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-700/80">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-teal-200 dark:border-teal-500/30">
               {addedFeedback ? (
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-400">
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="w-4 h-4" />
                   {addedFeedback}
                 </div>
               ) : (
-                <span className="text-xs text-zinc-400">
+                <span className="text-xs text-slate-600 dark:text-teal-200/80">
                   Pilih varian unit untuk keranjang:
                 </span>
               )}
@@ -2213,7 +2242,7 @@ export default function ComparisonMatrixView({
                   data-testid="add-unit-only-btn"
                   disabled={isCartLocked}
                   onClick={() => handleOpenVariantModal(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white text-teal-900 border border-teal-300 hover:bg-teal-100 disabled:opacity-40 dark:bg-teal-900/50 dark:text-teal-100 dark:border-teal-500/40 dark:hover:bg-teal-800/60 transition"
                 >
                   {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
                 </button>
@@ -2222,7 +2251,7 @@ export default function ComparisonMatrixView({
                   data-testid="add-unit-bundle-btn"
                   disabled={isCartLocked}
                   onClick={() => handleOpenVariantModal(true)}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 flex items-center gap-2 shadow transition"
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 disabled:text-white text-white flex items-center gap-2 shadow transition"
                 >
                   <ShoppingBag className="w-4 h-4" />
                   {isCartLocked ? "Jalankan BOD untuk Cart" : "+ Unit & Essential Bundling"}
@@ -2434,15 +2463,34 @@ export default function ComparisonMatrixView({
                                 : `${selectedModalVariantOption.color} • ${selectedModalVariantOption.storage}`}
                             </div>
                           </div>
-                          <div className="text-right shrink-0">
-                            <div
-                              data-testid="variant-modal-summary-price"
-                              className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap"
-                            >
-                              {selectedModalVariantOption.activePrice > 0
-                                ? formatIDR(selectedModalVariantOption.activePrice)
-                                : "Hubungi Staff"}
-                            </div>
+                          <div className="text-right shrink-0 space-y-0.5">
+                            {(() => {
+                              const normalVal = Number(selectedModalVariantOption.variant?.price || 0);
+                              const activeVal = selectedModalVariantOption.activePrice;
+                              const hasDisc = activeVal > 0 && normalVal > activeVal;
+                              return (
+                                <>
+                                  {hasDisc && (
+                                    <div className="text-[11px] text-zinc-400 line-through tabular-nums whitespace-nowrap">
+                                      {formatIDR(normalVal)}
+                                    </div>
+                                  )}
+                                  <div
+                                    data-testid="variant-modal-summary-price"
+                                    className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap"
+                                  >
+                                    {activeVal > 0
+                                      ? formatIDR(activeVal)
+                                      : "Hubungi Staff"}
+                                  </div>
+                                  {hasDisc && (
+                                    <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">
+                                      Hemat {formatIDR(normalVal - activeVal)}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -2546,7 +2594,7 @@ export default function ComparisonMatrixView({
                 className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed text-white inline-flex items-center gap-1.5 shadow-sm transition"
               >
                 <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Masukkan ke Keranjang</span>
+                <span>+ Masukkan ke Keranjang</span>
               </button>
             </div>
           </div>

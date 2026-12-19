@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   PauseCircle,
@@ -52,9 +52,15 @@ export default function StaffBatchModal({
   const [isCustomStaff, setIsCustomStaff] = useState(false);
   const [memberMapPhone, setMemberMapPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setStaffName("");
     setIsCustomStaff(false);
     setMemberMapPhone("");

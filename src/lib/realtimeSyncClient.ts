@@ -16,6 +16,7 @@ export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | n
     const res = await fetch("/api/store-ops", {
       method: "GET",
       cache: "no-store",
+      headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
     });
     if (!res.ok) return null;
     const contentType = res.headers.get("content-type") || "";
@@ -33,7 +34,8 @@ export async function postStoreOpsAction(
   try {
     const res = await fetch("/api/store-ops", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       body: JSON.stringify(payload),
     });
     const contentType = res.headers.get("content-type") || "";
@@ -62,7 +64,10 @@ export async function postStoreOpsAction(
 
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch("/api/master-bundle", { cache: "no-store" });
+    const res = await fetch("/api/master-bundle", {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
+    });
     if (!res.ok) return null;
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
@@ -79,7 +84,8 @@ export async function publishSyncedMasterBundle(
   try {
     const res = await fetch("/api/master-bundle", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       body: JSON.stringify({ bundle }),
     });
     const contentType = res.headers.get("content-type") || "";

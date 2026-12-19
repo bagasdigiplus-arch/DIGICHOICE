@@ -1,9 +1,40 @@
 // IndexedDB + localStorage persistence helper so large master uploads (5,000+ SKUs)
 // survive page reloads even when JSON exceeds localStorage's 5MB quota.
 
+export const MASTER_CACHE_SCHEMA_VERSION = 2;
+
 const DB_NAME = "digi_choice_master_idb_v1";
 const STORE_NAME = "kv";
 const RECORD_KEY = "master_bundle";
+
+export function isValidMasterBundleSchema(bundle: unknown): boolean {
+  if (!bundle || typeof bundle !== "object") return false;
+  const obj = bundle as Record<string, unknown>;
+  if (Number(obj.schemaVersion || 0) !== MASTER_CACHE_SCHEMA_VERSION) {
+    return false;
+  }
+  if (Array.isArray(obj.devices) && obj.devices.length > 0) {
+    const sample = obj.devices.find((d) => {
+      if (!d || typeof d !== "object") return false;
+      const item = d as Record<string, unknown>;
+      return Number(item.MSRP_Normal || 0) > Number(item.Harga_SRP_Promo || 0);
+    }) as Record<string, unknown> | undefined;
+    if (sample && sample.Nominal_Diskon === undefined) {
+      return false;
+    }
+  }
+  if (Array.isArray(obj.accessories) && obj.accessories.length > 0) {
+    const sample = obj.accessories.find((a) => {
+      if (!a || typeof a !== "object") return false;
+      const item = a as Record<string, unknown>;
+      return Number(item.Harga_Normal || 0) > Number(item.Harga_Promo || 0);
+    }) as Record<string, unknown> | undefined;
+    if (sample && sample.Nominal_Diskon === undefined) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -24,10 +55,14 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function saveMasterBundleIdb(bundle: unknown): Promise<void> {
   try {
+    const payload =
+      bundle && typeof bundle === "object"
+        ? { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...(bundle as Record<string, unknown>) }
+        : bundle;
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).put(bundle, RECORD_KEY);
+      tx.objectStore(STORE_NAME).put(payload, RECORD_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -62,3 +97,4 @@ export async function clearMasterBundleIdb(): Promise<void> {
     // Ignore IDB failures
   }
 }
+

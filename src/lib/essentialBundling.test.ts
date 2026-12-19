@@ -307,7 +307,7 @@ test("buildEssentialBundlingPlan builds compatible groups from SEED_ACCESSORIES 
   assert.ok(macPlan.groups.some((g) => g.key === "airpods"));
 });
 
-test("3-stage Cascading Dropdown dynamically filters brands strictly inside selected category", () => {
+test("3-stage Cascading Dropdown dynamically filters brands strictly inside selected category without forcing category rewrites", () => {
   const pool = normalizeAccessoriesForCascade([
     ...SEED_ACCESSORIES,
     {
@@ -319,16 +319,27 @@ test("3-stage Cascading Dropdown dynamically filters brands strictly inside sele
       Harga_Normal: 1200000,
       Harga_Promo: 1100000,
     },
+    {
+      Acc_ID: "T-AIRPODS-AUDIO",
+      SAP_Article: "APPMXP63ID/A",
+      Merek: "APPLE",
+      Nama_Produk: "AIRPODS 4 (USB-C)",
+      Kategori_Aksesoris: "Audio",
+      Harga_Normal: 2499000,
+      Harga_Promo: 2199000,
+    },
   ]);
 
   const categories = getCascadingCategories(pool);
-  assert.ok(categories.includes("Stylus / Apple Pencil"));
+  assert.ok(categories.includes("Stylus"));
+  assert.ok(categories.includes("Audio"));
+  assert.equal(categories.includes("AirPods (Aksesoris Audio)"), false);
 
-  const stylusBrands = getCascadingBrands(pool, "Stylus / Apple Pencil");
+  const stylusBrands = getCascadingBrands(pool, "Stylus");
   assert.ok(stylusBrands.includes("BrandKhususStylus"));
   assert.ok(!stylusBrands.includes("Thule"), "Unrelated bag brand must not appear under Stylus");
 
-  const products = getCascadingProducts(pool, "Stylus / Apple Pencil", "BrandKhususStylus");
+  const products = getCascadingProducts(pool, "Stylus", "BrandKhususStylus");
   assert.equal(products.length, 1);
   assert.equal(products[0].sku, "TEST-PENCIL");
 });

@@ -1,5 +1,5 @@
 {
-  "version": 428,
+  "version": 446,
   "batches": [
     {
       "id": "BATCH-1",
@@ -9,22 +9,22 @@
       "status": "Hold",
       "items": [
         {
-          "id": "PL-DEV-1102",
-          "sku": "APPMJXN4ID/A",
-          "name": "IPHONE 18 PRO MAX 256GB BLACK (256GB)",
+          "id": "PL-DEV-1059",
+          "sku": "APPMG8G4ID/A",
+          "name": "IPHONE 17 PRO 256GB SILVER",
           "category": "Device",
           "segmen": "Pro/Flagship",
           "brand": "Apple",
-          "price": 29499000,
+          "price": 22999000,
           "qty": 1
         },
         {
-          "id": "QOALA-KLAPLATINUM-24M",
-          "sku": "KLAPLATINUM-24M",
-          "name": "Proteksi Qoala KLAPLATINUM (24 Bulan)",
+          "id": "QOALA-KLADIAMOND-24M",
+          "sku": "KLADIAMOND-24M",
+          "name": "Proteksi Qoala KLADIAMOND (24 Bulan)",
           "category": "Qoala",
           "brand": "Qoala",
-          "price": 2645000,
+          "price": 1975000,
           "qty": 1
         },
         {
@@ -33,7 +33,7 @@
           "name": "Apple Original - Apple Clear / Silicone Case with MagSafe & Camera Control",
           "category": "Accessory",
           "brand": "Apple Original",
-          "price": 1099000,
+          "price": 49000,
           "qty": 1
         },
         {
@@ -55,8 +55,8 @@
           "qty": 1
         }
       ],
-      "createdAt": "2026-12-18T15:32:44.007Z",
-      "updatedAt": "2026-12-18T15:32:44.008Z",
+      "createdAt": "2026-12-19T08:08:27.237Z",
+      "updatedAt": "2026-12-19T08:08:27.242Z",
       "paymentConfig": {
         "selectedTradeInId": "",
         "tradeInGrade": "A",
@@ -77,13 +77,36 @@
   ],
   "nextBatchNumber": 2,
   "dailyOps": {
-    "bodCompletedDate": "2026-12-18",
-    "bodStartedAt": "2026-12-18T15:30:16.171Z",
+    "bodCompletedDate": "2026-12-19",
+    "bodStartedAt": "2026-12-19T08:07:00.492Z",
     "bodStartedBy": "",
-    "lastEodDate": "2026-12-16",
-    "lastEodAt": "2026-12-17T09:20:26.168Z"
+    "lastEodDate": "2026-12-18",
+    "lastEodAt": "2026-12-19T08:05:42.626Z"
   },
   "activityHistory": [
+    {
+      "id": "EOD-2026-12-18-1797667542626",
+      "dateKey": "2026-12-18",
+      "dayName": "Jumat",
+      "dateLabel": "18 Desember 2026",
+      "recordedAt": "2026-12-19T08:05:42.626Z",
+      "recordedTime": "23:59 WIB",
+      "totalBatches": 1,
+      "holdCount": 1,
+      "finishCount": 0,
+      "totalItemQty": 5,
+      "totalRevenue": 34791000,
+      "batchSnapshots": [
+        {
+          "batchNumber": 1,
+          "staffName": "WIJAYA",
+          "status": "Hold",
+          "itemCount": 5,
+          "subtotal": 34791000,
+          "memberMapPhone": ""
+        }
+      ]
+    },
     {
       "id": "EOD-2026-12-16-1797499226168",
       "dateKey": "2026-12-16",
@@ -6693,6 +6716,6 @@
   ],
   "sohExplicitlyCleared": false,
   "promoExplicitlyCleared": false,
-  "masterRevision": 163,
-  "updatedAt": "2026-12-18T15:33:42.005Z"
+  "masterRevision": 170,
+  "updatedAt": "2026-12-19T08:28:13.644Z"
 }

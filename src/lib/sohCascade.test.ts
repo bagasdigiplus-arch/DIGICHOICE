@@ -148,13 +148,13 @@ test("SOH Accessory cascading filter progressively filters Kategori Accessories 
   const devIndex = buildSohDeviceCascadeIndex(SAMPLE_SOH_ITEMS);
   const accIndex = buildSohAccessoryCascadeIndex(SAMPLE_SOH_ITEMS);
 
-  assert.ok(accIndex.categories.includes("Case / Casing"));
-  assert.ok(accIndex.categories.includes("Charger / Power Adapter"));
+  assert.ok(accIndex.categories.includes("CASE"));
+  assert.ok(accIndex.categories.includes("CHARGER"));
 
-  const caseBrands = getSohAccessoryBrandOptions(accIndex, "Case / Casing");
+  const caseBrands = getSohAccessoryBrandOptions(accIndex, "CASE");
   assert.deepEqual(caseBrands, ["UNIQ", "ZAGG"]);
 
-  const zaggProducts = getSohAccessoryProductOptions(accIndex, "Case / Casing", "ZAGG");
+  const zaggProducts = getSohAccessoryProductOptions(accIndex, "CASE", "ZAGG");
   assert.equal(zaggProducts.length, 1);
   assert.equal(zaggProducts[0].sku, "ZAG-17PM");
 
@@ -166,7 +166,7 @@ test("SOH Accessory cascading filter progressively filters Kategori Accessories 
     devLob: "",
     devType: "",
     devSku: "",
-    accCategory: "Case / Casing",
+    accCategory: "CASE",
     accBrand: "UNIQ",
     accSku: "",
     deviceIndex: devIndex,
@@ -185,7 +185,7 @@ test("SOH Accessory cascading filter progressively filters Kategori Accessories 
     devLob: "",
     devType: "",
     devSku: "",
-    accCategory: "Case / Casing",
+    accCategory: "CASE",
     accBrand: "UNIQ",
     accSku: "UNIQ-17PM",
     deviceIndex: devIndex,

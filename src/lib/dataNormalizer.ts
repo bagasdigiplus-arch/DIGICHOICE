@@ -228,8 +228,32 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
     const model = pickField(r, ['Model_Varian', 'Nama Produk Lengkap', 'SAPDescription', 'SAP Description', 'Model', 'fullName']);
     if (!sku || !model || isSpreadsheetHeaderText(sku) || isSpreadsheetHeaderText(model)) return;
 
-    const normal = parseRupiahNumber(r.MSRP_Normal ?? r['Harga Normal (SRP)'] ?? r['Normal Price'] ?? r.SRP ?? r.srp);
-    const promo = parseRupiahNumber(r.Harga_SRP_Promo ?? r['Harga Jual Aktif'] ?? r['Promotion Price'] ?? r.Promo ?? r.promoPrice) || normal;
+    const normal = parseRupiahNumber(
+      r.MSRP_Normal ??
+        r['Harga Normal (SRP)'] ??
+        r['Current SRP Cash'] ??
+        r['Normal Price'] ??
+        r.SRP ??
+        r.srp
+    );
+    const explicitDiskon = parseRupiahNumber(
+      r.Nominal_Diskon ?? r['Nominal Diskon'] ?? r.nominalDiskon
+    );
+    const rawPromo = parseRupiahNumber(
+      r.Harga_SRP_Promo ??
+        r['Harga Jual Aktif'] ??
+        r['Harga Promo'] ??
+        r['Promotion Price'] ??
+        r['Repricing Cash'] ??
+        r.Promo ??
+        r.promoPrice
+    );
+    const promo =
+      rawPromo > 0
+        ? rawPromo
+        : explicitDiskon > 0 && normal > explicitDiskon
+        ? normal - explicitDiskon
+        : normal;
     if (normal <= 0 && promo <= 0) return;
 
     const lob = detectDeviceLob(pickField(r, ['Kategori', 'Kategori / LOB', 'Category', 'LOB']), model);
@@ -238,10 +262,6 @@ export function normalizeDeviceRows(rawRows: unknown): MasterDevice[] {
       segmenRaw === 'Base/Entry' || segmenRaw === 'Pro/Flagship' || segmenRaw === 'Ecosystem'
         ? segmenRaw
         : detectDeviceSegmen(lob, model);
-
-    const explicitDiskon = parseRupiahNumber(
-      r.Nominal_Diskon ?? r['Nominal Diskon'] ?? r.nominalDiskon
-    );
 
     out.push({
       Device_ID: pickField(r, ['Device_ID', 'id']) || `DEV-${idx + 1}`,

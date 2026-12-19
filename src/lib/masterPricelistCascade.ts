@@ -122,10 +122,11 @@ export interface MasterAccessoryCascadeMeta {
 export function deriveMasterAccessoryCascadeMeta(
   row: MasterAccessoryFilterInput
 ): MasterAccessoryCascadeMeta {
-  const accCategory = normalizeAccessoryCategoryLabel(
-    String(row.Tier || "Aksesoris"),
-    String(row.Nama_Produk || "")
-  );
+  const rawTier = String(row.Tier || "").trim();
+  const accCategory =
+    rawTier && rawTier !== "-"
+      ? rawTier
+      : normalizeAccessoryCategoryLabel("", String(row.Nama_Produk || ""));
   const accBrand = String(row.Merk || "-").trim() || "-";
   const accModel = String(row.Nama_Produk || "-").trim() || "-";
   return { accCategory, accBrand, accModel };

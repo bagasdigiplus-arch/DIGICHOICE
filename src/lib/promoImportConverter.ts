@@ -10,6 +10,7 @@ import {
 } from "@/config/promoColumnSynonyms";
 import type { ActivePromoRule, PromoKind, PromoScope } from "@/types/ascg";
 import { isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
+import { getOperationalDateParts } from "./storeOperations";
 
 export interface StandardPromoTemplateRow {
   "Kode Promo": string;
@@ -281,7 +282,8 @@ export function normalizePromoDateToIso(
     const monthName = m[2].toLowerCase().replace(/[^a-z]/g, "");
     const mo = MONTH_MAP[monthName];
     if (!mo) return null;
-    let y = m[3] ? Number(m[3]) : fallbackYear || new Date().getFullYear();
+    const wibYear = Number(getOperationalDateParts(new Date(), "Asia/Jakarta").dateKey.slice(0, 4)) || 2026;
+    let y = m[3] ? Number(m[3]) : fallbackYear || wibYear;
     if (y < 100) y += 2000;
     return isValidYmd(y, mo, d) ? `${y}-${pad2(mo)}-${pad2(d)}` : null;
   }
@@ -333,7 +335,8 @@ export function normalizePromoPeriodRange(
 
     // Cari tahun eksplisit di sisi kanan untuk dipakai jika sisi kiri tidak menyebut tahun
     const yearMatch = rightRaw.match(/\b(20\d{2})\b/) || leftRaw.match(/\b(20\d{2})\b/);
-    const ctxYear = yearMatch ? Number(yearMatch[1]) : fallbackYear || new Date().getFullYear();
+    const wibYear = Number(getOperationalDateParts(new Date(), "Asia/Jakarta").dateKey.slice(0, 4)) || 2026;
+    const ctxYear = yearMatch ? Number(yearMatch[1]) : fallbackYear || wibYear;
 
     const startDate = normalizePromoDateToIso(leftRaw, ctxYear) || "";
     const endDate = rightFurther ? "" : normalizePromoDateToIso(rightRaw, ctxYear) || "";

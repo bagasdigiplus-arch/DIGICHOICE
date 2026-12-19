@@ -64,7 +64,7 @@ export function finishBatchSyncRequest(
 export function shouldApplyRemoteBatchState(
   state: BatchSyncGuardState,
   nowMs: number,
-  graceMs = 2000
+  graceMs = 3500
 ): boolean {
   if (state.hasPendingDebounce || state.inFlightCount > 0) {
     return false;

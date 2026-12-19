@@ -100,17 +100,19 @@ const CATEGORY_DISPLAY_MAP: Record<string, string> = {
 
 export function normalizeAccessoryCategoryLabel(rawCat: string, productName = ""): string {
   const clean = String(rawCat || "").trim();
+  if (
+    clean &&
+    clean !== "-" &&
+    clean.toLowerCase() !== "aksesoris" &&
+    clean.toLowerCase() !== "accessories"
+  ) {
+    return clean;
+  }
   const nameUpper = String(productName || "").toUpperCase();
   if (/\bAIRPODS\b/.test(nameUpper) && !/\b(CASE|CASING|STRAP|CLEAN|GUARDIAN)\b/.test(nameUpper)) {
-    return "AirPods (Aksesoris Audio)";
+    return "AirPods";
   }
-  if (!clean) return "Aksesoris Lainnya";
-  const key = clean.toLowerCase().replace(/\s+/g, " ");
-  if (CATEGORY_DISPLAY_MAP[key]) return CATEGORY_DISPLAY_MAP[key];
-  return clean
-    .split(" ")
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ""))
-    .join(" ");
+  return clean && clean !== "-" ? clean : "Aksesoris Lainnya";
 }
 
 function isNonSellableOrDemoItem(sku: string, name: string): boolean {

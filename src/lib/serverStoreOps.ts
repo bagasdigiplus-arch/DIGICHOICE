@@ -10,6 +10,7 @@ import type {
   SohItem,
 } from "@/types/ascg";
 import { STAFF_PRESETS, normalizeStoredBatchState } from "./batchCart";
+import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 import { SEED_ACTIVE_PROMOS, deduplicateActivePromos } from "./promoEngine";
 import {
   INITIAL_DAILY_OPS,
@@ -647,7 +648,11 @@ export function loadMasterBundleServer(): Record<string, unknown> | null {
     try {
       if (!fs.existsSync(filePath)) continue;
       const raw = fs.readFileSync(filePath, "utf8");
-      const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+      const rawParsed = JSON.parse(raw) as Record<string, unknown> | null;
+      const parsed =
+        rawParsed && typeof rawParsed === "object"
+          ? { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...rawParsed }
+          : null;
       globalHolder.__digiChoiceMasterBundle = parsed;
       return parsed;
     } catch {
@@ -661,7 +666,11 @@ export function loadMasterBundleServer(): Record<string, unknown> | null {
 export function saveMasterBundleServer(
   bundle: Record<string, unknown> | null
 ): SharedStoreOpsPayload {
-  globalHolder.__digiChoiceMasterBundle = bundle || null;
+  const stamped =
+    bundle && typeof bundle === "object"
+      ? { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...bundle }
+      : null;
+  globalHolder.__digiChoiceMasterBundle = stamped;
   try {
     const file = getMasterBundleFilePath();
     const dir = path.dirname(file);
@@ -669,13 +678,13 @@ export function saveMasterBundleServer(
       fs.mkdirSync(dir, { recursive: true });
     }
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(bundle || null), "utf8");
+    fs.writeFileSync(tmp, JSON.stringify(stamped), "utf8");
     fs.renameSync(tmp, file);
   } catch (err) {
     console.warn("[master-bundle] Disk persistence skipped (memory state kept):", err);
   }
 
-  void enqueueKvWrite(KV_MASTER_BUNDLE_KEY, bundle || null);
+  void enqueueKvWrite(KV_MASTER_BUNDLE_KEY, stamped);
 
   const current = loadStoreOpsState();
   return commitStoreOpsState({
@@ -690,8 +699,9 @@ export async function loadMasterBundleServerAsync(): Promise<Record<string, unkn
       await globalHolder.__digiChoicePendingKvWrite.catch(() => {});
     }
     globalHolder.__digiChoiceMasterBundleKvHydrated = true;
-    const remote = await kvGetJson<Record<string, unknown> | null>(KV_MASTER_BUNDLE_KEY);
-    if (remote && typeof remote === "object") {
+    const remoteRaw = await kvGetJson<Record<string, unknown> | null>(KV_MASTER_BUNDLE_KEY);
+    if (remoteRaw && typeof remoteRaw === "object") {
+      const remote = { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...remoteRaw };
       globalHolder.__digiChoiceMasterBundle = remote;
       try {
         const file = getMasterBundleFilePath();

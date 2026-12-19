@@ -1,45 +1,68 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildDisambiguatedOptionLabels,
   formatBarcodeAccOptionLabel,
   formatBarcodeDeviceOptionLabel,
-  truncateBeforeParenthesis,
+  formatDeviceDisplayName,
 } from "./barcodeDropdownFormat";
 
-test("truncateBeforeParenthesis strips trailing parenthetical text cleanly", () => {
+test("formatDeviceDisplayName prevents duplicate capacity suffixes like (256GB)", () => {
   assert.equal(
-    truncateBeforeParenthesis("MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND (13.6)"),
-    "MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND"
+    formatDeviceDisplayName("IPHONE 18 PRO MAX 256GB BLACK", "256GB"),
+    "IPHONE 18 PRO MAX 256GB BLACK"
   );
   assert.equal(
-    truncateBeforeParenthesis("AEL CASA HUB 360 USB-C 8 IN 1 GY (USB-C)"),
-    "AEL CASA HUB 360 USB-C 8 IN 1 GY"
+    formatDeviceDisplayName("IPHONE 18 PRO MAX 256 GB BLACK", "256GB"),
+    "IPHONE 18 PRO MAX 256 GB BLACK"
   );
   assert.equal(
-    truncateBeforeParenthesis("(Promo) iPhone 17 Pro"),
-    "(Promo) iPhone 17 Pro"
+    formatDeviceDisplayName("iPhone 17 Pro", "256GB"),
+    "iPhone 17 Pro (256GB)"
+  );
+  assert.equal(
+    formatDeviceDisplayName("AirPods 4", "-"),
+    "AirPods 4"
   );
 });
 
-test("formatBarcodeDeviceOptionLabel omits storage, SKU, and UPC from option text", () => {
-  const label = formatBarcodeDeviceOptionLabel({
+test("formatBarcodeDeviceOptionLabel & formatBarcodeAccOptionLabel preserve full original product names", () => {
+  const devLabel = formatBarcodeDeviceOptionLabel({
     Model_Varian: "MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND (512GB)",
     SAP_Article: "APPM1234ID/A",
   });
-  assert.equal(label, "MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND");
-  assert.equal(label.includes("SKU"), false);
-  assert.equal(label.includes("UPC"), false);
-  assert.equal(label.includes("("), false);
+  assert.equal(devLabel, "MBA 13.6 SLV/M5/8C GP/16 GB/512GB-IND (512GB)");
+
+  const airpodsA = formatBarcodeAccOptionLabel({
+    Nama_Produk: "AIRPODS 4 (USB-C)",
+    SAP_Article: "APPMXP63ID/A",
+  });
+  const airpodsB = formatBarcodeAccOptionLabel({
+    Nama_Produk: "AIRPODS 4 (ANC)",
+    SAP_Article: "APPMXP93ID/A",
+  });
+  assert.equal(airpodsA, "AIRPODS 4 (USB-C)");
+  assert.equal(airpodsB, "AIRPODS 4 (ANC)");
+  assert.notEqual(airpodsA, airpodsB);
 });
 
-test("formatBarcodeAccOptionLabel omits brand prefix, SKU, and S/N from option text", () => {
-  const label = formatBarcodeAccOptionLabel({
-    Nama_Produk: "AEL CASA HUB 360 USB-C 8 IN 1 GY (Space Gray)",
-    SAP_Article: "AELCASA360",
-  });
-  assert.equal(label, "AEL CASA HUB 360 USB-C 8 IN 1 GY");
-  assert.equal(label.includes("SKU"), false);
-  assert.equal(label.includes("SN"), false);
-  assert.equal(label.includes("—"), false);
-  assert.equal(label.includes("("), false);
+test("buildDisambiguatedOptionLabels leaves unique names clean and disambiguates exact duplicates only", () => {
+  const labels = buildDisambiguatedOptionLabels(
+    [
+      { name: "AIRPODS 5", price: 2499000, sku: "AP-5A" },
+      { name: "AIRPODS 5", price: 2999000, sku: "AP-5B" },
+      { name: "AIRPODS MAX USB-C", price: 8999000, sku: "AP-MAX" },
+    ],
+    {
+      getName: (x) => x.name,
+      getPrice: (x) => x.price,
+      getSku: (x) => x.sku,
+    }
+  );
+  assert.deepEqual(labels, [
+    "AIRPODS 5 — Rp 2.499.000 • AP-5A",
+    "AIRPODS 5 — Rp 2.999.000 • AP-5B",
+    "AIRPODS MAX USB-C",
+  ]);
 });
+

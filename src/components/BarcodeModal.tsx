@@ -39,8 +39,10 @@ import {
   type BarcodeDetectorInstance,
 } from "@/lib/barcodeEngine";
 import {
+  buildDisambiguatedOptionLabels,
   formatBarcodeAccOptionLabel,
   formatBarcodeDeviceOptionLabel,
+  formatDeviceDisplayName,
 } from "@/lib/barcodeDropdownFormat";
 import {
   cleanUpgradeModelGroupName,
@@ -153,7 +155,17 @@ function computePriceCheckBreakdown(params: {
 }
 
 function detectDeviceCategory(d: any): string {
-  const raw = `${d.Kategori || ""} ${d.LOB || ""} ${d.Model_Varian || ""}`.toLowerCase();
+  const explicit = String(d.Kategori || d.LOB || "").trim();
+  if (explicit && explicit !== "-") {
+    const lowerExplicit = explicit.toLowerCase();
+    if (lowerExplicit.includes("airpods")) return "AirPods";
+    if (lowerExplicit.includes("ipad")) return "iPad";
+    if (lowerExplicit.includes("mac")) return "MacBook";
+    if (lowerExplicit.includes("watch")) return "Apple Watch";
+    if (lowerExplicit.includes("iphone")) return "iPhone";
+    return explicit;
+  }
+  const raw = `${d.Model_Varian || ""}`.toLowerCase();
   if (raw.includes("airpods")) return "AirPods";
   if (raw.includes("ipad")) return "iPad";
   if (raw.includes("mac")) return "MacBook";
@@ -162,8 +174,10 @@ function detectDeviceCategory(d: any): string {
 }
 
 function detectAccCategory(a: any): string {
-  const explicit = String(a.Kategori_Aksesoris || a.Kategori_Acc || "").trim();
-  if (explicit !== "") {
+  const explicit = String(
+    a.Kategori_Aksesoris || a.Kategori_Acc || a.Kategori || ""
+  ).trim();
+  if (explicit && explicit !== "-") {
     return explicit;
   }
   const name = `${a.Nama_Produk || ""}`.toLowerCase();
@@ -649,6 +663,24 @@ export default function BarcodeModal({
       return catOk && brandOk;
     });
   }, [productGroup, devices, accessories, selectedCategory, selectedBrand]);
+
+  const dropdownOptionLabels = useMemo(
+    () =>
+      buildDisambiguatedOptionLabels(filteredDropdownItems, {
+        getName: (item: any) =>
+          productGroup === "DEVICE"
+            ? formatBarcodeDeviceOptionLabel(item)
+            : formatBarcodeAccOptionLabel(item),
+        getPrice: (item: any) =>
+          computePriceCheckBreakdown({
+            kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
+            item,
+            activePromos,
+          }).activePrice,
+        getSku: (item: any) => String(item?.SAP_Article || ""),
+      }),
+    [filteredDropdownItems, productGroup, activePromos]
+  );
 
   const selectedDropdownObject = useMemo(() => {
     if (!selectedItemId) return null;
@@ -1159,8 +1191,8 @@ export default function BarcodeModal({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-bold truncate mt-0.5 text-slate-900 dark:text-white">
-                          {d.Model_Varian} ({d.Storage})
+                        <div className="text-xs font-bold whitespace-normal break-words mt-0.5 text-slate-900 dark:text-white">
+                          {formatDeviceDisplayName(d.Model_Varian, d.Storage)}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                           <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
@@ -1182,7 +1214,7 @@ export default function BarcodeModal({
                               {
                                 id: d.Device_ID || d.SAP_Article,
                                 sku: d.SAP_Article,
-                                name: `${d.Model_Varian} (${d.Storage})`,
+                                name: formatDeviceDisplayName(d.Model_Varian, d.Storage),
                                 category: "Device",
                                 segmen: d.Segmen_Target,
                                 brand: "Apple",
@@ -1190,7 +1222,7 @@ export default function BarcodeModal({
                                 qty: 1,
                               },
                             ],
-                            `${d.Model_Varian} (${d.Storage})`,
+                            formatDeviceDisplayName(d.Model_Varian, d.Storage),
                             d
                           )
                         }
@@ -1243,7 +1275,7 @@ export default function BarcodeModal({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-bold truncate mt-0.5 text-slate-900 dark:text-white">
+                        <div className="text-xs font-bold whitespace-normal break-words mt-0.5 text-slate-900 dark:text-white">
                           {a.Merek} - {a.Nama_Produk}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -1307,8 +1339,8 @@ export default function BarcodeModal({
             ? item.UPC || item.Barcode_EAN
             : item.Serial_Number || item.Barcode_EAN;
           const displayTitle = isDevice
-            ? `${item.Model_Varian}${item.Storage && item.Storage !== "-" ? ` (${item.Storage})` : ""}${
-                item.Warna ? ` • ${item.Warna}` : ""
+            ? `${formatDeviceDisplayName(item.Model_Varian, item.Storage)}${
+                item.Warna && item.Warna !== "-" ? ` • ${item.Warna}` : ""
               }`
             : `${item.Merek} - ${item.Nama_Produk}`;
 
@@ -1379,13 +1411,13 @@ export default function BarcodeModal({
                 </div>
 
                 {/* Grid Harga Normal, Harga Promo, Nominal Diskon */}
-                <div className="grid grid-cols-3 gap-2 sm:gap-3 p-3 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 p-3 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="flex items-center justify-between gap-2 sm:block">
                     <div className="text-[10px] font-bold uppercase text-slate-400">
                       Harga Normal
                     </div>
                     <div
-                      className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 ${
+                      className={`text-xs sm:text-sm font-bold tabular-nums sm:mt-0.5 ${
                         inspectedPricing.nominalDiskon > 0
                           ? "line-through text-slate-400"
                           : "text-slate-800 dark:text-slate-200"
@@ -1394,21 +1426,21 @@ export default function BarcodeModal({
                       {formatIDR(inspectedPricing.normalPrice)}
                     </div>
                   </div>
-                  <div>
+                  <div className="flex items-center justify-between gap-2 sm:block pt-2 border-t border-slate-200/70 dark:border-slate-700/70 sm:pt-0 sm:border-t-0">
                     <div className="text-[10px] font-bold uppercase text-slate-400">
                       Harga Promo
                     </div>
-                    <div className="text-xs sm:text-sm font-extrabold text-blue-600 dark:text-blue-400 tabular-nums mt-0.5">
+                    <div className="text-xs sm:text-sm font-extrabold text-blue-600 dark:text-blue-400 tabular-nums sm:mt-0.5">
                       {formatIDR(inspectedPricing.activePrice)}
                     </div>
                   </div>
-                  <div>
+                  <div className="flex items-center justify-between gap-2 sm:block pt-2 border-t border-slate-200/70 dark:border-slate-700/70 sm:pt-0 sm:border-t-0">
                     <div className="text-[10px] font-bold uppercase text-slate-400">
                       Nominal Diskon
                     </div>
                     <div
                       data-testid="check-price-discount-amount"
-                      className={`text-xs sm:text-sm font-extrabold tabular-nums mt-0.5 ${
+                      className={`text-xs sm:text-sm font-extrabold tabular-nums sm:mt-0.5 ${
                         inspectedPricing.nominalDiskon > 0
                           ? "text-rose-600 dark:text-rose-400"
                           : "text-slate-500"
@@ -1450,7 +1482,7 @@ export default function BarcodeModal({
                     >
                       <Plus className="w-4 h-4" />
                       <span>
-                        {isCartLocked ? "Terkunci (BOD)" : "+ Masukkan ke Keranjang"}
+                        {isCartLocked ? "Terkunci (BOD)" : "Masukkan ke Keranjang"}
                       </span>
                     </button>
                   </div>
@@ -1462,29 +1494,29 @@ export default function BarcodeModal({
                 <section
                   data-testid="check-price-essential-bundling"
                   aria-label="Essential Bundling"
-                  className="rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-900 to-slate-900 text-white p-4 sm:p-5 border border-zinc-700/80 shadow-md space-y-4"
+                  className="rounded-2xl bg-teal-50/90 border border-teal-300 border-l-4 border-l-teal-500 text-teal-950 dark:bg-teal-950/60 dark:border-teal-500/45 dark:border-l-4 dark:border-l-teal-400 dark:text-teal-50 p-4 sm:p-5 shadow-md space-y-4"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-700/80">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-teal-200 dark:border-teal-500/30">
                     <div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
                         <ShieldCheck className="w-4 h-4" />
                         <span>
                           Essential Bundling • {bundlingPlan.lob} ({bundlingPlan.segment})
                         </span>
                       </div>
-                      <h4 className="text-sm sm:text-base font-extrabold mt-0.5">
+                      <h4 className="text-sm sm:text-base font-extrabold mt-0.5 text-teal-950 dark:text-white">
                         {inspectedDeviceMeta.modelGroup}
                       </h4>
                     </div>
 
                     <div className="sm:text-right shrink-0">
-                      <div className="text-[11px] text-zinc-400">
+                      <div className="text-[11px] text-slate-600 dark:text-teal-200/80">
                         Total Estimasi (Unit + Qoala {activeQoalaOption.duration}B +{" "}
                         {selectedBundleAccessoryItems.length} Acc)
                       </div>
                       <div
                         data-testid="check-price-bundle-grand-total"
-                        className="text-lg sm:text-xl font-black text-emerald-400 tabular-nums"
+                        className="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums"
                       >
                         {formatIDR(grandTotal)}
                       </div>
@@ -1492,22 +1524,51 @@ export default function BarcodeModal({
                   </div>
 
                   {/* Proteksi Qoala 12 / 18 / 24 Bulan (Default 24★) */}
-                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-2.5">
+                  <div className="p-3 rounded-xl bg-white border border-teal-200/90 dark:bg-slate-900/75 dark:border-teal-500/35 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div className="text-xs font-extrabold text-white">
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-white">
                           {activeQoalaOption.name}
                         </div>
-                        <div className="text-[11px] text-emerald-200/90">
+                        <div className="text-[11px] text-teal-700 dark:text-teal-300">
                           Tier {activeQoalaOption.rangeLabel} • SKU: {activeQoalaOption.sku}
                         </div>
                       </div>
-                      <div className="text-base font-extrabold text-emerald-300 tabular-nums">
-                        {formatIDR(activeQoalaOption.price)}
+                      <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+                        <div className="text-base font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {formatIDR(activeQoalaOption.price)}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="check-price-add-qoala-btn"
+                          disabled={isCartLocked}
+                          aria-label={`Tambah ${activeQoalaOption.name} ke keranjang`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            emitAddableItems(
+                              [
+                                {
+                                  id: `QOALA-${activeQoalaOption.sku}`,
+                                  sku: activeQoalaOption.sku,
+                                  name: activeQoalaOption.name,
+                                  category: "Qoala",
+                                  brand: "Qoala",
+                                  price: Number(activeQoalaOption.price || 0),
+                                  qty: 1,
+                                },
+                              ],
+                              activeQoalaOption.name
+                            );
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 disabled:text-white text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-sm transition"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isCartLocked ? "Terkunci (BOD)" : "Keranjang"}</span>
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-500/25">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-teal-200/70 dark:border-teal-500/25">
                       {bundlingPlan.qoalaOptions.map((qOpt) => {
                         const isSel = qOpt.duration === activeQoalaOption.duration;
                         return (
@@ -1518,8 +1579,8 @@ export default function BarcodeModal({
                             onClick={() => setSelectedQoalaDuration(qOpt.duration)}
                             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border transition ${
                               isSel
-                                ? "bg-emerald-500 text-zinc-950 border-emerald-400"
-                                : "bg-black/25 text-zinc-200 border-white/15 hover:bg-white/10"
+                                ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                                : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                             }`}
                           >
                             <span>{qOpt.duration} Bln</span>
@@ -1527,8 +1588,8 @@ export default function BarcodeModal({
                               <span
                                 className={`px-1 py-0.5 rounded text-[9px] font-black uppercase ${
                                   isSel
-                                    ? "bg-zinc-950 text-emerald-300"
-                                    : "bg-amber-400 text-zinc-950"
+                                    ? "bg-white/20 text-white"
+                                    : "bg-amber-400 text-slate-950"
                                 }`}
                               >
                                 ★ Rekomendasi
@@ -1550,10 +1611,10 @@ export default function BarcodeModal({
                         <button
                           type="button"
                           onClick={() => setActiveBundleGroupKey("ALL")}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 border transition ${
                             activeBundleGroupKey === "ALL"
-                              ? "bg-blue-600 text-white"
-                              : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                              ? "bg-teal-600 text-white border-teal-600"
+                              : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                           }`}
                         >
                           Semua ({bundlingPlan.groups.length})
@@ -1563,10 +1624,10 @@ export default function BarcodeModal({
                             key={grp.key}
                             type="button"
                             onClick={() => setActiveBundleGroupKey(grp.key)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border transition ${
                               activeBundleGroupKey === grp.key
-                                ? "bg-blue-600 text-white"
-                                : "bg-white/10 text-zinc-300 hover:bg-white/15"
+                                ? "bg-teal-600 text-white border-teal-600"
+                                : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 dark:hover:bg-teal-800/50"
                             }`}
                           >
                             {grp.key === "airpods" && <Headphones className="w-3 h-3" />}
@@ -1579,13 +1640,13 @@ export default function BarcodeModal({
                         {visibleGroups.map((grp) => (
                           <div
                             key={grp.key}
-                            className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2"
+                            className="rounded-xl bg-white border border-teal-200/80 text-slate-900 dark:bg-slate-900/75 dark:border-teal-500/30 dark:text-slate-100 p-3 space-y-2"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-extrabold text-white">
+                              <span className="text-xs font-extrabold text-teal-950 dark:text-teal-50">
                                 {grp.label}
                               </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-zinc-300">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-teal-500/20 dark:text-teal-200">
                                 {grp.options.length} Opsi
                               </span>
                             </div>
@@ -1612,40 +1673,40 @@ export default function BarcodeModal({
                                     onClick={() => toggleBundlingAcc(opt.sku)}
                                     className={`w-full text-left p-2 rounded-lg border flex items-center justify-between gap-2 transition ${
                                       isChecked
-                                        ? "bg-blue-500/20 border-blue-400/60"
-                                        : "bg-black/25 border-white/10 hover:bg-white/5"
+                                        ? "bg-teal-50 border-teal-500 dark:bg-teal-500/20 dark:border-teal-400/60"
+                                        : "bg-slate-50/70 border-teal-200/60 hover:bg-teal-50/70 dark:bg-slate-950/50 dark:border-teal-500/20 dark:hover:bg-teal-900/30"
                                     }`}
                                   >
                                     <div className="flex items-start gap-2 min-w-0 flex-1">
                                       <span
                                         className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
                                           isChecked
-                                            ? "bg-blue-500 border-blue-500 text-white"
-                                            : "border-zinc-500"
+                                            ? "bg-teal-600 border-teal-600 text-white"
+                                            : "border-teal-400 dark:border-teal-500/60"
                                         }`}
                                       >
                                         {isChecked && <Check className="w-3 h-3" />}
                                       </span>
                                       <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-1">
-                                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
+                                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 dark:bg-teal-500/20 dark:text-teal-200">
                                             {opt.brand}
                                           </span>
                                           {opt.isBestSeller && (
-                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950">
+                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
                                               ★ BEST SELLER
                                             </span>
                                           )}
                                           {pwp && (
-                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-400 text-zinc-950">
+                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950">
                                               {pwp.badgeText}
                                             </span>
                                           )}
                                         </div>
-                                        <div className="text-xs font-semibold text-white truncate mt-0.5">
+                                        <div className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words mt-0.5">
                                           {opt.name}
                                         </div>
-                                        <div className="text-[10px] font-mono text-zinc-400 truncate">
+                                        <div className="text-[10px] font-mono text-slate-600 dark:text-teal-200/75 whitespace-normal break-words">
                                           SKU: {opt.sku}
                                           {sn ? ` • SN: ${sn}` : ""}
                                           {sohQty !== undefined ? ` • SOH: ${sohQty}` : ""}
@@ -1653,11 +1714,11 @@ export default function BarcodeModal({
                                       </div>
                                     </div>
                                     <div className="text-right shrink-0">
-                                      <div className="text-xs font-extrabold text-emerald-300 whitespace-nowrap">
+                                      <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                                         {formatIDR(pwp ? pwp.promoPrice : opt.price)}
                                       </div>
                                       {pwp && (
-                                        <div className="text-[10px] text-zinc-400 line-through whitespace-nowrap">
+                                        <div className="text-[10px] text-slate-400 dark:text-teal-200/60 line-through whitespace-nowrap">
                                           {formatIDR(opt.price)}
                                         </div>
                                       )}
@@ -1673,33 +1734,33 @@ export default function BarcodeModal({
                   )}
 
                   {/* Breakdown Harga + 4 Tombol Aksi Wajib */}
-                  <div className="pt-3 border-t border-zinc-700/80 space-y-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-black/30 rounded-xl p-2.5 border border-white/10">
+                  <div className="pt-3 border-t border-teal-200 dark:border-teal-500/30 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-white rounded-xl p-2.5 border border-teal-200/80 dark:bg-slate-900/75 dark:border-teal-500/30">
                       <div>
-                        <div className="text-[10px] text-zinc-400">Harga Unit</div>
-                        <div className="font-bold tabular-nums">
+                        <div className="text-[10px] text-slate-500 dark:text-teal-200/75">Harga Unit</div>
+                        <div className="font-bold text-slate-900 dark:text-white tabular-nums">
                           {formatIDR(inspectedPricing.activePrice)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-zinc-400">
+                        <div className="text-[10px] text-slate-500 dark:text-teal-200/75">
                           Qoala ({activeQoalaOption.duration}B)
                         </div>
-                        <div className="font-bold text-emerald-300 tabular-nums">
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                           {formatIDR(qoalaPrice)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-zinc-400">
+                        <div className="text-[10px] text-slate-500 dark:text-teal-200/75">
                           Aksesoris ({selectedBundleAccessoryItems.length})
                         </div>
-                        <div className="font-bold text-emerald-300 tabular-nums">
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                           {formatIDR(accSubtotal)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-zinc-400">Total Estimasi</div>
-                        <div className="font-black text-emerald-400 tabular-nums">
+                        <div className="text-[10px] text-slate-500 dark:text-teal-200/75">Total Estimasi</div>
+                        <div className="font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
                           {formatIDR(grandTotal)}
                         </div>
                       </div>
@@ -1719,9 +1780,9 @@ export default function BarcodeModal({
                                 price: inspectedPricing.activePrice,
                               })
                             }
-                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white text-teal-900 border border-teal-300 hover:bg-teal-100 dark:bg-teal-900/50 dark:text-teal-100 dark:border-teal-500/40 dark:hover:bg-teal-800/60 text-xs font-bold inline-flex items-center gap-1.5 transition"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                            <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-300" />
                             <span>Lihat Aksesoris Kompatibel</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -1739,9 +1800,9 @@ export default function BarcodeModal({
                                 deviceId: item.Device_ID,
                               })
                             }
-                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-white text-teal-900 border border-teal-300 hover:bg-teal-100 dark:bg-teal-900/50 dark:text-teal-100 dark:border-teal-500/40 dark:hover:bg-teal-800/60 text-xs font-bold inline-flex items-center gap-1.5 transition"
                           >
-                            <Layers className="w-3.5 h-3.5 text-blue-400" />
+                            <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-300" />
                             <span>Bandingkan / Upgrade</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -1759,7 +1820,9 @@ export default function BarcodeModal({
                                 {
                                   id: item.Device_ID || item.SAP_Article,
                                   sku: item.SAP_Article,
-                                  name: `${item.Model_Varian} (${item.Storage})`,
+                                  name: `${item.Model_Varian}${
+                                    item.Storage && item.Storage !== "-" ? ` (${item.Storage})` : ""
+                                  }`,
                                   category: "Device",
                                   segmen: item.Segmen_Target,
                                   brand: "Apple",
@@ -1767,11 +1830,13 @@ export default function BarcodeModal({
                                   qty: 1,
                                 },
                               ],
-                              `${item.Model_Varian} (${item.Storage})`,
+                              `${item.Model_Varian}${
+                                item.Storage && item.Storage !== "-" ? ` (${item.Storage})` : ""
+                              }`,
                               item
                             )
                           }
-                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-45 text-white text-xs font-bold transition"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-teal-900 border border-teal-300 hover:bg-teal-100 disabled:opacity-45 dark:bg-teal-900/50 dark:text-teal-100 dark:border-teal-500/40 dark:hover:bg-teal-800/60 text-xs font-bold transition"
                         >
                           {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
                         </button>
@@ -1785,7 +1850,9 @@ export default function BarcodeModal({
                               {
                                 id: item.Device_ID || item.SAP_Article,
                                 sku: item.SAP_Article,
-                                name: `${item.Model_Varian} (${item.Storage})`,
+                                name: `${item.Model_Varian}${
+                                  item.Storage && item.Storage !== "-" ? ` (${item.Storage})` : ""
+                                }`,
                                 category: "Device",
                                 segmen: item.Segmen_Target,
                                 brand: "Apple",
@@ -1817,7 +1884,7 @@ export default function BarcodeModal({
                               item
                             );
                           }}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-600 disabled:text-zinc-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow transition"
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 disabled:text-white text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow transition"
                         >
                           <ShoppingBag className="w-4 h-4" />
                           <span>
@@ -1924,14 +1991,14 @@ export default function BarcodeModal({
                 {productGroup === "DEVICE" ? "-- Pilih Device --" : "-- Pilih Aksesoris --"}
               </option>
               {productGroup === "DEVICE"
-                ? filteredDropdownItems.map((d: any) => (
+                ? filteredDropdownItems.map((d: any, idx: number) => (
                     <option key={d.Device_ID} value={d.Device_ID}>
-                      {formatBarcodeDeviceOptionLabel(d)}
+                      {dropdownOptionLabels[idx] || formatBarcodeDeviceOptionLabel(d)}
                     </option>
                   ))
-                : filteredDropdownItems.map((a: any) => (
+                : filteredDropdownItems.map((a: any, idx: number) => (
                     <option key={a.Acc_ID} value={a.Acc_ID}>
-                      {formatBarcodeAccOptionLabel(a)}
+                      {dropdownOptionLabels[idx] || formatBarcodeAccOptionLabel(a)}
                     </option>
                   ))}
             </select>

@@ -7,6 +7,8 @@ import {
   detectBestStandalonePromoDiscount,
   detectPwpPromoForAccessory,
   isPromoRuleCurrentlyValid,
+  parsePromoBoundaryWibMs,
+  parsePromoDateSafe,
 } from "./promoEngine";
 import type { CartItem } from "@/types/ascg";
 
@@ -290,5 +292,46 @@ test("detectBestStandalonePromoDiscount matches normalized SKUs and ignores requ
   });
   assert.equal(resAccPwpOnly, null);
 });
+
+test("parsePromoDateSafe & parsePromoBoundaryWibMs parse cross-browser formats deterministically", () => {
+  assert.equal(parsePromoDateSafe("2026-11-23"), "2026-11-23");
+  assert.equal(parsePromoDateSafe("2026-11-23 14:30:00"), "2026-11-23");
+  assert.equal(parsePromoDateSafe("23/11/2026"), "2026-11-23");
+  assert.equal(parsePromoDateSafe("23 Nov 2026"), "2026-11-23");
+  assert.equal(parsePromoDateSafe("6 Des 2026"), "2026-12-06");
+  assert.equal(parsePromoDateSafe("17 Agustus 2026"), "2026-08-17");
+  assert.equal(parsePromoDateSafe("Nov 23, 2026"), "2026-11-23");
+  assert.equal(parsePromoDateSafe("Forever"), "");
+  assert.equal(parsePromoDateSafe("-"), "");
+  assert.equal(parsePromoDateSafe(""), "");
+
+  const startMs = parsePromoBoundaryWibMs("6 Des 2026", "start");
+  const endMs = parsePromoBoundaryWibMs("6 Des 2026", "end");
+  assert.equal(startMs, Date.parse("2026-12-06T00:00:00+07:00"));
+  assert.equal(endMs, Date.parse("2026-12-06T23:59:59+07:00"));
+
+  const safariTrickyRule = {
+    id: "PRM-SAFARI-DATE",
+    code: "SAFARI-06",
+    title: "Promo Safari & Mobile WebView",
+    scope: "Device" as const,
+    promoType: "DISCOUNT" as const,
+    targetSkus: ["APPMG8G4ID/A"],
+    targetKeywords: ["IPHONE 17 PRO"],
+    requiredWithDevice: false,
+    discountType: "FIXED" as const,
+    discountValue: 500000,
+    minTransaction: 0,
+    periodLabel: "23 Nov 2026 s/d 6 Des 2026",
+    startDate: "23 Nov 2026",
+    endDate: "6 Des 2026",
+    isActive: true,
+  };
+  assert.equal(isPromoRuleCurrentlyValid(safariTrickyRule, "2026-11-22"), false);
+  assert.equal(isPromoRuleCurrentlyValid(safariTrickyRule, "2026-11-23"), true);
+  assert.equal(isPromoRuleCurrentlyValid(safariTrickyRule, "2026-12-06"), true);
+  assert.equal(isPromoRuleCurrentlyValid(safariTrickyRule, "2026-12-07"), false);
+});
+
 
 

@@ -95,10 +95,147 @@ export const SEED_ACTIVE_PROMOS: ActivePromoRule[] = [
   },
 ];
 
-function normalizeIsoDateOnly(raw?: string): string {
-  const s = String(raw || "").trim();
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : "";
+const SAFE_PROMO_MONTH_MAP: Record<string, number> = {
+  jan: 1,
+  januari: 1,
+  january: 1,
+  feb: 2,
+  februari: 2,
+  february: 2,
+  mar: 3,
+  maret: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  juni: 6,
+  june: 6,
+  jul: 7,
+  juli: 7,
+  july: 7,
+  aug: 8,
+  agu: 8,
+  agt: 8,
+  agustus: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  okt: 10,
+  oktober: 10,
+  october: 10,
+  nov: 11,
+  nop: 11,
+  november: 11,
+  nopember: 11,
+  dec: 12,
+  des: 12,
+  desember: 12,
+  december: 12,
+};
+
+function padTwoDigits(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function isValidCalendarYmd(year: number, month: number, day: number): boolean {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+/**
+ * Parser tanggal promo lintas browser/device (Chrome desktop, iOS Safari, Android WebView)
+ * tanpa pernah memanggil `new Date(rawString)` yang tidak deterministik.
+ * Mendukung: YYYY-MM-DD[ HH:mm:ss], DD/MM/YYYY, DD-MM-YYYY, dan nama bulan EN/ID
+ * (misal "23 Nov 2026", "6 Des 2026", "17 Agustus 2026", "Nov 23, 2026").
+ */
+export function parsePromoDateSafe(raw?: string | number | null): string {
+  if (raw === null || raw === undefined) return "";
+  const s = String(raw)
+    .replace(/\u00a0/g, " ")
+    .replace(/^(effective\s*date|periode|period|masa\s*berlaku)\s*[:=-]?\s*/i, "")
+    .trim();
+  if (!s || s === "-" || /^(forever|further(\s*notice)?|ongoing|tba|n\/a)$/i.test(s)) {
+    return "";
+  }
+
+  // 1. ISO YYYY-MM-DD or YYYY/MM/DD (with optional T... or HH:mm:ss)
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    return isValidCalendarYmd(y, mo, d) ? `${y}-${padTwoDigits(mo)}-${padTwoDigits(d)}` : "";
+  }
+
+  // 2. DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (with optional time suffix)
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?.*)?$/);
+  if (m) {
+    const p1 = Number(m[1]);
+    const p2 = Number(m[2]);
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    let d = p1;
+    let mo = p2;
+    if (mo > 12 && p1 <= 12) {
+      mo = p1;
+      d = p2;
+    }
+    return isValidCalendarYmd(y, mo, d) ? `${y}-${padTwoDigits(mo)}-${padTwoDigits(d)}` : "";
+  }
+
+  // 3. "23 Nov 2026" / "6 Des 2026" / "17 Agustus 2026"
+  m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]+)[\s,-]+(\d{2,4})$/i);
+  if (m) {
+    const d = Number(m[1]);
+    const moKey = m[2].toLowerCase().replace(/[^a-z]/g, "");
+    const mo = SAFE_PROMO_MONTH_MAP[moKey];
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    if (mo && isValidCalendarYmd(y, mo, d)) {
+      return `${y}-${padTwoDigits(mo)}-${padTwoDigits(d)}`;
+    }
+  }
+
+  // 4. "Nov 23, 2026" / "December 6 2026"
+  m = s.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{2,4})$/i);
+  if (m) {
+    const moKey = m[1].toLowerCase().replace(/[^a-z]/g, "");
+    const mo = SAFE_PROMO_MONTH_MAP[moKey];
+    const d = Number(m[2]);
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    if (mo && isValidCalendarYmd(y, mo, d)) {
+      return `${y}-${padTwoDigits(mo)}-${padTwoDigits(d)}`;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * Konversi tanggal promo menjadi timestamp batas WIB (+07:00) yang aman di Safari/WebKit.
+ */
+export function parsePromoBoundaryWibMs(
+  raw?: string | number | null,
+  boundary: "start" | "end" = "end"
+): number | null {
+  const ymd = parsePromoDateSafe(raw);
+  if (!ymd) return null;
+  const iso =
+    boundary === "start" ? `${ymd}T00:00:00+07:00` : `${ymd}T23:59:59+07:00`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /**
@@ -111,8 +248,8 @@ export function isPromoRuleCurrentlyValid(
   operationalDateKey?: string
 ): boolean {
   if (!rule || !rule.isActive) return false;
-  const start = normalizeIsoDateOnly(rule.startDate);
-  const end = normalizeIsoDateOnly(rule.endDate);
+  const start = parsePromoDateSafe(rule.startDate);
+  const end = parsePromoDateSafe(rule.endDate);
   if (!start && !end) return true;
 
   const todayWib = operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;

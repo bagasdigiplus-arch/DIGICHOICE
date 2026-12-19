@@ -18,6 +18,7 @@ import { getSkuLookupCandidates, normalizeSkuKey } from "./storeOperations";
 import { inferVasCategoryAndDuration } from "./dataNormalizer";
 import { deduplicateActivePromos } from "./promoEngine";
 import { normalizeAppleLob } from "./deviceCatalogRules";
+import { formatDeviceDisplayName } from "./barcodeDropdownFormat";
 import { DEFAULT_QOALA_TIERS, isSpreadsheetHeaderOrJunk } from "@/utils/csvParser";
 import { formatRupiah } from "@/utils/formatters";
 import { buildBnplProgramId, resolveBnplAdminMeta } from "./bnplCascade";
@@ -1432,22 +1433,32 @@ export function parseAccessoryObjects(
 
     if (resolvedNormal <= 0 && promo <= 0) return;
 
+    const incomingBrand = pickMeaningfulStr(r, ni, "Brand / Merek", "Brand", "Merek");
     const brand =
+      incomingBrand ||
       (existing?.Merek && existing.Merek !== "-" ? existing.Merek : "") ||
-      pickMeaningfulStr(r, ni, "Brand / Merek", "Brand", "Merek") ||
       "APPLE";
-    const category =
-      (existing?.Kategori_Aksesoris && existing.Kategori_Aksesoris !== "-"
+    const incomingCategory = pickMeaningfulStr(
+      r,
+      ni,
+      "Kategori Aksesoris",
+      "Category",
+      "Kategori_Aksesoris",
+      "Kategori"
+    );
+    const isGenericIncomingCategory =
+      !incomingCategory ||
+      /^(accessories|aksesoris|aksesoris lainnya)$/i.test(incomingCategory);
+    const existingSpecificCategory =
+      existing?.Kategori_Aksesoris &&
+      existing.Kategori_Aksesoris !== "-" &&
+      !/^(accessories|aksesoris|aksesoris lainnya)$/i.test(existing.Kategori_Aksesoris)
         ? existing.Kategori_Aksesoris
-        : "") ||
-      pickMeaningfulStr(
-        r,
-        ni,
-        "Kategori Aksesoris",
-        "Category",
-        "Kategori_Aksesoris",
-        "Kategori"
-      ) ||
+        : "";
+    const category =
+      (!isGenericIncomingCategory ? incomingCategory : "") ||
+      existingSpecificCategory ||
+      incomingCategory ||
       "Aksesoris";
     const tier =
       pickMeaningfulStr(r, ni, "Tier Harga", "Tier_Casing", "Tier") ||
@@ -1497,7 +1508,7 @@ export function parseAccessoryObjects(
       LOB_Target: existing?.LOB_Target || "iPhone",
       Tier_Casing: tier,
       Merek: brand,
-      Nama_Produk: existing?.Nama_Produk || desc || sap,
+      Nama_Produk: desc || existing?.Nama_Produk || sap,
       Varian:
         pickMeaningfulStr(r, ni, "Varian / Spesifikasi", "Varian") ||
         existing?.Varian ||
@@ -3723,10 +3734,7 @@ export function syncCartWithMasterData(
       if (matched && matched.Harga_SRP_Promo > 0) {
         return {
           ...item,
-          name:
-            matched.Storage && matched.Storage !== "-"
-              ? `${matched.Model_Varian} (${matched.Storage})`
-              : matched.Model_Varian,
+          name: formatDeviceDisplayName(matched.Model_Varian, matched.Storage),
           segmen: matched.Segmen_Target,
           price: matched.Harga_SRP_Promo,
         };

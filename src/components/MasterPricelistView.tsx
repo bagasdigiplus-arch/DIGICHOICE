@@ -24,6 +24,7 @@ import {
 import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { getSkuLookupCandidates } from "@/lib/storeOperations";
 import { detectBestStandalonePromoDiscount } from "@/lib/promoEngine";
+import { formatDeviceDisplayName } from "@/lib/barcodeDropdownFormat";
 import SohStockView from "./SohStockView";
 import PromoBerjalanView from "./PromoBerjalanView";
 import CopyableSku from "./CopyableSku";
@@ -257,7 +258,7 @@ function MasterPricelistContent({
   onTogglePromo,
   onClearPromos,
 }: MasterPricelistViewProps) {
-  const [subMenu, setSubMenu] = useState<SubMenu>("MASTER");
+  const [subMenu, setSubMenu] = useState<SubMenu>("SOH");
   const [tab, setTab] = useState<Tab>("DEVICES");
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Semua");
@@ -334,19 +335,20 @@ function MasterPricelistContent({
             : explicitDisc > 0 && srp > explicitDisc
             ? srp - explicitDisc
             : srp;
+        const displayName = formatDeviceDisplayName(model, storage);
+        const refSrp = srp > 0 ? srp : baseActivePrice;
         const standalonePromo = detectBestStandalonePromoDiscount({
           sku,
-          name: storage && storage !== "-" ? `${model} (${storage})` : model,
+          name: displayName,
           scope: "Device",
           lobOrCat: safeStr(d.LOB, "Lainnya"),
-          basePrice: baseActivePrice > 0 ? baseActivePrice : srp,
+          basePrice: refSrp,
           activePromos,
         });
         const finalPromo =
-          standalonePromo && standalonePromo.promoPrice < (baseActivePrice || srp)
+          standalonePromo && standalonePromo.promoPrice < (baseActivePrice || refSrp)
             ? standalonePromo.promoPrice
             : baseActivePrice;
-        const refSrp = srp > 0 ? srp : finalPromo;
         const resolvedDiscount = Math.max(
           explicitDisc,
           refSrp > finalPromo ? refSrp - finalPromo : 0,
@@ -367,7 +369,7 @@ function MasterPricelistContent({
           key: `${prefix}-${sku}-${i}`,
           sku,
           upc: safeStr(d.UPC).trim() || undefined,
-          name: storage && storage !== "-" ? `${model} (${storage})` : model,
+          name: displayName,
           subInfo: safeStr(d.Segmen) || undefined,
           category: meta.lob,
           lobCat: meta.lob,
@@ -409,19 +411,19 @@ function MasterPricelistContent({
               : explicitDisc > 0 && srp > explicitDisc
               ? srp - explicitDisc
               : srp;
+          const refSrp = srp > 0 ? srp : baseActivePrice;
           const standalonePromo = detectBestStandalonePromoDiscount({
             sku,
             name: `${meta.accBrand} ${namaProduk}`.trim(),
             scope: "Accessory",
             lobOrCat: meta.accCategory,
-            basePrice: baseActivePrice > 0 ? baseActivePrice : srp,
+            basePrice: refSrp,
             activePromos,
           });
           const finalPromo =
-            standalonePromo && standalonePromo.promoPrice < (baseActivePrice || srp)
+            standalonePromo && standalonePromo.promoPrice < (baseActivePrice || refSrp)
               ? standalonePromo.promoPrice
               : baseActivePrice;
-          const refSrp = srp > 0 ? srp : finalPromo;
           const resolvedDiscount = Math.max(
             explicitDisc,
             refSrp > finalPromo ? refSrp - finalPromo : 0,
@@ -464,6 +466,10 @@ function MasterPricelistContent({
             category: safeStr(v.kategoriVas, "VAS"),
             srp: srp || aktif,
             promo: aktif,
+            nominalDiskon: safeNum(
+              v.nominalDiskon,
+              Math.max(0, (srp || aktif) - aktif)
+            ),
             tenor: safeStr(v.durasiTenor, "-"),
             benefit: safeStr(v.benefitCakupan, "-"),
             badge:
@@ -748,20 +754,6 @@ function MasterPricelistContent({
         <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => setSubMenu("MASTER")}
-            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
-              subMenu === "MASTER"
-                ? "bg-slate-900 text-white shadow-sm dark:bg-blue-600"
-                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <span>1. Master Price List</span>
-            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-75">
-              ({totalAllItems.toLocaleString("id-ID")})
-            </span>
-          </button>
-          <button
-            type="button"
             onClick={() => setSubMenu("SOH")}
             className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
               subMenu === "SOH"
@@ -769,7 +761,7 @@ function MasterPricelistContent({
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
-            <span>2. Stock On Hand (SOH)</span>
+            <span>Stock On Hand (SOH)</span>
             <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
               ({sohItems.length.toLocaleString("id-ID")})
             </span>
@@ -783,9 +775,23 @@ function MasterPricelistContent({
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
-            <span>3. Promo Berjalan</span>
+            <span>Promo Berjalan</span>
             <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
               ({activePromos.filter((p) => p.isActive).length})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMenu("MASTER")}
+            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+              subMenu === "MASTER"
+                ? "bg-slate-900 text-white shadow-sm dark:bg-blue-600"
+                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <span>Master Pricelist</span>
+            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-75">
+              ({totalAllItems.toLocaleString("id-ID")})
             </span>
           </button>
         </div>
@@ -1447,7 +1453,7 @@ function MasterPricelistContent({
                             </>
                           )}
                         </div>
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 break-words">
                           {r.name}
                           {r.badge && (
                             <span className="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">

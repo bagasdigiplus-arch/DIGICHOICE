@@ -1215,21 +1215,21 @@ export default function PaymentSimulatorView({
           {autoBundlingPlan && activeAutoQoala && (
             <section
               aria-label="Essential Bundling Otomatis"
-              className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-br from-indigo-50/80 via-white to-blue-50/50 dark:from-indigo-950/30 dark:via-slate-900 dark:to-slate-900 p-3.5 space-y-3"
+              className="rounded-xl bg-teal-50/90 border border-teal-300 border-l-4 border-l-teal-500 text-teal-950 dark:bg-teal-950/60 dark:border-teal-500/45 dark:border-l-4 dark:border-l-teal-400 dark:text-teal-50 p-3.5 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1.5 rounded-lg bg-indigo-600/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <div className="p-1.5 rounded-lg bg-teal-600/15 text-teal-700 dark:text-teal-300 shrink-0">
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                    <div className="text-xs font-extrabold text-teal-950 dark:text-white flex items-center gap-1.5 flex-wrap">
                       <span>Essential Bundling Otomatis</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600/10 text-blue-600 dark:text-blue-400">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-teal-500/20 dark:text-teal-200">
                         {autoBundlingPlan.lob}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <p className="text-[11px] text-slate-600 dark:text-teal-200/80 whitespace-normal break-words">
                       Disesuaikan otomatis untuk {autoBundlingPlan.deviceName}
                     </p>
                   </div>
@@ -1249,8 +1249,8 @@ export default function PaymentSimulatorView({
                       }}
                       className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
                         primaryDeviceItem?.id === dev.id
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:border-teal-500/30 dark:text-teal-100"
                       }`}
                     >
                       {dev.name}
@@ -1260,27 +1260,27 @@ export default function PaymentSimulatorView({
               )}
 
               {/* Pilihan Proteksi Qoala: 12B, 18B & Rekomendasi 24 Bulan */}
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
+              <div className="p-3 rounded-xl bg-white border border-teal-200/90 dark:bg-slate-900/75 dark:border-teal-500/35 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-600 text-white">
                         {activeAutoQoala.duration === 24
                           ? "VAS Qoala 24 Bulan (Rekomendasi)"
                           : `VAS Qoala ${activeAutoQoala.duration} Bulan`}
                       </span>
                       {!customerMode && (
-                        <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-mono text-teal-700 dark:text-teal-300">
                           {activeAutoQoala.sku}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 truncate">
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white mt-1 whitespace-normal break-words">
                       {activeAutoQoala.name}
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[10px] text-slate-600 dark:text-teal-200/75">
                       Tier harga {activeAutoQoala.rangeLabel} •{" "}
-                      <strong className="text-emerald-600 dark:text-emerald-400">
+                      <strong className="text-emerald-700 dark:text-emerald-300">
                         {formatIDR(activeAutoQoala.price)}
                       </strong>
                     </div>
@@ -1292,8 +1292,8 @@ export default function PaymentSimulatorView({
                     onClick={handleAddRecommendedQoala}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 transition disabled:opacity-40 ${
                       cartSkuSet.has(activeAutoQoala.sku.toUpperCase())
-                        ? "bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
-                        : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                        ? "bg-teal-100 text-teal-900 border border-teal-300 dark:bg-teal-500/20 dark:text-teal-200 dark:border-teal-400/40"
+                        : "bg-teal-600 hover:bg-teal-700 text-white"
                     }`}
                   >
                     {isCartLocked
@@ -1304,8 +1304,8 @@ export default function PaymentSimulatorView({
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-500/20">
-                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-teal-200/70 dark:border-teal-500/25">
+                  <span className="text-[10px] font-semibold text-teal-800 dark:text-teal-200">
                     Tenor:
                   </span>
                   {autoBundlingPlan.qoalaOptions.map((qOpt) => {
@@ -1318,8 +1318,8 @@ export default function PaymentSimulatorView({
                         onClick={() => setSelectedAutoQoalaDuration(qOpt.duration)}
                         className={`px-2 py-1 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 border transition ${
                           isSelected
-                            ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                            : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                            ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                            : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:border-teal-500/30 dark:text-teal-100"
                         }`}
                       >
                         <span>{qOpt.duration} Bln</span>
@@ -1342,7 +1342,7 @@ export default function PaymentSimulatorView({
 
               {/* Filter Kategori Essential Bundling */}
               {autoBundlingPlan.groups.length === 0 ? (
-                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="p-3 rounded-xl bg-white border border-teal-200/80 dark:bg-slate-900/75 dark:border-teal-500/30 text-[11px] text-slate-600 dark:text-teal-200/80">
                   Belum ada aksesoris ber-SOH &gt; 0 yang sesuai dengan tipe{" "}
                   <strong>{autoBundlingPlan.deviceName}</strong>.
                 </div>
@@ -1354,8 +1354,8 @@ export default function PaymentSimulatorView({
                       onClick={() => setAutoBundleGroupKey("ALL")}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
                         autoBundleGroupKey === "ALL"
-                          ? "bg-indigo-600 text-white border-indigo-600"
-                          : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:border-teal-500/30 dark:text-teal-100"
                       }`}
                     >
                       Semua ({autoBundlingPlan.groups.length})
@@ -1367,8 +1367,8 @@ export default function PaymentSimulatorView({
                         onClick={() => setAutoBundleGroupKey(grp.key)}
                         className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition ${
                           autoBundleGroupKey === grp.key
-                            ? "bg-indigo-600 text-white border-indigo-600"
-                            : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "bg-white text-teal-900 border-teal-200 hover:bg-teal-100 dark:bg-teal-900/40 dark:border-teal-500/30 dark:text-teal-100"
                         }`}
                       >
                         {grp.label}
@@ -1381,14 +1381,14 @@ export default function PaymentSimulatorView({
                     {visibleAutoGroups.map((grp) => (
                       <div
                         key={grp.key}
-                        className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 space-y-2"
+                        className="p-2.5 rounded-xl bg-white dark:bg-slate-900/75 border border-teal-200/80 dark:border-teal-500/30 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1">
-                            <Layers className="w-3 h-3 text-indigo-500" />
+                          <span className="text-[11px] font-extrabold text-teal-950 dark:text-teal-50 flex items-center gap-1">
+                            <Layers className="w-3 h-3 text-teal-600 dark:text-teal-300" />
                             {grp.label}
                           </span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-teal-500/20 dark:text-teal-200">
                             {grp.options.length} opsi
                           </span>
                         </div>
@@ -1408,37 +1408,37 @@ export default function PaymentSimulatorView({
                             return (
                               <div
                                 key={opt.sku}
-                                className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2"
+                                className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-950/50 border border-teal-200/60 dark:border-teal-500/20 flex items-center justify-between gap-2"
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                    <span className="text-[10px] font-bold text-teal-900 dark:text-teal-200">
                                       {opt.brand}
                                     </span>
                                     {opt.isBestSeller && (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-extrabold uppercase">
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase">
                                         <Star className="w-2.5 h-2.5 fill-current" />
                                         BEST SELLER
                                       </span>
                                     )}
                                     {pwp && (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold uppercase">
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950 text-[9px] font-extrabold uppercase">
                                         {pwp.badgeText}
                                       </span>
                                     )}
                                     {!customerMode && sohCount !== undefined && (
-                                      <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400">
+                                      <span className="text-[9px] font-mono text-emerald-700 dark:text-emerald-300">
                                         SOH: {sohCount}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                  <div className="text-[11px] font-bold text-slate-900 dark:text-white whitespace-normal break-words">
                                     {opt.name}
                                   </div>
-                                  <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-blue-600 dark:text-blue-400">
+                                  <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
                                     <span>{formatIDR(pwp ? pwp.promoPrice : opt.price)}</span>
                                     {pwp && (
-                                      <span className="text-[9px] text-slate-400 line-through font-normal">
+                                      <span className="text-[9px] text-slate-400 dark:text-teal-200/60 line-through font-normal">
                                         {formatIDR(opt.price)}
                                       </span>
                                     )}
@@ -1462,8 +1462,8 @@ export default function PaymentSimulatorView({
                               }
                               className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 transition disabled:opacity-40 ${
                                 inCart
-                                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/30"
-                                  : "bg-blue-600 hover:bg-blue-500 text-white"
+                                  ? "bg-teal-100 text-teal-900 border border-teal-300 dark:bg-teal-500/20 dark:text-teal-200 dark:border-teal-400/40"
+                                  : "bg-teal-600 hover:bg-teal-700 text-white"
                               }`}
                             >
                               {isCartLocked ? "BOD Lock" : inCart ? "✓ +1" : "+ Tambah"}

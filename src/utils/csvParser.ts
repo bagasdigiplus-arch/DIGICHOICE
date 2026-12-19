@@ -573,9 +573,9 @@ export function parseMergedMasterDevices(
   const idxSeri = hasHeader ? findMasterDevCol(["model series", "seri_keluarga"], 5) : 4 + shift;
   const idxStorage = hasHeader ? findMasterDevCol(["kapasitas / ukuran", "kapasitas", "storage"], 6) : 5 + shift;
   const idxWarna = hasHeader ? findMasterDevCol(["warna / finish", "warna"], 7) : 6 + shift;
-  const idxNormal = hasHeader ? findMasterDevCol(["harga normal (srp)", "harga normal"], 8) : 7 + shift;
-  const idxPromo = hasHeader ? findMasterDevCol(["harga jual aktif", "harga promo"], 9) : 8 + shift;
-  const idxDiskon = hasHeader ? findMasterDevCol(["nominal diskon"], 10) : 9 + shift;
+  const idxNormal = hasHeader ? findMasterDevCol(["harga normal (srp)", "harga normal", "current srp cash", "normal price", "msrp"], 8) : 7 + shift;
+  const idxPromo = hasHeader ? findMasterDevCol(["harga jual aktif", "harga promo", "promotion price", "repricing cash", "promo price"], 9) : 8 + shift;
+  const idxDiskon = hasHeader ? findMasterDevCol(["nominal diskon", "diskon", "hemat", "selisih"], 10) : 9 + shift;
   const idxPeriode = hasHeader ? findMasterDevCol(["periode & kode promo", "periode"], 11) : 10 + shift;
   const idxStatus = hasHeader ? findMasterDevCol(["status sku", "status"], 12) : 11 + shift;
   const idxTahun = hasHeader ? findMasterDevCol(["tahun rilis"], 13) : 12 + shift;
@@ -600,7 +600,14 @@ export function parseMergedMasterDevices(
     const lob = normalizeLob((row[idxLob] || "").trim(), namaProduk);
     const segmen = detectSegmenTarget(lob, namaProduk);
     const normal = parseCurrency(row[idxNormal]) || existing?.MSRP_Normal || 0;
-    const promo = parseCurrency(row[idxPromo]) || existing?.Harga_SRP_Promo || normal;
+    const rawPromoParsed = parseCurrency(row[idxPromo]);
+    const explicitDiskon = Math.abs(parseCurrency(row[idxDiskon]));
+    const promo =
+      rawPromoParsed > 0
+        ? rawPromoParsed
+        : explicitDiskon > 0 && normal > explicitDiskon
+        ? normal - explicitDiskon
+        : existing?.Harga_SRP_Promo || normal;
     if (normal <= 0 && promo <= 0) return;
 
     const rawCleanSku = (row[idxCleanSku] || "").trim();
@@ -617,9 +624,9 @@ export function parseMergedMasterDevices(
       Segmen_Target: segmen,
       Storage: (row[idxStorage] || "").trim() || existing?.Storage || extractStorage(namaProduk),
       Warna: (row[idxWarna] || "").trim() || existing?.Warna,
-      MSRP_Normal: normal,
+      MSRP_Normal: normal || promo,
       Harga_SRP_Promo: promo,
-      Nominal_Diskon: Math.abs(parseCurrency(row[idxDiskon])) || Math.max(0, normal - promo),
+      Nominal_Diskon: explicitDiskon > 0 ? explicitDiskon : Math.max(0, (normal || promo) - promo),
       Periode_Promo: (row[idxPeriode] || "").trim() || existing?.Periode_Promo,
       Status_SKU: (row[idxStatus] || "").trim() || existing?.Status_SKU || "Active",
       Tahun_Rilis: (row[idxTahun] || "").trim(),
@@ -740,7 +747,7 @@ export function parseMergedMasterAccessories(
     ) {
       accHeaderRowIdx = i;
       normalizedCells.forEach((cell, colIdx) => {
-        if (cell && !accColMap.has(cell)) accColMap.set(cell, colIdx);
+        if (colIdx < 18 && cell && !accColMap.has(cell)) accColMap.set(cell, colIdx);
       });
       break;
     }
@@ -802,8 +809,10 @@ export function parseMergedMasterAccessories(
 
     const rawSn = idxAccSn >= 0 ? (row[idxAccSn] || "").trim() : "";
     const prioritas = (row[idxAccPrioritas] || "").trim();
-    const kat = (row[idxAccKat] || "").trim() || existing?.Kategori_Aksesoris || "Casing";
-    const tier = (row[idxAccTier] || "").trim() || existing?.Tier_Casing || "Mid Protection Tier";
+    const rawKat = String(row[idxAccKat] || "").trim();
+    const kat = (rawKat && rawKat !== "-" ? rawKat : "") || existing?.Kategori_Aksesoris || "Aksesoris";
+    const rawTier = String(row[idxAccTier] || "").trim();
+    const tier = (rawTier && rawTier !== "-" ? rawTier : "") || existing?.Tier_Casing || "Mid Protection Tier";
 
     bySku.set(sku.toUpperCase(), {
       Acc_ID: existing?.Acc_ID || `MA-ACC-${String(idx + 1).padStart(4, "0")}`,

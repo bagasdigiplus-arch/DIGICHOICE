@@ -118,10 +118,13 @@ import {
 } from "@/lib/produkFokus";
 import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 import {
+  MASTER_CACHE_SCHEMA_VERSION,
   clearMasterBundleIdb,
+  isValidMasterBundleSchema,
   loadMasterBundleIdb,
   saveMasterBundleIdb,
 } from "@/lib/masterStorage";
+import { formatDeviceDisplayName } from "@/lib/barcodeDropdownFormat";
 import {
   matrixToObjects,
   parseActivePromoObjects,
@@ -1127,6 +1130,7 @@ export default function DigiChoiceHomePage() {
       const merged = {
         ...latestMasterRef.current,
         ...next,
+        schemaVersion: MASTER_CACHE_SCHEMA_VERSION,
       };
       latestMasterRef.current = merged;
       void saveMasterBundleIdb(merged);
@@ -1747,14 +1751,22 @@ export default function DigiChoiceHomePage() {
           applyParsedBundle(parsed);
         } else {
           const idbData = await loadMasterBundleIdb();
-          if (idbData) {
+          if (idbData && isValidMasterBundleSchema(idbData)) {
             const parsed = normalizeMasterBundle(idbData);
             applyParsedBundle(parsed);
           } else {
+            if (idbData) {
+              void clearMasterBundleIdb();
+            }
             const raw = window.localStorage.getItem(STORAGE_KEY);
             if (raw) {
-              const parsed = normalizeMasterBundle(JSON.parse(raw));
-              applyParsedBundle(parsed);
+              const localParsed = JSON.parse(raw);
+              if (isValidMasterBundleSchema(localParsed)) {
+                const parsed = normalizeMasterBundle(localParsed);
+                applyParsedBundle(parsed);
+              } else {
+                window.localStorage.removeItem(STORAGE_KEY);
+              }
             }
           }
         }
@@ -2227,7 +2239,9 @@ export default function DigiChoiceHomePage() {
     enqueueCartItem({
       id: device.Device_ID,
       sku: device.SAP_Article,
-      name: `${device.Model_Varian} (${device.Storage})`,
+      name: `${device.Model_Varian}${
+        device.Storage && device.Storage !== "-" ? ` (${device.Storage})` : ""
+      }`,
       category: "Device",
       segmen: device.Segmen_Target,
       brand: "Apple",
@@ -2892,6 +2906,7 @@ export default function DigiChoiceHomePage() {
               Status: asText(d.Status_SKU, "Active"),
               SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
               Promo: asNumber(d.Harga_SRP_Promo),
+              Nominal_Diskon: asNumber(d.Nominal_Diskon),
             }))}
             lobDevices={lobDevices}
             accessories={sohAvailableAccessories}

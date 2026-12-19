@@ -11,6 +11,7 @@ import type {
 } from "@/types/ascg";
 import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { normalizeAppleLob } from "./deviceCatalogRules";
+import { formatDeviceDisplayName } from "./barcodeDropdownFormat";
 
 export const STORE_TIMEZONE = "Asia/Jakarta";
 
@@ -509,10 +510,7 @@ export function buildSeedSohItems(
     const unitPrice = Number(d?.Harga_SRP_Promo || d?.MSRP_Normal || 0) || 0;
     out.push({
       sku,
-      productName:
-        d.Storage && d.Storage !== "-"
-          ? `${d.Model_Varian} (${d.Storage})`
-          : d.Model_Varian,
+      productName: formatDeviceDisplayName(d.Model_Varian, d.Storage),
       category: d.Kategori || normalizeAppleLob("", d.Model_Varian),
       itemType: "Device",
       brand: "Apple",

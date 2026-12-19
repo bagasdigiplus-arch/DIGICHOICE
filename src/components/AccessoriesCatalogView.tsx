@@ -908,7 +908,7 @@ export default function AccessoriesCatalogView({
                       </div>
 
                       {/* Fokus 1: Nama Produk yang Besar & Jelas */}
-                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words">
                         {acc.namaProduk}
                       </h3>
 
@@ -1667,46 +1667,108 @@ export default function AccessoriesCatalogView({
             contextBundlingPlan.groups.length > 0 && (
               <div
                 data-testid="bundle-context-components-section"
-                className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm"
+                className="rounded-2xl bg-teal-50/90 border border-teal-300 border-l-4 border-l-teal-500 text-teal-950 dark:bg-teal-950/60 dark:border-teal-500/45 dark:border-l-4 dark:border-l-teal-400 dark:text-teal-50 p-4 sm:p-5 space-y-4 shadow-sm"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-teal-200 dark:border-teal-500/30 pb-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                      <h3 className="text-sm sm:text-base font-extrabold text-teal-950 dark:text-white">
                         Komponen Essential Bundling — {focusedDeviceContext.model}
                       </h3>
                       <button
                         type="button"
                         onClick={() => setShowBundlingRuleDetail((prev) => !prev)}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 underline underline-offset-2"
+                        className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 dark:text-teal-300 dark:hover:text-teal-100 underline underline-offset-2"
                       >
                         {showBundlingRuleDetail ? 'Tutup Detail' : 'Detail'}
                       </button>
                     </div>
                     {showBundlingRuleDetail && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-600 dark:text-teal-200/80 mt-0.5">
                         Prioritas stok: Apple → Mutural Best Seller → Ibacks Best Seller → kompatibel lainnya.
                       </p>
                     )}
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-teal-500/20 dark:text-teal-200 border border-teal-300 dark:border-teal-400/30 shrink-0">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>{contextBundlingPlan.groups.length} Kategori Siap Bundling</span>
                   </span>
                 </div>
 
+                {contextBundlingPlan.qoala24 && onAddQoalaToCart && (() => {
+                  const q = contextBundlingPlan.qoala24;
+                  const matchedTier =
+                    qoalaTiers.find(
+                      (t) =>
+                        String(t.Kode_Tier ?? t.qoalaId ?? t.Tier_ID ?? "") === q.tierCode ||
+                        Number(t.premi24Bulan ?? t.Premi_24_Bln ?? 0) === q.price
+                    ) ||
+                    qoalaTiers[0] || {
+                      qoalaId: q.tierCode,
+                      Kode_Tier: q.tierCode,
+                      Rentang_Harga: q.rangeLabel,
+                      premi24Bulan: q.price,
+                      sku24: q.sku,
+                    };
+                  return (
+                    <div
+                      data-testid="bundle-context-qoala-card"
+                      className="rounded-xl border border-teal-200/90 dark:border-teal-500/35 bg-white dark:bg-slate-900/75 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                            {q.name}
+                          </span>
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 uppercase">
+                            ★ Rekomendasi
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-teal-700 dark:text-teal-300 mt-0.5">
+                          Tier {q.rangeLabel}
+                          {!customerMode && (
+                            <>
+                              {" "}
+                              • <span className="font-mono">{q.sku}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                        <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {formatRupiah(q.price)}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="bundle-context-add-qoala-btn"
+                          disabled={isCartLocked}
+                          aria-label={`Tambah ${q.name} ke keranjang`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddQoalaToCart(matchedTier, 24);
+                            triggerToast(`${q.name} ditambahkan ke Cart`);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 text-white text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1 transition"
+                        >
+                          <span>{isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {contextBundlingPlan.groups.map((group) => (
                     <div
                       key={group.key}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5"
+                      className="rounded-xl border border-teal-200/80 dark:border-teal-500/30 bg-white dark:bg-slate-900/75 p-3.5 space-y-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          <div className="text-xs font-extrabold text-teal-950 dark:text-teal-50">
                             {group.label}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="text-[11px] text-slate-600 dark:text-teal-200/75">
                             {group.description}
                           </div>
                         </div>
@@ -1716,24 +1778,24 @@ export default function AccessoriesCatalogView({
                         {group.options.map((opt, optIdx) => (
                           <div
                             key={`${group.key}-${opt.sku}-${optIdx}`}
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 flex items-center justify-between gap-2"
+                            className="rounded-lg border border-teal-200/60 dark:border-teal-500/20 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-2 flex items-center justify-between gap-2"
                           >
                             <div className="min-w-0 flex-1 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words">
                                   {opt.name}
                                 </span>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 dark:bg-teal-500/20 dark:text-teal-200">
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                    BEST SELLER
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                                    ★ BEST SELLER
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                                <span className="font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-teal-200/75">
+                                <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                                   {formatRupiah(opt.price)}
                                 </span>
                                 {!customerMode && (
@@ -1763,7 +1825,7 @@ export default function AccessoriesCatalogView({
                                   });
                                   triggerToast(`${opt.name} ditambahkan ke Cart`);
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white text-[11px] font-bold shrink-0 transition"
+                                className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 text-white text-[11px] font-bold shrink-0 transition"
                               >
                                 + Keranjang
                               </button>
@@ -1877,33 +1939,36 @@ export default function AccessoriesCatalogView({
                             <button
                               type="button"
                               disabled={isCartLocked}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onAddQoalaToCart(tier, 12);
                                 triggerToast('Qoala 12 Bulan masuk ke Cart');
                               }}
-                              className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-900 border border-teal-200 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 hover:bg-teal-600 hover:text-white disabled:opacity-50 inline-flex items-center transition"
                             >
                               + 12 Bln
                             </button>
                             <button
                               type="button"
                               disabled={isCartLocked}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onAddQoalaToCart(tier, 18);
                                 triggerToast('Qoala 18 Bulan masuk ke Cart');
                               }}
-                              className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-900 border border-teal-200 dark:bg-teal-900/40 dark:text-teal-100 dark:border-teal-500/30 hover:bg-teal-600 hover:text-white disabled:opacity-50 inline-flex items-center transition"
                             >
                               + 18 Bln
                             </button>
                             <button
                               type="button"
                               disabled={isCartLocked}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onAddQoalaToCart(tier, 24);
                                 triggerToast('Qoala 24 Bulan (Rekomendasi) masuk ke Cart');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-400 transition"
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 disabled:bg-slate-400 inline-flex items-center transition"
                             >
                               ★ + 24 Bln
                             </button>
