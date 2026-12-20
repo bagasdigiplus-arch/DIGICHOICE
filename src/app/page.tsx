@@ -117,11 +117,7 @@ import {
   saveMasterBundleIdb,
 } from "@/lib/masterStorage";
 import { formatDeviceDisplayName } from "@/lib/barcodeDropdownFormat";
-import {
-  matrixToObjects,
-  parseActivePromoObjects,
-  type ParsedWorkbookBundle,
-} from "@/lib/uploadParser";
+import type { ParsedWorkbookBundle } from "@/lib/uploadParser";
 import {
   AddableCartItem,
   EMPTY_BATCH_CART_STATE,
@@ -1555,6 +1551,9 @@ export default function DigiChoiceHomePage() {
           Array.isArray(sheetData.masterPromoAccMatrix) &&
           sheetData.masterPromoAccMatrix.length > 1
         ) {
+          const { matrixToObjects, parseActivePromoObjects } = await import(
+            "@/lib/uploadParser"
+          );
           const promoObjRows = matrixToObjects(sheetData.masterPromoAccMatrix);
           const parsedPromos = parseActivePromoObjects(promoObjRows, [], "replace");
           if (parsedPromos.list.length > 0) {

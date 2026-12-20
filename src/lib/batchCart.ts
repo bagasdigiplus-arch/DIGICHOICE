@@ -8,7 +8,7 @@ import type {
   MasterDevice,
   QoalaTier,
 } from "@/types/ascg";
-import { syncCartWithMasterData } from "./uploadParser";
+import { syncCartWithMasterData } from "./cartMasterSync";
 
 export const STAFF_PRESETS = [
   "WIJAYA",
