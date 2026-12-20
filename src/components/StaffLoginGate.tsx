@@ -68,33 +68,64 @@ export default function StaffLoginGate({
     onDismissExpiredNotice?.();
     setIsSubmitting(true);
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12_000);
+
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
+        signal: controller.signal,
         body: JSON.stringify({
           nik: normalizedNik,
           password,
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        user?: StaffSessionUser;
-        error?: string;
-      };
 
-      if (!res.ok || !data.ok || !data.user) {
+      const contentType = res.headers.get("content-type") || "";
+      const isJson = contentType.toLowerCase().includes("application/json");
+
+      if (!isJson) {
         setErrorMessage(
-          data.error || "Login gagal. Periksa NIK dan password akses Anda."
+          `Server autentikasi merespons error (HTTP ${res.status}). Coba lagi atau periksa log server.`
         );
         return;
       }
 
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        user?: StaffSessionUser;
+        error?: string;
+        code?: string;
+      } | null;
+
+      if (!data) {
+        setErrorMessage(
+          `Server autentikasi merespons error (HTTP ${res.status}). Coba lagi atau periksa log server.`
+        );
+        return;
+      }
+
+      if (!res.ok || !data.ok || !data.user) {
+        const baseError =
+          data.error || "Login gagal. Periksa NIK dan password akses Anda.";
+        const codeSuffix = data.code ? ` (Kode: ${data.code})` : "";
+        setErrorMessage(`${baseError}${codeSuffix}`);
+        return;
+      }
+
       onLoginSuccess(data.user);
-    } catch {
-      setErrorMessage("Tidak dapat terhubung ke server autentikasi. Coba lagi.");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setErrorMessage("Server autentikasi terlalu lama merespons. Coba lagi.");
+      } else {
+        setErrorMessage(
+          "Tidak dapat terhubung ke server autentikasi. Coba lagi."
+        );
+      }
     } finally {
+      clearTimeout(timeoutId);
       setIsSubmitting(false);
     }
   };

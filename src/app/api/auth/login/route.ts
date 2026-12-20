@@ -4,13 +4,47 @@ import {
   buildSessionSetCookieHeader,
   createSignedSessionToken,
   loadServerStaffDirectory,
-  verifyStorePasscode,
+  verifyStorePasscodeAsync,
 } from "@/lib/serverStaffAuth";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type LoginStage =
+  | "parse_body"
+  | "load_directory"
+  | "verify_passcode"
+  | "create_token"
+  | "set_cookie";
+
+function mapStageToErrorCode(stage: LoginStage, err: unknown): string {
+  const errCode =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code?: unknown }).code || "")
+      : "";
+  if (errCode === "AUTH_CRYPTO_ERROR") {
+    return "AUTH_CRYPTO_ERROR";
+  }
+
+  switch (stage) {
+    case "load_directory":
+      return "AUTH_DIRECTORY_ERROR";
+    case "verify_passcode":
+      return "AUTH_VERIFY_ERROR";
+    case "create_token":
+      return "AUTH_TOKEN_ERROR";
+    case "set_cookie":
+      return "AUTH_COOKIE_ERROR";
+    default:
+      return "AUTH_INTERNAL_ERROR";
+  }
+}
+
 export async function POST(req: Request) {
+  let stage: LoginStage = "parse_body";
+
   try {
+    stage = "parse_body";
     const body = (await req.json().catch(() => null)) as {
       nik?: unknown;
       password?: unknown;
@@ -23,9 +57,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const rawNik = typeof body.nik === "string" || typeof body.nik === "number"
-      ? String(body.nik)
-      : "";
+    const rawNik =
+      typeof body.nik === "string" || typeof body.nik === "number"
+        ? String(body.nik)
+        : "";
     const password = typeof body.password === "string" ? body.password : "";
     const normalizedNik = normalizeNik(rawNik);
 
@@ -43,6 +78,7 @@ export async function POST(req: Request) {
       );
     }
 
+    stage = "load_directory";
     let directory = await loadServerStaffDirectory(false);
     let lookup = lookupStaffByNik(normalizedNik, directory);
 
@@ -71,7 +107,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!verifyStorePasscode(password)) {
+    stage = "verify_passcode";
+    const passcodeValid = await verifyStorePasscodeAsync(password);
+    if (!passcodeValid) {
       return NextResponse.json(
         {
           ok: false,
@@ -81,18 +119,42 @@ export async function POST(req: Request) {
       );
     }
 
+    stage = "create_token";
     const now = new Date();
     const { token, user } = createSignedSessionToken(lookup.entry, now);
+
     const res = NextResponse.json(
       { ok: true, authenticated: true, user },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    res.headers.set("Set-Cookie", buildSessionSetCookieHeader(req, token, user.expiresAt, now));
+
+    stage = "set_cookie";
+    const setCookieHeader = buildSessionSetCookieHeader(
+      req,
+      token,
+      user.expiresAt,
+      now
+    );
+    res.headers.set("Set-Cookie", setCookieHeader);
     return res;
   } catch (err) {
-    console.error("[api/auth/login] Error:", err);
+    const code = mapStageToErrorCode(stage, err);
+    const errObj = err as { name?: unknown; message?: unknown } | null;
+    console.error("[api/auth/login] Error:", {
+      stage,
+      code,
+      name: typeof errObj?.name === "string" ? errObj.name : "Error",
+      message:
+        typeof errObj?.message === "string"
+          ? errObj.message
+          : "Unknown authentication error",
+    });
     return NextResponse.json(
-      { ok: false, error: "Terjadi kendala saat memproses login." },
+      {
+        ok: false,
+        error: "Terjadi kendala saat memproses login.",
+        code,
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

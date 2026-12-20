@@ -18,6 +18,14 @@ const DEFAULT_PASSCODE_SALT = "7abe5aa6cf272bccc9e62ac6ae73c441";
 const DEFAULT_PASSCODE_HASH =
   "566ddf7713000c77a1b34d08ff9e65fb546a046e9cd299f0577d457dd65d835f";
 
+const SCRYPT_KEYLEN = 32;
+const SCRYPT_OPTIONS: crypto.ScryptOptions = {
+  N: 16384,
+  r: 8,
+  p: 1,
+  maxmem: 64 * 1024 * 1024,
+};
+
 export const AUTH_COOKIE_NAME = "dc_staff_session";
 
 const globalForAuth = globalThis as typeof globalThis & {
@@ -36,19 +44,53 @@ const globalForSecret = globalThis as typeof globalThis & {
   };
 };
 
+function createCodedAuthError(
+  code: string,
+  message: string,
+  cause?: unknown
+): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string; cause?: unknown };
+  err.code = code;
+  if (cause !== undefined) {
+    err.cause = cause;
+  }
+  return err;
+}
+
+export function toBase64Url(input: Buffer | Uint8Array): string {
+  return Buffer.from(input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+export function fromBase64Url(input: string): Buffer {
+  const normalized = String(input || "")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const padLength = (4 - (normalized.length % 4)) % 4;
+  return Buffer.from(normalized + "=".repeat(padLength), "base64");
+}
+
+function safeTimingEqual(a: Buffer, b: Buffer): boolean {
+  if (!Buffer.isBuffer(a) || !Buffer.isBuffer(b)) return false;
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 function getAuthSigningSecret(): string {
   const configured =
     process.env.AUTH_SESSION_SECRET?.trim() ||
     process.env.STORE_STAFF_PASSCODE?.trim();
   if (configured) return configured;
 
-  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
-    throw new Error(
-      "AUTH_SESSION_SECRET atau STORE_STAFF_PASSCODE wajib dikonfigurasi di environment variables produksi."
-    );
-  }
-
   if (!globalForSecret.__digiChoiceDevAuthSecret) {
+    if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+      console.warn(
+        "[staff-auth] AUTH_SESSION_SECRET atau STORE_STAFF_PASSCODE belum diset; memakai kunci acak in-memory sementara per proses server."
+      );
+    }
     globalForSecret.__digiChoiceDevAuthSecret = crypto
       .randomBytes(32)
       .toString("hex");
@@ -60,6 +102,27 @@ export function getStaffDirectoryFetchStatus() {
   return globalForSecret.__digiChoiceStaffFetchStatus || null;
 }
 
+function verifyEnvPasscode(candidate: string, envPasscode: string): boolean {
+  try {
+    const signingKey = getAuthSigningSecret();
+    const expectedHmac = crypto
+      .createHmac("sha256", signingKey)
+      .update(envPasscode)
+      .digest();
+    const submittedHmac = crypto
+      .createHmac("sha256", signingKey)
+      .update(candidate)
+      .digest();
+    return safeTimingEqual(expectedHmac, submittedHmac);
+  } catch (err) {
+    throw createCodedAuthError(
+      "AUTH_CRYPTO_ERROR",
+      "Gagal memverifikasi passcode dengan HMAC-SHA256.",
+      err
+    );
+  }
+}
+
 export function verifyStorePasscode(submittedPassword: unknown): boolean {
   if (typeof submittedPassword !== "string") return false;
   const candidate = submittedPassword.trim();
@@ -67,21 +130,61 @@ export function verifyStorePasscode(submittedPassword: unknown): boolean {
 
   const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
   if (envPasscode) {
-    const expectedHmac = crypto
-      .createHmac("sha256", getAuthSigningSecret())
-      .update(envPasscode)
-      .digest();
-    const submittedHmac = crypto
-      .createHmac("sha256", getAuthSigningSecret())
-      .update(candidate)
-      .digest();
-    return crypto.timingSafeEqual(expectedHmac, submittedHmac);
+    return verifyEnvPasscode(candidate, envPasscode);
   }
 
-  const derived = crypto.scryptSync(candidate, DEFAULT_PASSCODE_SALT, 32);
-  const expected = Buffer.from(DEFAULT_PASSCODE_HASH, "hex");
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+  try {
+    const derived = crypto.scryptSync(
+      candidate,
+      DEFAULT_PASSCODE_SALT,
+      SCRYPT_KEYLEN,
+      SCRYPT_OPTIONS
+    );
+    const expected = Buffer.from(DEFAULT_PASSCODE_HASH, "hex");
+    return safeTimingEqual(derived, expected);
+  } catch (err) {
+    throw createCodedAuthError(
+      "AUTH_CRYPTO_ERROR",
+      "Gagal menjalankan scryptSync pada runtime autentikasi.",
+      err
+    );
+  }
+}
+
+export async function verifyStorePasscodeAsync(
+  submittedPassword: unknown
+): Promise<boolean> {
+  if (typeof submittedPassword !== "string") return false;
+  const candidate = submittedPassword.trim();
+  if (!candidate) return false;
+
+  const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
+  if (envPasscode) {
+    return verifyEnvPasscode(candidate, envPasscode);
+  }
+
+  try {
+    const derived = await new Promise<Buffer>((resolve, reject) => {
+      crypto.scrypt(
+        candidate,
+        DEFAULT_PASSCODE_SALT,
+        SCRYPT_KEYLEN,
+        SCRYPT_OPTIONS,
+        (err, derivedKey) => {
+          if (err) reject(err);
+          else resolve(derivedKey);
+        }
+      );
+    });
+    const expected = Buffer.from(DEFAULT_PASSCODE_HASH, "hex");
+    return safeTimingEqual(derived, expected);
+  } catch (err) {
+    throw createCodedAuthError(
+      "AUTH_CRYPTO_ERROR",
+      "Gagal menjalankan scrypt pada runtime autentikasi.",
+      err
+    );
+  }
 }
 
 export function createSignedSessionToken(
@@ -99,11 +202,12 @@ export function createSignedSessionToken(
   };
 
   const payload = { v: 1, ...user };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sigB64 = crypto
+  const payloadB64 = toBase64Url(Buffer.from(JSON.stringify(payload), "utf8"));
+  const sigDigest = crypto
     .createHmac("sha256", getAuthSigningSecret())
     .update(payloadB64)
-    .digest("base64url");
+    .digest();
+  const sigB64 = toBase64Url(sigDigest);
 
   return {
     token: `${payloadB64}.${sigB64}`,
@@ -122,24 +226,20 @@ export function verifySignedSessionToken(
   const [payloadB64, sigB64] = parts;
   if (!payloadB64 || !sigB64) return { valid: false };
 
-  const expectedSigB64 = crypto
+  const expectedSigDigest = crypto
     .createHmac("sha256", getAuthSigningSecret())
     .update(payloadB64)
-    .digest("base64url");
+    .digest();
+  const expectedSigB64 = toBase64Url(expectedSigDigest);
 
   const sigBuf = Buffer.from(sigB64, "utf8");
   const expectedBuf = Buffer.from(expectedSigB64, "utf8");
-  if (
-    sigBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(sigBuf, expectedBuf)
-  ) {
+  if (!safeTimingEqual(sigBuf, expectedBuf)) {
     return { valid: false };
   }
 
   try {
-    const parsed = JSON.parse(
-      Buffer.from(payloadB64, "base64url").toString("utf8")
-    ) as {
+    const parsed = JSON.parse(fromBase64Url(payloadB64).toString("utf8")) as {
       v?: number;
       nik?: string;
       name?: string;
@@ -180,7 +280,9 @@ export function verifySignedSessionToken(
   }
 }
 
-export function parseCookieHeader(cookieHeader: string | null | undefined): Record<string, string> {
+export function parseCookieHeader(
+  cookieHeader: string | null | undefined
+): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(";")) {
@@ -201,11 +303,55 @@ export function parseCookieHeader(cookieHeader: string | null | undefined): Reco
 export function isHttpsRequest(req: Request): boolean {
   const forwardedProto = req.headers.get("x-forwarded-proto") || "";
   if (forwardedProto.toLowerCase().includes("https")) return true;
+  const rawUrl = String(req.url || "");
+  if (/^https:\/\//i.test(rawUrl)) return true;
   try {
-    return new URL(req.url).protocol === "https:";
+    return new URL(rawUrl).protocol === "https:";
   } catch {
     return false;
   }
+}
+
+function getRequestHost(req: Request): string {
+  const forwardedHost = (req.headers.get("x-forwarded-host") || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (forwardedHost) return forwardedHost;
+  const host = (req.headers.get("host") || "").trim().toLowerCase();
+  if (host) return host;
+  try {
+    return new URL(String(req.url || "")).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function extractUrlHost(raw: string | null): string {
+  if (!raw) return "";
+  try {
+    return new URL(raw).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function isCrossSiteRequest(req: Request): boolean {
+  const secFetchSite = (req.headers.get("sec-fetch-site") || "")
+    .trim()
+    .toLowerCase();
+  if (secFetchSite === "cross-site") return true;
+
+  const targetHost = getRequestHost(req);
+  if (!targetHost) return false;
+
+  const originHost = extractUrlHost(req.headers.get("origin"));
+  if (originHost && originHost !== targetHost) return true;
+
+  const refererHost = extractUrlHost(req.headers.get("referer"));
+  if (refererHost && refererHost !== targetHost) return true;
+
+  return false;
 }
 
 export function buildSessionSetCookieHeader(
@@ -214,35 +360,44 @@ export function buildSessionSetCookieHeader(
   expiresAtIso: string,
   now: Date = new Date()
 ): string {
-  const maxAge = Math.max(
-    1,
-    Math.floor((Date.parse(expiresAtIso) - now.getTime()) / 1000)
-  );
+  const rawMaxAge = (Date.parse(expiresAtIso) - now.getTime()) / 1000;
+  const maxAge = Number.isFinite(rawMaxAge)
+    ? Math.max(1, Math.floor(rawMaxAge))
+    : 60 * 60 * 12;
+
   const secure = isHttpsRequest(req);
+  const crossSite = secure && isCrossSiteRequest(req);
   const parts = [
     `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     `Max-Age=${maxAge}`,
     "HttpOnly",
-    secure ? "SameSite=None" : "SameSite=Lax",
+    crossSite ? "SameSite=None" : "SameSite=Lax",
   ];
   if (secure) {
-    parts.push("Secure", "Partitioned");
+    parts.push("Secure");
+    if (crossSite) {
+      parts.push("Partitioned");
+    }
   }
   return parts.join("; ");
 }
 
 export function buildClearSessionCookieHeader(req: Request): string {
   const secure = isHttpsRequest(req);
+  const crossSite = secure && isCrossSiteRequest(req);
   const parts = [
     `${AUTH_COOKIE_NAME}=`,
     "Path=/",
     "Max-Age=0",
     "HttpOnly",
-    secure ? "SameSite=None" : "SameSite=Lax",
+    crossSite ? "SameSite=None" : "SameSite=Lax",
   ];
   if (secure) {
-    parts.push("Secure", "Partitioned");
+    parts.push("Secure");
+    if (crossSite) {
+      parts.push("Partitioned");
+    }
   }
   return parts.join("; ");
 }
@@ -284,7 +439,7 @@ export async function loadServerStaffDirectory(
     }
     const text = await res.text();
     const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
-    const rows = Array.isArray(parsed.data) ? parsed.data : [];
+    const rows = Array.isArray(parsed?.data) ? parsed.data : [];
     const liveEntries = parseStaffDirectoryRows(rows);
     const merged = mergeStaffDirectory(liveEntries, DEFAULT_STAFF_DIRECTORY);
     globalForAuth.__digiChoiceStaffCache = {
@@ -300,7 +455,10 @@ export async function loadServerStaffDirectory(
   } catch (err) {
     globalForSecret.__digiChoiceStaffFetchStatus = {
       source: cached ? "cache" : "fallback",
-      error: err instanceof Error ? err.message : "Network error saat memuat Master Staff",
+      error:
+        err instanceof Error
+          ? err.message
+          : "Network error saat memuat Master Staff",
       fetchedAt: new Date().toISOString(),
     };
     console.warn("[staff-auth] Master Staff fetch failed:", err);

@@ -12,7 +12,13 @@ import type {
 import { normalizeAppleLob } from "./deviceCatalogRules";
 import { formatDeviceDisplayName } from "./barcodeDropdownFormat";
 
-export const STORE_TIMEZONE = "Asia/Jakarta";
+import {
+  STORE_TIMEZONE,
+  getOperationalDateParts,
+  type OperationalDateParts,
+} from "./wibTime";
+
+export { STORE_TIMEZONE, getOperationalDateParts, type OperationalDateParts };
 
 const DAYS_ID = [
   "Minggu",
@@ -46,71 +52,6 @@ export const INITIAL_DAILY_OPS: DailyOpsState = {
   lastEodDate: null,
   lastEodAt: null,
 };
-
-export interface OperationalDateParts {
-  dateKey: string;
-  dayName: string;
-  dateLabel: string;
-  timeLabel: string;
-  hour: number;
-  minute: number;
-  year: number;
-  monthIndex: number;
-  dayOfMonth: number;
-}
-
-export function getOperationalDateParts(
-  now: Date = new Date(),
-  timeZone: string = STORE_TIMEZONE
-): OperationalDateParts {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    weekday: "short",
-  });
-
-  const parts = formatter.formatToParts(now);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
-  const year = Number(get("year") || now.getFullYear());
-  const month = Number(get("month") || now.getMonth() + 1);
-  const day = Number(get("day") || now.getDate());
-  let hour = Number(get("hour") || 0);
-  if (hour === 24) hour = 0;
-  const minute = Number(get("minute") || 0);
-  const weekdayShort = get("weekday");
-  const weekdayIdxMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-  const dayIdx = weekdayIdxMap[weekdayShort] ?? now.getDay();
-
-  const mm = String(month).padStart(2, "0");
-  const dd = String(day).padStart(2, "0");
-  const hh = String(hour).padStart(2, "0");
-  const minStr = String(minute).padStart(2, "0");
-
-  return {
-    dateKey: `${year}-${mm}-${dd}`,
-    dayName: DAYS_ID[dayIdx] || "Hari",
-    dateLabel: `${dd} ${MONTHS_ID[month - 1] || ""} ${year}`,
-    timeLabel: `${hh}:${minStr} WIB`,
-    hour,
-    minute,
-    year,
-    monthIndex: month - 1,
-    dayOfMonth: day,
-  };
-}
 
 export function formatDateKeyParts(dateKey: string): {
   dayName: string;

@@ -9,10 +9,18 @@ import {
   parseStaffDirectoryRows,
 } from "./staffAuth";
 import {
+  AUTH_COOKIE_NAME,
+  buildClearSessionCookieHeader,
+  buildSessionSetCookieHeader,
   createSignedSessionToken,
+  fromBase64Url,
+  toBase64Url,
   verifySignedSessionToken,
   verifyStorePasscode,
+  verifyStorePasscodeAsync,
 } from "./serverStaffAuth";
+import { getOperationalDateParts, getWibDatePartsFallback } from "./wibTime";
+import { POST as loginPostHandler } from "../app/api/auth/login/route";
 
 test("DEFAULT_STAFF_DIRECTORY contains all 12 Staff and 1 SPV from spreadsheet", () => {
   assert.equal(DEFAULT_STAFF_DIRECTORY.length, 13);
@@ -89,7 +97,37 @@ test("parseStaffDirectoryRows parses Salesperson No., Name, Status, and SPV mark
   }
 });
 
-test("verifyStorePasscode checks default passcode and env override securely", () => {
+test("getOperationalDateParts matches deterministic UTC+7 fallback including Intl failure path", () => {
+  const utcInstant = new Date("2026-12-06T16:59:15.000Z"); // 23:59:15 WIB on 2026-12-06
+  const viaIntl = getOperationalDateParts(utcInstant);
+  const viaFallback = getWibDatePartsFallback(utcInstant);
+
+  assert.equal(viaIntl.dateKey, "2026-12-06");
+  assert.equal(viaIntl.hour, 23);
+  assert.equal(viaIntl.minute, 59);
+  assert.equal(viaIntl.dayName, "Minggu");
+  assert.deepEqual(viaIntl, viaFallback);
+
+  const nextMinuteUtc = new Date("2026-12-06T17:00:00.000Z"); // 00:00 WIB on 2026-12-07
+  assert.equal(getWibDatePartsFallback(nextMinuteUtc).dateKey, "2026-12-07");
+  assert.equal(getWibDatePartsFallback(nextMinuteUtc).hour, 0);
+
+  // Force Intl failure to verify try/catch fallback returns exact UTC+7 WIB result
+  const originalDateTimeFormat = Intl.DateTimeFormat;
+  try {
+    (Intl as { DateTimeFormat: typeof Intl.DateTimeFormat }).DateTimeFormat = (() => {
+      throw new RangeError("Unsupported time zone");
+    }) as unknown as typeof Intl.DateTimeFormat;
+
+    const recovered = getOperationalDateParts(utcInstant);
+    assert.deepEqual(recovered, viaFallback);
+  } finally {
+    (Intl as { DateTimeFormat: typeof Intl.DateTimeFormat }).DateTimeFormat =
+      originalDateTimeFormat;
+  }
+});
+
+test("verifyStorePasscode and verifyStorePasscodeAsync check default scrypt hash and env override", async () => {
   const original = process.env.STORE_STAFF_PASSCODE;
   delete process.env.STORE_STAFF_PASSCODE;
 
@@ -100,9 +138,17 @@ test("verifyStorePasscode checks default passcode and env override securely", ()
     assert.equal(verifyStorePasscode("wrong"), false);
     assert.equal(verifyStorePasscode(""), false);
 
+    assert.equal(await verifyStorePasscodeAsync("m238"), true);
+    assert.equal(await verifyStorePasscodeAsync(" m238 "), true);
+    assert.equal(await verifyStorePasscodeAsync("M238"), false);
+    assert.equal(await verifyStorePasscodeAsync("wrong"), false);
+    assert.equal(await verifyStorePasscodeAsync(""), false);
+
     process.env.STORE_STAFF_PASSCODE = "digimap99";
     assert.equal(verifyStorePasscode("digimap99"), true);
     assert.equal(verifyStorePasscode("m238"), false);
+    assert.equal(await verifyStorePasscodeAsync("digimap99"), true);
+    assert.equal(await verifyStorePasscodeAsync("m238"), false);
   } finally {
     if (original === undefined) {
       delete process.env.STORE_STAFF_PASSCODE;
@@ -112,7 +158,12 @@ test("verifyStorePasscode checks default passcode and env override securely", ()
   }
 });
 
-test("Daily WIB session persists same day until 23:59:59 WIB and auto-closes at 00:00:00 next day", () => {
+test("Portable Base64URL helpers and daily WIB session token round-trip properly", () => {
+  const sample = Buffer.from('{"nik":"26036846","check":"+/=ok"}', "utf8");
+  const encoded = toBase64Url(sample);
+  assert.equal(/[+/=]/.test(encoded), false);
+  assert.equal(fromBase64Url(encoded).toString("utf8"), sample.toString("utf8"));
+
   const morningWib = new Date("2026-12-06T09:15:00+07:00");
   const almostMidnightWib = new Date("2026-12-06T23:59:59+07:00");
   const pastMidnightWib = new Date("2026-12-07T00:00:00+07:00");
@@ -120,6 +171,7 @@ test("Daily WIB session persists same day until 23:59:59 WIB and auto-closes at 
   const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "22008157")!;
   const expiry = computeWibEndOfDayExpiry(morningWib);
   assert.equal(expiry.operationalDate, "2026-12-06");
+  assert.equal(Number.isFinite(expiry.expiresAtMs), true);
 
   const { token, user } = createSignedSessionToken(spvEntry, morningWib);
   assert.equal(user.nik, "22008157");
@@ -143,7 +195,63 @@ test("Daily WIB session persists same day until 23:59:59 WIB and auto-closes at 
   assert.equal(verifySignedSessionToken(tampered, morningWib).valid, false);
 });
 
-test("Session tokens remain valid across serverless cold-start state resets without AUTH_SESSION_SECRET", () => {
+test("buildSessionSetCookieHeader guards Max-Age and differentiates HTTPS same-origin vs cross-site iframe", () => {
+  const now = new Date("2026-12-06T10:00:00+07:00");
+  const validExp = "2026-12-06T23:59:59.999+07:00";
+
+  // HTTP local
+  const localReq = new Request("http://localhost:3000/api/auth/login", {
+    method: "POST",
+    headers: { host: "localhost:3000" },
+  });
+  const localCookie = buildSessionSetCookieHeader(localReq, "tok.sig", validExp, now);
+  assert.equal(localCookie.includes("Max-Age=NaN"), false);
+  assert.equal(localCookie.includes("HttpOnly"), true);
+  assert.equal(localCookie.includes("SameSite=Lax"), true);
+  assert.equal(localCookie.includes("Secure"), false);
+
+  // Invalid expiresAtIso never produces Max-Age=NaN
+  const nanGuardCookie = buildSessionSetCookieHeader(localReq, "tok.sig", "not-a-date", now);
+  assert.equal(nanGuardCookie.includes("Max-Age=NaN"), false);
+  assert.equal(nanGuardCookie.includes("Max-Age=43200"), true);
+
+  // HTTPS same-origin (e.g., Vercel production)
+  const vercelReq = new Request("https://digichoice.vercel.app/api/auth/login", {
+    method: "POST",
+    headers: {
+      host: "digichoice.vercel.app",
+      "x-forwarded-proto": "https",
+      origin: "https://digichoice.vercel.app",
+      "sec-fetch-site": "same-origin",
+    },
+  });
+  const vercelCookie = buildSessionSetCookieHeader(vercelReq, "tok.sig", validExp, now);
+  assert.equal(vercelCookie.includes("SameSite=Lax"), true);
+  assert.equal(vercelCookie.includes("Secure"), true);
+  assert.equal(vercelCookie.includes("Partitioned"), false);
+
+  // HTTPS cross-site embedded iframe
+  const iframeReq = new Request("https://preview.example.com/api/auth/login", {
+    method: "POST",
+    headers: {
+      host: "preview.example.com",
+      "x-forwarded-proto": "https",
+      origin: "https://aistudio.google.com",
+      "sec-fetch-site": "cross-site",
+    },
+  });
+  const iframeCookie = buildSessionSetCookieHeader(iframeReq, "tok.sig", validExp, now);
+  assert.equal(iframeCookie.includes("SameSite=None"), true);
+  assert.equal(iframeCookie.includes("Secure"), true);
+  assert.equal(iframeCookie.includes("Partitioned"), true);
+
+  const clearIframeCookie = buildClearSessionCookieHeader(iframeReq);
+  assert.equal(clearIframeCookie.includes("Max-Age=0"), true);
+  assert.equal(clearIframeCookie.includes("SameSite=None"), true);
+  assert.equal(clearIframeCookie.includes("Partitioned"), true);
+});
+
+test("Session tokens remain valid across warm resets without AUTH_SESSION_SECRET", () => {
   const origSecret = process.env.AUTH_SESSION_SECRET;
   const origPass = process.env.STORE_STAFF_PASSCODE;
   delete process.env.AUTH_SESSION_SECRET;
@@ -154,12 +262,58 @@ test("Session tokens remain valid across serverless cold-start state resets with
     const staff = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "22000134")!;
     const { token } = createSignedSessionToken(staff, now);
 
-    // Token must still verify deterministically using built-in signing fallback
     const verified = verifySignedSessionToken(token, new Date("2026-12-06T22:30:00+07:00"));
     assert.equal(verified.valid, true);
     assert.equal(verified.user?.nik, "22000134");
     assert.equal(verified.user?.name, "WIJAYA");
   } finally {
+    if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
+    else process.env.AUTH_SESSION_SECRET = origSecret;
+    if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;
+    else process.env.STORE_STAFF_PASSCODE = origPass;
+  }
+});
+
+test("POST /api/auth/login returns 200 ok:true and Set-Cookie for active NIK 26036846 even in production mode without AUTH_SESSION_SECRET", async () => {
+  const origNodeEnv = process.env.NODE_ENV;
+  const origSecret = process.env.AUTH_SESSION_SECRET;
+  const origPass = process.env.STORE_STAFF_PASSCODE;
+  delete process.env.AUTH_SESSION_SECRET;
+  delete process.env.STORE_STAFF_PASSCODE;
+  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+
+  try {
+    const req = new Request("https://digichoice.vercel.app/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        host: "digichoice.vercel.app",
+        "x-forwarded-proto": "https",
+        origin: "https://digichoice.vercel.app",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ nik: "26036846", password: "m238" }),
+    });
+
+    const res = await loginPostHandler(req);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      ok?: boolean;
+      authenticated?: boolean;
+      user?: { nik?: string; name?: string };
+    };
+    assert.equal(body.ok, true);
+    assert.equal(body.authenticated, true);
+    assert.equal(body.user?.nik, "26036846");
+
+    const setCookie = res.headers.get("set-cookie") || "";
+    assert.equal(setCookie.includes(`${AUTH_COOKIE_NAME}=`), true);
+    assert.equal(setCookie.includes("HttpOnly"), true);
+    assert.equal(setCookie.includes("SameSite=Lax"), true);
+    assert.equal(setCookie.includes("Secure"), true);
+    assert.equal(setCookie.includes("Max-Age=NaN"), false);
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
     if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
     else process.env.AUTH_SESSION_SECRET = origSecret;
     if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;

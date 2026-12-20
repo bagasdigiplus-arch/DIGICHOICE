@@ -9,6 +9,7 @@ import {
   verifySignedSessionToken,
 } from "@/lib/serverStaffAuth";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_APPS_SCRIPT_HOSTS = new Set([

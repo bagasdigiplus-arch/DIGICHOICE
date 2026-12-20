@@ -1,4 +1,4 @@
-import { getOperationalDateParts } from "./storeOperations";
+import { getOperationalDateParts } from "./wibTime";
 
 export type StaffRole = "STAFF" | "SPV";
 export type StaffStatus = "Active" | "Inactive";
@@ -215,14 +215,18 @@ export function computeWibEndOfDayExpiry(now: Date = new Date()): {
   expiresAtIso: string;
   expiresAtMs: number;
 } {
-  const { dateKey } = getOperationalDateParts(now);
+  const { dateKey, year, monthIndex, dayOfMonth } = getOperationalDateParts(now);
   // Asia/Jakarta is permanently UTC+07:00 without DST.
   // Session remains valid through 23:59:59.999 WIB on the login operational date.
-  const endOfDay = new Date(`${dateKey}T23:59:59.999+07:00`);
+  const parsedMs = Date.parse(`${dateKey}T23:59:59.999+07:00`);
+  const expiresAtMs = Number.isFinite(parsedMs)
+    ? parsedMs
+    : Date.UTC(year, monthIndex, dayOfMonth, 16, 59, 59, 999);
+  const endOfDay = new Date(expiresAtMs);
   return {
     operationalDate: dateKey,
     expiresAtIso: endOfDay.toISOString(),
-    expiresAtMs: endOfDay.getTime(),
+    expiresAtMs,
   };
 }
 
