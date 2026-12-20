@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
-import { SEED_ESSENTIAL_BUNDLES } from '@/data/seedData';
 import { type FocusedDeviceContext } from '@/lib/deviceCatalogRules';
 import {
   buildEssentialBundlingPlan,
@@ -144,7 +143,7 @@ export default function AccessoriesCatalogView({
   }, [rawAccessories]);
 
   const essentialBundles = useMemo<EssentialBundleCardCandidate[]>(() => {
-    const source = rawEssentialBundles && rawEssentialBundles.length > 0 ? rawEssentialBundles : SEED_ESSENTIAL_BUNDLES;
+    const source = Array.isArray(rawEssentialBundles) ? rawEssentialBundles : [];
     return source.map((raw: any) => ({
       bundleId: String(raw.bundleId ?? raw.Bundle_ID ?? ''),
       bundleCategory: String(raw.bundleCategory ?? raw.Kategori_Blok ?? 'Bundle'),

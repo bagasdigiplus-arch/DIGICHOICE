@@ -413,7 +413,7 @@ test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protect
         headers: { "content-type": "text/html" },
       });
     }
-    return new Response("ColA,ColB\nVal1,Val2", {
+    return new Response("Kode Promo,Nama Promo,Target SKU,Nominal Diskon\nP1,Promo Acc,SKU1,50000", {
       status: 200,
       headers: { "content-type": "text/csv" },
     });
@@ -427,6 +427,26 @@ test("getSheetCsvUrlCandidatesByKey orders sheetName -> fallback GID for protect
     assert.equal(fallbackRes.status.status, "fallback_gid");
     assert.equal(fallbackRes.status.usedFallbackGid, true);
     assert.equal(fallbackRes.status.rowCount, 2);
+
+    // Wrong fallback GID headers must be rejected
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("gviz/tq")) {
+        return new Response("<!doctype html><html><body>Google Auth</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response("ColA,ColB\nVal1,Val2", {
+        status: 200,
+        headers: { "content-type": "text/csv" },
+      });
+    }) as typeof fetch;
+    const wrongFallbackRes = await fetchSheetCsvRowsWithFallback(promoAccCandidates, {
+      key: "MASTER_PROMO_ACC",
+      tabName: "10. Master Promo Acc",
+    });
+    assert.equal(wrongFallbackRes.status.status, "failed");
 
     // Custom override URL silently returning Tab 0 (PRICE LIST APPLE DEVICE) must also be rejected
     globalThis.fetch = (async (url: string | URL | Request) => {

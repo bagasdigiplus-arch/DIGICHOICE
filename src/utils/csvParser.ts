@@ -365,10 +365,36 @@ export async function fetchSheetCsvRowsWithFallback(
         }
       }
 
+      const usedFallbackGid = i > 0 && candidate.source === "gid";
+      if (usedFallbackGid) {
+        const sampleHead = rows
+          .slice(0, 8)
+          .flat()
+          .join(" ")
+          .toUpperCase();
+        const headerChecks: Record<string, string[]> = {
+          MASTER_DEVICES: ["DEVICE_ID", "SAP_ARTICLE", "MODEL_VARIAN", "HARGA"],
+          MASTER_ACCESSORIES: ["ACC_ID", "SAP_ARTICLE", "NAMA_PRODUK", "HARGA", "NORMAL PRICE", "SRP"],
+          MASTER_PROMO_ACC: ["KODE PROMO", "NAMA PROMO", "TARGET SKU", "NOMINAL DISKON", "PROMO TYPE"],
+          MASTER_VAS: ["SKU", "VAS", "QOALA", "LAYANAN", "HARGA"],
+          PROTEKSI_QOALA: ["QOALA", "KLA", "PREMI", "PROTEKSI", "HARGA UNIT"],
+          PROMO_CC_BNPL: ["BANK", "BNPL", "CICILAN", "PROMO", "TENOR", "DISKON"],
+          TRADEIN_LAKU6: ["TRADEIN", "GRADE", "MODEL", "TIPE", "LAKU6"],
+        };
+        const requiredHints = headerChecks[key];
+        if (
+          requiredHints &&
+          !requiredHints.some((hint) => sampleHead.includes(hint))
+        ) {
+          sawNonEmptyError = true;
+          lastError = `Header tab fallback GID tidak cocok untuk ${tabName}`;
+          continue;
+        }
+      }
+
       const nonEmptyRowCount = rows.filter(
         (r) => Array.isArray(r) && r.some((cell) => String(cell ?? "").trim() !== "")
       ).length;
-      const usedFallbackGid = i > 0 && candidate.source === "gid";
 
       return {
         rows,

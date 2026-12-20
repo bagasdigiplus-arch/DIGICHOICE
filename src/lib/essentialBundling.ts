@@ -773,24 +773,11 @@ export function resolveQoalaOptionsForPrice(
     ? qoalaTiers.filter((q) => q && typeof q === "object")
     : [];
 
-  const fallbackTable: Array<[number, string, number, number, number, string]> = [
-    [3000000, "KLABRONZE", 200000, 250000, 280000, "Rp 0 – Rp 3.000.000"],
-    [5000000, "KLASILVER", 350000, 435000, 490000, "Rp 3.000.001 – Rp 5.000.000"],
-    [10000000, "KLAGOLD", 500000, 625000, 700000, "Rp 5.000.001 – Rp 10.000.000"],
-    [20000000, "KLAEMERALD", 940000, 1175000, 1315000, "Rp 10.000.001 – Rp 20.000.000"],
-    [25000000, "KLADIAMOND", 1410000, 1760000, 1975000, "Rp 20.000.001 – Rp 25.000.000"],
-    [35000000, "KLAPLATINUM", 1890000, 2360000, 2645000, "Rp 25.000.001 – Rp 35.000.000"],
-    [50000000, "KLATITANIUM", 2670000, 3335000, 3735000, "Rp 35.000.001 – Rp 50.000.000"],
-    [999999999, "KLAVVIP", 3620000, 4525000, 5065000, "> Rp 50.000.000"],
-  ];
-
-  const foundFallback =
-    fallbackTable.find(([max]) => safePrice <= max) ||
-    fallbackTable[fallbackTable.length - 1];
-
   if (safeTiers.length > 0) {
     const sorted = [...safeTiers].sort(
-      (a, b) => Number(a.Min_Harga ?? a.minHargaDevice ?? 0) - Number(b.Min_Harga ?? b.minHargaDevice ?? 0)
+      (a, b) =>
+        Number(a.Min_Harga ?? a.minHargaDevice ?? 0) -
+        Number(b.Min_Harga ?? b.minHargaDevice ?? 0)
     );
     const matched =
       sorted.find((q) => {
@@ -800,21 +787,21 @@ export function resolveQoalaOptionsForPrice(
       }) || sorted[sorted.length - 1];
 
     const code = String(
-      matched?.Kode_Tier ?? matched?.kodePaket ?? matched?.qoalaId ?? foundFallback[1]
+      matched?.Kode_Tier ?? matched?.kodePaket ?? matched?.qoalaId ?? "QOALA"
     );
-    const matchedFallback =
-      fallbackTable.find((f) => f[1] === code.toUpperCase()) || foundFallback;
 
-    const premi24 =
-      Number(matched?.Premi_24_Bln ?? matched?.premi24Bulan ?? 0) || matchedFallback[4];
-    const premi18 =
-      Number(matched?.Premi_18_Bln ?? matched?.premi18Bulan ?? 0) ||
-      matchedFallback[3] ||
-      Math.round(premi24 * 0.89);
-    const premi12 =
-      Number(matched?.Premi_12_Bln ?? matched?.premi12Bulan ?? 0) ||
-      matchedFallback[2] ||
-      Math.round(premi24 * 0.71);
+    const premi24 = Math.max(
+      0,
+      Number(matched?.Premi_24_Bln ?? matched?.premi24Bulan ?? 0) || 0
+    );
+    const premi18 = Math.max(
+      0,
+      Number(matched?.Premi_18_Bln ?? matched?.premi18Bulan ?? 0) || 0
+    );
+    const premi12 = Math.max(
+      0,
+      Number(matched?.Premi_12_Bln ?? matched?.premi12Bulan ?? 0) || 0
+    );
 
     const min = Number(matched?.Min_Harga ?? matched?.minHargaDevice ?? 0);
     const max = Number(matched?.Max_Harga ?? matched?.maxHargaDevice ?? 0);
@@ -865,35 +852,35 @@ export function resolveQoalaOptionsForPrice(
     };
   }
 
-  const coverageBase = "Full Protection: Layar pecah, cairan & kerusakan tidak terduga";
+  const unavailableLabel = "Data Qoala belum tersinkronisasi";
   const option12: EssentialQoalaOption = {
-    sku: `${foundFallback[1]}-12M`,
-    tierCode: foundFallback[1],
-    name: `Proteksi Qoala ${foundFallback[1]} (12 Bulan)`,
+    sku: "",
+    tierCode: "UNSYNCED",
+    name: unavailableLabel,
     duration: 12,
-    price: foundFallback[2],
-    rangeLabel: foundFallback[5],
-    coverage: `${coverageBase} (12 Bulan)`,
+    price: 0,
+    rangeLabel: unavailableLabel,
+    coverage: unavailableLabel,
     isRecommended: false,
   };
   const option18: EssentialQoalaOption = {
-    sku: `${foundFallback[1]}-18M`,
-    tierCode: foundFallback[1],
-    name: `Proteksi Qoala ${foundFallback[1]} (18 Bulan)`,
+    sku: "",
+    tierCode: "UNSYNCED",
+    name: unavailableLabel,
     duration: 18,
-    price: foundFallback[3],
-    rangeLabel: foundFallback[5],
-    coverage: `${coverageBase} (18 Bulan)`,
+    price: 0,
+    rangeLabel: unavailableLabel,
+    coverage: unavailableLabel,
     isRecommended: false,
   };
   const recommended24: EssentialQoalaOption = {
-    sku: `${foundFallback[1]}-24M`,
-    tierCode: foundFallback[1],
-    name: `Proteksi Qoala ${foundFallback[1]} (24 Bulan)`,
+    sku: "",
+    tierCode: "UNSYNCED",
+    name: unavailableLabel,
     duration: 24,
-    price: foundFallback[4],
-    rangeLabel: foundFallback[5],
-    coverage: `${coverageBase} (24 Bulan)`,
+    price: 0,
+    rangeLabel: unavailableLabel,
+    coverage: unavailableLabel,
     isRecommended: true,
   };
 

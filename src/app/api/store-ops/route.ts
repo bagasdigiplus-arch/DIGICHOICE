@@ -8,15 +8,26 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const { state } = await checkAndRunAutoEodServerAsync();
+    const result = await checkAndRunAutoEodServerAsync();
     return NextResponse.json(
-      { ok: true, state },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      {
+        ok: result.ok,
+        state: result.state,
+        storageBackend: result.storageBackend,
+        serverNowIso: result.serverNowIso,
+        ...(result.error ? { error: result.error } : {}),
+      },
+      { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
     console.error("[api/store-ops GET] Error:", err);
     return NextResponse.json(
-      { ok: false, error: "Internal server error" },
+      {
+        ok: false,
+        storageBackend: "kv_error",
+        serverNowIso: new Date().toISOString(),
+        error: "Internal server error",
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -30,6 +41,8 @@ export async function POST(req: Request) {
       {
         ok: result.ok,
         state: result.state,
+        storageBackend: result.storageBackend,
+        serverNowIso: result.serverNowIso,
         ...(result.error ? { error: result.error } : {}),
         ...(result.archivedEntry ? { archivedEntry: result.archivedEntry } : {}),
       },
@@ -38,7 +51,12 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[api/store-ops POST] Error:", err);
     return NextResponse.json(
-      { ok: false, error: "Internal server error" },
+      {
+        ok: false,
+        storageBackend: "kv_error",
+        serverNowIso: new Date().toISOString(),
+        error: "Internal server error",
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

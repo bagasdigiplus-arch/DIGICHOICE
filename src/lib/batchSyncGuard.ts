@@ -75,6 +75,30 @@ export function shouldApplyRemoteBatchState(
   return true;
 }
 
+export interface StoreOpsVersionCursor {
+  version: number;
+  updatedAt: string;
+  revisionEpoch?: string;
+}
+
+export function shouldApplyRemoteStoreOpsVersion(
+  current: StoreOpsVersionCursor | null,
+  incoming: StoreOpsVersionCursor
+): boolean {
+  if (!current || current.version <= 0) return true;
+  if (incoming.version < current.version) return false;
+  if (incoming.version === current.version) {
+    if (
+      current.updatedAt &&
+      incoming.updatedAt &&
+      incoming.updatedAt < current.updatedAt
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function countDigitsBeforeIndex(value: string, cursorIndex: number | null): number {
   if (cursorIndex === null || cursorIndex === undefined || cursorIndex < 0) {
     return String(value || "").replace(/[^0-9]/g, "").length;

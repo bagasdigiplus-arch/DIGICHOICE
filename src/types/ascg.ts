@@ -395,8 +395,16 @@ export interface ActivityHistoryEntry {
   batchSnapshots: ActivityHistoryBatchSnapshot[];
 }
 
+export type StorageBackend =
+  | "kv"
+  | "disk"
+  | "memory"
+  | "unconfigured"
+  | "kv_error";
+
 export interface SharedStoreOpsPayload {
   version: number;
+  revisionEpoch?: string;
   batches: CartBatch[];
   nextBatchNumber: number;
   dailyOps: DailyOpsState;

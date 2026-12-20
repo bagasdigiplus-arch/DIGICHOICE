@@ -21,7 +21,6 @@ import {
   deriveTradeInCascadeMeta,
   getTradeInFilterOptions,
 } from "@/lib/tradeInCascade";
-import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { getSkuLookupCandidates } from "@/lib/storeOperations";
 import { detectBestStandalonePromoDiscount } from "@/lib/promoEngine";
 import { formatDeviceDisplayName } from "@/lib/barcodeDropdownFormat";
@@ -295,14 +294,6 @@ function MasterPricelistContent({
         }
       }
     };
-    SEED_MASTER_DEVICES.forEach((d) => {
-      const price = safeNum(d.Harga_SRP_Promo, 0) || safeNum(d.MSRP_Normal, 0);
-      putPrice([d.SAP_Article, d.Device_ID, d.Barcode_EAN, d.UPC], price);
-    });
-    SEED_ACCESSORIES.forEach((a) => {
-      const price = safeNum(a.Harga_Promo, 0) || safeNum(a.Harga_Normal, 0);
-      putPrice([a.SAP_Article, a.Acc_ID, a.Barcode_EAN, a.Serial_Number], price);
-    });
     customDevices.forEach((d) => {
       const price = safeNum(d.Promo, 0) || safeNum(d.SRP, 0);
       putPrice([safeStr(d.SKU), safeStr(d.UPC)], price);

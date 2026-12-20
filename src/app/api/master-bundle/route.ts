@@ -8,15 +8,26 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const bundle = await loadMasterBundleServerAsync();
+    const result = await loadMasterBundleServerAsync();
     return NextResponse.json(
-      { ok: true, bundle },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      {
+        ok: result.ok,
+        bundle: result.bundle,
+        storageBackend: result.storageBackend,
+        serverNowIso: result.serverNowIso,
+        ...(result.error ? { error: result.error } : {}),
+      },
+      { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
     console.error("[api/master-bundle GET] Error:", err);
     return NextResponse.json(
-      { ok: false, error: "Internal server error" },
+      {
+        ok: false,
+        storageBackend: "kv_error",
+        serverNowIso: new Date().toISOString(),
+        error: "Internal server error",
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -27,15 +38,26 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as {
       bundle?: Record<string, unknown> | null;
     };
-    const updated = await saveMasterBundleServerAsync(body?.bundle || null);
+    const result = await saveMasterBundleServerAsync(body?.bundle || null);
     return NextResponse.json(
-      { ok: true, state: updated },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      {
+        ok: result.ok,
+        state: result.state,
+        storageBackend: result.storageBackend,
+        serverNowIso: result.serverNowIso,
+        ...(result.error ? { error: result.error } : {}),
+      },
+      { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
     console.error("[api/master-bundle POST] Error:", err);
     return NextResponse.json(
-      { ok: false, error: "Internal server error" },
+      {
+        ok: false,
+        storageBackend: "kv_error",
+        serverNowIso: new Date().toISOString(),
+        error: "Internal server error",
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

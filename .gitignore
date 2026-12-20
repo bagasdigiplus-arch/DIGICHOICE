@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+
+# Local runtime snapshots (never commit stale SOH/BOD/master snapshots)
+.data/
+
+# Environment variables
+.env
+.env*.local
+
+# Testing & temporary artifacts
+.playwright-cli/
+coverage/
+*.tsbuildinfo

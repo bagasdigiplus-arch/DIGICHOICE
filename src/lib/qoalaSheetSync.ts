@@ -1,4 +1,3 @@
-import { SEED_QOALA_TIERS } from "@/data/seedData";
 import { GOOGLE_SHEET_CSV_URLS } from "@/config/sheets";
 import { QoalaTier } from "@/types/ascg";
 
@@ -7,6 +6,13 @@ export interface LiveQoalaTier extends QoalaTier {
   SRP_12_Bln?: number;
   SRP_18_Bln?: number;
   SRP_24_Bln?: number;
+}
+
+export interface QoalaFetchResult {
+  ok: boolean;
+  tiers: LiveQoalaTier[];
+  source: "live" | "cache" | "error";
+  error?: string;
 }
 
 const LOCAL_CACHE_KEY = "ascg_live_qoala_tiers_v1";
@@ -79,12 +85,11 @@ export function parseQoalaCsvToTiers(csvText: string): LiveQoalaTier[] {
       continue;
     }
 
-    const seedMatch = SEED_QOALA_TIERS.find((s) => s.Kode_Tier === kodeTier);
     const nums = (rangeStr.match(/\d[\d.,]*/g) || []).map((n) =>
       Number(n.replace(/[.,]/g, ""))
     );
-    const minHarga = nums[0] ?? seedMatch?.Min_Harga ?? 0;
-    const maxHarga = nums[1] ?? seedMatch?.Max_Harga ?? 999999999;
+    const minHarga = nums[0] ?? 0;
+    const maxHarga = nums[1] ?? 999999999;
 
     const net12 = parseRupiah(row[2] || "");
     const net18 = parseRupiah(row[3] || "");
@@ -93,64 +98,87 @@ export function parseQoalaCsvToTiers(csvText: string): LiveQoalaTier[] {
     if (net12 <= 0 && net18 <= 0 && net24 <= 0) continue;
 
     byCode.set(kodeTier, {
-      Tier_ID: seedMatch?.Tier_ID || `QOALA-${kodeTier}`,
+      Tier_ID: `QOALA-${kodeTier}`,
       Kode_Tier: kodeTier as QoalaTier["Kode_Tier"],
-      Nama_Paket: seedMatch?.Nama_Paket || `Qoala ${kodeTier}`,
+      Nama_Paket: `Qoala ${kodeTier}`,
       Range_Harga: rangeStr,
       Min_Harga: minHarga,
       Max_Harga: maxHarga,
-      SKU_12_Bln: seedMatch?.SKU_12_Bln || `${kodeTier}-12M`,
+      SKU_12_Bln: `${kodeTier}-12M`,
       Premi_12_Bln: net12,
       SRP_12_Bln: Math.round(net12 * 1.25),
-      SKU_18_Bln: seedMatch?.SKU_18_Bln || `${kodeTier}-18M`,
+      SKU_18_Bln: `${kodeTier}-18M`,
       Premi_18_Bln: net18,
       SRP_18_Bln: Math.round(net18 * 1.25),
-      SKU_24_Bln: seedMatch?.SKU_24_Bln || `${kodeTier}-24M`,
+      SKU_24_Bln: `${kodeTier}-24M`,
       Premi_24_Bln: net24,
       SRP_24_Bln: Math.round(net24 * 1.25),
-      Deductible: seedMatch?.Deductible || "10% dari nilai klaim",
-      Cakupan: seedMatch?.Cakupan || "Full Protection",
+      Deductible: "10% dari nilai klaim",
+      Cakupan: "Full Protection",
     });
   }
 
   return Array.from(byCode.values());
 }
 
-export async function fetchLiveQoalaTiers(): Promise<LiveQoalaTier[]> {
+export async function fetchLiveQoalaTiersDetailed(): Promise<QoalaFetchResult> {
+  const baseUrl = GOOGLE_SHEET_CSV_URLS.PROTEKSI_QOALA;
+  if (!baseUrl) {
+    return {
+      ok: false,
+      tiers: [],
+      source: "error",
+      error: "URL sheet Proteksi Qoala belum dikonfigurasi.",
+    };
+  }
+
   try {
-    const baseUrl = GOOGLE_SHEET_CSV_URLS.PROTEKSI_QOALA;
-    if (baseUrl) {
-      const separator = baseUrl.includes("?") ? "&" : "?";
-      const res = await fetch(`${baseUrl}${separator}t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const csvText = await res.text();
-        const parsed = parseQoalaCsvToTiers(csvText);
+    const separator = baseUrl.includes("?") ? "&" : "?";
+    const res = await fetch(`${baseUrl}${separator}t=${Date.now()}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        tiers: [],
+        source: "error",
+        error: `Gagal memuat sheet Proteksi Qoala (HTTP ${res.status}).`,
+      };
+    }
+    const csvText = await res.text();
+    const parsed = parseQoalaCsvToTiers(csvText);
 
-        if (parsed.length > 0) {
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(parsed));
-          }
-          return parsed;
-        }
+    if (parsed.length === 0) {
+      return {
+        ok: false,
+        tiers: [],
+        source: "error",
+        error: "Data tier Qoala dari Google Sheets kosong atau format tidak sesuai.",
+      };
+    }
+
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(parsed));
+      } catch {
+        // ignore quota errors
       }
     }
-  } catch {
-    // Fallback quietly to cache or seed data
+    return { ok: true, tiers: parsed, source: "live" };
+  } catch (err) {
+    return {
+      ok: false,
+      tiers: [],
+      source: "error",
+      error:
+        err instanceof Error
+          ? err.message
+          : "Gagal terhubung ke sheet Proteksi Qoala.",
+    };
   }
+}
 
-  if (typeof window !== "undefined") {
-    try {
-      const cached = window.localStorage.getItem(LOCAL_CACHE_KEY);
-      if (cached) {
-        const parsedCache = JSON.parse(cached);
-        if (Array.isArray(parsedCache) && parsedCache.length > 0) {
-          return parsedCache;
-        }
-      }
-    } catch {
-      // Ignore cache error
-    }
-  }
-
-  return SEED_QOALA_TIERS as LiveQoalaTier[];
+export async function fetchLiveQoalaTiers(): Promise<LiveQoalaTier[]> {
+  const result = await fetchLiveQoalaTiersDetailed();
+  return result.tiers;
 }

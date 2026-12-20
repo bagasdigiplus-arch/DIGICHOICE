@@ -27,12 +27,37 @@ const globalForAuth = globalThis as typeof globalThis & {
   };
 };
 
+const globalForSecret = globalThis as typeof globalThis & {
+  __digiChoiceDevAuthSecret?: string;
+  __digiChoiceStaffFetchStatus?: {
+    source: "live" | "cache" | "fallback";
+    error: string | null;
+    fetchedAt: string;
+  };
+};
+
 function getAuthSigningSecret(): string {
-  return (
+  const configured =
     process.env.AUTH_SESSION_SECRET?.trim() ||
-    process.env.STORE_STAFF_PASSCODE?.trim() ||
-    "digichoice-store-session-signing-key-v1"
-  );
+    process.env.STORE_STAFF_PASSCODE?.trim();
+  if (configured) return configured;
+
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AUTH_SESSION_SECRET atau STORE_STAFF_PASSCODE wajib dikonfigurasi di environment variables produksi."
+    );
+  }
+
+  if (!globalForSecret.__digiChoiceDevAuthSecret) {
+    globalForSecret.__digiChoiceDevAuthSecret = crypto
+      .randomBytes(32)
+      .toString("hex");
+  }
+  return globalForSecret.__digiChoiceDevAuthSecret;
+}
+
+export function getStaffDirectoryFetchStatus() {
+  return globalForSecret.__digiChoiceStaffFetchStatus || null;
 }
 
 export function verifyStorePasscode(submittedPassword: unknown): boolean {
@@ -233,6 +258,11 @@ export async function loadServerStaffDirectory(
 
   const csvUrl = String(GOOGLE_SHEET_CSV_URLS.STAFF_SALES || "").trim();
   if (!csvUrl) {
+    globalForSecret.__digiChoiceStaffFetchStatus = {
+      source: "fallback",
+      error: "URL tab Master Staff belum dikonfigurasi",
+      fetchedAt: new Date().toISOString(),
+    };
     return [...DEFAULT_STAFF_DIRECTORY];
   }
 
@@ -244,6 +274,12 @@ export async function loadServerStaffDirectory(
       signal: controller.signal,
     });
     if (!res.ok) {
+      globalForSecret.__digiChoiceStaffFetchStatus = {
+        source: cached ? "cache" : "fallback",
+        error: `Gagal memuat tab Master Staff (HTTP ${res.status})`,
+        fetchedAt: new Date().toISOString(),
+      };
+      console.warn(`[staff-auth] Master Staff fetch HTTP ${res.status}`);
       return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
     }
     const text = await res.text();
@@ -255,8 +291,19 @@ export async function loadServerStaffDirectory(
       fetchedAt: nowMs,
       directory: merged,
     };
+    globalForSecret.__digiChoiceStaffFetchStatus = {
+      source: "live",
+      error: null,
+      fetchedAt: new Date().toISOString(),
+    };
     return merged;
-  } catch {
+  } catch (err) {
+    globalForSecret.__digiChoiceStaffFetchStatus = {
+      source: cached ? "cache" : "fallback",
+      error: err instanceof Error ? err.message : "Network error saat memuat Master Staff",
+      fetchedAt: new Date().toISOString(),
+    };
+    console.warn("[staff-auth] Master Staff fetch failed:", err);
     return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
   } finally {
     clearTimeout(timeoutId);

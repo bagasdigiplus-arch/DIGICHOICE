@@ -3,63 +3,145 @@ import type {
   CartBatch,
   SharedStoreOpsPayload,
   SohItem,
+  StorageBackend,
 } from "@/types/ascg";
 
 export type SyncActionResponse = {
   ok: boolean;
+  statusCode?: number;
+  storageBackend?: StorageBackend;
+  serverNowIso?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
 };
 
-export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | null> {
+export interface SyncStatusInfo {
+  connected: boolean;
+  storageBackend: StorageBackend | null;
+  lastSyncError: string | null;
+  lastSyncedAt: string | null;
+}
+
+export interface StoreOpsSnapshotResult {
+  ok: boolean;
+  statusCode: number;
+  storageBackend?: StorageBackend;
+  serverNowIso?: string;
+  state?: SharedStoreOpsPayload;
+  error?: string;
+}
+
+// Track in-flight write mutations so 3-second polling cannot race writes.
+let activeMutationCount = 0;
+
+export function getActiveMutationCount(): number {
+  return activeMutationCount;
+}
+
+async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
+  activeMutationCount += 1;
+  try {
+    return await fn();
+  } finally {
+    activeMutationCount = Math.max(0, activeMutationCount - 1);
+  }
+}
+
+export async function fetchStoreOpsSnapshotDetailed(): Promise<StoreOpsSnapshotResult> {
   try {
     const res = await fetch("/api/store-ops", {
       method: "GET",
       cache: "no-store",
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
     });
-    if (!res.ok) return null;
     const contentType = res.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) return null;
+    if (!contentType.includes("application/json")) {
+      return {
+        ok: false,
+        statusCode: res.status,
+        storageBackend: "kv_error",
+        error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
+          res.statusText || "non-JSON"
+        })`,
+      };
+    }
     const data = (await res.json()) as SyncActionResponse;
-    return data?.ok && data.state ? data.state : null;
-  } catch {
-    return null;
+    if (!res.ok || !data?.ok || !data.state) {
+      return {
+        ok: false,
+        statusCode: res.status,
+        storageBackend: data?.storageBackend || "kv_error",
+        serverNowIso: data?.serverNowIso,
+        error: data?.error || `HTTP ${res.status}`,
+      };
+    }
+    return {
+      ok: true,
+      statusCode: res.status,
+      storageBackend: data.storageBackend,
+      serverNowIso: data.serverNowIso,
+      state: data.state,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 0,
+      error: err instanceof Error ? err.message : "Koneksi jaringan ke server gagal",
+    };
   }
+}
+
+export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | null> {
+  const result = await fetchStoreOpsSnapshotDetailed();
+  return result.ok && result.state ? result.state : null;
 }
 
 export async function postStoreOpsAction(
   payload: Record<string, unknown>
 ): Promise<SyncActionResponse> {
-  try {
-    const res = await fetch("/api/store-ops", {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-      body: JSON.stringify(payload),
-    });
-    const contentType = res.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
+  return runTrackedMutation(async () => {
+    try {
+      const res = await fetch("/api/store-ops", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify(payload),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        return {
+          ok: false,
+          statusCode: res.status,
+          storageBackend: "kv_error",
+          error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
+            res.statusText || "non-JSON"
+          })`,
+        };
+      }
+      const data = (await res.json()) as SyncActionResponse;
+      if (!res.ok || data.ok === false) {
+        return {
+          ok: false,
+          statusCode: res.status,
+          storageBackend: data.storageBackend,
+          serverNowIso: data.serverNowIso,
+          state: data.state,
+          error: data.error || `HTTP ${res.status}`,
+        };
+      }
+      return {
+        ...data,
+        ok: true,
+        statusCode: res.status,
+      };
+    } catch (err) {
       return {
         ok: false,
-        error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${res.statusText || "non-JSON"})`,
+        statusCode: 0,
+        error: err instanceof Error ? err.message : "Network error",
       };
     }
-    const data = (await res.json()) as SyncActionResponse;
-    if (!res.ok && data.ok !== false) {
-      return {
-        ok: false,
-        state: data.state,
-        error: data.error || `HTTP ${res.status}`,
-      };
-    }
-    return data;
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Network error",
-    };
-  }
+  });
 }
 
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
@@ -81,34 +163,48 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
 export async function publishSyncedMasterBundle(
   bundle: Record<string, unknown>
 ): Promise<SyncActionResponse> {
-  try {
-    const res = await fetch("/api/master-bundle", {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-      body: JSON.stringify({ bundle }),
-    });
-    const contentType = res.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
-      return { ok: res.ok };
+  return runTrackedMutation(async () => {
+    try {
+      const res = await fetch("/api/master-bundle", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify({ bundle }),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        return {
+          ok: false,
+          statusCode: res.status,
+          storageBackend: "kv_error",
+          error: `Endpoint /api/master-bundle mengembalikan HTTP ${res.status} (${
+            res.statusText || "non-JSON"
+          })`,
+        };
+      }
+      const data = (await res.json()) as SyncActionResponse;
+      return {
+        ok: res.ok && data?.ok !== false,
+        statusCode: res.status,
+        storageBackend: data?.storageBackend,
+        serverNowIso: data?.serverNowIso,
+        state: data?.state,
+        error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        statusCode: 0,
+        error: err instanceof Error ? err.message : "Network error",
+      };
     }
-    const data = (await res.json()) as SyncActionResponse;
-    return {
-      ok: res.ok && data?.ok !== false,
-      state: data?.state,
-      error: data?.error,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Network error",
-    };
-  }
+  });
 }
 
 export function subscribeStoreOpsRealtime(params: {
-  onState: (state: SharedStoreOpsPayload) => void;
+  onState: (state: SharedStoreOpsPayload, meta?: SyncStatusInfo) => void;
   onStatusChange?: (connected: boolean) => void;
+  onSyncStatus?: (status: SyncStatusInfo) => void;
 }): () => void {
   if (typeof window === "undefined") return () => {};
 
@@ -120,6 +216,20 @@ export function subscribeStoreOpsRealtime(params: {
   let retryDelay = 1000;
   let consecutiveWsFailures = 0;
   let wsEverConnected = false;
+  let pollSeq = 0;
+
+  let currentStatus: SyncStatusInfo = {
+    connected: false,
+    storageBackend: null,
+    lastSyncError: null,
+    lastSyncedAt: null,
+  };
+
+  const emitStatus = (patch: Partial<SyncStatusInfo>) => {
+    currentStatus = { ...currentStatus, ...patch };
+    params.onStatusChange?.(currentStatus.connected);
+    params.onSyncStatus?.(currentStatus);
+  };
 
   const clearTimers = () => {
     if (reconnectTimer) {
@@ -136,9 +246,38 @@ export function subscribeStoreOpsRealtime(params: {
     }
   };
 
+  const performHttpSync = () => {
+    if (closed) return;
+    // Pause HTTP polling while write mutations are in flight to prevent stale overwrite races.
+    if (activeMutationCount > 0) return;
+
+    const mySeq = ++pollSeq;
+    const mutationSnapshot = activeMutationCount;
+    void fetchStoreOpsSnapshotDetailed().then((result) => {
+      if (closed || mySeq !== pollSeq) return;
+      if (activeMutationCount > 0 || mutationSnapshot !== activeMutationCount) return;
+
+      if (result.ok && result.state) {
+        const nextStatus: SyncStatusInfo = {
+          connected: true,
+          storageBackend: result.storageBackend ?? currentStatus.storageBackend,
+          lastSyncError: null,
+          lastSyncedAt: result.serverNowIso || new Date().toISOString(),
+        };
+        emitStatus(nextStatus);
+        params.onState(result.state, nextStatus);
+      } else {
+        emitStatus({
+          connected: false,
+          storageBackend: result.storageBackend ?? currentStatus.storageBackend,
+          lastSyncError: result.error || `Gagal sinkronisasi server (HTTP ${result.statusCode})`,
+        });
+      }
+    });
+  };
+
   const connect = () => {
     if (closed) return;
-    // On serverless hosts (e.g. Vercel) without custom WebSocket upgrade, stop retrying WS after 2 failed attempts and rely on HTTP polling.
     if (!wsEverConnected && consecutiveWsFailures >= 2) {
       return;
     }
@@ -165,7 +304,7 @@ export function subscribeStoreOpsRealtime(params: {
       wsEverConnected = true;
       consecutiveWsFailures = 0;
       retryDelay = 1000;
-      params.onStatusChange?.(true);
+      emitStatus({ connected: true, lastSyncError: null });
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -176,9 +315,17 @@ export function subscribeStoreOpsRealtime(params: {
 
     ws.onmessage = (evt) => {
       try {
+        if (activeMutationCount > 0) return;
         const msg = JSON.parse(String(evt.data || ""));
         if (msg?.type === "SYNC_STATE" && msg.state) {
-          params.onState(msg.state as SharedStoreOpsPayload);
+          const nextStatus: SyncStatusInfo = {
+            ...currentStatus,
+            connected: true,
+            lastSyncError: null,
+            lastSyncedAt: new Date().toISOString(),
+          };
+          emitStatus(nextStatus);
+          params.onState(msg.state as SharedStoreOpsPayload, nextStatus);
         }
       } catch {
         // ignore non-json frame
@@ -186,11 +333,14 @@ export function subscribeStoreOpsRealtime(params: {
     };
 
     ws.onerror = () => {
-      params.onStatusChange?.(false);
+      if (!wsEverConnected) {
+        // HTTP polling handles connectivity status on serverless hosts without WS
+        return;
+      }
+      emitStatus({ connected: false });
     };
 
     ws.onclose = () => {
-      params.onStatusChange?.(false);
       if (!openedThisSocket) {
         consecutiveWsFailures += 1;
       }
@@ -220,25 +370,19 @@ export function subscribeStoreOpsRealtime(params: {
         // fall through to HTTP snapshot fetch
       }
     }
-    void fetchStoreOpsSnapshot().then((snapshot) => {
-      if (snapshot && !closed) {
-        params.onState(snapshot);
-      }
-    });
+    performHttpSync();
   };
 
-  // Bootstrap snapshot over HTTP & connect WebSocket
   triggerImmediateSync();
   connect();
 
   // Safety HTTP sync every 3s when tab visible in case WS is unavailable (serverless/Vercel) or sleeping
   pollFallbackTimer = setInterval(() => {
-    if (document.visibilityState === "visible" && (!ws || ws.readyState !== WebSocket.OPEN)) {
-      void fetchStoreOpsSnapshot().then((snapshot) => {
-        if (snapshot && !closed) {
-          params.onState(snapshot);
-        }
-      });
+    if (
+      document.visibilityState === "visible" &&
+      (!ws || ws.readyState !== WebSocket.OPEN)
+    ) {
+      performHttpSync();
     }
   }, 3_000);
 

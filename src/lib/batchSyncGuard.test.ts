@@ -7,6 +7,7 @@ import {
   finishBatchSyncRequest,
   recordLocalBatchMutation,
   shouldApplyRemoteBatchState,
+  shouldApplyRemoteStoreOpsVersion,
 } from "./batchSyncGuard";
 
 test("out-of-order HTTP responses do not overwrite newer local batch state", () => {
@@ -87,3 +88,45 @@ test("applyFormattedIdrInputChange formats digits and preserves caret around tho
   assert.equal(cleared.formatted, "");
   assert.equal(cleared.nextCaretPos, 0);
 });
+
+test("shouldApplyRemoteStoreOpsVersion rejects stale remote versions and older updatedAt timestamps", () => {
+  const current = {
+    version: 10,
+    updatedAt: "2026-12-20T10:00:00.000Z",
+    revisionEpoch: "epoch-a",
+  };
+  assert.equal(shouldApplyRemoteStoreOpsVersion(null, current), true);
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 9,
+      updatedAt: "2026-12-20T10:05:00.000Z",
+      revisionEpoch: "epoch-a",
+    }),
+    false
+  );
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 10,
+      updatedAt: "2026-12-20T09:59:59.000Z",
+      revisionEpoch: "epoch-a",
+    }),
+    false
+  );
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 10,
+      updatedAt: "2026-12-20T10:00:00.000Z",
+      revisionEpoch: "epoch-a",
+    }),
+    true
+  );
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 11,
+      updatedAt: "2026-12-20T10:00:01.000Z",
+      revisionEpoch: "epoch-a",
+    }),
+    true
+  );
+});
+

@@ -9,7 +9,6 @@ import type {
   SohDeductionLog,
   SohItem,
 } from "@/types/ascg";
-import { SEED_ACCESSORIES, SEED_MASTER_DEVICES } from "@/data/seedData";
 import { normalizeAppleLob } from "./deviceCatalogRules";
 import { formatDeviceDisplayName } from "./barcodeDropdownFormat";
 
@@ -363,88 +362,13 @@ export function lookupSohQty(
   return lookupSkuNumber(sohQtyBySku, sku, ...altSkus);
 }
 
-let cachedSeedDeviceIndex: Map<string, MasterDevice> | null = null;
-let cachedSeedAccessoryIndex: Map<string, AccessoryItem> | null = null;
-
-function getSeedDeviceIndex(): Map<string, MasterDevice> {
-  if (cachedSeedDeviceIndex) return cachedSeedDeviceIndex;
-  const idx = new Map<string, MasterDevice>();
-  for (const d of SEED_MASTER_DEVICES) {
-    const codes = [d?.SAP_Article, d?.Device_ID, d?.Barcode_EAN, d?.UPC];
-    for (const code of codes) {
-      for (const cand of getSkuLookupCandidates(code)) {
-        if (!idx.has(cand)) idx.set(cand, d);
-      }
-    }
-  }
-  cachedSeedDeviceIndex = idx;
-  return idx;
-}
-
-function getSeedAccessoryIndex(): Map<string, AccessoryItem> {
-  if (cachedSeedAccessoryIndex) return cachedSeedAccessoryIndex;
-  const idx = new Map<string, AccessoryItem>();
-  for (const a of SEED_ACCESSORIES) {
-    const codes = [a?.SAP_Article, a?.Acc_ID, a?.Barcode_EAN, a?.Serial_Number];
-    for (const code of codes) {
-      for (const cand of getSkuLookupCandidates(code)) {
-        if (!idx.has(cand)) idx.set(cand, a);
-      }
-    }
-  }
-  cachedSeedAccessoryIndex = idx;
-  return idx;
-}
-
-function findSeedDeviceFallback(entry: {
-  sku?: string;
-  barcode?: string;
-  upc?: string;
-}): MasterDevice | undefined {
-  const idx = getSeedDeviceIndex();
-  const codes = [entry.sku, entry.barcode, entry.upc];
-  for (const code of codes) {
-    for (const cand of getSkuLookupCandidates(code)) {
-      const found = idx.get(cand);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-function findSeedAccessoryFallback(entry: {
-  sku?: string;
-  barcode?: string;
-  serialNumber?: string;
-}): AccessoryItem | undefined {
-  const idx = getSeedAccessoryIndex();
-  const codes = [entry.sku, entry.barcode, entry.serialNumber];
-  for (const code of codes) {
-    for (const cand of getSkuLookupCandidates(code)) {
-      const found = idx.get(cand);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-export function resolveSeedSohUnitPrice(entry: {
+export function resolveSeedSohUnitPrice(_entry: {
   sku?: string;
   itemType?: "Device" | "Accessory";
   barcode?: string;
   upc?: string;
   serialNumber?: string;
 }): number {
-  if (entry.itemType !== "Accessory") {
-    const seedDev = findSeedDeviceFallback(entry);
-    const devPrice = Number(seedDev?.Harga_SRP_Promo || seedDev?.MSRP_Normal || 0) || 0;
-    if (devPrice > 0) return devPrice;
-  }
-  if (entry.itemType !== "Device") {
-    const seedAcc = findSeedAccessoryFallback(entry);
-    const accPrice = Number(seedAcc?.Harga_Promo || seedAcc?.Harga_Normal || 0) || 0;
-    if (accPrice > 0) return accPrice;
-  }
   return 0;
 }
 
@@ -736,22 +660,8 @@ export function augmentDevicesFromSoh(
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Device") return;
     if (matchedEntryKeys.has(key)) return;
-    const seedDev = findSeedDeviceFallback(entry);
-    const seedPrice = Number(seedDev?.Harga_SRP_Promo || seedDev?.MSRP_Normal || 0) || 0;
-    const entryPrice = Number(entry.unitPrice || 0);
-    const price = entryPrice > 0 ? entryPrice : seedPrice;
+    const price = Number(entry.unitPrice || 0);
     if (price <= 0) return;
-
-    if (seedDev) {
-      extras.push({
-        ...seedDev,
-        ...(entry.barcode ? { Barcode_EAN: entry.barcode } : {}),
-        ...(entry.upc ? { UPC: entry.upc } : {}),
-        MSRP_Normal: entryPrice > 0 ? entryPrice : seedDev.MSRP_Normal || price,
-        Harga_SRP_Promo: price,
-      });
-      return;
-    }
 
     const rawLob = normalizeAppleLob(entry.lob || entry.category, entry.productName);
     const lob: AppleLobCategory =
@@ -827,22 +737,8 @@ export function augmentAccessoriesFromSoh(
   availMap.forEach((entry, key) => {
     if (entry.itemType !== "Accessory") return;
     if (matchedEntryKeys.has(key)) return;
-    const seedAcc = findSeedAccessoryFallback(entry);
-    const seedPrice = Number(seedAcc?.Harga_Promo || seedAcc?.Harga_Normal || 0) || 0;
-    const entryPrice = Number(entry.unitPrice || 0);
-    const price = entryPrice > 0 ? entryPrice : seedPrice;
+    const price = Number(entry.unitPrice || 0);
     if (price <= 0) return;
-
-    if (seedAcc) {
-      extras.push({
-        ...seedAcc,
-        ...(entry.barcode ? { Barcode_EAN: entry.barcode } : {}),
-        ...(entry.serialNumber ? { Serial_Number: entry.serialNumber } : {}),
-        Harga_Normal: entryPrice > 0 ? entryPrice : seedAcc.Harga_Normal || price,
-        Harga_Promo: price,
-      });
-      return;
-    }
 
     const kategori = mapRawSohAccCategory(entry.category, entry.productName);
     extras.push({

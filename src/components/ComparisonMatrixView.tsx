@@ -730,19 +730,6 @@ export default function ComparisonMatrixView({
       }
     });
 
-    FALLBACK_ACTIVE_AIRPODS.forEach((ap) => {
-      if (
-        !basePool.some(
-          (b) =>
-            b.isActive &&
-            b.lob === "AirPods" &&
-            normalizeModelKey(b.model) === normalizeModelKey(ap.model)
-        )
-      ) {
-        basePool.push(ap);
-      }
-    });
-
     return basePool;
   }, [customDevices, accessories, lobDevices, sohQtyBySku]);
 

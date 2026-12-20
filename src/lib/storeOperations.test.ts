@@ -396,15 +396,22 @@ test("buildSeedSohItems sets unitPrice and augment*FromSoh resolves seed prices 
       onHandQty: 8,
     },
   ];
-  assert.ok(resolveSeedSohUnitPrice(unpricedSeedSoh[0]) > 0);
-  assert.ok(resolveSeedSohUnitPrice(unpricedSeedSoh[1]) > 0);
+  // Silent seed fallbacks must NOT fabricate prices when stored SOH unitPrice is missing
+  assert.equal(resolveSeedSohUnitPrice(unpricedSeedSoh[0]), 0);
+  assert.equal(resolveSeedSohUnitPrice(unpricedSeedSoh[1]), 0);
 
   const surfacedDevs = augmentDevicesFromSoh([], unpricedSeedSoh, []);
   const surfacedAccs = augmentAccessoriesFromSoh([], unpricedSeedSoh, []);
-  assert.equal(surfacedDevs.length, 1);
-  assert.equal(surfacedDevs[0].SAP_Article, sampleSeedDev.SAP_Article);
-  assert.equal(surfacedAccs.length, 1);
-  assert.equal(surfacedAccs[0].SAP_Article, sampleSeedAcc.SAP_Article);
+  assert.equal(surfacedDevs.length, 0);
+  assert.equal(surfacedAccs.length, 0);
+
+  // When explicit live master rows are passed, augment*FromSoh matches them cleanly
+  const matchedDevs = augmentDevicesFromSoh([sampleSeedDev], unpricedSeedSoh, []);
+  const matchedAccs = augmentAccessoriesFromSoh([sampleSeedAcc], unpricedSeedSoh, []);
+  assert.equal(matchedDevs.length, 1);
+  assert.equal(matchedDevs[0].SAP_Article, sampleSeedDev.SAP_Article);
+  assert.equal(matchedAccs.length, 1);
+  assert.equal(matchedAccs[0].SAP_Article, sampleSeedAcc.SAP_Article);
 });
 
 test("getRemainingSohAvailabilityForCartAction enforces SOH stock caps across batches and pending queue while skipping non-SOH items", () => {
