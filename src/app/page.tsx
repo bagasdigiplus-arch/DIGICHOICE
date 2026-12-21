@@ -945,6 +945,9 @@ export default function DigiChoiceHomePage() {
   const staffPresetsRef = useRef<string[]>([...STAFF_PRESETS]);
   const hasHydratedStoreOpsRef = useRef<boolean>(false);
   const lastMasterRevisionRef = useRef<number>(0);
+  const syncFromGoogleSheetsRef = useRef<
+    ((showFeedback?: boolean, mode?: SheetSyncMode) => Promise<void>) | null
+  >(null);
   const storeOpsCursorRef = useRef<StoreOpsVersionCursor | null>(null);
 
   // Multi-Staff Batch Cart State
@@ -1284,7 +1287,11 @@ export default function DigiChoiceHomePage() {
 
         if (shouldPullBundle) {
           void fetchSyncedMasterBundle().then((remoteBundle) => {
-            if (!remoteBundle || typeof remoteBundle !== "object") return;
+            if (!remoteBundle || typeof remoteBundle !== "object") {
+              // Serverless cold start without local master-bundle: pull latest directly from Google Sheets
+              void syncFromGoogleSheetsRef.current?.(false, "full");
+              return;
+            }
             const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
             const appliedPatch: Parameters<typeof persistMaster>[0] = {};
@@ -1644,6 +1651,10 @@ export default function DigiChoiceHomePage() {
     ]
   );
 
+  useEffect(() => {
+    syncFromGoogleSheetsRef.current = syncFromGoogleSheets;
+  }, [syncFromGoogleSheets]);
+
   // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
   useEffect(() => {
     let cancelled = false;
@@ -1838,7 +1849,7 @@ export default function DigiChoiceHomePage() {
         const res = await storeOpsApi.startBod(starter);
         const backendValid =
           !res.storageBackend ||
-          res.storageBackend === "kv" ||
+          res.storageBackend === "apps_script" ||
           res.storageBackend === "disk" ||
           res.storageBackend === "memory";
         const bodConfirmed =
@@ -1858,7 +1869,9 @@ export default function DigiChoiceHomePage() {
           setNotice({
             type: "ok",
             text: `Begin of Day (BOD) berhasil disimpan di server${bySuffix} (${
-              res.storageBackend === "kv" ? "KV tersinkronisasi" : res.storageBackend || "server"
+              res.storageBackend === "apps_script"
+                ? "Google Sheets tersinkronisasi"
+                : res.storageBackend || "server"
             }). Fitur Keranjang siap digunakan.`,
           });
           return;
@@ -1866,7 +1879,7 @@ export default function DigiChoiceHomePage() {
 
         const errText =
           res.error ||
-          "Server belum mengonfirmasi status BOD hari ini. Pastikan KV/Redis aktif.";
+          "Server belum mengonfirmasi status BOD hari ini. Silakan coba lagi.";
         setSyncStatus((prev) => ({
           ...prev,
           connected: false,
@@ -2807,11 +2820,8 @@ export default function DigiChoiceHomePage() {
         />
       )}
 
-      {/* Global Sync / Storage Health Warning Banner */}
-      {(syncStatus.lastSyncError ||
-        (syncStatus.storageBackend &&
-          syncStatus.storageBackend !== "kv" &&
-          process.env.NODE_ENV === "production")) && (
+      {/* Global Sync Warning Banner */}
+      {syncStatus.lastSyncError && (
         <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3">
           <div
             data-testid="sync-warning-banner"
@@ -2819,16 +2829,9 @@ export default function DigiChoiceHomePage() {
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
             <div className="min-w-0 flex-1">
-              {syncStatus.lastSyncError ? (
-                <span>
-                  Sinkronisasi server bermasalah: {syncStatus.lastSyncError}
-                </span>
-              ) : (
-                <span>
-                  Peringatan penyimpanan: server tidak menggunakan KV/Redis persisten (mode:{" "}
-                  <strong>{syncStatus.storageBackend}</strong>). Data bisa hilang antar container.
-                </span>
-              )}
+              <span>
+                Sinkronisasi server bermasalah: {syncStatus.lastSyncError}
+              </span>
             </div>
           </div>
         </div>

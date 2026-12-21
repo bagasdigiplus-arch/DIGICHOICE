@@ -4,11 +4,45 @@ import {
   executeStoreOpsActionAsync,
 } from "@/lib/serverStoreOps";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    let knownVersion = 0;
+    try {
+      const url = new URL(req.url);
+      const rawKnown = url.searchParams.get("knownVersion");
+      if (rawKnown !== null && rawKnown.trim() !== "") {
+        const parsed = Number(rawKnown);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          knownVersion = parsed;
+        }
+      }
+    } catch {
+      knownVersion = 0;
+    }
+
     const result = await checkAndRunAutoEodServerAsync();
+    if (
+      result.ok &&
+      knownVersion > 0 &&
+      result.state.version === knownVersion
+    ) {
+      return NextResponse.json(
+        {
+          ok: true,
+          unchanged: true,
+          version: result.state.version,
+          masterRevision: Number(result.state.masterRevision || 0),
+          updatedAt: result.state.updatedAt,
+          storageBackend: result.storageBackend,
+          serverNowIso: result.serverNowIso,
+        },
+        { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     return NextResponse.json(
       {
         ok: result.ok,
@@ -24,7 +58,7 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        storageBackend: "kv_error",
+        storageBackend: "sync_error",
         serverNowIso: new Date().toISOString(),
         error: "Internal server error",
       },
@@ -53,7 +87,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        storageBackend: "kv_error",
+        storageBackend: "sync_error",
         serverNowIso: new Date().toISOString(),
         error: "Internal server error",
       },

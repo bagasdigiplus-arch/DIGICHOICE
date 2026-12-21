@@ -396,11 +396,10 @@ export interface ActivityHistoryEntry {
 }
 
 export type StorageBackend =
-  | "kv"
+  | "apps_script"
   | "disk"
   | "memory"
-  | "unconfigured"
-  | "kv_error";
+  | "sync_error";
 
 export interface SharedStoreOpsPayload {
   version: number;

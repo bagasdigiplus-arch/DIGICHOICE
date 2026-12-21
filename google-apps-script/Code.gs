@@ -1,6 +1,10 @@
 /**
- * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 12)
+ * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 13)
  * Spreadsheet target: "Master Database - DigiChoice"
+ *
+ * Mendukung:
+ * 1. replacePriceList (upload Excel replace Price List 3 tab resmi)
+ * 2. getOpsMeta, getOpsState, setOpsState (sinkronisasi multi-device via tab tersembunyi __DC_SYNC_STATE__, tanpa Redis/KV)
  *
  * Cara Pasang / Update di Google Sheets:
  * 1. Buka Google Sheets "Master Database - DigiChoice"
@@ -18,10 +22,57 @@ var ALLOWED_PRICE_LIST_TABS = [
   "PRICELIST VAS",
 ];
 
+var SYNC_STATE_SHEET_NAME = "__DC_SYNC_STATE__";
+var SYNC_CHUNK_CHAR_SIZE = 45000; // Di bawah batas 50.000 karakter per sel Google Sheets
+
 function jsonResponse_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
   );
+}
+
+function getOrCreateSyncSheet_(ss) {
+  var sheet = ss.getSheetByName(SYNC_STATE_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SYNC_STATE_SHEET_NAME);
+    try {
+      sheet.hideSheet();
+    } catch (hideErr) {
+      // ignore if sheet cannot be hidden
+    }
+    sheet.getRange(1, 1, 1, 4).setValues([[0, 0, "", 0]]);
+  }
+  return sheet;
+}
+
+function readSyncStateMetaAndBody_(sheet, includeBody) {
+  var metaValues = sheet.getRange(1, 1, 1, 4).getValues()[0];
+  var version = Number(metaValues[0] || 0);
+  var masterRevision = Number(metaValues[1] || 0);
+  var updatedAt = String(metaValues[2] || "");
+  var chunkCount = Number(metaValues[3] || 0);
+
+  if (!isFinite(version) || version < 0) version = 0;
+  if (!isFinite(masterRevision) || masterRevision < 0) masterRevision = 0;
+  if (!isFinite(chunkCount) || chunkCount < 0) chunkCount = 0;
+
+  var stateJson = "";
+  if (includeBody && chunkCount > 0) {
+    var chunkValues = sheet.getRange(2, 1, chunkCount, 1).getValues();
+    var parts = [];
+    for (var i = 0; i < chunkValues.length; i++) {
+      parts.push(String(chunkValues[i][0] || ""));
+    }
+    stateJson = parts.join("");
+  }
+
+  return {
+    version: version,
+    masterRevision: masterRevision,
+    updatedAt: updatedAt,
+    chunkCount: chunkCount,
+    stateJson: stateJson,
+  };
 }
 
 function doGet() {
@@ -33,9 +84,10 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-12",
+    version: "revisi-13",
     allowedTabs: ALLOWED_PRICE_LIST_TABS,
     availableTabs: availableTabs,
+    hasSyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
     timestamp: new Date().toISOString(),
   });
 }
@@ -81,6 +133,165 @@ function doPost(e) {
     }
 
     var action = String(body.action || "").trim();
+
+    if (action === "getOpsMeta") {
+      var ssMeta = SpreadsheetApp.getActiveSpreadsheet();
+      var metaSheet = ssMeta.getSheetByName(SYNC_STATE_SHEET_NAME);
+      if (!metaSheet) {
+        return jsonResponse_({
+          ok: true,
+          empty: true,
+          version: 0,
+          masterRevision: 0,
+          updatedAt: "",
+        });
+      }
+      var metaInfo = readSyncStateMetaAndBody_(metaSheet, false);
+      return jsonResponse_({
+        ok: true,
+        empty: metaInfo.version === 0,
+        version: metaInfo.version,
+        masterRevision: metaInfo.masterRevision,
+        updatedAt: metaInfo.updatedAt,
+      });
+    }
+
+    if (action === "getOpsState") {
+      var knownVersion = Number(body.knownVersion || 0);
+      var ssRead = SpreadsheetApp.getActiveSpreadsheet();
+      var readSheet = ssRead.getSheetByName(SYNC_STATE_SHEET_NAME);
+      if (!readSheet) {
+        return jsonResponse_({
+          ok: true,
+          empty: true,
+          version: 0,
+          masterRevision: 0,
+          updatedAt: "",
+        });
+      }
+      var currentMeta = readSyncStateMetaAndBody_(readSheet, false);
+      if (currentMeta.version === 0 || currentMeta.chunkCount === 0) {
+        return jsonResponse_({
+          ok: true,
+          empty: true,
+          version: 0,
+          masterRevision: 0,
+          updatedAt: "",
+        });
+      }
+      if (
+        isFinite(knownVersion) &&
+        knownVersion > 0 &&
+        currentMeta.version === knownVersion
+      ) {
+        return jsonResponse_({
+          ok: true,
+          unchanged: true,
+          version: currentMeta.version,
+          masterRevision: currentMeta.masterRevision,
+          updatedAt: currentMeta.updatedAt,
+        });
+      }
+      var fullState = readSyncStateMetaAndBody_(readSheet, true);
+      return jsonResponse_({
+        ok: true,
+        empty: false,
+        version: fullState.version,
+        masterRevision: fullState.masterRevision,
+        updatedAt: fullState.updatedAt,
+        stateJson: fullState.stateJson,
+      });
+    }
+
+    if (action === "setOpsState") {
+      var expectedVersion = Number(body.expectedVersion || 0);
+      var rawStateJson =
+        typeof body.stateJson === "string"
+          ? body.stateJson
+          : body.state
+          ? JSON.stringify(body.state)
+          : "";
+
+      if (!rawStateJson) {
+        return jsonResponse_({
+          ok: false,
+          code: "EMPTY_STATE",
+          error: "stateJson tidak boleh kosong.",
+        });
+      }
+
+      var parsedIncoming;
+      try {
+        parsedIncoming = JSON.parse(rawStateJson);
+      } catch (stateErr) {
+        return jsonResponse_({
+          ok: false,
+          code: "INVALID_STATE_JSON",
+          error: "Format stateJson tidak valid.",
+        });
+      }
+
+      lock.waitLock(25000);
+      lockAcquired = true;
+
+      var ssWrite = SpreadsheetApp.getActiveSpreadsheet();
+      var writeSheet = getOrCreateSyncSheet_(ssWrite);
+      var existing = readSyncStateMetaAndBody_(writeSheet, false);
+
+      if (
+        isFinite(expectedVersion) &&
+        expectedVersion >= 0 &&
+        existing.version !== expectedVersion
+      ) {
+        var latestConflict = readSyncStateMetaAndBody_(writeSheet, true);
+        return jsonResponse_({
+          ok: false,
+          conflict: true,
+          code: "VERSION_CONFLICT",
+          version: latestConflict.version,
+          masterRevision: latestConflict.masterRevision,
+          updatedAt: latestConflict.updatedAt,
+          stateJson: latestConflict.stateJson,
+        });
+      }
+
+      var nextVersion = existing.version + 1;
+      var nextMasterRev = Number(parsedIncoming.masterRevision || 0);
+      var updatedAtIso = new Date().toISOString();
+      parsedIncoming.version = nextVersion;
+      parsedIncoming.updatedAt = updatedAtIso;
+      var normalizedJson = JSON.stringify(parsedIncoming);
+
+      var chunks = [];
+      for (var offset = 0; offset < normalizedJson.length; offset += SYNC_CHUNK_CHAR_SIZE) {
+        chunks.push([normalizedJson.slice(offset, offset + SYNC_CHUNK_CHAR_SIZE)]);
+      }
+
+      writeSheet.getRange(1, 1, 1, 4).setValues([
+        [nextVersion, nextMasterRev, updatedAtIso, chunks.length],
+      ]);
+
+      if (chunks.length > 0) {
+        writeSheet.getRange(2, 1, chunks.length, 1).setValues(chunks);
+      }
+
+      var prevChunkCount = existing.chunkCount;
+      if (prevChunkCount > chunks.length) {
+        writeSheet
+          .getRange(2 + chunks.length, 1, prevChunkCount - chunks.length, 1)
+          .clearContent();
+      }
+
+      SpreadsheetApp.flush();
+
+      return jsonResponse_({
+        ok: true,
+        version: nextVersion,
+        masterRevision: nextMasterRev,
+        updatedAt: updatedAtIso,
+      });
+    }
+
     if (action !== "replacePriceList") {
       return jsonResponse_({
         ok: false,
@@ -88,7 +299,7 @@ function doPost(e) {
         error:
           "Action '" +
           action +
-          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 12.",
+          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 13.",
       });
     }
 
@@ -183,7 +394,6 @@ function doPost(e) {
     }
 
     if (mode === "replace") {
-      // Gunakan clearContents() (BUKAN clear() atau deleteSheet) agar format & referensi rumus tab turunan aman
       targetSheet.clearContents();
     }
 

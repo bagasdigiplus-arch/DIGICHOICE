@@ -4,6 +4,7 @@ import {
   saveMasterBundleServerAsync,
 } from "@/lib/serverStoreOps";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
@@ -24,7 +25,7 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        storageBackend: "kv_error",
+        storageBackend: "sync_error",
         serverNowIso: new Date().toISOString(),
         error: "Internal server error",
       },
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        storageBackend: "kv_error",
+        storageBackend: "sync_error",
         serverNowIso: new Date().toISOString(),
         error: "Internal server error",
       },

@@ -106,9 +106,41 @@ async function main() {
     try {
       if (urlPath === "/api/store-ops") {
         if (req.method === "GET") {
-          const { triggered, state } = await checkAndRunAutoEodServerAsync();
-          if (triggered) broadcastState();
-          return sendJson(res, 200, { ok: true, state });
+          let knownVersion = 0;
+          try {
+            const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+            const rawKnown = parsedUrl.searchParams.get("knownVersion");
+            if (rawKnown !== null && rawKnown.trim() !== "") {
+              const parsed = Number(rawKnown);
+              if (Number.isInteger(parsed) && parsed > 0) {
+                knownVersion = parsed;
+              }
+            }
+          } catch {
+            knownVersion = 0;
+          }
+
+          const result = await checkAndRunAutoEodServerAsync();
+          if (result.triggered) broadcastState();
+          if (result.ok && knownVersion > 0 && result.state.version === knownVersion) {
+            return sendJson(res, result.statusCode, {
+              ok: true,
+              unchanged: true,
+              version: result.state.version,
+              masterRevision: Number(result.state.masterRevision || 0),
+              updatedAt: result.state.updatedAt,
+              storageBackend: result.storageBackend,
+              serverNowIso: result.serverNowIso,
+            });
+          }
+
+          return sendJson(res, result.statusCode, {
+            ok: result.ok,
+            state: result.state,
+            storageBackend: result.storageBackend,
+            serverNowIso: result.serverNowIso,
+            ...(result.error ? { error: result.error } : {}),
+          });
         }
 
         if (req.method === "POST") {
@@ -120,6 +152,8 @@ async function main() {
           return sendJson(res, result.statusCode, {
             ok: result.ok,
             state: result.state,
+            storageBackend: result.storageBackend,
+            serverNowIso: result.serverNowIso,
             ...(result.error ? { error: result.error } : {}),
             ...(result.archivedEntry ? { archivedEntry: result.archivedEntry } : {}),
           });

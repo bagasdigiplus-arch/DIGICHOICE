@@ -11,6 +11,10 @@ export type SyncActionResponse = {
   statusCode?: number;
   storageBackend?: StorageBackend;
   serverNowIso?: string;
+  unchanged?: boolean;
+  version?: number;
+  masterRevision?: number;
+  updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
 };
@@ -27,15 +31,32 @@ export interface StoreOpsSnapshotResult {
   statusCode: number;
   storageBackend?: StorageBackend;
   serverNowIso?: string;
+  unchanged?: boolean;
+  version?: number;
+  masterRevision?: number;
+  updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
 }
 
-// Track in-flight write mutations so 3-second polling cannot race writes.
+// Track in-flight write mutations so HTTP polling cannot race writes.
 let activeMutationCount = 0;
+
+// Shared last known store-ops version across HTTP polls & mutations.
+let clientLastKnownVersion = 0;
 
 export function getActiveMutationCount(): number {
   return activeMutationCount;
+}
+
+export function getClientLastKnownVersion(): number {
+  return clientLastKnownVersion;
+}
+
+export function setClientLastKnownVersion(version: number): void {
+  if (Number.isInteger(version) && version > 0) {
+    clientLastKnownVersion = Math.max(clientLastKnownVersion, version);
+  }
 }
 
 async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
@@ -47,9 +68,20 @@ async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function fetchStoreOpsSnapshotDetailed(): Promise<StoreOpsSnapshotResult> {
+export async function fetchStoreOpsSnapshotDetailed(
+  knownVersion?: number
+): Promise<StoreOpsSnapshotResult> {
   try {
-    const res = await fetch("/api/store-ops", {
+    const queryVersion =
+      typeof knownVersion === "number" && Number.isInteger(knownVersion) && knownVersion > 0
+        ? knownVersion
+        : 0;
+    const url =
+      queryVersion > 0
+        ? `/api/store-ops?knownVersion=${encodeURIComponent(String(queryVersion))}`
+        : "/api/store-ops";
+
+    const res = await fetch(url, {
       method: "GET",
       cache: "no-store",
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
@@ -59,22 +91,47 @@ export async function fetchStoreOpsSnapshotDetailed(): Promise<StoreOpsSnapshotR
       return {
         ok: false,
         statusCode: res.status,
-        storageBackend: "kv_error",
+        storageBackend: "sync_error",
         error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
           res.statusText || "non-JSON"
         })`,
       };
     }
     const data = (await res.json()) as SyncActionResponse;
-    if (!res.ok || !data?.ok || !data.state) {
+    if (!res.ok || !data?.ok) {
       return {
         ok: false,
         statusCode: res.status,
-        storageBackend: data?.storageBackend || "kv_error",
+        storageBackend: data?.storageBackend || "sync_error",
         serverNowIso: data?.serverNowIso,
         error: data?.error || `HTTP ${res.status}`,
       };
     }
+    if (data.unchanged) {
+      if (typeof data.version === "number") {
+        setClientLastKnownVersion(data.version);
+      }
+      return {
+        ok: true,
+        unchanged: true,
+        statusCode: res.status,
+        storageBackend: data.storageBackend,
+        serverNowIso: data.serverNowIso,
+        version: data.version,
+        masterRevision: data.masterRevision,
+        updatedAt: data.updatedAt,
+      };
+    }
+    if (!data.state) {
+      return {
+        ok: false,
+        statusCode: res.status,
+        storageBackend: data.storageBackend || "sync_error",
+        serverNowIso: data.serverNowIso,
+        error: data.error || "Respons state server kosong.",
+      };
+    }
+    setClientLastKnownVersion(data.state.version);
     return {
       ok: true,
       statusCode: res.status,
@@ -112,13 +169,16 @@ export async function postStoreOpsAction(
         return {
           ok: false,
           statusCode: res.status,
-          storageBackend: "kv_error",
+          storageBackend: "sync_error",
           error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
             res.statusText || "non-JSON"
           })`,
         };
       }
       const data = (await res.json()) as SyncActionResponse;
+      if (data?.state?.version) {
+        setClientLastKnownVersion(data.state.version);
+      }
       if (!res.ok || data.ok === false) {
         return {
           ok: false,
@@ -176,13 +236,16 @@ export async function publishSyncedMasterBundle(
         return {
           ok: false,
           statusCode: res.status,
-          storageBackend: "kv_error",
+          storageBackend: "sync_error",
           error: `Endpoint /api/master-bundle mengembalikan HTTP ${res.status} (${
             res.statusText || "non-JSON"
           })`,
         };
       }
       const data = (await res.json()) as SyncActionResponse;
+      if (data?.state?.version) {
+        setClientLastKnownVersion(data.state.version);
+      }
       return {
         ok: res.ok && data?.ok !== false,
         statusCode: res.status,
@@ -217,6 +280,7 @@ export function subscribeStoreOpsRealtime(params: {
   let consecutiveWsFailures = 0;
   let wsEverConnected = false;
   let pollSeq = 0;
+  let lastKnownVersion = 0;
 
   let currentStatus: SyncStatusInfo = {
     connected: false,
@@ -248,16 +312,31 @@ export function subscribeStoreOpsRealtime(params: {
 
   const performHttpSync = () => {
     if (closed) return;
-    // Pause HTTP polling while write mutations are in flight to prevent stale overwrite races.
     if (activeMutationCount > 0) return;
 
     const mySeq = ++pollSeq;
     const mutationSnapshot = activeMutationCount;
-    void fetchStoreOpsSnapshotDetailed().then((result) => {
+    const queryVersion = Math.max(lastKnownVersion, clientLastKnownVersion);
+
+    void fetchStoreOpsSnapshotDetailed(queryVersion).then((result) => {
       if (closed || mySeq !== pollSeq) return;
       if (activeMutationCount > 0 || mutationSnapshot !== activeMutationCount) return;
 
+      if (result.ok && result.unchanged) {
+        if (typeof result.version === "number" && result.version > 0) {
+          lastKnownVersion = Math.max(lastKnownVersion, result.version);
+        }
+        emitStatus({
+          connected: true,
+          storageBackend: result.storageBackend ?? currentStatus.storageBackend,
+          lastSyncError: null,
+          lastSyncedAt: result.serverNowIso || new Date().toISOString(),
+        });
+        return;
+      }
+
       if (result.ok && result.state) {
+        lastKnownVersion = Math.max(lastKnownVersion, Number(result.state.version || 0));
         const nextStatus: SyncStatusInfo = {
           connected: true,
           storageBackend: result.storageBackend ?? currentStatus.storageBackend,
@@ -318,6 +397,11 @@ export function subscribeStoreOpsRealtime(params: {
         if (activeMutationCount > 0) return;
         const msg = JSON.parse(String(evt.data || ""));
         if (msg?.type === "SYNC_STATE" && msg.state) {
+          const incomingState = msg.state as SharedStoreOpsPayload;
+          if (incomingState.version) {
+            lastKnownVersion = Math.max(lastKnownVersion, Number(incomingState.version));
+            setClientLastKnownVersion(Number(incomingState.version));
+          }
           const nextStatus: SyncStatusInfo = {
             ...currentStatus,
             connected: true,
@@ -325,7 +409,7 @@ export function subscribeStoreOpsRealtime(params: {
             lastSyncedAt: new Date().toISOString(),
           };
           emitStatus(nextStatus);
-          params.onState(msg.state as SharedStoreOpsPayload, nextStatus);
+          params.onState(incomingState, nextStatus);
         }
       } catch {
         // ignore non-json frame
@@ -376,7 +460,7 @@ export function subscribeStoreOpsRealtime(params: {
   triggerImmediateSync();
   connect();
 
-  // Safety HTTP sync every 3s when tab visible in case WS is unavailable (serverless/Vercel) or sleeping
+  // HTTP polling fallback every 8s when tab is visible and WS is unavailable (serverless/Vercel)
   pollFallbackTimer = setInterval(() => {
     if (
       document.visibilityState === "visible" &&
@@ -384,7 +468,7 @@ export function subscribeStoreOpsRealtime(params: {
     ) {
       performHttpSync();
     }
-  }, 3_000);
+  }, 8_000);
 
   const handleFocusOrVisible = () => {
     if (closed || document.visibilityState === "hidden") return;

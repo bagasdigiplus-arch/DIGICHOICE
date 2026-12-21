@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getStoreOpsHealthAsync } from "@/lib/serverStoreOps";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
