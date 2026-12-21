@@ -197,7 +197,9 @@ export async function POST(req: Request) {
       }
     }
 
-    const sharedSecret = String(process.env.GOOGLE_APPS_SCRIPT_SECRET || "").trim();
+    const sharedSecret = String(
+      process.env.GOOGLE_APPS_SCRIPT_SECRET || process.env.SYNC_SECRET || ""
+    ).trim();
     const upstreamPayload = {
       action: "replacePriceList",
       sheetName,
@@ -268,16 +270,23 @@ export async function POST(req: Request) {
     }
 
     if (!parsed || parsed.ok !== true) {
+      const errCode = String(parsed?.code || "APPS_SCRIPT_ERROR");
+      const rawError = String(
+        parsed?.error ||
+          "Google Apps Script gagal menuliskan data ke Master Database."
+      );
+      const isUnauthorized =
+        errCode === "UNAUTHORIZED" ||
+        /secret\s+sinkronisasi\s+tidak\s+cocok/i.test(rawError);
       return NextResponse.json(
         {
           ok: false,
-          code: String(parsed?.code || "APPS_SCRIPT_ERROR"),
-          error: String(
-            parsed?.error ||
-              "Google Apps Script gagal menuliskan data ke Master Database."
-          ),
+          code: errCode,
+          error: isUnauthorized
+            ? "Secret sinkronisasi tidak cocok (UNAUTHORIZED): samakan GOOGLE_APPS_SCRIPT_SECRET di .env.local / Vercel dengan SYNC_SECRET di Apps Script, atau hapus SYNC_SECRET di Script Properties."
+            : rawError,
         },
-        { status: 502, headers: { "Cache-Control": "no-store" } }
+        { status: isUnauthorized ? 401 : 502, headers: { "Cache-Control": "no-store" } }
       );
     }
 

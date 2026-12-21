@@ -1,5 +1,5 @@
 /**
- * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 13)
+ * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 14)
  * Spreadsheet target: "Master Database - DigiChoice"
  *
  * Mendukung:
@@ -84,7 +84,7 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-13",
+    version: "revisi-14",
     allowedTabs: ALLOWED_PRICE_LIST_TABS,
     availableTabs: availableTabs,
     hasSyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
@@ -231,7 +231,7 @@ function doPost(e) {
         });
       }
 
-      lock.waitLock(25000);
+      lock.waitLock(20000);
       lockAcquired = true;
 
       var ssWrite = SpreadsheetApp.getActiveSpreadsheet();
@@ -253,6 +253,41 @@ function doPost(e) {
           updatedAt: latestConflict.updatedAt,
           stateJson: latestConflict.stateJson,
         });
+      }
+
+      if (existing.version > 0 && existing.chunkCount > 0) {
+        var existingFull = readSyncStateMetaAndBody_(writeSheet, true);
+        var existingObj = null;
+        try {
+          existingObj = existingFull.stateJson ? JSON.parse(existingFull.stateJson) : null;
+        } catch (existingParseErr) {
+          existingObj = null;
+        }
+        var existingSohCount =
+          existingObj && Array.isArray(existingObj.sohItems)
+            ? existingObj.sohItems.length
+            : 0;
+        var incomingSohCount = Array.isArray(parsedIncoming.sohItems)
+          ? parsedIncoming.sohItems.length
+          : 0;
+        var isExplicitClear =
+          parsedIncoming.sohExplicitlyCleared === true ||
+          String(body.actionReason || "") === "CLEAR_SOH";
+
+        if (existingSohCount > 0 && incomingSohCount === 0 && !isExplicitClear) {
+          return jsonResponse_({
+            ok: false,
+            code: "PROTECTED_SOH_WIPE",
+            error:
+              "Penulisan ditolak: SOH aktif (" +
+              existingSohCount +
+              " SKU) tidak boleh ditimpa array kosong tanpa sohExplicitlyCleared = true.",
+            version: existingFull.version,
+            masterRevision: existingFull.masterRevision,
+            updatedAt: existingFull.updatedAt,
+            stateJson: existingFull.stateJson,
+          });
+        }
       }
 
       var nextVersion = existing.version + 1;
@@ -299,7 +334,7 @@ function doPost(e) {
         error:
           "Action '" +
           action +
-          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 13.",
+          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 14.",
       });
     }
 

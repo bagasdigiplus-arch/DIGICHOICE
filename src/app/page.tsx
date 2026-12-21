@@ -157,6 +157,7 @@ import {
 import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   type SyncStatusInfo,
+  applySohAndPromoUploadsSequentially,
   fetchSyncedMasterBundle,
   publishSyncedMasterBundle,
   storeOpsApi,
@@ -690,6 +691,10 @@ export default function DigiChoiceHomePage() {
     lastSyncError: null,
     lastSyncedAt: null,
   });
+  const syncStatusRef = useRef<SyncStatusInfo>(syncStatus);
+  useEffect(() => {
+    syncStatusRef.current = syncStatus;
+  }, [syncStatus]);
   const [storeOpsHydrated, setStoreOpsHydrated] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
@@ -996,18 +1001,41 @@ export default function DigiChoiceHomePage() {
   const applyServerStoreOpsState = useCallback(
     (
       state: SharedStoreOpsPayload,
-      options?: { fromRemoteSync?: boolean; skipBatches?: boolean; isLocalCache?: boolean }
+      options?: {
+        fromRemoteSync?: boolean;
+        skipBatches?: boolean;
+        isLocalCache?: boolean;
+        onlyActivePromos?: boolean;
+        allowEmptyBatches?: boolean;
+      }
     ) => {
+      if (options?.onlyActivePromos) {
+        const nextPromos = Array.isArray(state.activePromos) ? state.activePromos : [];
+        activePromosRef.current = {
+          items: nextPromos,
+          explicitlyCleared: Boolean(state.promoExplicitlyCleared),
+        };
+        setActivePromos(nextPromos);
+        persistStoreOpsLocalCache(
+          buildLocalSnapshotPayload({
+            activePromos: nextPromos,
+            promoExplicitlyCleared: Boolean(state.promoExplicitlyCleared),
+          })
+        );
+        return;
+      }
+
+      const prevCursor = storeOpsCursorRef.current;
       const incomingCursor: StoreOpsVersionCursor = {
         version: Number(state.version || 0),
         updatedAt: String(state.updatedAt || ""),
         revisionEpoch: state.revisionEpoch,
       };
 
-      // Monotonicity guard: reject stale remote polls/WS frames with older version/updatedAt
+      // Monotonicity guard for ALL non-cache updates (remote polls, WS frames, and API responses)
       if (
-        options?.fromRemoteSync &&
-        !shouldApplyRemoteStoreOpsVersion(storeOpsCursorRef.current, incomingCursor)
+        !options?.isLocalCache &&
+        !shouldApplyRemoteStoreOpsVersion(prevCursor, incomingCursor)
       ) {
         return;
       }
@@ -1025,19 +1053,51 @@ export default function DigiChoiceHomePage() {
           Number(state.masterRevision || 0)
         );
       }
-      dailyOpsRef.current = state.dailyOps || INITIAL_DAILY_OPS;
-      sohStateRef.current = {
-        items: Array.isArray(state.sohItems) ? state.sohItems : [],
-        explicitlyCleared: Boolean(state.sohExplicitlyCleared),
-        deductionLogs: Array.isArray(state.sohDeductionLogs) ? state.sohDeductionLogs : [],
-      };
+
+      const incomingDailyOps = state.dailyOps || INITIAL_DAILY_OPS;
+      const prevDailyOps = dailyOpsRef.current;
+      const hasNewerEod = Boolean(
+        incomingDailyOps.lastEodAt &&
+          (!prevDailyOps.lastEodAt || incomingDailyOps.lastEodAt > prevDailyOps.lastEodAt) &&
+          (!incomingDailyOps.bodStartedAt ||
+            incomingDailyOps.lastEodAt >= incomingDailyOps.bodStartedAt)
+      );
+      dailyOpsRef.current = incomingDailyOps;
+
+      // Protect populated SOH against accidental empty overwrite unless explicitly cleared
+      const incomingSoh = Array.isArray(state.sohItems) ? state.sohItems : [];
+      const preserveExistingSoh =
+        incomingSoh.length === 0 &&
+        sohStateRef.current.items.length > 0 &&
+        !state.sohExplicitlyCleared;
+
+      sohStateRef.current = preserveExistingSoh
+        ? {
+            items: sohStateRef.current.items,
+            explicitlyCleared: false,
+            deductionLogs: sohStateRef.current.deductionLogs,
+          }
+        : {
+            items: incomingSoh,
+            explicitlyCleared: Boolean(state.sohExplicitlyCleared),
+            deductionLogs: Array.isArray(state.sohDeductionLogs)
+              ? state.sohDeductionLogs
+              : [],
+          };
+
       activePromosRef.current = {
         items: Array.isArray(state.activePromos) ? state.activePromos : [],
         explicitlyCleared: Boolean(state.promoExplicitlyCleared),
       };
-      activityHistoryRef.current = Array.isArray(state.activityHistory)
+
+      // Activity history is append-only; never wipe populated history with empty []
+      const incomingHistory = Array.isArray(state.activityHistory)
         ? state.activityHistory
         : [];
+      if (incomingHistory.length > 0 || activityHistoryRef.current.length === 0) {
+        activityHistoryRef.current = incomingHistory;
+      }
+
       if (Array.isArray(state.staffPresets) && state.staffPresets.length > 0) {
         staffPresetsRef.current = state.staffPresets;
         setStaffPresets(state.staffPresets);
@@ -1050,8 +1110,20 @@ export default function DigiChoiceHomePage() {
       setActivePromos(activePromosRef.current.items);
       setActivityHistory(activityHistoryRef.current);
 
+      const incomingBatches = Array.isArray(state.batches) ? state.batches : [];
+      const prevVersion = prevCursor?.version ?? 0;
+      const blockEmptyBatchWipe =
+        incomingBatches.length === 0 &&
+        batchStateRef.current.batches.length > 0 &&
+        !hasNewerEod &&
+        !options?.allowEmptyBatches &&
+        (!options?.fromRemoteSync ||
+          incomingCursor.version <= prevVersion ||
+          !incomingDailyOps.bodCompletedDate);
+
       const shouldApplyBatches =
         !options?.skipBatches &&
+        !blockEmptyBatchWipe &&
         (!options?.fromRemoteSync ||
           shouldApplyRemoteBatchState(batchSyncGuardRef.current, Date.now()));
 
@@ -1067,7 +1139,7 @@ export default function DigiChoiceHomePage() {
         } catch {}
 
         const normalized = normalizeStoredBatchState({
-          batches: state.batches || [],
+          batches: incomingBatches,
           nextBatchNumber: state.nextBatchNumber || 1,
           activeBatchId: sessionActive,
         });
@@ -1094,11 +1166,15 @@ export default function DigiChoiceHomePage() {
 
       persistStoreOpsLocalCache({
         ...state,
+        sohItems: sohStateRef.current.items,
+        sohDeductionLogs: sohStateRef.current.deductionLogs,
+        sohExplicitlyCleared: sohStateRef.current.explicitlyCleared,
+        activityHistory: activityHistoryRef.current,
         batches: activeBatches,
         nextBatchNumber: activeNextBatchNumber,
       });
     },
-    [persistStoreOpsLocalCache]
+    [buildLocalSnapshotPayload, persistStoreOpsLocalCache]
   );
 
   const persistMaster = useCallback(
@@ -1187,9 +1263,10 @@ export default function DigiChoiceHomePage() {
         const finished = finishBatchSyncRequest(batchSyncGuardRef.current, reqSeq);
         batchSyncGuardRef.current = finished.nextState;
 
-        if (res.ok && res.state) {
+        if (res.ok && res.state && !res.syncError) {
           applyServerStoreOpsState(res.state, {
             skipBatches: !finished.shouldApplyResponse,
+            allowEmptyBatches: finished.shouldApplyResponse,
           });
           setSyncStatus((prev) => ({
             ...prev,
@@ -1275,9 +1352,13 @@ export default function DigiChoiceHomePage() {
 
     const unsubscribe = subscribeStoreOpsRealtime({
       onSyncStatus: (status) => {
+        syncStatusRef.current = status;
         setSyncStatus(status);
       },
-      onState: (serverState) => {
+      onState: (serverState, meta) => {
+        if (meta) {
+          syncStatusRef.current = meta;
+        }
         const incomingRevision = Number(serverState.masterRevision || 0);
         const shouldPullBundle = incomingRevision > lastMasterRevisionRef.current;
         if (shouldPullBundle) {
@@ -1288,8 +1369,15 @@ export default function DigiChoiceHomePage() {
         if (shouldPullBundle) {
           void fetchSyncedMasterBundle().then((remoteBundle) => {
             if (!remoteBundle || typeof remoteBundle !== "object") {
-              // Serverless cold start without local master-bundle: pull latest directly from Google Sheets
-              void syncFromGoogleSheetsRef.current?.(false, "full");
+              // Serverless cold start without local master-bundle: pull latest from Google Sheets
+              // only when store-ops is hydrated cleanly without active sync error.
+              if (
+                hasHydratedStoreOpsRef.current &&
+                !syncStatusRef.current.lastSyncError &&
+                syncStatusRef.current.storageBackend !== "sync_error"
+              ) {
+                void syncFromGoogleSheetsRef.current?.(false, "full");
+              }
               return;
             }
             const rawObj = remoteBundle as Record<string, unknown>;
@@ -1565,18 +1653,39 @@ export default function DigiChoiceHomePage() {
           const parsedPromos = parseActivePromoObjects(promoObjRows, [], "replace");
           if (parsedPromos.list.length > 0) {
             syncedPromosCount = parsedPromos.list.length;
-            if (showFeedback || !activePromosRef.current.explicitlyCleared) {
+            const canPersistPromo =
+              !syncStatusRef.current.lastSyncError &&
+              syncStatusRef.current.storageBackend !== "sync_error" &&
+              (showFeedback || hasHydratedStoreOpsRef.current);
+
+            if (canPersistPromo && (showFeedback || !activePromosRef.current.explicitlyCleared)) {
               const promoRes = await storeOpsApi.uploadPromo(parsedPromos.list);
-              if (promoRes.ok && promoRes.state) {
-                applyServerStoreOpsState(promoRes.state);
+              if (promoRes.ok && promoRes.state && !promoRes.syncError) {
+                applyServerStoreOpsState(promoRes.state, {
+                  onlyActivePromos: true,
+                  skipBatches: true,
+                });
               } else {
+                const errMsg =
+                  promoRes.syncError ||
+                  promoRes.error ||
+                  "Koneksi/penyimpanan server bermasalah";
+                setSyncStatus((prev) => ({
+                  ...prev,
+                  connected: false,
+                  storageBackend: promoRes.storageBackend ?? "sync_error",
+                  lastSyncError: errMsg,
+                }));
                 setNotice({
                   type: "error",
-                  text: `Gagal menyimpan Promo Berjalan ke server: ${
-                    promoRes.error || "Koneksi/penyimpanan server bermasalah"
-                  }`,
+                  text: `Gagal menyimpan Promo Berjalan ke server: ${errMsg}`,
                 });
               }
+            } else if (showFeedback && syncStatusRef.current.lastSyncError) {
+              setNotice({
+                type: "error",
+                text: `Promo Berjalan belum diunggah karena sinkronisasi server bermasalah: ${syncStatusRef.current.lastSyncError}`,
+              });
             }
           }
         }
@@ -1854,11 +1963,14 @@ export default function DigiChoiceHomePage() {
           res.storageBackend === "memory";
         const bodConfirmed =
           res.ok === true &&
+          !res.syncError &&
           res.state?.dailyOps?.bodCompletedDate === todayKey &&
           backendValid;
 
         if (bodConfirmed && res.state) {
           applyServerStoreOpsState(res.state);
+          const isTempLocal =
+            res.storageBackend === "memory" || res.storageBackend === "disk";
           setSyncStatus((prev) => ({
             ...prev,
             connected: true,
@@ -1867,23 +1979,26 @@ export default function DigiChoiceHomePage() {
             lastSyncedAt: res.serverNowIso || new Date().toISOString(),
           }));
           setNotice({
-            type: "ok",
-            text: `Begin of Day (BOD) berhasil disimpan di server${bySuffix} (${
-              res.storageBackend === "apps_script"
-                ? "Google Sheets tersinkronisasi"
-                : res.storageBackend || "server"
-            }). Fitur Keranjang siap digunakan.`,
+            type: isTempLocal ? "warn" : "ok",
+            text: isTempLocal
+              ? `Begin of Day (BOD) aktif sementara di ${res.storageBackend}${bySuffix}. Peringatan: set GOOGLE_APPS_SCRIPT_URL agar data BOD, SOH, dan Keranjang tidak reset saat reload/cold start.`
+              : `Begin of Day (BOD) berhasil disimpan di server${bySuffix} (${
+                  res.storageBackend === "apps_script"
+                    ? "Google Sheets tersinkronisasi"
+                    : res.storageBackend || "server"
+                }). Fitur Keranjang siap digunakan.`,
           });
           return;
         }
 
         const errText =
+          res.syncError ||
           res.error ||
           "Server belum mengonfirmasi status BOD hari ini. Silakan coba lagi.";
         setSyncStatus((prev) => ({
           ...prev,
           connected: false,
-          storageBackend: res.storageBackend ?? prev.storageBackend,
+          storageBackend: res.storageBackend ?? "sync_error",
           lastSyncError: errText,
         }));
         setNotice({
@@ -1910,14 +2025,15 @@ export default function DigiChoiceHomePage() {
 
   const handleRunManualEod = useCallback(() => {
     void storeOpsApi.runEod(true).then((res) => {
-      if (res.ok && res.state) {
-        applyServerStoreOpsState(res.state);
+      if (res.ok && res.state && !res.syncError) {
+        applyServerStoreOpsState(res.state, { allowEmptyBatches: true });
         setNotice({
           type: "ok",
           text: "End of Day (EOD) selesai & tersimpan di server: Batch hari ini diarsipkan ke Riwayat Aktivitas dan keranjang direset kembali ke 0.",
         });
       } else {
-        const errText = res.error || "Koneksi atau penyimpanan server gagal.";
+        const errText =
+          res.syncError || res.error || "Koneksi atau penyimpanan server gagal.";
         setSyncStatus((prev) => ({
           ...prev,
           connected: false,
@@ -2837,11 +2953,29 @@ export default function DigiChoiceHomePage() {
         </div>
       )}
 
-      {/* Honest Empty SOH Banner (no silent dummy seeding) */}
+      {/* Temporary Storage Warning Banner when backend falls back to memory/disk */}
+      {!customerMode &&
+        storeOpsHydrated &&
+        !syncStatus.lastSyncError &&
+        (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
+          <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2">
+            <div
+              data-testid="temp-storage-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs font-medium"
+            >
+              <span>
+                Penyimpanan sementara ({syncStatus.storageBackend}) aktif — set GOOGLE_APPS_SCRIPT_URL agar data SOH &amp; Keranjang tidak reset saat reload/cold start.
+              </span>
+            </div>
+          </div>
+        )}
+
+      {/* Honest Empty SOH Banner (only when connected to Google Apps Script) */}
       {!customerMode &&
         storeOpsHydrated &&
         sohItems.length === 0 &&
-        !syncStatus.lastSyncError && (
+        !syncStatus.lastSyncError &&
+        syncStatus.storageBackend === "apps_script" && (
           <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2">
             <div
               data-testid="empty-soh-banner"
@@ -3305,7 +3439,7 @@ export default function DigiChoiceHomePage() {
         onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
         isSyncingSheets={isSyncingSheets}
         sheetSyncStatuses={sheetSyncStatuses}
-        onApplyBundle={(
+        onApplyBundle={async (
           bundle: ParsedWorkbookBundle,
           options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
         ) => {
@@ -3385,51 +3519,69 @@ export default function DigiChoiceHomePage() {
             }
           }
 
-          if (bundle.sohItems !== undefined) {
-            const uploadedSoh = bundle.sohItems;
-            void storeOpsApi.uploadSoh(uploadedSoh).then((res) => {
-              if (res.ok && res.state && res.state.sohItems.length === uploadedSoh.length) {
-                applyServerStoreOpsState(res.state);
-                setNotice({
-                  type: "ok",
-                  text: `Upload SOH terkonfirmasi di server: ${res.state.sohItems.length.toLocaleString("id-ID")} SKU tersimpan.`,
-                });
-              } else {
-                const errText =
-                  res.error ||
-                  `Jumlah SKU tersimpan (${res.state?.sohItems?.length ?? 0}) tidak cocok dengan unggahan (${uploadedSoh.length}).`;
-                setNotice({
-                  type: "error",
-                  text: `Upload SOH gagal tersimpan di server: ${errText}`,
-                });
-              }
-            });
-            summaryParts.push(`${uploadedSoh.length.toLocaleString("id-ID")} SKU SOH`);
-          }
-
-          if (bundle.activePromos !== undefined) {
-            const uploadedPromos = bundle.activePromos;
-            void storeOpsApi.uploadPromo(uploadedPromos).then((res) => {
-              if (res.ok && res.state) {
-                applyServerStoreOpsState(res.state);
-              } else {
-                setNotice({
-                  type: "error",
-                  text: `Upload Promo Berjalan gagal tersimpan di server: ${
-                    res.error || "Koneksi atau penyimpanan server bermasalah."
-                  }`,
-                });
-              }
-            });
-            summaryParts.push(`${uploadedPromos.length} aturan Promo Berjalan`);
-          }
-
-          if (summaryParts.length === 0) {
+          if (summaryParts.length === 0 && bundle.sohItems === undefined && bundle.activePromos === undefined) {
             setNotice({
               type: "warn",
               text: "Tidak ada baris valid dari file upload. Data sebelumnya dipertahankan.",
             });
             return;
+          }
+
+          // Strictly sequential SOH -> Promo uploads; wait for server confirmation before showing green notice
+          if (bundle.sohItems !== undefined || bundle.activePromos !== undefined) {
+            const seqRes = await applySohAndPromoUploadsSequentially({
+              sohItems: bundle.sohItems,
+              activePromos: bundle.activePromos,
+              uploadSoh: storeOpsApi.uploadSoh,
+              uploadPromo: storeOpsApi.uploadPromo,
+            });
+
+            if (seqRes.sohResult?.ok && seqRes.sohResult.state && !seqRes.sohResult.syncError) {
+              applyServerStoreOpsState(seqRes.sohResult.state, { skipBatches: true });
+            }
+            if (seqRes.promoResult?.ok && seqRes.promoResult.state && !seqRes.promoResult.syncError) {
+              applyServerStoreOpsState(seqRes.promoResult.state, {
+                onlyActivePromos: true,
+                skipBatches: true,
+              });
+            }
+
+            if (!seqRes.ok) {
+              const stepLabel = seqRes.failedStep === "soh" ? "SOH" : "Promo Berjalan";
+              const failedRes =
+                seqRes.failedStep === "soh" ? seqRes.sohResult : seqRes.promoResult;
+              const errMsg =
+                seqRes.error || "Koneksi atau penyimpanan server bermasalah.";
+              setSyncStatus((prev) => ({
+                ...prev,
+                connected: false,
+                storageBackend: failedRes?.storageBackend ?? "sync_error",
+                lastSyncError: errMsg,
+              }));
+              setNotice({
+                type: "error",
+                text: `Upload ${stepLabel} gagal tersimpan di server: ${errMsg} Data lama dipertahankan.`,
+              });
+              return;
+            }
+
+            if (seqRes.sohCount !== undefined) {
+              summaryParts.push(`${seqRes.sohCount.toLocaleString("id-ID")} SKU SOH`);
+            }
+            if (seqRes.promoCount !== undefined) {
+              summaryParts.push(`${seqRes.promoCount} aturan Promo Berjalan`);
+            }
+
+            const lastRes = seqRes.promoResult || seqRes.sohResult;
+            if (lastRes) {
+              setSyncStatus((prev) => ({
+                ...prev,
+                connected: true,
+                storageBackend: lastRes.storageBackend ?? prev.storageBackend,
+                lastSyncError: null,
+                lastSyncedAt: lastRes.serverNowIso || new Date().toISOString(),
+              }));
+            }
           }
 
           if (Object.keys(nextPersist).length > 0) {
@@ -3456,8 +3608,8 @@ export default function DigiChoiceHomePage() {
           setNotice({
             type: "ok",
             text: options?.fromMasterDbReplace
-              ? `Tab "${options.targetSheetName || "Master Database"}" berhasil di-replace & disinkronkan (${summaryParts.join(", ")}).`
-              : `Pembaruan Excel/CSV diterapkan & disinkronkan real-time: ${summaryParts.join(", ")}.`,
+              ? `Tab "${options.targetSheetName || "Master Database"}" berhasil di-replace & terkonfirmasi di server (${summaryParts.join(", ")}).`
+              : `Pembaruan Excel/CSV terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`,
           });
         }}
         onApplyDevices={(updated) => {

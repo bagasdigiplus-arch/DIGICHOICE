@@ -87,6 +87,13 @@ export function shouldApplyRemoteStoreOpsVersion(
 ): boolean {
   if (!current || current.version <= 0) return true;
   if (incoming.version < current.version) return false;
+  if (
+    incoming.revisionEpoch &&
+    current.revisionEpoch &&
+    incoming.revisionEpoch !== current.revisionEpoch
+  ) {
+    return true;
+  }
   if (incoming.version === current.version) {
     if (
       current.updatedAt &&

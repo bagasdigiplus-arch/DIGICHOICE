@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { SohItem } from "@/types/ascg";
+import vm from "node:vm";
+import type { ActivePromoRule, SharedStoreOpsPayload, SohItem } from "@/types/ascg";
 import {
   checkAndRunAutoEodServer,
   checkAndRunAutoEodServerAsync,
@@ -17,6 +18,7 @@ import {
   saveMasterBundleServerAsync,
 } from "./serverStoreOps";
 import { EMPTY_BATCH_CART_STATE, createBatch } from "./batchCart";
+import { applySohAndPromoUploadsSequentially } from "./realtimeSyncClient";
 import { getOperationalDateParts } from "./storeOperations";
 
 function clearAppsScriptEnv() {
@@ -25,6 +27,7 @@ function clearAppsScriptEnv() {
   delete process.env.APPS_SCRIPT_WEB_APP_URL;
   delete process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
   delete process.env.GOOGLE_APPS_SCRIPT_SECRET;
+  delete process.env.SYNC_SECRET;
 }
 
 test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES rejects before BOD and succeeds after BOD", () => {
@@ -366,6 +369,551 @@ test("Fallback to local memory/disk works cleanly in production mode when Apps S
     assert.equal(bodRes.state.dailyOps.bodStartedBy, "ARIF");
   } finally {
     delete process.env.VERCEL;
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Apps Script read/write failure returns ok: false + HTTP 503 + syncError and marks health degraded", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-gas-fail-"));
+  const origFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () => {
+    return new Response(
+      JSON.stringify({ ok: false, code: "TIMEOUT", error: "Apps Script sedang sibuk." }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  process.env.GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/test-fail/exec";
+  resetServerStoreOpsForTest();
+
+  try {
+    const getRes = await checkAndRunAutoEodServerAsync();
+    assert.equal(getRes.ok, false);
+    assert.equal(getRes.statusCode, 503);
+    assert.equal(getRes.storageBackend, "sync_error");
+    assert.ok(getRes.syncError && getRes.syncError.includes("500"));
+
+    const health = await getStoreOpsHealthAsync();
+    assert.equal(health.ok, false);
+    assert.equal(health.degraded, true);
+    assert.equal(health.statusCode, 503);
+    assert.equal(health.storageBackend, "sync_error");
+    assert.equal(health.appsScriptConfigured, true);
+    assert.equal(health.appsScriptReachable, false);
+    assert.equal(typeof health.batchCount, "number");
+    assert.equal(typeof health.promoCount, "number");
+    assert.ok(health.lastSyncError);
+
+    // Cold-start instance attempting UPLOAD_PROMO while read fails must ABORT (no blind overwrite)
+    const samplePromo: ActivePromoRule = {
+      id: "P1",
+      code: "PROMO-1",
+      title: "Diskon Case",
+      scope: "Accessory",
+      promoType: "DISCOUNT",
+      targetSkus: ["ACC-1"],
+      targetKeywords: [],
+      discountType: "FIXED",
+      discountValue: 50_000,
+      minTransaction: 0,
+      periodLabel: "Des 2026",
+      isActive: true,
+    };
+    const promoRes = await executeStoreOpsActionAsync({
+      action: "UPLOAD_PROMO",
+      activePromos: [samplePromo],
+    });
+    assert.equal(promoRes.ok, false);
+    assert.equal(promoRes.statusCode, 503);
+    assert.equal(promoRes.mutated, false);
+    assert.equal(promoRes.storageBackend, "sync_error");
+    assert.ok(promoRes.syncError);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearAppsScriptEnv();
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure returns HTTP 503 without phantom commit", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-gas-promo-"));
+  const origFetch = globalThis.fetch;
+
+  const todayKey = getOperationalDateParts().dateKey;
+  const existingBatch = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "NADIVA" }).state
+    .batches[0];
+  const existingSoh: SohItem = {
+    sku: "APP-17-PRO",
+    productName: "iPhone 17 Pro",
+    category: "iPhone",
+    itemType: "Device",
+    onHandQty: 3,
+  };
+  let remoteVersion = 7;
+  let remoteState: Record<string, unknown> = {
+    version: 7,
+    batches: [existingBatch],
+    nextBatchNumber: 2,
+    dailyOps: {
+      bodCompletedDate: todayKey,
+      bodStartedAt: new Date().toISOString(),
+      bodStartedBy: "NADIVA",
+      lastEodDate: null,
+      lastEodAt: null,
+    },
+    activityHistory: [],
+    sohItems: [existingSoh],
+    sohDeductionLogs: [],
+    activePromos: [],
+    staffPresets: ["NADIVA"],
+    sohExplicitlyCleared: false,
+    masterRevision: 1,
+    updatedAt: new Date().toISOString(),
+  };
+
+  let failNextWrite = false;
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const reqBody = JSON.parse(String(init?.body || "{}")) as {
+      action: string;
+      stateJson?: string;
+    };
+    if (reqBody.action === "getOpsMeta") {
+      return new Response(
+        JSON.stringify({ ok: true, version: remoteVersion, masterRevision: 1 }),
+        { status: 200 }
+      );
+    }
+    if (reqBody.action === "getOpsState") {
+      return new Response(
+        JSON.stringify({ ok: true, version: remoteVersion, stateJson: JSON.stringify(remoteState) }),
+        { status: 200 }
+      );
+    }
+    if (reqBody.action === "setOpsState") {
+      if (failNextWrite) {
+        return new Response(
+          JSON.stringify({ ok: false, code: "LOCK_TIMEOUT", error: "Lock timeout di Sheets." }),
+          { status: 200 }
+        );
+      }
+      const incoming = JSON.parse(String(reqBody.stateJson || "{}")) as Record<string, unknown>;
+      remoteVersion += 1;
+      remoteState = { ...incoming, version: remoteVersion };
+      return new Response(
+        JSON.stringify({ ok: true, version: remoteVersion, updatedAt: new Date().toISOString() }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ ok: false }), { status: 400 });
+  }) as typeof fetch;
+
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  process.env.GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/test-promo/exec";
+  resetServerStoreOpsForTest();
+
+  try {
+    const promoRule: ActivePromoRule = {
+      id: "PR-1",
+      code: "PR-1",
+      title: "Cashback iPhone",
+      scope: "Device",
+      promoType: "CASHBACK",
+      targetSkus: ["APP-17-PRO"],
+      targetKeywords: [],
+      discountType: "FIXED",
+      discountValue: 500_000,
+      minTransaction: 0,
+      periodLabel: "Des 2026",
+      isActive: true,
+    };
+
+    const okRes = await executeStoreOpsActionAsync({
+      action: "UPLOAD_PROMO",
+      activePromos: [promoRule],
+    });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.state.activePromos.length, 1);
+    assert.equal(okRes.state.sohItems.length, 1);
+    assert.equal(okRes.state.sohItems[0].sku, "APP-17-PRO");
+    assert.equal(okRes.state.batches.length, 1);
+    assert.equal(okRes.state.dailyOps.bodCompletedDate, todayKey);
+
+    // Simulate write failure on Apps Script: must return 503 ok: false and keep confirmed state
+    failNextWrite = true;
+    const failRes = await executeStoreOpsActionAsync({
+      action: "UPLOAD_PROMO",
+      activePromos: [],
+    });
+    assert.equal(failRes.ok, false);
+    assert.equal(failRes.statusCode, 503);
+    assert.equal(failRes.storageBackend, "sync_error");
+    assert.ok(failRes.syncError?.includes("Lock timeout"));
+    assert.equal(failRes.state.activePromos.length, 1);
+    assert.equal(failRes.state.sohItems.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearAppsScriptEnv();
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("google-apps-script/Code.gs setOpsState rejects SOH wipe without sohExplicitlyCleared", () => {
+  const code = fs.readFileSync(
+    path.join(process.cwd(), "google-apps-script", "Code.gs"),
+    "utf8"
+  );
+
+  // Minimal in-memory sheet mock for __DC_SYNC_STATE__
+  const rows: string[][] = [["0", "0", "", "0"]];
+  const mockSheet = {
+    hideSheet() {},
+    getRange(r: number, c: number, numRows = 1, numCols = 1) {
+      return {
+        getValues() {
+          const out: string[][] = [];
+          for (let i = 0; i < numRows; i += 1) {
+            const row = rows[r - 1 + i] || [];
+            const slice: string[] = [];
+            for (let j = 0; j < numCols; j += 1) {
+              slice.push(row[c - 1 + j] ?? "");
+            }
+            out.push(slice);
+          }
+          return out;
+        },
+        setValues(values: unknown[][]) {
+          for (let i = 0; i < values.length; i += 1) {
+            const targetRowIdx = r - 1 + i;
+            if (!rows[targetRowIdx]) rows[targetRowIdx] = [];
+            for (let j = 0; j < values[i].length; j += 1) {
+              rows[targetRowIdx][c - 1 + j] = String(values[i][j]);
+            }
+          }
+        },
+        clearContent() {
+          for (let i = 0; i < numRows; i += 1) {
+            const targetRowIdx = r - 1 + i;
+            if (!rows[targetRowIdx]) continue;
+            for (let j = 0; j < numCols; j += 1) {
+              rows[targetRowIdx][c - 1 + j] = "";
+            }
+          }
+        },
+      };
+    },
+  };
+
+  let createdSyncSheet = false;
+  const mockSpreadsheet = {
+    getSheetByName(name: string) {
+      return name === "__DC_SYNC_STATE__" && createdSyncSheet ? mockSheet : null;
+    },
+    insertSheet(name: string) {
+      if (name === "__DC_SYNC_STATE__") createdSyncSheet = true;
+      return mockSheet;
+    },
+  };
+
+  let lastLockTimeout = 0;
+  const sandbox: Record<string, unknown> = {
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => mockSpreadsheet,
+      flush: () => {},
+    },
+    LockService: {
+      getScriptLock: () => ({
+        waitLock: (ms: number) => {
+          lastLockTimeout = ms;
+        },
+        releaseLock: () => {},
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "" }),
+    },
+    ContentService: {
+      MimeType: { JSON: "JSON" },
+      createTextOutput: (txt: string) => ({
+        setMimeType: () => txt,
+      }),
+    },
+    JSON,
+    Date,
+    Number,
+    String,
+    Array,
+    Boolean,
+    isFinite,
+  };
+
+  vm.runInNewContext(code, sandbox);
+  const doPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+
+  // 1. Seed initial state with 1 SOH item
+  const seedOut = JSON.parse(
+    doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: "setOpsState",
+          expectedVersion: 0,
+          stateJson: JSON.stringify({
+            version: 1,
+            sohItems: [{ sku: "APP-1", productName: "iPhone 17", onHandQty: 2 }],
+            batches: [],
+            sohExplicitlyCleared: false,
+            masterRevision: 1,
+          }),
+        }),
+      },
+    })
+  );
+  assert.equal(seedOut.ok, true);
+  assert.equal(seedOut.version, 1);
+  assert.equal(lastLockTimeout, 20000);
+
+  // 2. Attempt accidental wipe with empty sohItems and sohExplicitlyCleared: false -> REJECTED!
+  const wipeOut = JSON.parse(
+    doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: "setOpsState",
+          expectedVersion: 1,
+          stateJson: JSON.stringify({
+            version: 2,
+            sohItems: [],
+            batches: [],
+            sohExplicitlyCleared: false,
+            masterRevision: 2,
+          }),
+        }),
+      },
+    })
+  );
+  assert.equal(wipeOut.ok, false);
+  assert.equal(wipeOut.code, "PROTECTED_SOH_WIPE");
+  assert.equal(wipeOut.version, 1);
+  assert.equal(JSON.parse(wipeOut.stateJson).sohItems.length, 1);
+
+  // 3. Explicit clear with sohExplicitlyCleared: true -> ALLOWED!
+  const clearOut = JSON.parse(
+    doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: "setOpsState",
+          expectedVersion: 1,
+          actionReason: "CLEAR_SOH",
+          stateJson: JSON.stringify({
+            version: 2,
+            sohItems: [],
+            batches: [],
+            sohExplicitlyCleared: true,
+            masterRevision: 2,
+          }),
+        }),
+      },
+    })
+  );
+  assert.equal(clearOut.ok, true);
+  assert.equal(clearOut.version, 2);
+});
+
+test("applySohAndPromoUploadsSequentially runs SOH then Promo sequentially and stops on SOH failure", async () => {
+  const events: string[] = [];
+  const sohSample: SohItem[] = [
+    { sku: "APP-1", productName: "iPhone", category: "iPhone", itemType: "Device", onHandQty: 2 },
+  ];
+  const promoSample: ActivePromoRule[] = [
+    {
+      id: "P1",
+      code: "P1",
+      title: "Promo 1",
+      scope: "Device",
+      promoType: "DISCOUNT",
+      targetSkus: ["APP-1"],
+      targetKeywords: [],
+      discountType: "FIXED",
+      discountValue: 100_000,
+      minTransaction: 0,
+      periodLabel: "Des 2026",
+      isActive: true,
+    },
+  ];
+  const baseState: SharedStoreOpsPayload = {
+    version: 2,
+    batches: [],
+    nextBatchNumber: 1,
+    dailyOps: {
+      bodCompletedDate: null,
+      bodStartedAt: null,
+      lastEodDate: null,
+      lastEodAt: null,
+    },
+    activityHistory: [],
+    sohItems: sohSample,
+    sohDeductionLogs: [],
+    activePromos: promoSample,
+    staffPresets: ["NADIVA"],
+    updatedAt: new Date().toISOString(),
+  };
+
+  // Case 1: SOH fails -> Promo must NOT be called
+  const failSoh = await applySohAndPromoUploadsSequentially({
+    sohItems: sohSample,
+    activePromos: promoSample,
+    uploadSoh: async () => {
+      events.push("soh:start");
+      events.push("soh:fail");
+      return { ok: false, error: "Timeout write SOH", syncError: "Timeout write SOH" };
+    },
+    uploadPromo: async () => {
+      events.push("promo:should-not-run");
+      return { ok: true, state: baseState };
+    },
+  });
+  assert.equal(failSoh.ok, false);
+  assert.equal(failSoh.failedStep, "soh");
+  assert.deepEqual(events, ["soh:start", "soh:fail"]);
+
+  // Case 2: Both succeed strictly sequentially
+  events.length = 0;
+  const okSeq = await applySohAndPromoUploadsSequentially({
+    sohItems: sohSample,
+    activePromos: promoSample,
+    uploadSoh: async () => {
+      events.push("soh:start");
+      await new Promise((r) => setTimeout(r, 15));
+      events.push("soh:done");
+      return { ok: true, state: baseState, storageBackend: "apps_script" };
+    },
+    uploadPromo: async () => {
+      events.push("promo:start");
+      events.push("promo:done");
+      return { ok: true, state: baseState, storageBackend: "apps_script" };
+    },
+  });
+  assert.equal(okSeq.ok, true);
+  assert.equal(okSeq.sohCount, 1);
+  assert.equal(okSeq.promoCount, 1);
+  assert.deepEqual(events, ["soh:start", "soh:done", "promo:start", "promo:done"]);
+});
+
+test("Legacy APPS_SCRIPT_PRICE_LIST_URL without getOpsState falls back cleanly to local disk, while explicit GOOGLE_APPS_SCRIPT_URL returns 503", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-gas-legacy-"));
+  const origFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    return new Response(
+      JSON.stringify({ ok: false, error: "Action tidak dikenali: getOpsState" }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  clearAppsScriptEnv();
+  process.env.APPS_SCRIPT_PRICE_LIST_URL =
+    "https://script.google.com/macros/s/legacy-pricelist/exec";
+  resetServerStoreOpsForTest();
+
+  try {
+    // Legacy Price-List-only URL: must fall back cleanly to local disk without 503/syncError
+    const first = await checkAndRunAutoEodServerAsync();
+    assert.equal(first.ok, true);
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.storageBackend, "disk");
+    assert.equal(first.syncError, undefined);
+    assert.equal(fetchCalls, 1);
+
+    // Subsequent poll within 60s TTL skips re-probing the legacy endpoint
+    const health = await getStoreOpsHealthAsync();
+    assert.equal(health.ok, true);
+    assert.equal(health.degraded, false);
+    assert.equal(health.statusCode, 200);
+    assert.equal(health.storageBackend, "disk");
+    assert.equal(health.appsScriptConfigured, true);
+    assert.equal(health.appsScriptReachable, false);
+    assert.equal(health.legacyPriceListOnly, true);
+    assert.equal(fetchCalls, 1);
+
+    // Explicit GOOGLE_APPS_SCRIPT_URL with old Web App MUST still return strict 503
+    clearAppsScriptEnv();
+    process.env.GOOGLE_APPS_SCRIPT_URL =
+      "https://script.google.com/macros/s/explicit-old/exec";
+    resetServerStoreOpsForTest();
+    const explicitRes = await checkAndRunAutoEodServerAsync();
+    assert.equal(explicitRes.ok, false);
+    assert.equal(explicitRes.statusCode, 503);
+    assert.equal(explicitRes.storageBackend, "sync_error");
+    assert.ok(explicitRes.syncError?.includes("Revisi 14"));
+
+    // UNAUTHORIZED secret mismatch surfaces clear actionable message
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: "UNAUTHORIZED",
+          error: "Secret sinkronisasi tidak cocok.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+    resetServerStoreOpsForTest();
+    const unauthRes = await checkAndRunAutoEodServerAsync();
+    assert.equal(unauthRes.ok, false);
+    assert.equal(unauthRes.statusCode, 503);
+    assert.ok(unauthRes.syncError?.includes("GOOGLE_APPS_SCRIPT_SECRET"));
+    assert.ok(unauthRes.syncError?.includes("SYNC_SECRET"));
+
+    // Preview with only APPS_SCRIPT_PRICE_LIST_URL and NO secret falls back cleanly to local disk
+    clearAppsScriptEnv();
+    process.env.APPS_SCRIPT_PRICE_LIST_URL =
+      "https://script.google.com/macros/s/protected-pricelist/exec";
+    resetServerStoreOpsForTest();
+    let authFetchCalls = 0;
+    globalThis.fetch = (async () => {
+      authFetchCalls += 1;
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          code: "UNAUTHORIZED",
+          error: "Secret sinkronisasi tidak cocok.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const previewRes = await checkAndRunAutoEodServerAsync();
+    assert.equal(previewRes.ok, true);
+    assert.equal(previewRes.statusCode, 200);
+    assert.equal(previewRes.storageBackend, "disk");
+    assert.equal(previewRes.syncError, undefined);
+    assert.equal(authFetchCalls, 1);
+
+    const previewHealth = await getStoreOpsHealthAsync();
+    assert.equal(previewHealth.ok, true);
+    assert.equal(previewHealth.degraded, false);
+    assert.equal(previewHealth.appsScriptAuthRequired, true);
+    assert.equal(previewHealth.appsScriptReachable, false);
+    assert.equal(authFetchCalls, 1);
+
+    // Providing a WRONG secret MUST bypass fallback TTL and return strict 503
+    process.env.GOOGLE_APPS_SCRIPT_SECRET = "wrong-secret";
+    const wrongSecretRes = await checkAndRunAutoEodServerAsync();
+    assert.equal(wrongSecretRes.ok, false);
+    assert.equal(wrongSecretRes.statusCode, 503);
+    assert.equal(wrongSecretRes.storageBackend, "sync_error");
+    assert.equal(authFetchCalls, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearAppsScriptEnv();
     delete process.env.DIGICHOICE_DATA_DIR;
     resetServerStoreOpsForTest();
     fs.rmSync(tmpDir, { recursive: true, force: true });

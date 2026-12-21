@@ -29,9 +29,10 @@ const ALLOWED_APPS_SCRIPT_HOSTS = new Set([
   "script.googleusercontent.com",
 ]);
 
-const APPS_SCRIPT_READ_TIMEOUT_MS = 12_000;
-const APPS_SCRIPT_WRITE_TIMEOUT_MS = 20_000;
+const APPS_SCRIPT_READ_TIMEOUT_MS = 18_000;
+const APPS_SCRIPT_WRITE_TIMEOUT_MS = 32_000;
 const OPS_META_CACHE_TTL_MS = 2_500;
+const LEGACY_PRICE_LIST_PROBE_TTL_MS = 60_000;
 const MAX_CONFLICT_RETRIES = 2;
 
 export interface AppsScriptSyncConfig {
@@ -66,8 +67,13 @@ type GlobalStoreHolder = typeof globalThis & {
   __digiChoiceResolvedDataDir?: string;
   __digiChoiceOpsMetaCache?: OpsMetaCache;
   __digiChoiceRemoteVersion?: number;
+  __digiChoiceRemoteHydrated?: boolean;
   __digiChoiceAppsScriptQueue?: Promise<void>;
   __digiChoiceLastSyncError?: string | null;
+  __digiChoiceLegacyPriceListOnlyUntil?: number;
+  __digiChoiceLegacyPriceListLogged?: boolean;
+  __digiChoiceAuthRequiredUntil?: number;
+  __digiChoiceAuthRequiredLogged?: boolean;
 };
 
 const globalHolder = globalThis as GlobalStoreHolder;
@@ -78,8 +84,13 @@ export function resetServerStoreOpsForTest(): void {
   delete globalHolder.__digiChoiceResolvedDataDir;
   delete globalHolder.__digiChoiceOpsMetaCache;
   delete globalHolder.__digiChoiceRemoteVersion;
+  delete globalHolder.__digiChoiceRemoteHydrated;
   delete globalHolder.__digiChoiceAppsScriptQueue;
   delete globalHolder.__digiChoiceLastSyncError;
+  delete globalHolder.__digiChoiceLegacyPriceListOnlyUntil;
+  delete globalHolder.__digiChoiceLegacyPriceListLogged;
+  delete globalHolder.__digiChoiceAuthRequiredUntil;
+  delete globalHolder.__digiChoiceAuthRequiredLogged;
 }
 
 function getPrimaryDataDir(): string {
@@ -109,15 +120,52 @@ export function resolveAppsScriptSyncConfig(): AppsScriptSyncConfig | null {
     }
     return {
       url: parsed.toString(),
-      secret: String(process.env.GOOGLE_APPS_SCRIPT_SECRET || "").trim(),
+      secret: String(
+        process.env.GOOGLE_APPS_SCRIPT_SECRET || process.env.SYNC_SECRET || ""
+      ).trim(),
     };
   } catch {
     return null;
   }
 }
 
+function isExplicitStoreOpsUrlConfigured(): boolean {
+  return Boolean(String(process.env.GOOGLE_APPS_SCRIPT_URL || "").trim());
+}
+
+function isLegacyPriceListOnlyActive(): boolean {
+  return (
+    !isExplicitStoreOpsUrlConfigured() &&
+    typeof globalHolder.__digiChoiceLegacyPriceListOnlyUntil === "number" &&
+    Date.now() < globalHolder.__digiChoiceLegacyPriceListOnlyUntil
+  );
+}
+
+function isAppsScriptAuthRequiredActive(): boolean {
+  const cfg = resolveAppsScriptSyncConfig();
+  return (
+    !isExplicitStoreOpsUrlConfigured() &&
+    !cfg?.secret &&
+    typeof globalHolder.__digiChoiceAuthRequiredUntil === "number" &&
+    Date.now() < globalHolder.__digiChoiceAuthRequiredUntil
+  );
+}
+
+function getEffectiveAppsScriptSyncConfig(): AppsScriptSyncConfig | null {
+  if (isLegacyPriceListOnlyActive() || isAppsScriptAuthRequiredActive()) {
+    return null;
+  }
+  return resolveAppsScriptSyncConfig();
+}
+
+function isUnsupportedOpsActionError(code?: string, error?: string): boolean {
+  if (code === "UNSUPPORTED_ACTION") return true;
+  const msg = String(error || "");
+  return /action\b.*\btidak dikenali|unsupported\s+action/i.test(msg);
+}
+
 export function getActiveStorageBackend(): StorageBackend {
-  if (resolveAppsScriptSyncConfig()) return "apps_script";
+  if (getEffectiveAppsScriptSyncConfig()) return "apps_script";
   return resolveWritableDiskDir() ? "disk" : "memory";
 }
 
@@ -442,7 +490,7 @@ function commitStoreOpsStateInternal(
   };
   globalHolder.__digiChoiceStoreState = committed;
   saveStoreOpsStateToDisk(committed);
-  if (!options?.skipRemoteEnqueue && resolveAppsScriptSyncConfig()) {
+  if (!options?.skipRemoteEnqueue && getEffectiveAppsScriptSyncConfig()) {
     void enqueuePushStateToAppsScript(committed, current.version).catch((err) => {
       console.warn("[apps-script-sync] Background store-ops write skipped:", err);
     });
@@ -456,6 +504,15 @@ export function commitStoreOpsState(
   return commitStoreOpsStateInternal(nextState, { skipRemoteEnqueue: false });
 }
 
+function isEmptyColdStartSnapshot(state: SharedStoreOpsPayload): boolean {
+  return (
+    state.version <= 1 &&
+    state.sohItems.length === 0 &&
+    state.batches.length === 0 &&
+    !state.sohExplicitlyCleared
+  );
+}
+
 function mergeRemoteStateIntoLocal(hydrated: SharedStoreOpsPayload): SharedStoreOpsPayload {
   const todayKey = getOperationalDateParts().dateKey;
   const localMem = globalHolder.__digiChoiceStoreState;
@@ -463,15 +520,53 @@ function mergeRemoteStateIntoLocal(hydrated: SharedStoreOpsPayload): SharedStore
   if (!localMem) {
     globalHolder.__digiChoiceStoreState = hydrated;
   } else {
+    const incomingColdEmpty = isEmptyColdStartSnapshot(hydrated);
+    const localHasOperationalData =
+      localMem.sohItems.length > 0 ||
+      localMem.batches.length > 0 ||
+      localMem.activityHistory.length > 0;
+
     const remoteSameOrNewer =
-      hydrated.version > localMem.version ||
-      (hydrated.version === localMem.version &&
-        hydrated.updatedAt >= localMem.updatedAt);
+      !(incomingColdEmpty && localHasOperationalData) &&
+      (hydrated.version > localMem.version ||
+        (hydrated.version === localMem.version &&
+          hydrated.updatedAt >= localMem.updatedAt));
+
     const base = remoteSameOrNewer ? hydrated : localMem;
     const other = remoteSameOrNewer ? localMem : hydrated;
+    const mergedDailyOps = resolveMonotonicDailyOps(base.dailyOps, other.dailyOps, todayKey);
+
+    // Protect non-empty SOH unless explicitly cleared via CLEAR_SOH
+    const keepOtherSoh =
+      base.sohItems.length === 0 &&
+      other.sohItems.length > 0 &&
+      !base.sohExplicitlyCleared;
+
+    // Protect non-empty active batches unless a newer EOD cleared them or base is genuinely newer non-empty-cold-start
+    const baseHasNewerEod = Boolean(
+      base.dailyOps.lastEodAt &&
+        (!other.dailyOps.lastEodAt || base.dailyOps.lastEodAt > other.dailyOps.lastEodAt) &&
+        (!base.dailyOps.bodStartedAt || base.dailyOps.lastEodAt >= base.dailyOps.bodStartedAt)
+    );
+    const keepOtherBatches =
+      base.batches.length === 0 &&
+      other.batches.length > 0 &&
+      !baseHasNewerEod &&
+      (isEmptyColdStartSnapshot(base) || !base.dailyOps.bodCompletedDate);
+
+    // Activity history is append-only; never replace populated history with []
+    const keepOtherHistory =
+      base.activityHistory.length === 0 && other.activityHistory.length > 0;
+
     globalHolder.__digiChoiceStoreState = {
       ...base,
-      dailyOps: resolveMonotonicDailyOps(base.dailyOps, other.dailyOps, todayKey),
+      dailyOps: mergedDailyOps,
+      sohItems: keepOtherSoh ? other.sohItems : base.sohItems,
+      sohDeductionLogs: keepOtherSoh ? other.sohDeductionLogs : base.sohDeductionLogs,
+      sohExplicitlyCleared: keepOtherSoh ? false : base.sohExplicitlyCleared,
+      batches: keepOtherBatches ? other.batches : base.batches,
+      nextBatchNumber: keepOtherBatches ? other.nextBatchNumber : base.nextBatchNumber,
+      activityHistory: keepOtherHistory ? other.activityHistory : base.activityHistory,
     };
   }
   saveStoreOpsStateToDisk(globalHolder.__digiChoiceStoreState);
@@ -497,7 +592,11 @@ async function fetchRemoteMetaCached(
     APPS_SCRIPT_READ_TIMEOUT_MS
   );
   if (data.ok === false) {
-    throw new Error(data.error || data.code || "getOpsMeta gagal.");
+    const err = new Error(data.error || data.code || "getOpsMeta gagal.") as Error & {
+      appsScriptCode?: string;
+    };
+    err.appsScriptCode = data.code;
+    throw err;
   }
   const meta: OpsMetaCache = {
     fetchedAt: Date.now(),
@@ -509,12 +608,25 @@ async function fetchRemoteMetaCached(
   return meta;
 }
 
-export async function ensureStoreOpsHydratedAsync(options?: {
+export interface StoreOpsHydrationResult {
+  ok: boolean;
+  state: SharedStoreOpsPayload;
+  syncError?: string;
+  remoteVersion: number;
+  source: "local" | "remote" | "remote_empty" | "remote_error";
+}
+
+export async function ensureStoreOpsHydratedDetailedAsync(options?: {
   forceRemote?: boolean;
-}): Promise<SharedStoreOpsPayload> {
-  const cfg = resolveAppsScriptSyncConfig();
+}): Promise<StoreOpsHydrationResult> {
+  const cfg = getEffectiveAppsScriptSyncConfig();
   if (!cfg) {
-    return loadStoreOpsState();
+    return {
+      ok: true,
+      state: loadStoreOpsState(),
+      remoteVersion: 0,
+      source: "local",
+    };
   }
 
   const localState = loadStoreOpsState();
@@ -522,30 +634,49 @@ export async function ensureStoreOpsHydratedAsync(options?: {
     typeof globalHolder.__digiChoiceRemoteVersion === "number"
       ? globalHolder.__digiChoiceRemoteVersion
       : 0;
+  const hadPriorError = Boolean(globalHolder.__digiChoiceLastSyncError);
 
   try {
     await flushSyncQueue();
 
     // Warm 2,500ms meta cache prevents polling bursts from hitting Apps Script repeatedly
-    if (!options?.forceRemote && knownVersion > 0) {
+    // Bypass cache if a prior sync error occurred so recovery/failure is always truthful.
+    if (!options?.forceRemote && !hadPriorError && knownVersion > 0) {
       const cachedMeta = globalHolder.__digiChoiceOpsMetaCache;
       if (
         cachedMeta &&
         Date.now() - cachedMeta.fetchedAt < OPS_META_CACHE_TTL_MS &&
         cachedMeta.version === knownVersion
       ) {
-        return localState;
+        return {
+          ok: true,
+          state: localState,
+          remoteVersion: knownVersion,
+          source: "remote",
+        };
       }
 
       const meta = await fetchRemoteMetaCached(cfg, false);
       if (meta && meta.version === knownVersion) {
         globalHolder.__digiChoiceLastSyncError = null;
-        return localState;
+        globalHolder.__digiChoiceRemoteHydrated = true;
+        return {
+          ok: true,
+          state: localState,
+          remoteVersion: knownVersion,
+          source: "remote",
+        };
       }
       if (meta && meta.version === 0) {
         globalHolder.__digiChoiceRemoteVersion = 0;
+        globalHolder.__digiChoiceRemoteHydrated = true;
         globalHolder.__digiChoiceLastSyncError = null;
-        return localState;
+        return {
+          ok: true,
+          state: localState,
+          remoteVersion: 0,
+          source: "remote_empty",
+        };
       }
     }
 
@@ -556,15 +687,29 @@ export async function ensureStoreOpsHydratedAsync(options?: {
     );
 
     if (res.ok === false && !res.unchanged && !res.empty) {
-      throw new Error(res.error || res.code || "getOpsState gagal.");
+      const err = new Error(res.error || res.code || "getOpsState gagal.") as Error & {
+        appsScriptCode?: string;
+      };
+      err.appsScriptCode = res.code;
+      throw err;
     }
 
     globalHolder.__digiChoiceLastSyncError = null;
+    globalHolder.__digiChoiceRemoteHydrated = true;
+    delete globalHolder.__digiChoiceLegacyPriceListOnlyUntil;
+    delete globalHolder.__digiChoiceLegacyPriceListLogged;
+    delete globalHolder.__digiChoiceAuthRequiredUntil;
+    delete globalHolder.__digiChoiceAuthRequiredLogged;
 
     if (res.empty) {
       globalHolder.__digiChoiceRemoteVersion = 0;
       updateOpsMetaCache({ version: 0, masterRevision: 0 });
-      return localState;
+      return {
+        ok: true,
+        state: localState,
+        remoteVersion: 0,
+        source: "remote_empty",
+      };
     }
 
     if (res.unchanged) {
@@ -575,29 +720,121 @@ export async function ensureStoreOpsHydratedAsync(options?: {
         masterRevision: Number(res.masterRevision ?? localState.masterRevision ?? 0),
         updatedAt: res.updatedAt || localState.updatedAt,
       });
-      return localState;
+      return {
+        ok: true,
+        state: localState,
+        remoteVersion: v,
+        source: "remote",
+      };
     }
 
     const remoteState = parseRemoteStatePayload(res);
     if (remoteState) {
       globalHolder.__digiChoiceRemoteVersion = remoteState.version;
       updateOpsMetaCache(remoteState);
-      return mergeRemoteStateIntoLocal(remoteState);
+      return {
+        ok: true,
+        state: mergeRemoteStateIntoLocal(remoteState),
+        remoteVersion: remoteState.version,
+        source: "remote",
+      };
     }
 
-    return localState;
+    return {
+      ok: false,
+      state: localState,
+      syncError: "Payload state dari Google Apps Script tidak dapat diparse.",
+      remoteVersion: knownVersion,
+      source: "remote_error",
+    };
   } catch (err) {
-    const msg =
+    const rawMsg =
       err instanceof Error ? err.message : "Apps Script sementara tidak dapat dihubungi.";
+    const code = (err as { appsScriptCode?: string } | null)?.appsScriptCode;
+
+    // When only legacy APPS_SCRIPT_PRICE_LIST_URL is configured (without GOOGLE_APPS_SCRIPT_URL)
+    // and the deployed Web App only supports replacePriceList, fall back cleanly to local disk/memory
+    // so store-ops keeps working while surfacing the amber temporary-storage banner in the UI.
+    if (
+      !isExplicitStoreOpsUrlConfigured() &&
+      isUnsupportedOpsActionError(code, rawMsg)
+    ) {
+      globalHolder.__digiChoiceLegacyPriceListOnlyUntil =
+        Date.now() + LEGACY_PRICE_LIST_PROBE_TTL_MS;
+      globalHolder.__digiChoiceLastSyncError = null;
+      if (!globalHolder.__digiChoiceLegacyPriceListLogged) {
+        globalHolder.__digiChoiceLegacyPriceListLogged = true;
+        console.info(
+          "[apps-script-sync] APPS_SCRIPT_PRICE_LIST_URL belum mendukung getOpsState (versi Price List lama). Fallback ke penyimpanan lokal sementara hingga Code.gs Revisi 14 di-deploy ulang atau GOOGLE_APPS_SCRIPT_URL diatur."
+        );
+      }
+      return {
+        ok: true,
+        state: localState,
+        remoteVersion: 0,
+        source: "local",
+      };
+    }
+
+    const isUnauthorized =
+      code === "UNAUTHORIZED" ||
+      /secret\s+sinkronisasi\s+tidak\s+cocok/i.test(rawMsg);
+
+    // When only APPS_SCRIPT_PRICE_LIST_URL is configured (without GOOGLE_APPS_SCRIPT_URL)
+    // and NO secret is configured on this server instance (e.g. preview environment),
+    // fall back cleanly to local disk/memory instead of spamming HTTP 503/console warnings.
+    // Never swallow UNAUTHORIZED when GOOGLE_APPS_SCRIPT_URL or a secret was explicitly set.
+    if (
+      isUnauthorized &&
+      !isExplicitStoreOpsUrlConfigured() &&
+      !cfg.secret
+    ) {
+      globalHolder.__digiChoiceAuthRequiredUntil =
+        Date.now() + LEGACY_PRICE_LIST_PROBE_TTL_MS;
+      globalHolder.__digiChoiceLastSyncError = null;
+      if (!globalHolder.__digiChoiceAuthRequiredLogged) {
+        globalHolder.__digiChoiceAuthRequiredLogged = true;
+        console.info(
+          "[apps-script-sync] Apps Script memerlukan SYNC_SECRET, namun GOOGLE_APPS_SCRIPT_SECRET belum diatur di instance ini. Menggunakan penyimpanan lokal sementara (disk/memory) agar preview tetap berjalan; tambahkan GOOGLE_APPS_SCRIPT_SECRET untuk mengaktifkan sinkronisasi multi-device."
+        );
+      }
+      return {
+        ok: true,
+        state: localState,
+        remoteVersion: 0,
+        source: "local",
+      };
+    }
+
+    const msg = isUnauthorized
+      ? "Secret sinkronisasi tidak cocok (UNAUTHORIZED): Apps Script memakai Script Property SYNC_SECRET, sedangkan server belum memiliki GOOGLE_APPS_SCRIPT_SECRET yang sama. Samakan nilai GOOGLE_APPS_SCRIPT_SECRET di .env.local / Vercel lalu restart/redeploy."
+      : isUnsupportedOpsActionError(code, rawMsg)
+      ? `${rawMsg}. Redeploy google-apps-script/Code.gs (Revisi 14) sebagai New version.`
+      : rawMsg;
     globalHolder.__digiChoiceLastSyncError = msg;
-    console.warn("[apps-script-sync] Fallback to local state on read:", msg);
-    return localState;
+    globalHolder.__digiChoiceRemoteHydrated = false;
+    console.warn("[apps-script-sync] Read failed:", msg);
+    return {
+      ok: false,
+      state: localState,
+      syncError: msg,
+      remoteVersion: knownVersion,
+      source: "remote_error",
+    };
   }
+}
+
+export async function ensureStoreOpsHydratedAsync(options?: {
+  forceRemote?: boolean;
+}): Promise<SharedStoreOpsPayload> {
+  const result = await ensureStoreOpsHydratedDetailedAsync(options);
+  return result.state;
 }
 
 interface PushResult {
   synced: boolean;
   conflict: boolean;
+  code?: string;
   remoteState?: SharedStoreOpsPayload;
   error?: string;
 }
@@ -605,16 +842,22 @@ interface PushResult {
 async function pushStateToAppsScript(
   cfg: AppsScriptSyncConfig,
   nextState: SharedStoreOpsPayload,
-  expectedVersion: number
+  expectedVersion: number,
+  actionReason?: string
 ): Promise<PushResult> {
   try {
+    const payload: Record<string, unknown> = {
+      action: "setOpsState",
+      expectedVersion,
+      stateJson: JSON.stringify(nextState),
+    };
+    if (actionReason) {
+      payload.actionReason = actionReason;
+    }
+
     const res = await postAppsScriptAction(
       cfg,
-      {
-        action: "setOpsState",
-        expectedVersion,
-        stateJson: JSON.stringify(nextState),
-      },
+      payload,
       APPS_SCRIPT_WRITE_TIMEOUT_MS
     );
 
@@ -629,14 +872,36 @@ async function pushStateToAppsScript(
       return {
         synced: false,
         conflict: true,
+        code: "VERSION_CONFLICT",
         remoteState: latest || undefined,
+      };
+    }
+
+    if (res.code === "PROTECTED_SOH_WIPE") {
+      const latest = parseRemoteStatePayload(res);
+      if (latest) {
+        globalHolder.__digiChoiceStoreState = latest;
+        globalHolder.__digiChoiceRemoteVersion = latest.version;
+        updateOpsMetaCache(latest);
+        saveStoreOpsStateToDisk(latest);
+      }
+      const msg =
+        res.error ||
+        "Penulisan ditolak oleh pengaman SOH di Google Sheets (PROTECTED_SOH_WIPE).";
+      globalHolder.__digiChoiceLastSyncError = msg;
+      return {
+        synced: false,
+        conflict: false,
+        code: "PROTECTED_SOH_WIPE",
+        remoteState: latest || undefined,
+        error: msg,
       };
     }
 
     if (res.ok === false) {
       const msg = res.error || res.code || "setOpsState gagal.";
       globalHolder.__digiChoiceLastSyncError = msg;
-      return { synced: false, conflict: false, error: msg };
+      return { synced: false, conflict: false, code: res.code, error: msg };
     }
 
     const confirmedVersion = Math.max(
@@ -650,6 +915,7 @@ async function pushStateToAppsScript(
 
     globalHolder.__digiChoiceStoreState = confirmedState;
     globalHolder.__digiChoiceRemoteVersion = confirmedVersion;
+    globalHolder.__digiChoiceRemoteHydrated = true;
     globalHolder.__digiChoiceLastSyncError = null;
     updateOpsMetaCache(confirmedState);
     saveStoreOpsStateToDisk(confirmedState);
@@ -658,20 +924,23 @@ async function pushStateToAppsScript(
     const msg =
       err instanceof Error ? err.message : "Gagal menulis ke Google Apps Script.";
     globalHolder.__digiChoiceLastSyncError = msg;
-    console.warn("[apps-script-sync] Write fallback to local state:", msg);
+    console.warn("[apps-script-sync] Write failed:", msg);
     return { synced: false, conflict: false, error: msg };
   }
 }
 
 function enqueuePushStateToAppsScript(
   nextState: SharedStoreOpsPayload,
-  expectedVersion: number
+  expectedVersion: number,
+  actionReason?: string
 ): Promise<PushResult> {
-  const cfg = resolveAppsScriptSyncConfig();
+  const cfg = getEffectiveAppsScriptSyncConfig();
   if (!cfg) {
     return Promise.resolve({ synced: false, conflict: false });
   }
-  return enqueueSyncOp(() => pushStateToAppsScript(cfg, nextState, expectedVersion));
+  return enqueueSyncOp(() =>
+    pushStateToAppsScript(cfg, nextState, expectedVersion, actionReason)
+  );
 }
 
 export type StoreOpsActionResult = {
@@ -681,6 +950,8 @@ export type StoreOpsActionResult = {
   storageBackend: StorageBackend;
   serverNowIso: string;
   error?: string;
+  lastSyncError?: string;
+  syncError?: string;
   archivedEntry?: ActivityHistoryEntry;
   mutated: boolean;
 };
@@ -693,41 +964,115 @@ export async function checkAndRunAutoEodServerAsync(): Promise<{
   serverNowIso: string;
   state: SharedStoreOpsPayload;
   error?: string;
+  lastSyncError?: string;
+  syncError?: string;
 }> {
-  const stateBefore = await ensureStoreOpsHydratedAsync();
-  const expectedVersion =
-    typeof globalHolder.__digiChoiceRemoteVersion === "number"
-      ? globalHolder.__digiChoiceRemoteVersion
-      : stateBefore.version;
-  const result = checkAndRunAutoEodServerInternal({ skipRemoteEnqueue: true });
+  const hydration = await ensureStoreOpsHydratedDetailedAsync();
+  const cfg = getEffectiveAppsScriptSyncConfig();
+  const serverNowIso = new Date().toISOString();
 
-  if (result.triggered && resolveAppsScriptSyncConfig()) {
-    await enqueuePushStateToAppsScript(result.state, expectedVersion);
+  if (cfg && !hydration.ok) {
+    const errMsg =
+      hydration.syncError ||
+      globalHolder.__digiChoiceLastSyncError ||
+      "Gagal membaca state dari Google Apps Script.";
+    return {
+      ok: false,
+      statusCode: 503,
+      triggered: false,
+      storageBackend: "sync_error",
+      serverNowIso,
+      state: hydration.state,
+      error: errMsg,
+      lastSyncError: errMsg,
+      syncError: errMsg,
+    };
   }
 
+  const expectedVersion = hydration.remoteVersion;
+  const preAutoEodState = hydration.state;
+  const result = checkAndRunAutoEodServerInternal({ skipRemoteEnqueue: true });
+
+  if (result.triggered && cfg) {
+    const pushRes = await enqueuePushStateToAppsScript(
+      result.state,
+      expectedVersion,
+      "EOD_AUTO"
+    );
+    if (!pushRes.synced) {
+      if (!pushRes.conflict && !pushRes.remoteState) {
+        globalHolder.__digiChoiceStoreState = preAutoEodState;
+        saveStoreOpsStateToDisk(preAutoEodState);
+      }
+      const errMsg =
+        pushRes.error ||
+        (pushRes.conflict
+          ? "Konflik versi saat menjalankan Auto-EOD di Google Sheets."
+          : "Gagal menyimpan Auto-EOD ke Google Apps Script.");
+      return {
+        ok: false,
+        statusCode: pushRes.conflict ? 502 : 503,
+        triggered: false,
+        storageBackend: "sync_error",
+        serverNowIso: new Date().toISOString(),
+        state: pushRes.remoteState || preAutoEodState,
+        error: errMsg,
+        lastSyncError: errMsg,
+        syncError: errMsg,
+      };
+    }
+  }
+
+  const activeSyncErr = globalHolder.__digiChoiceLastSyncError || undefined;
   return {
-    ok: true,
-    statusCode: 200,
+    ok: !activeSyncErr,
+    statusCode: activeSyncErr ? 503 : 200,
     triggered: result.triggered,
-    storageBackend: getActiveStorageBackend(),
+    storageBackend: activeSyncErr ? "sync_error" : getActiveStorageBackend(),
     serverNowIso: new Date().toISOString(),
     state: globalHolder.__digiChoiceStoreState || result.state,
+    ...(activeSyncErr
+      ? {
+          error: activeSyncErr,
+          lastSyncError: activeSyncErr,
+          syncError: activeSyncErr,
+        }
+      : {}),
   };
 }
 
 export async function executeStoreOpsActionAsync(
   body: Record<string, unknown>
 ): Promise<StoreOpsActionResult> {
-  const cfg = resolveAppsScriptSyncConfig();
   const action = String(body?.action || "");
 
-  await ensureStoreOpsHydratedAsync({ forceRemote: Boolean(cfg) && action !== "SYNC_CLIENT_SNAPSHOT" });
+  const hydration = await ensureStoreOpsHydratedDetailedAsync({
+    forceRemote: Boolean(getEffectiveAppsScriptSyncConfig()) && action !== "SYNC_CLIENT_SNAPSHOT",
+  });
+  const cfg = getEffectiveAppsScriptSyncConfig();
+
+  // Never allow blind writes (especially UPLOAD_PROMO, UPDATE_STAFF_PRESETS, NOTIFY_MASTER_UPDATE)
+  // when Apps Script is configured and remote read/hydration failed.
+  if (cfg && !hydration.ok) {
+    const errMsg =
+      hydration.syncError ||
+      globalHolder.__digiChoiceLastSyncError ||
+      "Gagal membaca data dari Google Apps Script. Operasi dibatalkan agar data tidak tertimpa.";
+    return {
+      statusCode: 503,
+      ok: false,
+      state: hydration.state,
+      storageBackend: "sync_error",
+      serverNowIso: new Date().toISOString(),
+      error: errMsg,
+      lastSyncError: errMsg,
+      syncError: errMsg,
+      mutated: false,
+    };
+  }
 
   // SYNC_CLIENT_SNAPSHOT must only push to Apps Script when remote sheet is still empty (remoteVersion === 0)
-  const initialRemoteVersion =
-    typeof globalHolder.__digiChoiceRemoteVersion === "number"
-      ? globalHolder.__digiChoiceRemoteVersion
-      : 0;
+  const initialRemoteVersion = hydration.remoteVersion;
 
   if (action === "SYNC_CLIENT_SNAPSHOT" && cfg && initialRemoteVersion > 0) {
     return {
@@ -748,6 +1093,7 @@ export async function executeStoreOpsActionAsync(
       typeof globalHolder.__digiChoiceRemoteVersion === "number"
         ? globalHolder.__digiChoiceRemoteVersion
         : 0;
+    const preAttemptState = loadStoreOpsState();
 
     const result = executeStoreOpsActionInternal(body, { skipRemoteEnqueue: true });
     lastResult = result;
@@ -760,7 +1106,11 @@ export async function executeStoreOpsActionAsync(
       };
     }
 
-    const pushRes = await enqueuePushStateToAppsScript(result.state, expectedVersion);
+    const pushRes = await enqueuePushStateToAppsScript(
+      result.state,
+      expectedVersion,
+      action
+    );
     if (pushRes.synced) {
       return {
         ...result,
@@ -776,24 +1126,58 @@ export async function executeStoreOpsActionAsync(
       continue;
     }
 
-    // Apps Script unreachable/slow temporarily: keep local memory/disk state cleanly without HTTP 500
+    // Roll back unconfirmed local mutation so container memory never diverges from Apps Script
+    if (!pushRes.conflict && !pushRes.remoteState) {
+      globalHolder.__digiChoiceStoreState = preAttemptState;
+      saveStoreOpsStateToDisk(preAttemptState);
+    }
+
+    const statusCode =
+      pushRes.code === "PROTECTED_SOH_WIPE"
+        ? 409
+        : pushRes.conflict
+        ? 502
+        : 503;
+    const errMsg =
+      pushRes.error ||
+      (pushRes.conflict
+        ? `Konflik versi Google Sheets belum terselesaikan setelah ${
+            MAX_CONFLICT_RETRIES + 1
+          } percobaan. Silakan coba lagi.`
+        : "Gagal menyimpan perubahan ke Google Apps Script.");
+    globalHolder.__digiChoiceLastSyncError = errMsg;
+
     return {
       ...result,
-      state: globalHolder.__digiChoiceStoreState || result.state,
-      storageBackend: getActiveStorageBackend(),
+      ok: false,
+      statusCode,
+      mutated: false,
+      state: pushRes.remoteState || preAttemptState,
+      storageBackend: "sync_error",
       serverNowIso: new Date().toISOString(),
+      error: errMsg,
+      lastSyncError: errMsg,
+      syncError: errMsg,
     };
   }
 
+  const fallbackErr = "Konflik versi Google Sheets belum terselesaikan.";
+  globalHolder.__digiChoiceLastSyncError = fallbackErr;
   return {
     ...(lastResult || {
-      statusCode: 200,
-      ok: true,
+      statusCode: 502,
+      ok: false,
       state: loadStoreOpsState(),
       mutated: false,
     }),
-    storageBackend: getActiveStorageBackend(),
+    ok: false,
+    statusCode: 502,
+    mutated: false,
+    storageBackend: "sync_error",
     serverNowIso: new Date().toISOString(),
+    error: fallbackErr,
+    lastSyncError: fallbackErr,
+    syncError: fallbackErr,
   };
 }
 
@@ -1346,8 +1730,6 @@ export async function saveMasterBundleServerAsync(
 ): Promise<StoreOpsActionResult> {
   // Never store large master-bundle.json (~1.5 MB) inside a Google Sheets cell.
   // Persist locally in memory/disk and bump masterRevision via Apps Script setOpsState.
-  await ensureStoreOpsHydratedAsync({ forceRemote: Boolean(resolveAppsScriptSyncConfig()) });
-
   const stamped =
     bundle && typeof bundle === "object"
       ? { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...bundle }
@@ -1360,43 +1742,65 @@ export async function saveMasterBundleServerAsync(
 
 export interface StoreOpsHealthStatus {
   ok: boolean;
+  degraded: boolean;
   statusCode: number;
   storageBackend: StorageBackend;
   appsScriptConfigured: boolean;
   appsScriptReachable: boolean;
+  legacyPriceListOnly?: boolean;
+  appsScriptAuthRequired?: boolean;
   sohCount: number;
+  batchCount: number;
+  promoCount: number;
   bodCompletedDate: string | null;
   bodActiveToday: boolean;
   version: number;
   masterRevision: number;
   updatedAt: string;
   serverNowIso: string;
+  lastSyncError?: string;
+  syncError?: string;
   error?: string;
 }
 
 export async function getStoreOpsHealthAsync(): Promise<StoreOpsHealthStatus> {
-  const cfg = resolveAppsScriptSyncConfig();
-  const appsScriptConfigured = Boolean(cfg);
   const serverNowIso = new Date().toISOString();
   const todayKey = getOperationalDateParts().dateKey;
 
-  const state = await ensureStoreOpsHydratedAsync();
-  const lastErr = globalHolder.__digiChoiceLastSyncError || undefined;
-  const storageBackend = getActiveStorageBackend();
+  const hydration = await ensureStoreOpsHydratedDetailedAsync();
+  const appsScriptConfigured = Boolean(resolveAppsScriptSyncConfig());
+  const legacyPriceListOnly = isLegacyPriceListOnlyActive();
+  const appsScriptAuthRequired = isAppsScriptAuthRequiredActive();
+  const localFallbackMode = legacyPriceListOnly || appsScriptAuthRequired;
+  const state = hydration.state;
+  const lastErr =
+    hydration.syncError || globalHolder.__digiChoiceLastSyncError || undefined;
+  const appsScriptReachable =
+    appsScriptConfigured && !localFallbackMode && hydration.ok && !lastErr;
+  const degraded =
+    appsScriptConfigured && !localFallbackMode && !appsScriptReachable;
+  const storageBackend: StorageBackend = degraded
+    ? "sync_error"
+    : getActiveStorageBackend();
 
   return {
-    ok: true,
-    statusCode: 200,
+    ok: !degraded,
+    degraded,
+    statusCode: degraded ? 503 : 200,
     storageBackend,
     appsScriptConfigured,
-    appsScriptReachable: appsScriptConfigured && !lastErr,
+    appsScriptReachable,
+    ...(legacyPriceListOnly ? { legacyPriceListOnly: true } : {}),
+    ...(appsScriptAuthRequired ? { appsScriptAuthRequired: true } : {}),
     sohCount: Array.isArray(state.sohItems) ? state.sohItems.length : 0,
+    batchCount: Array.isArray(state.batches) ? state.batches.length : 0,
+    promoCount: Array.isArray(state.activePromos) ? state.activePromos.length : 0,
     bodCompletedDate: state.dailyOps.bodCompletedDate,
     bodActiveToday: state.dailyOps.bodCompletedDate === todayKey,
     version: state.version,
     masterRevision: Number(state.masterRevision || 0),
     updatedAt: state.updatedAt,
     serverNowIso,
-    ...(lastErr ? { error: lastErr } : {}),
+    ...(lastErr ? { lastSyncError: lastErr, syncError: lastErr, error: lastErr } : {}),
   };
 }

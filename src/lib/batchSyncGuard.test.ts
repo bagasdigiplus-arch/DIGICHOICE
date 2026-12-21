@@ -128,5 +128,23 @@ test("shouldApplyRemoteStoreOpsVersion rejects stale remote versions and older u
     }),
     true
   );
+  // revisionEpoch changed (e.g. CLEAR_SOH / CLEAR_PROMO) with same or newer version is allowed
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 10,
+      updatedAt: "2026-12-20T09:59:59.000Z",
+      revisionEpoch: "epoch-b",
+    }),
+    true
+  );
+  // Older version must still be rejected even if revisionEpoch differs
+  assert.equal(
+    shouldApplyRemoteStoreOpsVersion(current, {
+      version: 9,
+      updatedAt: "2026-12-20T10:05:00.000Z",
+      revisionEpoch: "epoch-b",
+    }),
+    false
+  );
 });
 

@@ -122,7 +122,12 @@ async function main() {
 
           const result = await checkAndRunAutoEodServerAsync();
           if (result.triggered) broadcastState();
-          if (result.ok && knownVersion > 0 && result.state.version === knownVersion) {
+          if (
+            result.ok &&
+            !result.syncError &&
+            knownVersion > 0 &&
+            result.state.version === knownVersion
+          ) {
             return sendJson(res, result.statusCode, {
               ok: true,
               unchanged: true,
@@ -134,12 +139,19 @@ async function main() {
             });
           }
 
+          const getSyncErr = result.syncError || result.lastSyncError || result.error;
           return sendJson(res, result.statusCode, {
             ok: result.ok,
             state: result.state,
             storageBackend: result.storageBackend,
             serverNowIso: result.serverNowIso,
-            ...(result.error ? { error: result.error } : {}),
+            ...(getSyncErr
+              ? {
+                  error: result.error || getSyncErr,
+                  lastSyncError: getSyncErr,
+                  syncError: getSyncErr,
+                }
+              : {}),
           });
         }
 
@@ -149,12 +161,16 @@ async function main() {
           if (result.mutated) {
             broadcastState();
           }
+          const postSyncErr = result.syncError || result.lastSyncError;
           return sendJson(res, result.statusCode, {
             ok: result.ok,
             state: result.state,
             storageBackend: result.storageBackend,
             serverNowIso: result.serverNowIso,
             ...(result.error ? { error: result.error } : {}),
+            ...(postSyncErr
+              ? { lastSyncError: postSyncErr, syncError: postSyncErr }
+              : {}),
             ...(result.archivedEntry ? { archivedEntry: result.archivedEntry } : {}),
           });
         }

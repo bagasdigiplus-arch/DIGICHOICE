@@ -17,6 +17,8 @@ export type SyncActionResponse = {
   updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
+  lastSyncError?: string;
+  syncError?: string;
 };
 
 export interface SyncStatusInfo {
@@ -37,6 +39,8 @@ export interface StoreOpsSnapshotResult {
   updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
+  lastSyncError?: string;
+  syncError?: string;
 }
 
 // Track in-flight write mutations so HTTP polling cannot race writes.
@@ -98,13 +102,18 @@ export async function fetchStoreOpsSnapshotDetailed(
       };
     }
     const data = (await res.json()) as SyncActionResponse;
-    if (!res.ok || !data?.ok) {
+    const syncErr = data?.syncError || data?.lastSyncError;
+    if (!res.ok || !data?.ok || Boolean(syncErr)) {
+      const errMsg = syncErr || data?.error || `HTTP ${res.status}`;
       return {
         ok: false,
         statusCode: res.status,
         storageBackend: data?.storageBackend || "sync_error",
         serverNowIso: data?.serverNowIso,
-        error: data?.error || `HTTP ${res.status}`,
+        state: data?.state,
+        error: errMsg,
+        lastSyncError: errMsg,
+        syncError: errMsg,
       };
     }
     if (data.unchanged) {
@@ -176,17 +185,21 @@ export async function postStoreOpsAction(
         };
       }
       const data = (await res.json()) as SyncActionResponse;
-      if (data?.state?.version) {
+      if (data?.state?.version && res.ok && data.ok !== false && !data.syncError) {
         setClientLastKnownVersion(data.state.version);
       }
-      if (!res.ok || data.ok === false) {
+      const syncErr = data.syncError || data.lastSyncError;
+      if (!res.ok || data.ok === false || Boolean(syncErr)) {
+        const errMsg = syncErr || data.error || `HTTP ${res.status}`;
         return {
           ok: false,
           statusCode: res.status,
-          storageBackend: data.storageBackend,
+          storageBackend: data.storageBackend || "sync_error",
           serverNowIso: data.serverNowIso,
           state: data.state,
-          error: data.error || `HTTP ${res.status}`,
+          error: errMsg,
+          lastSyncError: syncErr || errMsg,
+          syncError: syncErr || errMsg,
         };
       }
       return {
@@ -520,3 +533,85 @@ export const storeOpsApi = {
   syncClientSnapshot: (snapshot: Partial<SharedStoreOpsPayload>) =>
     postStoreOpsAction({ action: "SYNC_CLIENT_SNAPSHOT", ...snapshot }),
 };
+
+export interface SequentialBundleUploadResult {
+  ok: boolean;
+  failedStep?: "soh" | "promo";
+  error?: string;
+  sohCount?: number;
+  promoCount?: number;
+  sohResult?: SyncActionResponse;
+  promoResult?: SyncActionResponse;
+}
+
+/**
+ * Executes uploadSoh and uploadPromo strictly sequentially (never parallel),
+ * stopping and reporting server failure immediately if either step is not confirmed.
+ */
+export async function applySohAndPromoUploadsSequentially(params: {
+  sohItems?: SohItem[];
+  activePromos?: ActivePromoRule[];
+  uploadSoh: (items: SohItem[]) => Promise<SyncActionResponse>;
+  uploadPromo: (promos: ActivePromoRule[]) => Promise<SyncActionResponse>;
+}): Promise<SequentialBundleUploadResult> {
+  let sohResult: SyncActionResponse | undefined;
+  let promoResult: SyncActionResponse | undefined;
+  let sohCount: number | undefined;
+  let promoCount: number | undefined;
+
+  if (params.sohItems !== undefined) {
+    const uploadedSoh = params.sohItems;
+    sohResult = await params.uploadSoh(uploadedSoh);
+    const sohSyncErr = sohResult.syncError || sohResult.lastSyncError;
+    const confirmedCount = sohResult.state?.sohItems?.length;
+
+    if (
+      !sohResult.ok ||
+      Boolean(sohSyncErr) ||
+      !sohResult.state ||
+      confirmedCount !== uploadedSoh.length
+    ) {
+      const errText =
+        sohSyncErr ||
+        sohResult.error ||
+        `Jumlah SKU SOH tersimpan (${confirmedCount ?? 0}) tidak cocok dengan unggahan (${uploadedSoh.length}).`;
+      return {
+        ok: false,
+        failedStep: "soh",
+        error: errText,
+        sohResult,
+      };
+    }
+    sohCount = confirmedCount;
+  }
+
+  if (params.activePromos !== undefined) {
+    const uploadedPromos = params.activePromos;
+    promoResult = await params.uploadPromo(uploadedPromos);
+    const promoSyncErr = promoResult.syncError || promoResult.lastSyncError;
+
+    if (!promoResult.ok || Boolean(promoSyncErr) || !promoResult.state) {
+      const errText =
+        promoSyncErr ||
+        promoResult.error ||
+        "Koneksi atau penyimpanan server bermasalah saat menyimpan Promo Berjalan.";
+      return {
+        ok: false,
+        failedStep: "promo",
+        error: errText,
+        sohCount,
+        sohResult,
+        promoResult,
+      };
+    }
+    promoCount = promoResult.state.activePromos?.length ?? 0;
+  }
+
+  return {
+    ok: true,
+    sohCount,
+    promoCount,
+    sohResult,
+    promoResult,
+  };
+}

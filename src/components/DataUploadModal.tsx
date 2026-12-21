@@ -95,7 +95,7 @@ interface DataUploadModalProps {
   onApplyBundle?: (
     bundle: ParsedWorkbookBundle,
     options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
-  ) => void;
+  ) => Promise<void> | void;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
   onApplyMasterVas?: (updated: MasterVasItem[]) => void;
@@ -785,7 +785,7 @@ export default function DataUploadModal({
       }
 
       if (onApplyBundle) {
-        onApplyBundle(pendingBundle, {
+        await onApplyBundle(pendingBundle, {
           fromMasterDbReplace: true,
           targetSheetName: syncResult.targetSheetName,
         });

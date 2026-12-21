@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       bundle?: Record<string, unknown> | null;
     };
     const result = await saveMasterBundleServerAsync(body?.bundle || null);
+    const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {
         ok: result.ok,
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
         storageBackend: result.storageBackend,
         serverNowIso: result.serverNowIso,
         ...(result.error ? { error: result.error } : {}),
+        ...(syncErr ? { lastSyncError: syncErr, syncError: syncErr } : {}),
       },
       { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
     );
