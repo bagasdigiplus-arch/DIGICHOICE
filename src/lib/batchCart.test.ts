@@ -13,6 +13,7 @@ import {
   normalizeStoredBatchState,
   partitionTargetBatches,
   removeBatchItem,
+  resolveEtpItemCodes,
   setBatchStatus,
   summarizeTargetItems,
   syncBatchesWithMasterData,
@@ -240,3 +241,66 @@ test("partitionTargetBatches excludes Finish batches, puts own Hold batches firs
   assert.equal(summary.totalQty, 3);
   assert.equal(summary.totalPrice, 25097000);
 });
+
+test("resolveEtpItemCodes resolves UPC and SKU from devices, accessories, and SOH while ignoring blank placeholders", () => {
+  const sources = {
+    devices: [
+      {
+        Device_ID: "DEV-1",
+        SAP_Article: "MG8G4ID/A",
+        UPC: "195950123456",
+        Barcode_EAN: "880111",
+        Model_Varian: "iPhone 17 Pro",
+      },
+      {
+        Device_ID: "DEV-2",
+        SAP_Article: "NO-UPC-1",
+        UPC: "-",
+        Barcode_EAN: "",
+        Model_Varian: "iPad Air",
+      },
+    ],
+    accessories: [
+      {
+        Acc_ID: "ACC-1",
+        SAP_Article: "CASE-99",
+        Barcode_EAN: "",
+        Serial_Number: "SN-CASE-99",
+        Nama_Produk: "Silicone Case",
+      },
+    ],
+    sohItems: [
+      {
+        sku: "SOH-ONLY-1",
+        productName: "Adapter 20W",
+        upc: "190199999999",
+      },
+    ],
+  };
+
+  assert.deepEqual(
+    resolveEtpItemCodes({ id: "DEV-1", sku: "MG8G4ID/A", name: "iPhone 17 Pro" }, sources),
+    { sku: "MG8G4ID/A", upc: "195950123456" }
+  );
+
+  assert.deepEqual(
+    resolveEtpItemCodes({ id: "DEV-2", sku: "NO-UPC-1", name: "iPad Air" }, sources),
+    { sku: "NO-UPC-1" }
+  );
+
+  assert.deepEqual(
+    resolveEtpItemCodes({ id: "ACC-1", sku: "CASE-99", name: "Silicone Case" }, sources),
+    { sku: "CASE-99", upc: "SN-CASE-99" }
+  );
+
+  assert.deepEqual(
+    resolveEtpItemCodes({ id: "X-1", sku: "-", name: "Adapter 20W" }, sources),
+    { upc: "190199999999" }
+  );
+
+  assert.deepEqual(
+    resolveEtpItemCodes({ id: "M-1", sku: "—", name: "Manual Item" }, sources),
+    {}
+  );
+});
+

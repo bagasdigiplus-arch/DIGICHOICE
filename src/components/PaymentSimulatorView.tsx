@@ -33,6 +33,7 @@ import {
   DEFAULT_BATCH_PAYMENT_CONFIG,
   STAFF_PRESETS,
   buildEtpBatchSummary,
+  resolveEtpItemCodes,
   validateMemberMapPhone,
 } from "@/lib/batchCart";
 import {
@@ -73,6 +74,9 @@ interface PaymentSimulatorViewProps {
   activeBatch: CartBatch | null;
   devices?: any[];
   accessories?: any[];
+  allDevices?: any[];
+  allAccessories?: any[];
+  sohItems?: any[];
   qoalaTiers?: any[];
   bankPromos?: any[];
   bnplProviders?: any[];
@@ -116,6 +120,9 @@ export default function PaymentSimulatorView({
   activeBatch = null,
   devices = [],
   accessories = [],
+  allDevices,
+  allAccessories,
+  sohItems = [],
   qoalaTiers = [],
   bankPromos = [],
   bnplProviders = [],
@@ -160,6 +167,56 @@ export default function PaymentSimulatorView({
   const [manualPrice, setManualPrice] = useState(0);
 
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
+  const copiedCodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedCodeTimerRef.current) {
+        clearTimeout(copiedCodeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyCode = useCallback((value: string, key: string) => {
+    const clean = String(value || "").trim();
+    if (!clean) return;
+    const markCopied = () => {
+      setCopiedCodeKey(key);
+      if (copiedCodeTimerRef.current) {
+        clearTimeout(copiedCodeTimerRef.current);
+      }
+      copiedCodeTimerRef.current = setTimeout(() => {
+        setCopiedCodeKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = clean;
+        ta.setAttribute("readonly", "true");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        markCopied();
+      } catch {
+        // ignore clipboard failure
+      }
+    };
+
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(clean)
+        .then(markCopied)
+        .catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  }, []);
 
   const cart = useMemo(() => activeBatch?.items ?? [], [activeBatch]);
   const cfg: BatchPaymentConfig = activeBatch?.paymentConfig || localConfig;
@@ -459,6 +516,20 @@ export default function PaymentSimulatorView({
     () => buildEtpKasirItemBreakdown(cart, promoEval.matches),
     [cart, promoEval.matches]
   );
+
+  const itemCodesById = useMemo(() => {
+    const sources = {
+      devices: allDevices && allDevices.length > 0 ? allDevices : devices,
+      accessories:
+        allAccessories && allAccessories.length > 0 ? allAccessories : accessories,
+      sohItems,
+    };
+    const map = new Map<string, { sku?: string; upc?: string }>();
+    for (const item of cart) {
+      map.set(item.id, resolveEtpItemCodes(item, sources));
+    }
+    return map;
+  }, [cart, allDevices, devices, allAccessories, accessories, sohItems]);
 
   const tradeInDisplayName = stripTradeInEstimateSuffix(
     selectedTradeIn?.Tipe_Device_Lama ||
@@ -2301,6 +2372,28 @@ export default function PaymentSimulatorView({
               <div className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
                 {etpBreakdown.itemLabels.map((it) => {
                   const hasDiscount = it.discountAmount > 0 || it.discountNames.length > 0;
+                  const codes = itemCodesById.get(it.id) || {
+                    sku: it.sku && it.sku.trim() !== "-" ? it.sku.trim() : undefined,
+                  };
+                  const codeEntries: Array<{
+                    label: "UPC" | "SKU";
+                    value: string;
+                    key: string;
+                  }> = [];
+                  if (codes.upc) {
+                    codeEntries.push({
+                      label: "UPC",
+                      value: codes.upc,
+                      key: `${it.id}-upc`,
+                    });
+                  }
+                  if (codes.sku) {
+                    codeEntries.push({
+                      label: "SKU",
+                      value: codes.sku,
+                      key: `${it.id}-sku`,
+                    });
+                  }
                   return (
                     <div
                       key={it.id}
@@ -2326,6 +2419,55 @@ export default function PaymentSimulatorView({
                           {formatIDR(it.lineTotal)}
                         </span>
                       </div>
+                      {codeEntries.length > 0 && (
+                        <div
+                          data-testid={`etp-item-codes-${it.id}`}
+                          className="mt-1 pt-1 border-t border-slate-800/70 space-y-1"
+                        >
+                          {codeEntries.map((entry) => {
+                            const isCopied = copiedCodeKey === entry.key;
+                            return (
+                              <div
+                                key={entry.key}
+                                className="flex items-center justify-between gap-1.5 text-[10px]"
+                              >
+                                <div className="min-w-0 flex items-center gap-1 flex-wrap">
+                                  <span className="font-bold uppercase tracking-wide text-slate-400 shrink-0">
+                                    {entry.label}:
+                                  </span>
+                                  <span className="font-mono text-slate-200 select-all break-all">
+                                    {entry.value}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={`etp-copy-${entry.label.toLowerCase()}-${it.id}`}
+                                  onClick={() => handleCopyCode(entry.value, entry.key)}
+                                  title={`Salin ${entry.label}`}
+                                  aria-label={`Salin ${entry.label} ${entry.value}`}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold shrink-0 transition ${
+                                    isCopied
+                                      ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                                      : "bg-white/5 hover:bg-white/15 border-slate-700 text-slate-300 hover:text-white"
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-2.5 h-2.5" />
+                                      <span>Tersalin</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-2.5 h-2.5" />
+                                      <span>Salin</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {hasDiscount && (
                         <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-300">
                           <span className="truncate">

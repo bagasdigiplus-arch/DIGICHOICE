@@ -360,10 +360,16 @@ export function buildSessionSetCookieHeader(
   expiresAtIso: string,
   now: Date = new Date()
 ): string {
-  const rawMaxAge = (Date.parse(expiresAtIso) - now.getTime()) / 1000;
+  const parsedExpiresMs = Date.parse(expiresAtIso);
+  const rawMaxAge = (parsedExpiresMs - now.getTime()) / 1000;
   const maxAge = Number.isFinite(rawMaxAge)
     ? Math.max(1, Math.floor(rawMaxAge))
     : 60 * 60 * 12;
+  const expiresUtc = new Date(
+    Number.isFinite(parsedExpiresMs) && parsedExpiresMs > now.getTime()
+      ? parsedExpiresMs
+      : now.getTime() + maxAge * 1000
+  ).toUTCString();
 
   const secure = isHttpsRequest(req);
   const crossSite = secure && isCrossSiteRequest(req);
@@ -371,6 +377,7 @@ export function buildSessionSetCookieHeader(
     `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     `Max-Age=${maxAge}`,
+    `Expires=${expiresUtc}`,
     "HttpOnly",
     crossSite ? "SameSite=None" : "SameSite=Lax",
   ];

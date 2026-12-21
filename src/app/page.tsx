@@ -71,6 +71,7 @@ import {
   DEFAULT_STAFF_DIRECTORY,
   StaffDirectoryEntry,
   StaffSessionUser,
+  isSessionInvalidatedByEod,
   isSessionValidForDate,
   mergeStaffDirectory,
   msUntilWibExpiry,
@@ -626,6 +627,10 @@ export default function DigiChoiceHomePage() {
     open: boolean;
     items: AddableCartItem[];
   }>({ open: false, items: [] });
+  const [pendingRevertFinishBatch, setPendingRevertFinishBatch] = useState<{
+    batchId: string;
+    batchNumber: number;
+  } | null>(null);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [sheetSyncStatuses, setSheetSyncStatuses] = useState<SheetTabSyncStatus[]>([]);
   const [lastSyncMode, setLastSyncMode] = useState<SheetSyncMode | null>(null);
@@ -778,47 +783,17 @@ export default function DigiChoiceHomePage() {
     };
   }, []);
 
+
   useEffect(() => {
-    if (!authUser) return;
-
-    const handleSessionExpired = () => {
-      saveCachedStaffSession(null);
-      setAuthUser(null);
-      setAuthExpiredNotice(true);
-      void fetch("/api/auth/session", { cache: "no-store" }).catch(() => {});
-    };
-
-    if (!isSessionValidForDate(authUser, new Date())) {
-      handleSessionExpired();
-      return;
-    }
-
-    const delayMs = msUntilWibExpiry(authUser.expiresAt, new Date());
-    const exactTimer = setTimeout(handleSessionExpired, delayMs);
-
-    const checkInterval = setInterval(() => {
-      if (!isSessionValidForDate(authUser, new Date())) {
-        handleSessionExpired();
-      }
-    }, 15_000);
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "hidden") return;
-      if (!isSessionValidForDate(authUser, new Date())) {
-        handleSessionExpired();
+    if (!pendingRevertFinishBatch) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPendingRevertFinishBatch(null);
       }
     };
-
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-
-    return () => {
-      clearTimeout(exactTimer);
-      clearInterval(checkInterval);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [authUser]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingRevertFinishBatch]);
 
   const handleLogout = useCallback(async () => {
     saveCachedStaffSession(null);
@@ -930,6 +905,56 @@ export default function DigiChoiceHomePage() {
   const [isExecutingBod, setIsExecutingBod] = useState<boolean>(false);
 
   const dailyOpsRef = useRef<DailyOpsState>(INITIAL_DAILY_OPS);
+
+  useEffect(() => {
+    if (!authUser) return;
+
+    const isStillValid = () => {
+      const now = new Date();
+      return (
+        isSessionValidForDate(authUser, now) &&
+        !isSessionInvalidatedByEod(authUser, dailyOpsRef.current, now)
+      );
+    };
+
+    const handleSessionExpired = () => {
+      saveCachedStaffSession(null);
+      setAuthUser(null);
+      setAuthExpiredNotice(true);
+      void fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => {});
+    };
+
+    if (!isStillValid()) {
+      handleSessionExpired();
+      return;
+    }
+
+    const delayMs = msUntilWibExpiry(authUser.expiresAt, new Date());
+    const exactTimer = setTimeout(handleSessionExpired, delayMs);
+
+    const checkInterval = setInterval(() => {
+      if (!isStillValid()) {
+        handleSessionExpired();
+      }
+    }, 15_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!isStillValid()) {
+        handleSessionExpired();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      clearTimeout(exactTimer);
+      clearInterval(checkInterval);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [authUser, dailyOps.lastEodDate, dailyOps.lastEodAt]);
   const sohStateRef = useRef<{
     items: SohItem[];
     explicitlyCleared: boolean;
@@ -2321,7 +2346,25 @@ export default function DigiChoiceHomePage() {
 
   const handleSetBatchStatus = (batchId: string, status: BatchStatus) => {
     if (guardCartLock()) return;
+    const targetBatch =
+      batchStateRef.current.batches.find((b) => b.id === batchId) ||
+      batchState.batches.find((b) => b.id === batchId);
+    if (targetBatch && targetBatch.status === "Finish" && status === "Hold") {
+      setPendingRevertFinishBatch({
+        batchId: targetBatch.id,
+        batchNumber: targetBatch.batchNumber,
+      });
+      return;
+    }
     updateBatchState((prev) => setBatchStatus(prev, batchId, status));
+  };
+
+  const handleConfirmRevertFinishToHold = () => {
+    const pending = pendingRevertFinishBatch;
+    setPendingRevertFinishBatch(null);
+    if (!pending) return;
+    if (guardCartLock()) return;
+    updateBatchState((prev) => setBatchStatus(prev, pending.batchId, "Hold"));
   };
 
   const handleUpdateBatchMeta = (
@@ -3126,6 +3169,9 @@ export default function DigiChoiceHomePage() {
             activeBatch={activeBatch}
             devices={sohAvailableDevices}
             accessories={sohAvailableAccessories}
+            allDevices={safeDevices}
+            allAccessories={safeAccessories}
+            sohItems={sohItems}
             qoalaTiers={safeQoala}
             bankPromos={safeBanks}
             bnplProviders={safeBnpl}
@@ -3728,6 +3774,55 @@ export default function DigiChoiceHomePage() {
         onCreateBatch={handleCreateBatchFromModal}
         onReopenActiveBatchAndAdd={handleReopenFinishedAndAddPending}
       />
+
+      {pendingRevertFinishBatch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-revert-finish-title"
+          data-testid="confirm-revert-finish-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          onClick={() => setPendingRevertFinishBatch(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="confirm-revert-finish-title"
+                className="text-base font-extrabold text-slate-900 dark:text-slate-100"
+              >
+                Yakin ingin membatalkan transaksi?
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Status Batch #{pendingRevertFinishBatch.batchNumber} akan dikembalikan dari{" "}
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">Finish</span>{" "}
+                ke{" "}
+                <span className="font-bold text-amber-600 dark:text-amber-400">Hold</span>.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="cancel-revert-finish-btn"
+                onClick={() => setPendingRevertFinishBatch(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+              >
+                Tidak
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-revert-finish-btn"
+                onClick={handleConfirmRevertFinishToHold}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition"
+              >
+                Ya, Batalkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

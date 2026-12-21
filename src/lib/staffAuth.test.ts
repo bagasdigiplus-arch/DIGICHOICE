@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_STAFF_DIRECTORY,
   computeWibEndOfDayExpiry,
+  isSessionInvalidatedByEod,
   isSessionValidForDate,
   lookupStaffByNik,
   mergeStaffDirectory,
@@ -206,14 +207,17 @@ test("buildSessionSetCookieHeader guards Max-Age and differentiates HTTPS same-o
   });
   const localCookie = buildSessionSetCookieHeader(localReq, "tok.sig", validExp, now);
   assert.equal(localCookie.includes("Max-Age=NaN"), false);
+  assert.equal(localCookie.includes(`Expires=${new Date(validExp).toUTCString()}`), true);
   assert.equal(localCookie.includes("HttpOnly"), true);
   assert.equal(localCookie.includes("SameSite=Lax"), true);
   assert.equal(localCookie.includes("Secure"), false);
 
-  // Invalid expiresAtIso never produces Max-Age=NaN
+  // Invalid expiresAtIso never produces Max-Age=NaN or Invalid Date
   const nanGuardCookie = buildSessionSetCookieHeader(localReq, "tok.sig", "not-a-date", now);
   assert.equal(nanGuardCookie.includes("Max-Age=NaN"), false);
   assert.equal(nanGuardCookie.includes("Max-Age=43200"), true);
+  assert.equal(nanGuardCookie.includes("Expires="), true);
+  assert.equal(nanGuardCookie.includes("Invalid Date"), false);
 
   // HTTPS same-origin (e.g., Vercel production)
   const vercelReq = new Request("https://digichoice.vercel.app/api/auth/login", {
@@ -320,3 +324,46 @@ test("POST /api/auth/login returns 200 ok:true and Set-Cookie for active NIK 260
     else process.env.STORE_STAFF_PASSCODE = origPass;
   }
 });
+
+test("isSessionInvalidatedByEod expires sessions issued before EOD on the same operational day only", () => {
+  const now = new Date("2026-12-06T22:00:00+07:00");
+  const morningSession = {
+    operationalDate: "2026-12-06",
+    issuedAt: "2026-12-06T09:00:00+07:00",
+  };
+  const postEodSession = {
+    operationalDate: "2026-12-06",
+    issuedAt: "2026-12-06T21:45:00+07:00",
+  };
+
+  // No EOD yet today
+  assert.equal(
+    isSessionInvalidatedByEod(
+      morningSession,
+      { lastEodDate: null, lastEodAt: null },
+      now
+    ),
+    false
+  );
+
+  // EOD from previous day does not invalidate today's session
+  assert.equal(
+    isSessionInvalidatedByEod(
+      morningSession,
+      { lastEodDate: "2026-12-05", lastEodAt: "2026-12-05T23:59:00+07:00" },
+      now
+    ),
+    false
+  );
+
+  // EOD executed today after morning login invalidates morning session
+  const todayEod = {
+    lastEodDate: "2026-12-06",
+    lastEodAt: "2026-12-06T21:30:00+07:00",
+  };
+  assert.equal(isSessionInvalidatedByEod(morningSession, todayEod, now), true);
+
+  // Fresh login after EOD remains valid
+  assert.equal(isSessionInvalidatedByEod(postEodSession, todayEod, now), false);
+});
+

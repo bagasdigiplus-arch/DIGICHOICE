@@ -574,3 +574,102 @@ export function summarizeTargetItems(items: AddableCartItem[]): {
   );
 }
 
+export interface EtpItemCodeSources {
+  devices?: readonly unknown[];
+  accessories?: readonly unknown[];
+  sohItems?: readonly unknown[];
+}
+
+export interface ResolvedEtpItemCodes {
+  sku?: string;
+  upc?: string;
+}
+
+function cleanProductCode(raw: unknown): string | undefined {
+  const val = String(raw ?? "").trim();
+  if (!val || val === "-" || val === "—") return undefined;
+  return val;
+}
+
+function normalizeCodeLookupKey(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .replace(/\s+/g, "")
+    .toUpperCase();
+}
+
+export function resolveEtpItemCodes(
+  item: Pick<CartItem, "id" | "sku" | "name"> | null | undefined,
+  sources?: EtpItemCodeSources
+): ResolvedEtpItemCodes {
+  if (!item) return {};
+  const sku = cleanProductCode(item.sku);
+  const skuKey = normalizeCodeLookupKey(sku);
+  const idKey = normalizeCodeLookupKey(item.id);
+  const nameKey = String(item.name ?? "").trim().toUpperCase();
+
+  let upc: string | undefined;
+
+  const findInList = (
+    list: readonly unknown[] | undefined,
+    getKeys: (row: Record<string, unknown>) => unknown[],
+    getNames: (row: Record<string, unknown>) => unknown[],
+    getUpc: (row: Record<string, unknown>) => unknown[]
+  ): string | undefined => {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
+      const row = entry as Record<string, unknown>;
+      const keys = getKeys(row).map(normalizeCodeLookupKey).filter(Boolean);
+      const matched =
+        (skuKey && keys.includes(skuKey)) || (idKey && keys.includes(idKey));
+      if (!matched) continue;
+      for (const candidate of getUpc(row)) {
+        const cleaned = cleanProductCode(candidate);
+        if (cleaned) return cleaned;
+      }
+    }
+    if (nameKey) {
+      for (const entry of list) {
+        if (!entry || typeof entry !== "object") continue;
+        const row = entry as Record<string, unknown>;
+        const matched = getNames(row).some(
+          (n) => String(n ?? "").trim().toUpperCase() === nameKey
+        );
+        if (!matched) continue;
+        for (const candidate of getUpc(row)) {
+          const cleaned = cleanProductCode(candidate);
+          if (cleaned) return cleaned;
+        }
+      }
+    }
+    return undefined;
+  };
+
+  if (sources) {
+    upc =
+      findInList(
+        sources.devices,
+        (r) => [r.SAP_Article, r.SKU, r.Device_ID],
+        (r) => [r.Model_Varian, r.SAP_Description],
+        (r) => [r.UPC, r.Barcode_EAN, r.upc, r.barcode]
+      ) ||
+      findInList(
+        sources.accessories,
+        (r) => [r.SAP_Article, r.SKU, r.Acc_ID],
+        (r) => [r.Nama_Produk],
+        (r) => [r.Barcode_EAN, r.Serial_Number, r.UPC, r.upc, r.barcode]
+      ) ||
+      findInList(
+        sources.sohItems,
+        (r) => [r.sku, r.SAP_Article],
+        (r) => [r.productName],
+        (r) => [r.upc, r.barcode, r.serialNumber]
+      );
+  }
+
+  return {
+    ...(sku ? { sku } : {}),
+    ...(upc ? { upc } : {}),
+  };
+}

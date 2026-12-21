@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { lookupStaffByNik } from "@/lib/staffAuth";
+import { isSessionInvalidatedByEod, lookupStaffByNik } from "@/lib/staffAuth";
 import {
   AUTH_COOKIE_NAME,
   buildClearSessionCookieHeader,
@@ -7,6 +7,7 @@ import {
   parseCookieHeader,
   verifySignedSessionToken,
 } from "@/lib/serverStaffAuth";
+import { loadStoreOpsState } from "@/lib/serverStoreOps";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,10 +24,21 @@ export async function GET(req: Request) {
       );
     }
 
-    const verified = verifySignedSessionToken(token, new Date());
+    const now = new Date();
+    const verified = verifySignedSessionToken(token, now);
     if (!verified.valid || !verified.user) {
       const res = NextResponse.json(
         { ok: true, authenticated: false, expired: Boolean(verified.expired) },
+        { status: 200, headers: { "Cache-Control": "no-store" } }
+      );
+      res.headers.set("Set-Cookie", buildClearSessionCookieHeader(req));
+      return res;
+    }
+
+    const storeOps = loadStoreOpsState();
+    if (isSessionInvalidatedByEod(verified.user, storeOps.dailyOps, now)) {
+      const res = NextResponse.json(
+        { ok: true, authenticated: false, expired: true },
         { status: 200, headers: { "Cache-Control": "no-store" } }
       );
       res.headers.set("Set-Cookie", buildClearSessionCookieHeader(req));

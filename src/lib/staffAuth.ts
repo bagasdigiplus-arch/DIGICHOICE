@@ -243,6 +243,26 @@ export function isSessionValidForDate(
   return now.getTime() <= expiresMs;
 }
 
+export function isSessionInvalidatedByEod(
+  session: Pick<StaffSessionUser, "operationalDate" | "issuedAt"> | null | undefined,
+  dailyOps: { lastEodDate?: string | null; lastEodAt?: string | null } | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!session || !dailyOps?.lastEodDate || !dailyOps?.lastEodAt) return false;
+  const todayKey = getOperationalDateParts(now).dateKey;
+  if (session.operationalDate !== todayKey || dailyOps.lastEodDate !== todayKey) {
+    return false;
+  }
+
+  const eodMs = Date.parse(dailyOps.lastEodAt);
+  if (!Number.isFinite(eodMs)) return false;
+
+  const issuedMs = Date.parse(session.issuedAt);
+  if (!Number.isFinite(issuedMs)) return true;
+
+  return eodMs > issuedMs;
+}
+
 export function msUntilWibExpiry(
   expiresAtIso: string,
   now: Date = new Date()
