@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { GitCompare, Headphones, RotateCcw } from "lucide-react";
+import type { FocusedDeviceContext } from "@/lib/deviceCatalogRules";
 import type {
   ActivePromoRule,
   CartBatch,
@@ -112,6 +113,8 @@ export interface MasterPricelistViewProps {
   onSeedDefaultSoh?: () => void;
   onTogglePromo?: (id: string) => void;
   onClearPromos?: () => void;
+  onNavigateToComparison?: (ctx: FocusedDeviceContext) => void;
+  onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
 }
 
 type SubMenu = "MASTER" | "SOH" | "PROMO";
@@ -256,6 +259,8 @@ function MasterPricelistContent({
   onSeedDefaultSoh,
   onTogglePromo,
   onClearPromos,
+  onNavigateToComparison,
+  onNavigateToCompatibleAccessories,
 }: MasterPricelistViewProps) {
   const [subMenu, setSubMenu] = useState<SubMenu>("SOH");
   const [tab, setTab] = useState<Tab>("DEVICES");
@@ -809,6 +814,8 @@ function MasterPricelistContent({
                   })
               : undefined
           }
+          onNavigateToComparison={onNavigateToComparison}
+          onNavigateToCompatibleAccessories={onNavigateToCompatibleAccessories}
         />
       ) : subMenu === "PROMO" ? (
         <PromoBerjalanView
@@ -1489,23 +1496,61 @@ function MasterPricelistContent({
                             )}
                           </div>
                         )}
-                        {onAddToCart && !isTradeIn && r.canAddToCart && (
-                          <button
-                            type="button"
-                            disabled={isCartLocked}
-                            onClick={() =>
-                              onAddToCart({
-                                name: r.name,
-                                sku: r.sku,
-                                price: isQoala && r.premi ? r.premi : activePrice,
-                                category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
-                              })
-                            }
-                            className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
-                          >
-                            {isCartLocked ? "BOD Lock" : "+ Cart"}
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          {isDevice && onNavigateToComparison && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigateToComparison({
+                                  lob: r.lobCat || r.category || "iPhone",
+                                  model: r.name,
+                                  sku: r.sku,
+                                  price: activePrice > 0 ? activePrice : undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                              title="Komparasi Device"
+                            >
+                              <GitCompare className="w-3 h-3" />
+                              <span>Bandingkan</span>
+                            </button>
+                          )}
+                          {isDevice && onNavigateToCompatibleAccessories && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigateToCompatibleAccessories({
+                                  lob: r.lobCat || r.category || "iPhone",
+                                  model: r.name,
+                                  sku: r.sku,
+                                  price: activePrice > 0 ? activePrice : undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                              title="Aksesoris Kompatibel"
+                            >
+                              <Headphones className="w-3 h-3" />
+                              <span>Aksesoris</span>
+                            </button>
+                          )}
+                          {onAddToCart && !isTradeIn && r.canAddToCart && (
+                            <button
+                              type="button"
+                              disabled={isCartLocked}
+                              onClick={() =>
+                                onAddToCart({
+                                  name: r.name,
+                                  sku: r.sku,
+                                  price: isQoala && r.premi ? r.premi : activePrice,
+                                  category: isQoala ? "Qoala" : isAccessory ? "Accessory" : "Device",
+                                })
+                              }
+                              className="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                            >
+                              {isCartLocked ? "BOD Lock" : "+ Cart"}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1754,27 +1799,65 @@ function MasterPricelistContent({
 
                             {onAddToCart && !isTradeIn && (
                               <td className="whitespace-nowrap p-2.5 text-right">
-                                {r.canAddToCart && (
-                                  <button
-                                    type="button"
-                                    disabled={isCartLocked}
-                                    onClick={() =>
-                                      onAddToCart({
-                                        name: r.name,
-                                        sku: r.sku,
-                                        price: isQoala && r.premi ? r.premi : activePrice,
-                                        category: isQoala
-                                          ? "Qoala"
-                                          : isAccessory
-                                          ? "Accessory"
-                                          : "Device",
-                                      })
-                                    }
-                                    className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
-                                  >
-                                    {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
-                                  </button>
-                                )}
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  {isDevice && onNavigateToComparison && (
+                                    <button
+                                      type="button"
+                                      title="Bandingkan Device"
+                                      onClick={() =>
+                                        onNavigateToComparison({
+                                          lob: r.lobCat || r.category || "iPhone",
+                                          model: r.name,
+                                          sku: r.sku,
+                                          price: activePrice > 0 ? activePrice : undefined,
+                                        })
+                                      }
+                                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                    >
+                                      <GitCompare className="w-3 h-3" />
+                                      <span className="hidden lg:inline">Komparasi</span>
+                                    </button>
+                                  )}
+                                  {isDevice && onNavigateToCompatibleAccessories && (
+                                    <button
+                                      type="button"
+                                      title="Lihat Aksesoris Kompatibel"
+                                      onClick={() =>
+                                        onNavigateToCompatibleAccessories({
+                                          lob: r.lobCat || r.category || "iPhone",
+                                          model: r.name,
+                                          sku: r.sku,
+                                          price: activePrice > 0 ? activePrice : undefined,
+                                        })
+                                      }
+                                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                    >
+                                      <Headphones className="w-3 h-3" />
+                                      <span className="hidden lg:inline">Aksesoris</span>
+                                    </button>
+                                  )}
+                                  {r.canAddToCart && (
+                                    <button
+                                      type="button"
+                                      disabled={isCartLocked}
+                                      onClick={() =>
+                                        onAddToCart({
+                                          name: r.name,
+                                          sku: r.sku,
+                                          price: isQoala && r.premi ? r.premi : activePrice,
+                                          category: isQoala
+                                            ? "Qoala"
+                                            : isAccessory
+                                            ? "Accessory"
+                                            : "Device",
+                                        })
+                                      }
+                                      className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                                    >
+                                      {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             )}
                           </tr>

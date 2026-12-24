@@ -260,9 +260,28 @@ export function setBatchStatus(
   const now = nowIso || new Date().toISOString();
   return {
     ...state,
-    batches: state.batches.map((batch) =>
-      batch.id === batchId ? { ...batch, status, updatedAt: now } : batch
-    ),
+    batches: state.batches.map((batch) => {
+      if (batch.id !== batchId) return batch;
+      const next: CartBatch = {
+        ...batch,
+        status,
+        updatedAt: now,
+      };
+      if (status === "finished_etp" || status === "Finish") {
+        next.finishedAt = batch.finishedAt || now;
+        if (!Array.isArray(next.etpCheckedItemIds)) {
+          next.etpCheckedItemIds = [];
+        }
+      } else if (status === "etp_completed") {
+        next.finishedAt = batch.finishedAt || now;
+        next.etpCompletedAt = now;
+      } else if (status === "Hold") {
+        delete next.finishedAt;
+        delete next.etpCompletedAt;
+        next.etpCheckedItemIds = [];
+      }
+      return next;
+    }),
   };
 }
 
@@ -374,7 +393,14 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
     const batchNumber = Math.max(1, Number(b.batchNumber || idx + 1));
     maxBatchNum = Math.max(maxBatchNum, batchNumber);
     const id = String(b.id || `BATCH-${batchNumber}`);
-    const status: BatchStatus = b.status === "Finish" ? "Finish" : "Hold";
+    const status: BatchStatus =
+      b.status === "etp_completed"
+        ? "etp_completed"
+        : b.status === "finished_etp"
+        ? "finished_etp"
+        : b.status === "Finish"
+        ? "Finish"
+        : "Hold";
     const items = Array.isArray(b.items)
       ? (b.items.filter(
           (it) => it && typeof it === "object" && typeof (it as CartItem).sku === "string"
@@ -391,6 +417,9 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
       tradeInManualPrice: Math.max(0, Number(rawPc.tradeInManualPrice || 0)),
       promoDisabled: Boolean(rawPc.promoDisabled),
     };
+    const etpCheckedItemIds = Array.isArray(b.etpCheckedItemIds)
+      ? b.etpCheckedItemIds.filter((v): v is string => typeof v === "string")
+      : undefined;
 
     batches.push({
       id,
@@ -401,15 +430,23 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
       items,
       createdAt: String(b.createdAt || new Date().toISOString()),
       updatedAt: String(b.updatedAt || new Date().toISOString()),
+      ...(typeof b.finishedAt === "string" && b.finishedAt ? { finishedAt: b.finishedAt } : {}),
+      ...(typeof b.etpCompletedAt === "string" && b.etpCompletedAt
+        ? { etpCompletedAt: b.etpCompletedAt }
+        : {}),
+      ...(etpCheckedItemIds ? { etpCheckedItemIds } : {}),
       paymentConfig: pc,
     });
   });
 
   const requestedActive = typeof obj.activeBatchId === "string" ? obj.activeBatchId : null;
   const activeBatchId =
-    requestedActive && batches.some((b) => b.id === requestedActive)
+    requestedActive &&
+    batches.some((b) => b.id === requestedActive && b.status !== "etp_completed")
       ? requestedActive
-      : batches[0]?.id ?? null;
+      : batches.find((b) => b.status === "Hold")?.id ??
+        batches.find((b) => b.status !== "etp_completed")?.id ??
+        null;
 
   const nextBatchNumber = Math.max(
     maxBatchNum + 1,
@@ -521,7 +558,7 @@ export function partitionTargetBatches(
 } {
   const staffKey = normalizeStaffKey(currentStaffName);
   const openBatches = (Array.isArray(batches) ? batches : []).filter(
-    (b) => b && b.status !== "Finish"
+    (b) => b && b.status === "Hold"
   );
 
   const sortBatches = (list: CartBatch[]) =>

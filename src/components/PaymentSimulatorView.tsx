@@ -68,6 +68,11 @@ import {
   stripTradeInEstimateSuffix,
 } from "@/lib/tradeInCascade";
 import { applyFormattedIdrInputChange } from "@/lib/batchSyncGuard";
+import {
+  formatBatchStatusLabel,
+  isBatchCompletedEtp,
+  isBatchInEtpQueue,
+} from "@/lib/uiShell";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -86,6 +91,7 @@ interface PaymentSimulatorViewProps {
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
   customerMode?: boolean;
+  hasBottomNav?: boolean;
   onSelectBatch: (batchId: string) => void;
   onOpenNewBatchModal: () => void;
   onDeleteBatch: (batchId: string) => void;
@@ -132,6 +138,7 @@ export default function PaymentSimulatorView({
   isCartLocked = false,
   sohQtyBySku,
   customerMode = false,
+  hasBottomNav = true,
   onSelectBatch,
   onOpenNewBatchModal,
   onDeleteBatch,
@@ -301,12 +308,19 @@ export default function PaymentSimulatorView({
     }
   };
 
-  const holdCount = batches.filter((b) => b.status === "Hold").length;
-  const finishCount = batches.filter((b) => b.status === "Finish").length;
+  const workingBatches = useMemo(
+    () => batches.filter((b) => !isBatchCompletedEtp(b.status)),
+    [batches]
+  );
+  const holdCount = workingBatches.filter((b) => b.status === "Hold").length;
+  const finishCount = workingBatches.filter((b) => isBatchInEtpQueue(b.status)).length;
   const filteredBatches = useMemo(() => {
-    if (statusFilter === "ALL") return batches;
-    return batches.filter((b) => b.status === statusFilter);
-  }, [batches, statusFilter]);
+    if (statusFilter === "ALL") return workingBatches;
+    if (statusFilter === "Finish" || statusFilter === "finished_etp") {
+      return workingBatches.filter((b) => isBatchInEtpQueue(b.status));
+    }
+    return workingBatches.filter((b) => b.status === statusFilter);
+  }, [workingBatches, statusFilter]);
 
   const subtotal = useMemo(
     () => cart.reduce((s, i) => s + Number(i.price || 0) * Number(i.qty || 1), 0),
@@ -782,7 +796,7 @@ export default function PaymentSimulatorView({
                   : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
               }`}
             >
-              Semua ({batches.length})
+              Semua ({workingBatches.length})
             </button>
             <button
               type="button"
@@ -797,14 +811,14 @@ export default function PaymentSimulatorView({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("Finish")}
+              onClick={() => setStatusFilter("finished_etp")}
               className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs font-bold border transition ${
-                statusFilter === "Finish"
+                statusFilter === "Finish" || statusFilter === "finished_etp"
                   ? "bg-emerald-500 text-slate-950 border-emerald-500"
                   : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400"
               }`}
             >
-              Finish ({finishCount})
+              Siap ETP ({finishCount})
             </button>
 
             <button
@@ -819,7 +833,7 @@ export default function PaymentSimulatorView({
         </div>
 
         <div className={`${mobileBatchPanelOpen ? "block" : "hidden sm:block"}`}>
-        {batches.length === 0 ? (
+        {workingBatches.length === 0 ? (
           <div className="p-3 sm:p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             <div className="text-xs text-slate-600 dark:text-slate-300">
               <strong className="block text-xs sm:text-sm text-slate-900 dark:text-white mb-0.5">
@@ -880,17 +894,17 @@ export default function PaymentSimulatorView({
                     <div className="flex items-center gap-1 shrink-0">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 ${
-                          b.status === "Finish"
+                          isBatchInEtpQueue(b.status)
                             ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
                             : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
                         }`}
                       >
-                        {b.status === "Finish" ? (
+                        {isBatchInEtpQueue(b.status) ? (
                           <CheckCircle2 className="w-3 h-3" />
                         ) : (
                           <PauseCircle className="w-3 h-3" />
                         )}
-                        {b.status}
+                        {formatBatchStatusLabel(b.status)}
                       </span>
 
                       <button
@@ -916,10 +930,10 @@ export default function PaymentSimulatorView({
                     <button
                       type="button"
                       onClick={() =>
-                        onSetBatchStatus(b.id, b.status === "Hold" ? "Finish" : "Hold")
+                        onSetBatchStatus(b.id, b.status === "Hold" ? "finished_etp" : "Hold")
                       }
                       aria-label={`Ubah status Batch #${b.batchNumber} ke ${
-                        b.status === "Hold" ? "Finish" : "Hold"
+                        b.status === "Hold" ? "Siap Input ETP" : "Hold"
                       }`}
                       className={`px-2 py-1 rounded-lg text-[10px] font-extrabold transition ${
                         b.status === "Hold"
@@ -927,7 +941,7 @@ export default function PaymentSimulatorView({
                           : "bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300"
                       }`}
                     >
-                      {b.status === "Hold" ? "Tandai Finish" : "Set Hold"}
+                      {b.status === "Hold" ? "Finish ETP" : "Set Hold"}
                     </button>
                   </div>
                 </div>
@@ -1058,21 +1072,21 @@ export default function PaymentSimulatorView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onSetBatchStatus(activeBatch.id, "Finish")}
+                    onClick={() => onSetBatchStatus(activeBatch.id, "finished_etp")}
                     className={`py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
-                      activeBatch.status === "Finish"
+                      isBatchInEtpQueue(activeBatch.status)
                         ? "bg-emerald-500 text-slate-950 border-emerald-500 shadow-sm"
                         : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    Finish (Siap ETP)
+                    Finish &amp; Kirim ke Folder ETP
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {activeBatch.status === "Hold"
                     ? "Hold: Masih bisa ditambah item."
-                    : "Finish: Siap proses kasir ETP."}
+                    : "Siap Input ETP: Masuk antrean khusus kasir ETP."}
                 </p>
               </div>
             </div>
@@ -2328,12 +2342,12 @@ export default function PaymentSimulatorView({
             {!customerMode && activeBatch && (
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                  activeBatch.status === "Finish"
+                  isBatchInEtpQueue(activeBatch.status)
                     ? "bg-emerald-500 text-slate-950"
                     : "bg-amber-500 text-slate-950"
                 }`}
               >
-                {activeBatch.status === "Finish" ? "FINISH • SIAP ETP" : "HOLD"}
+                {isBatchInEtpQueue(activeBatch.status) ? "SIAP INPUT ETP" : "HOLD"}
               </span>
             )}
           </div>
@@ -2645,7 +2659,7 @@ export default function PaymentSimulatorView({
                   }
                   onSetBatchStatus(
                     activeBatch.id,
-                    activeBatch.status === "Hold" ? "Finish" : "Hold"
+                    activeBatch.status === "Hold" ? "finished_etp" : "Hold"
                   );
                 }}
                 className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
@@ -2656,7 +2670,7 @@ export default function PaymentSimulatorView({
               >
                 {activeBatch.status === "Hold" ? (
                   <>
-                    <CheckCircle2 className="w-4 h-4" /> Tandai Finish (Siap ETP)
+                    <CheckCircle2 className="w-4 h-4" /> Finish &amp; Kirim ke Folder ETP
                   </>
                 ) : (
                   <>
@@ -2689,7 +2703,9 @@ export default function PaymentSimulatorView({
       {/* Tablet & Mobile Sticky Summary + Aksi Cepat Kasir ETP */}
       <div
         data-testid="mobile-etp-sticky-bar"
-        className="xl:hidden sticky bottom-14 md:bottom-2 z-30 rounded-xl sm:rounded-2xl bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 shadow-xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2"
+        className={`xl:hidden sticky ${
+          hasBottomNav ? "bottom-14 md:bottom-2" : "bottom-2"
+        } z-30 rounded-xl sm:rounded-2xl bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 shadow-xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2`}
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -2697,12 +2713,12 @@ export default function PaymentSimulatorView({
             {!customerMode && activeBatch && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
-                  activeBatch.status === "Finish"
+                  isBatchInEtpQueue(activeBatch.status)
                     ? "bg-emerald-500 text-slate-950"
                     : "bg-amber-500 text-slate-950"
                 }`}
               >
-                {activeBatch.status === "Finish" ? "FINISH" : "HOLD"}
+                {isBatchInEtpQueue(activeBatch.status) ? "SIAP ETP" : "HOLD"}
               </span>
             )}
           </div>
@@ -2740,7 +2756,7 @@ export default function PaymentSimulatorView({
                 }
                 onSetBatchStatus(
                   activeBatch.id,
-                  activeBatch.status === "Hold" ? "Finish" : "Hold"
+                  activeBatch.status === "Hold" ? "finished_etp" : "Hold"
                 );
               }}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap ${
@@ -2749,7 +2765,7 @@ export default function PaymentSimulatorView({
                   : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
               }`}
             >
-              {activeBatch.status === "Hold" ? "Finish" : "Hold"}
+              {activeBatch.status === "Hold" ? "Finish ETP" : "Hold"}
             </button>
           )}
           <button

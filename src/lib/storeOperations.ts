@@ -155,7 +155,9 @@ export function executeEodArchiveAndReset(params: {
 
   const batches = Array.isArray(params.batches) ? params.batches : [];
   const holdCount = batches.filter((b) => b.status === "Hold").length;
-  const finishCount = batches.filter((b) => b.status === "Finish").length;
+  const finishCount = batches.filter(
+    (b) => b.status === "Finish" || b.status === "finished_etp" || b.status === "etp_completed"
+  ).length;
   const totalItemQty = batches.reduce(
     (sum, b) => sum + b.items.reduce((s, i) => s + Number(i.qty || 0), 0),
     0
@@ -829,8 +831,11 @@ export function reconcileSohWithBatchTransitions(params: {
     { sku: string; name: string; qty: number; batch: CartBatch }
   >();
 
+  const isSoldStatus = (status: CartBatch["status"]) =>
+    status === "Finish" || status === "finished_etp" || status === "etp_completed";
+
   for (const b of params.prevBatches || []) {
-    if (b.status !== "Finish") continue;
+    if (!isSoldStatus(b.status)) continue;
     for (const item of b.items) {
       const skuKey = normalizeSkuKey(item.sku);
       if (!skuKey || skuKey === "MANUAL") continue;
@@ -848,7 +853,7 @@ export function reconcileSohWithBatchTransitions(params: {
   }
 
   for (const b of params.nextBatches || []) {
-    if (b.status !== "Finish") continue;
+    if (!isSoldStatus(b.status)) continue;
     for (const item of b.items) {
       const skuKey = normalizeSkuKey(item.sku);
       if (!skuKey || skuKey === "MANUAL") continue;

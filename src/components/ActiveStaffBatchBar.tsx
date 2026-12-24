@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { BatchStatus, CartBatch } from "@/types/ascg";
 import { STAFF_PRESETS, validateMemberMapPhone } from "@/lib/batchCart";
+import { isBatchInEtpQueue } from "@/lib/uiShell";
 
 interface ActiveStaffBatchBarProps {
   batches: CartBatch[];
@@ -463,9 +464,9 @@ export default function ActiveStaffBatchBar({
               </button>
               <button
                 type="button"
-                onClick={() => onToggleStatus(activeBatch.id, "Finish")}
+                onClick={() => onToggleStatus(activeBatch.id, "finished_etp")}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 transition ${
-                  activeBatch.status === "Finish"
+                  isBatchInEtpQueue(activeBatch.status)
                     ? "bg-emerald-500 text-slate-950 shadow-sm"
                     : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 }`}
@@ -540,9 +541,9 @@ export default function ActiveStaffBatchBar({
               </button>
               <button
                 type="button"
-                onClick={() => onToggleStatus(activeBatch.id, "Finish")}
+                onClick={() => onToggleStatus(activeBatch.id, "finished_etp")}
                 className={`px-2 py-1 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 ${
-                  activeBatch.status === "Finish"
+                  isBatchInEtpQueue(activeBatch.status)
                     ? "bg-emerald-500 text-slate-950"
                     : "text-slate-500 dark:text-slate-400"
                 }`}

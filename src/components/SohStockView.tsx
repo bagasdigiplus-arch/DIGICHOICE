@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from "react";
 import {
   Boxes,
+  GitCompare,
+  Headphones,
   History,
   Lock,
   PackageCheck,
@@ -13,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { CartBatch, SohDeductionLog, SohItem } from "@/types/ascg";
+import type { FocusedDeviceContext } from "@/lib/deviceCatalogRules";
 import {
   computeEffectiveSohList,
   lookupSkuNumber,
@@ -45,6 +48,8 @@ interface SohStockViewProps {
   }) => void;
   masterPriceBySku?: Map<string, number>;
   isCartLocked?: boolean;
+  onNavigateToComparison?: (ctx: FocusedDeviceContext) => void;
+  onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
 }
 
 const PAGE_LIMIT = 150;
@@ -59,6 +64,8 @@ export default function SohStockView({
   onAddToCart,
   masterPriceBySku,
   isCartLocked = false,
+  onNavigateToComparison,
+  onNavigateToCompatibleAccessories,
 }: SohStockViewProps) {
   const [subTab, setSubTab] = useState<"STOCK" | "LOG">("STOCK");
   const [search, setSearch] = useState("");
@@ -780,29 +787,66 @@ export default function SohStockView({
                         </div>
                       )}
 
-                      {onAddToCart && unitPrice > 0 && item.availableQty > 0 && (
-                        <button
-                          type="button"
-                          disabled={isCartLocked}
-                          onClick={() =>
-                            onAddToCart({
-                              sku: item.sku,
-                              name: item.productName,
-                              price: unitPrice,
-                              category: item.itemType,
-                            })
-                          }
-                          className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 py-1.5 text-[11px] font-bold text-white transition"
-                        >
-                          {isCartLocked ? (
-                            <>
-                              <Lock className="w-3 h-3" /> Keranjang Terkunci (BOD)
-                            </>
-                          ) : (
-                            "+ Tambah ke Batch"
+                      {(item.itemType === "Device" && (onNavigateToComparison || onNavigateToCompatibleAccessories)) ||
+                      (onAddToCart && unitPrice > 0 && item.availableQty > 0) ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.itemType === "Device" && onNavigateToComparison && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigateToComparison({
+                                  lob: item.category || "iPhone",
+                                  model: item.productName,
+                                  sku: item.sku,
+                                  price: unitPrice > 0 ? unitPrice : undefined,
+                                })
+                              }
+                              className="flex-1 min-w-[96px] inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 py-1.5 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition"
+                            >
+                              <GitCompare className="w-3 h-3" /> Komparasi
+                            </button>
                           )}
-                        </button>
-                      )}
+                          {item.itemType === "Device" && onNavigateToCompatibleAccessories && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigateToCompatibleAccessories({
+                                  lob: item.category || "iPhone",
+                                  model: item.productName,
+                                  sku: item.sku,
+                                  price: unitPrice > 0 ? unitPrice : undefined,
+                                })
+                              }
+                              className="flex-1 min-w-[96px] inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 py-1.5 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition"
+                            >
+                              <Headphones className="w-3 h-3" /> Aksesoris
+                            </button>
+                          )}
+                          {onAddToCart && unitPrice > 0 && item.availableQty > 0 && (
+                            <button
+                              type="button"
+                              disabled={isCartLocked}
+                              onClick={() =>
+                                onAddToCart({
+                                  sku: item.sku,
+                                  name: item.productName,
+                                  price: unitPrice,
+                                  category: item.itemType,
+                                })
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 py-1.5 text-[11px] font-bold text-white transition"
+                            >
+                              {isCartLocked ? (
+                                <>
+                                  <Lock className="w-3 h-3" /> Keranjang Terkunci (BOD)
+                                </>
+                              ) : (
+                                "+ Tambah ke Batch"
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -916,27 +960,65 @@ export default function SohStockView({
                           </td>
                           {onAddToCart && (
                             <td className="p-2.5 text-right whitespace-nowrap">
-                              {unitPrice > 0 && item.availableQty > 0 ? (
-                                <button
-                                  type="button"
-                                  disabled={isCartLocked}
-                                  onClick={() =>
-                                    onAddToCart({
-                                      sku: item.sku,
-                                      name: item.productName,
-                                      price: unitPrice,
-                                      category: item.itemType,
-                                    })
-                                  }
-                                  className="rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 px-2.5 py-1 text-xs font-semibold text-white"
-                                >
-                                  {isCartLocked ? "Terkunci" : "+ Keranjang"}
-                                </button>
-                              ) : item.availableQty > 0 ? (
-                                <span className="text-[11px] text-amber-600">Harga blm diset</span>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">Habis</span>
-                              )}
+                              <div className="inline-flex items-center justify-end gap-1">
+                                {item.itemType === "Device" && onNavigateToComparison && (
+                                  <button
+                                    type="button"
+                                    title="Bandingkan Device"
+                                    onClick={() =>
+                                      onNavigateToComparison({
+                                        lob: item.category || "iPhone",
+                                        model: item.productName,
+                                        sku: item.sku,
+                                        price: unitPrice > 0 ? unitPrice : undefined,
+                                      })
+                                    }
+                                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                  >
+                                    <GitCompare className="w-3 h-3" />
+                                    <span className="hidden lg:inline">Komparasi</span>
+                                  </button>
+                                )}
+                                {item.itemType === "Device" && onNavigateToCompatibleAccessories && (
+                                  <button
+                                    type="button"
+                                    title="Lihat Aksesoris Kompatibel"
+                                    onClick={() =>
+                                      onNavigateToCompatibleAccessories({
+                                        lob: item.category || "iPhone",
+                                        model: item.productName,
+                                        sku: item.sku,
+                                        price: unitPrice > 0 ? unitPrice : undefined,
+                                      })
+                                    }
+                                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                  >
+                                    <Headphones className="w-3 h-3" />
+                                    <span className="hidden lg:inline">Aksesoris</span>
+                                  </button>
+                                )}
+                                {unitPrice > 0 && item.availableQty > 0 ? (
+                                  <button
+                                    type="button"
+                                    disabled={isCartLocked}
+                                    onClick={() =>
+                                      onAddToCart({
+                                        sku: item.sku,
+                                        name: item.productName,
+                                        price: unitPrice,
+                                        category: item.itemType,
+                                      })
+                                    }
+                                    className="rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 px-2.5 py-1 text-xs font-semibold text-white"
+                                  >
+                                    {isCartLocked ? "Terkunci" : "+ Keranjang"}
+                                  </button>
+                                ) : item.availableQty > 0 ? (
+                                  <span className="text-[11px] text-amber-600">Harga blm diset</span>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">Habis</span>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>

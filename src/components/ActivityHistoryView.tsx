@@ -15,6 +15,11 @@ import {
 import type { ActivityHistoryEntry, CartBatch, DailyOpsState } from "@/types/ascg";
 import { getOperationalDateParts } from "@/lib/storeOperations";
 import { STAFF_PRESETS } from "@/lib/batchCart";
+import {
+  formatBatchStatusLabel,
+  isBatchInEtpQueue,
+  isBatchSoldOrFinished,
+} from "@/lib/uiShell";
 import { formatRupiah } from "@/utils/formatters";
 
 interface ActivityHistoryViewProps {
@@ -48,7 +53,7 @@ export default function ActivityHistoryView({
     Array.isArray(staffPresets) && staffPresets.length > 0 ? staffPresets : [...STAFF_PRESETS];
 
   const liveHoldCount = activeBatches.filter((b) => b.status === "Hold").length;
-  const liveFinishCount = activeBatches.filter((b) => b.status === "Finish").length;
+  const liveFinishCount = activeBatches.filter((b) => isBatchInEtpQueue(b.status)).length;
   const todayLabel = getOperationalDateParts();
 
   return (
@@ -276,12 +281,12 @@ export default function ActivityHistoryView({
                                 </div>
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
-                                    snap.status === "Finish"
+                                    isBatchSoldOrFinished(snap.status)
                                       ? "bg-emerald-100 text-emerald-800"
                                       : "bg-amber-100 text-amber-800"
                                   }`}
                                 >
-                                  {snap.status}
+                                  {formatBatchStatusLabel(snap.status)}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -326,12 +331,12 @@ export default function ActivityHistoryView({
                                   <td className="p-2.5">
                                     <span
                                       className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                        snap.status === "Finish"
+                                        isBatchSoldOrFinished(snap.status)
                                           ? "bg-emerald-100 text-emerald-800"
                                           : "bg-amber-100 text-amber-800"
                                       }`}
                                     >
-                                      {snap.status}
+                                      {formatBatchStatusLabel(snap.status)}
                                     </span>
                                   </td>
                                   <td className="p-2.5 text-right font-mono">{snap.itemCount}</td>

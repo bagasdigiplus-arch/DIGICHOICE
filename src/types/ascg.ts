@@ -250,7 +250,7 @@ export interface CartItem {
   qty: number;
 }
 
-export type BatchStatus = "Hold" | "Finish";
+export type BatchStatus = "Hold" | "Finish" | "finished_etp" | "etp_completed";
 
 export interface BatchPaymentConfig {
   selectedTradeInId: string;
@@ -278,6 +278,9 @@ export interface CartBatch {
   items: CartItem[];
   createdAt: string;
   updatedAt: string;
+  finishedAt?: string;
+  etpCompletedAt?: string;
+  etpCheckedItemIds?: string[];
   paymentConfig?: BatchPaymentConfig;
 }
 
@@ -378,10 +381,12 @@ export interface ActivityHistoryBatchSnapshot {
   itemCount: number;
   subtotal: number;
   memberMapPhone: string;
+  etpCompletedAt?: string;
 }
 
 export interface ActivityHistoryEntry {
   id: string;
+  entryType?: "EOD" | "ETP_COMPLETED";
   dateKey: string;
   dayName: string;
   dateLabel: string;

@@ -22,12 +22,27 @@ import {
   X,
   Eye,
   EyeOff,
+  LayoutPanelLeft,
   MoreVertical,
+  Settings,
 } from "lucide-react";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
+import NewSidebarShell from "@/components/NewSidebarShell";
 import StaffLoginGate from "@/components/StaffLoginGate";
+import {
+  type AppNavTab,
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+  UI_MODE_STORAGE_KEY,
+  type UiMode,
+  getReadyEtpBatches,
+  isBatchInEtpQueue,
+  markBatchCompletedEtp,
+  recordEtpCompletionInHistory,
+  resolveInitialUiMode,
+  toggleEtpChecklistItem,
+} from "@/lib/uiShell";
 
 const TabViewFallback = () => (
   <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -66,6 +81,18 @@ const StaffBatchModal = dynamic(() => import("@/components/StaffBatchModal"), {
 });
 const TargetCartModal = dynamic(() => import("@/components/TargetCartModal"), {
   ssr: false,
+});
+const ReadyEtpQueueView = dynamic(() => import("@/components/ReadyEtpQueueView"), {
+  ssr: false,
+  loading: TabViewFallback,
+});
+const SettingsView = dynamic(() => import("@/components/SettingsView"), {
+  ssr: false,
+  loading: TabViewFallback,
+});
+const PromoBerjalanView = dynamic(() => import("@/components/PromoBerjalanView"), {
+  ssr: false,
+  loading: TabViewFallback,
 });
 import {
   DEFAULT_STAFF_DIRECTORY,
@@ -188,13 +215,7 @@ import {
   shouldApplyRemoteStoreOpsVersion,
 } from "@/lib/batchSyncGuard";
 
-type NavTab =
-  | "CHECK_PRICE"
-  | "ACCESSORIES"
-  | "COMPARISON"
-  | "PRICELIST"
-  | "SIMULATOR"
-  | "HISTORY";
+type NavTab = AppNavTab;
 
 const STORAGE_KEY = "digi_choice_ascg_db_v1";
 const MANUAL_OVERRIDE_KEY = "digi_choice_manual_upload_v1";
@@ -617,6 +638,10 @@ function mapUploadedAccessories(
 
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
+  const [uiMode, setUiMode] = useState<UiMode>("new");
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
+  const [isBatchDrawerOpen, setIsBatchDrawerOpen] = useState<boolean>(false);
   const [customerMode, setCustomerMode] = useState<boolean>(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(false);
@@ -661,14 +686,51 @@ export default function DigiChoiceHomePage() {
     setFocusedDeviceContext(null);
   }, []);
 
+  useEffect(() => {
+    try {
+      const savedMode = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
+      setUiMode(resolveInitialUiMode(savedMode));
+      const savedCollapsed = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+      if (savedCollapsed === "1") setIsSidebarCollapsed(true);
+    } catch {
+      setUiMode("new");
+    }
+  }, []);
+
+  const handleChangeUiMode = useCallback((nextMode: UiMode) => {
+    setUiMode(nextMode);
+    setIsMoreMenuOpen(false);
+    setIsMobileDrawerOpen(false);
+    try {
+      window.localStorage.setItem(UI_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
   const handleToggleCustomerMode = useCallback(() => {
     setIsMoreMenuOpen(false);
     setIsSyncMenuOpen(false);
+    setIsMobileDrawerOpen(false);
     setCustomerMode((prev) => {
       const next = !prev;
       if (next) {
         setActiveTab((curr) =>
-          curr === "PRICELIST" || curr === "HISTORY" ? "CHECK_PRICE" : curr
+          curr === "PRICELIST" || curr === "HISTORY" || curr === "READY_ETP"
+            ? "CHECK_PRICE"
+            : curr
         );
       }
       return next;
@@ -2349,10 +2411,35 @@ export default function DigiChoiceHomePage() {
     const targetBatch =
       batchStateRef.current.batches.find((b) => b.id === batchId) ||
       batchState.batches.find((b) => b.id === batchId);
-    if (targetBatch && targetBatch.status === "Finish" && status === "Hold") {
+    if (targetBatch && isBatchInEtpQueue(targetBatch.status) && status === "Hold") {
       setPendingRevertFinishBatch({
         batchId: targetBatch.id,
         batchNumber: targetBatch.batchNumber,
+      });
+      return;
+    }
+    if (
+      targetBatch &&
+      targetBatch.status === "Hold" &&
+      (status === "Finish" || status === "finished_etp")
+    ) {
+      updateBatchState((prev) => {
+        const updated = setBatchStatus(prev, batchId, "finished_etp");
+        const nextOpenHold = updated.batches.find(
+          (b) => b.id !== batchId && b.status === "Hold"
+        );
+        if (nextOpenHold) {
+          return { ...updated, activeBatchId: nextOpenHold.id };
+        }
+        const created = createBatch(updated, {
+          staffName: targetBatch.staffName || authUser?.name || "Staf",
+          status: "Hold",
+        });
+        return created.state;
+      });
+      setNotice({
+        type: "ok",
+        text: `Batch #${targetBatch.batchNumber} dikirim ke folder Siap Input ETP. Batch baru siap digunakan.`,
       });
       return;
     }
@@ -2364,7 +2451,57 @@ export default function DigiChoiceHomePage() {
     setPendingRevertFinishBatch(null);
     if (!pending) return;
     if (guardCartLock()) return;
-    updateBatchState((prev) => setBatchStatus(prev, pending.batchId, "Hold"));
+    updateBatchState((prev) => ({
+      ...setBatchStatus(prev, pending.batchId, "Hold"),
+      activeBatchId: pending.batchId,
+    }));
+    setActiveTab("SIMULATOR");
+    setNotice({
+      type: "warn",
+      text: `Batch #${pending.batchNumber} dikembalikan ke Simulasi dengan status Hold.`,
+    });
+  };
+
+  const handleToggleEtpItemCheck = (batchId: string, itemKey: string) => {
+    updateBatchState((prev) => toggleEtpChecklistItem(prev, batchId, itemKey));
+  };
+
+  const handleCompleteEtpBatch = (batchId: string) => {
+    if (guardCartLock()) return;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    let completedBatchNumber: number | null = null;
+    updateBatchState((prev) => {
+      const result = markBatchCompletedEtp(prev, batchId, nowIso);
+      if (result.completedBatch) {
+        completedBatchNumber = result.completedBatch.batchNumber;
+        const nextHistory = recordEtpCompletionInHistory(
+          activityHistoryRef.current,
+          result.completedBatch,
+          now
+        );
+        activityHistoryRef.current = nextHistory;
+        setActivityHistory(nextHistory);
+        persistStoreOpsLocalCache(
+          buildLocalSnapshotPayload({
+            batches: result.state.batches,
+            nextBatchNumber: result.state.nextBatchNumber,
+            activityHistory: nextHistory,
+          })
+        );
+      }
+      return result.state;
+    });
+    if (completedBatchNumber !== null) {
+      setNotice({
+        type: "ok",
+        text: `Batch #${completedBatchNumber} selesai diinput ke ETP & dicatat di Riwayat.`,
+      });
+    }
+  };
+
+  const handleToggleBatchPromoDisabled = (batchId: string, disabled: boolean) => {
+    handleUpdateBatchMeta(batchId, { paymentConfig: { promoDisabled: disabled } });
   };
 
   const handleUpdateBatchMeta = (
@@ -2563,8 +2700,545 @@ export default function DigiChoiceHomePage() {
     );
   }
 
+  const activeBatchItemCount = activeBatch
+    ? activeBatch.items.reduce((sum, item) => sum + Math.max(0, Number(item.qty || 0)), 0)
+    : 0;
+  const readyEtpCount = getReadyEtpBatches(batchState.batches).length;
+
+  const handleNavigateToComparisonCtx = (ctx: FocusedDeviceContext & { deviceId?: string }) => {
+    const targetLob = isValidComparisonLob(ctx.lob) ? ctx.lob : "iPhone";
+    setComparisonState((prev) => ({
+      ...selectComparisonTargetModel(changeComparisonLob(prev, targetLob), ctx.model),
+      ...(ctx.deviceId ? { selectedTargetVariantId: ctx.deviceId } : {}),
+    }));
+    handleFocusedDeviceChange(ctx);
+    setActiveTab("COMPARISON");
+  };
+
+  const handleNavigateToCompatibleAccessoriesCtx = (ctx: FocusedDeviceContext) => {
+    handleFocusedDeviceChange(ctx);
+    setActiveTab("ACCESSORIES");
+  };
+
+  const mappedPricelistDevices = safeDevices.map((d: any) => ({
+    SKU: asText(d.SAP_Article),
+    UPC: asText(d.UPC || d.Barcode_EAN),
+    LOB: detectLob(d.Model_Varian, d.Kategori),
+    Model: asText(d.Model_Varian),
+    Storage: asText(d.Storage),
+    Warna: asText(d.Warna),
+    Segmen: asText(d.Segmen_Target),
+    SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
+    Promo: asNumber(d.Harga_SRP_Promo),
+    Nominal_Diskon: asNumber(d.Nominal_Diskon),
+    Badge: asText(d.Label_Best_Seller),
+  }));
+
+  const mappedPricelistAccessories = safeAccessories.map((a: any) => ({
+    SKU: asText(a.SAP_Article),
+    SN: asText(a.Serial_Number),
+    Tier: asText(
+      a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
+      "Aksesoris"
+    ),
+    Merk: asText(a.Merek, "-"),
+    Nama_Produk: asText(a.Nama_Produk),
+    SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
+    Promo: asNumber(a.Harga_Promo),
+    Nominal_Diskon: asNumber(a.Nominal_Diskon),
+    Badge: asText(a.Label_Best_Seller),
+  }));
+
+  const sharedBanners = (
+    <>
+      {/* Global Sync Warning Banner */}
+      {syncStatus.lastSyncError && (
+        <div
+          data-testid="sync-warning-banner"
+          className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-medium"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+          <div className="min-w-0 flex-1">
+            <span>Sinkronisasi server bermasalah: {syncStatus.lastSyncError}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Temporary Storage Warning Banner when backend falls back to memory/disk */}
+      {!customerMode &&
+        storeOpsHydrated &&
+        !syncStatus.lastSyncError &&
+        (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
+          <div
+            data-testid="temp-storage-banner"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs font-medium"
+          >
+            <span>
+              Penyimpanan sementara ({syncStatus.storageBackend}) aktif — set GOOGLE_APPS_SCRIPT_URL agar data SOH &amp; Keranjang tidak reset saat reload/cold start.
+            </span>
+          </div>
+        )}
+
+      {/* Honest Empty SOH Banner (only when connected to Google Apps Script) */}
+      {!customerMode &&
+        storeOpsHydrated &&
+        sohItems.length === 0 &&
+        !syncStatus.lastSyncError &&
+        syncStatus.storageBackend === "apps_script" && (
+          <div
+            data-testid="empty-soh-banner"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs"
+          >
+            <span>
+              Belum ada data SOH tersimpan di server. Silakan upload file SOH terbaru untuk menampilkan stok aktif.
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsUploadOpen(true)}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0"
+            >
+              Upload SOH
+            </button>
+          </div>
+        )}
+
+      {/* Main Notice Toast */}
+      {notice && (
+        <div
+          data-testid="app-notice-banner"
+          className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm ${
+            notice.type === "ok"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : notice.type === "error"
+              ? "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} className="font-semibold shrink-0">
+            ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  const sharedMainViews = (
+    <>
+      {activeTab === "CHECK_PRICE" && (
+        <BarcodeModal
+          mode="page"
+          isOpen={true}
+          onClose={() => {}}
+          devices={sohAvailableDevices}
+          accessories={sohAvailableAccessories}
+          qoalaTiers={safeQoala}
+          activePromos={activePromos}
+          isCartLocked={isCartLocked}
+          sohQtyBySku={sohQtyBySku}
+          onAddDeviceToCart={handleAddDeviceToCart}
+          onAddAccToCart={handleAddAccToCart}
+          onAddBundleToCart={openTargetCartModal}
+          onNavigateToCompatibleAccessories={handleNavigateToCompatibleAccessoriesCtx}
+          onNavigateToComparison={handleNavigateToComparisonCtx}
+        />
+      )}
+
+      {activeTab === "COMPARISON" && (
+        <ComparisonMatrixView
+          customDevices={comparisonDevices.map((d: any) => ({
+            id: asText(d.Device_ID),
+            SKU: asText(d.SAP_Article),
+            UPC: asText(d.UPC),
+            Barcode: asText(d.Barcode_EAN),
+            LOB: detectLob(d.Model_Varian, d.Kategori),
+            Model: asText(d.Model_Varian),
+            Series: asText(d.Seri_Keluarga),
+            Storage: asText(d.Storage),
+            Color: asText(d.Warna),
+            Segment: asText(d.Segmen_Target),
+            Chip: asText(d.Chipset_AI),
+            Display: asText(d.Layar_Refresh_Rate),
+            Camera: asText(d.Kamera_Utama),
+            Battery: asText(d.Baterai_Port),
+            Year: asText(d.Tahun_Rilis),
+            Status: asText(d.Status_SKU, "Active"),
+            SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
+            Promo: asNumber(d.Harga_SRP_Promo),
+            Nominal_Diskon: asNumber(d.Nominal_Diskon),
+          }))}
+          lobDevices={lobDevices}
+          accessories={sohAvailableAccessories}
+          qoalaTiers={safeQoala}
+          activePromos={activePromos}
+          isCartLocked={isCartLocked}
+          sohQtyBySku={sohQtyBySku}
+          customerMode={customerMode}
+          comparisonState={comparisonState}
+          onComparisonStateChange={setComparisonState}
+          onResetComparison={handleResetComparison}
+          onAddToCart={(item) =>
+            enqueueCartItem({
+              id: `${item.sku}-${item.category}`,
+              sku: item.sku,
+              name: item.name,
+              category:
+                item.category.includes("Qoala") || item.name.toLowerCase().includes("qoala")
+                  ? "Qoala"
+                  : item.category.includes("Bundle") || item.category.includes("Accessory")
+                  ? "Accessory"
+                  : "Device",
+              price: item.price,
+            })
+          }
+          onAddBundleToCart={openTargetCartModal}
+          onFocusedDeviceChange={handleFocusedDeviceChange}
+          onNavigateToCompatibleAccessories={handleNavigateToCompatibleAccessoriesCtx}
+        />
+      )}
+
+      {activeTab === "ACCESSORIES" && (
+        <AccessoriesCatalogView
+          accessories={sohAvailableAccessories}
+          qoalaTiers={safeQoala}
+          isCartLocked={isCartLocked}
+          sohQtyBySku={sohQtyBySku}
+          customerMode={customerMode}
+          focusedDeviceContext={focusedDeviceContext}
+          onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
+          onAddAccToCart={handleAddAccToCart}
+          onAddQoalaToCart={handleAddQoalaToCart}
+        />
+      )}
+
+      {activeTab === "PROMO" && (
+        <PromoBerjalanView
+          activePromos={activePromos}
+          ccBnplTable={ccBnplTable}
+          devices={mappedPricelistDevices}
+          accessories={mappedPricelistAccessories}
+          onTogglePromo={(id) => {
+            void storeOpsApi.togglePromo(id).then((res) => {
+              if (res.ok && res.state) applyServerStoreOpsState(res.state);
+            });
+          }}
+          onOpenUploadPromo={(preset = "PROMO") => {
+            setUploadInitialDataset(preset);
+            setIsUploadOpen(true);
+          }}
+          onClearPromos={handleClearPromos}
+        />
+      )}
+
+      {activeTab === "SIMULATOR" && (
+        <PaymentSimulatorView
+          batches={batchState.batches}
+          activeBatch={activeBatch}
+          devices={sohAvailableDevices}
+          accessories={sohAvailableAccessories}
+          allDevices={safeDevices}
+          allAccessories={safeAccessories}
+          sohItems={sohItems}
+          qoalaTiers={safeQoala}
+          bankPromos={safeBanks}
+          bnplProviders={safeBnpl}
+          tradeInDevices={safeTradeIn}
+          activePromos={activePromos}
+          staffPresets={staffPresets}
+          isCartLocked={isCartLocked}
+          sohQtyBySku={sohQtyBySku}
+          customerMode={customerMode}
+          hasBottomNav={uiMode === "legacy"}
+          onSelectBatch={handleSelectBatch}
+          onOpenNewBatchModal={() => {
+            if (guardCartLock()) return;
+            pendingItemsRef.current = [];
+            setPendingQueue([]);
+            setStaffModal({ open: true, mode: "new_batch" });
+          }}
+          onDeleteBatch={handleDeleteBatch}
+          onSetBatchStatus={handleSetBatchStatus}
+          onUpdateBatchMeta={handleUpdateBatchMeta}
+          onUpdateQty={handleUpdateQty}
+          onRemoveItem={handleRemoveItem}
+          onClearCart={handleClearCart}
+          onAddDeviceToCart={handleAddDeviceToCart}
+          onAddAccToCart={handleAddAccToCart}
+          onAddQoalaToCart={handleAddQoalaToCart}
+          onAddManualItem={handleAddManualItem}
+          onOpenBarcodeModal={() => setActiveTab("CHECK_PRICE")}
+        />
+      )}
+
+      {activeTab === "READY_ETP" && (
+        <ReadyEtpQueueView
+          batches={batchState.batches}
+          devices={safeDevices}
+          accessories={safeAccessories}
+          sohItems={sohItems}
+          bankPromos={safeBanks}
+          bnplProviders={safeBnpl}
+          tradeInDevices={safeTradeIn}
+          activePromos={activePromos}
+          onToggleItemCheck={handleToggleEtpItemCheck}
+          onCompleteBatchEtp={handleCompleteEtpBatch}
+          onRevertBatchToHold={(batchId) => handleSetBatchStatus(batchId, "Hold")}
+          onToggleBatchPromoDisabled={handleToggleBatchPromoDisabled}
+          onGoToSimulator={() => setActiveTab("SIMULATOR")}
+        />
+      )}
+
+      {activeTab === "PRICELIST" && (
+        <MasterPricelistView
+          customDevices={mappedPricelistDevices}
+          customAccessories={mappedPricelistAccessories}
+          customMasterVas={masterVas}
+          ccBnplTable={ccBnplTable}
+          customQoala={safeQoala.flatMap((q: any) => {
+            const kodeTier = asText(q.Kode_Tier, "QOALA");
+            const minH = asNumber(q.Min_Harga, -1);
+            const maxH = asNumber(q.Max_Harga, -1);
+            const rangeLabel =
+              minH >= 0 && maxH > 0
+                ? `Harga Device: Rp ${minH.toLocaleString("id-ID")} – Rp ${maxH.toLocaleString("id-ID")}`
+                : undefined;
+
+            const premi12 = asNumber(q.Premi_12_Bln);
+            const premi18 = asNumber(q.Premi_18_Bln);
+            const premi24 = asNumber(q.Premi_24_Bln);
+
+            const items = [
+              {
+                SKU_ETP: asText(q.SKU_12_Bln, `${kodeTier}-12M`),
+                Durasi: "12 Bulan",
+                Tier: kodeTier,
+                RangeHarga: rangeLabel,
+                Nama_Paket: `Proteksi Qoala ${kodeTier} (12 Bulan)`,
+                SRP: asNumber(q.SRP_12_Bln, Math.round(premi12 * 1.25)),
+                Premi: premi12,
+              },
+            ];
+
+            if (premi18 > 0) {
+              items.push({
+                SKU_ETP: asText(q.SKU_18_Bln, `${kodeTier}-18M`),
+                Durasi: "18 Bulan",
+                Tier: kodeTier,
+                RangeHarga: rangeLabel,
+                Nama_Paket: `Proteksi Qoala ${kodeTier} (18 Bulan)`,
+                SRP: asNumber(q.SRP_18_Bln, Math.round(premi18 * 1.2)),
+                Premi: premi18,
+              });
+            }
+
+            if (premi24 > 0) {
+              items.push({
+                SKU_ETP: asText(q.SKU_24_Bln, `${kodeTier}-24M`),
+                Durasi: "24 Bulan",
+                Tier: kodeTier,
+                RangeHarga: rangeLabel,
+                Nama_Paket: `Proteksi Qoala ${kodeTier} (24 Bulan)`,
+                SRP: asNumber(q.SRP_24_Bln, Math.round(premi24 * 1.2)),
+                Premi: premi24,
+              });
+            }
+
+            return items;
+          })}
+          customTradeIn={safeTradeIn.map((t: any, i: number) => ({
+            ID: asText(t.TradeIn_ID || t.Device_ID, `TI-${i + 1}`),
+            Brand: asText(t.Brand || t.Merek, ""),
+            Kategori: asText(t.Kategori, ""),
+            Model: asText(t.Tipe_Device_Lama || t.Model || t.Model_Varian, "-"),
+            Storage: asText(t.Storage),
+            Estimasi_Harga: asNumber(
+              t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga
+            ),
+            Harga_Grade_B: asNumber(t.Harga_Grade_B),
+            Harga_Grade_C: asNumber(t.Harga_Grade_C),
+          }))}
+          isCartLocked={isCartLocked}
+          sohItems={sohItems}
+          batches={batchState.batches}
+          sohDeductionLogs={sohDeductionLogs}
+          activePromos={activePromos}
+          onClearSoh={handleClearSoh}
+          onSeedDefaultSoh={handleSeedDefaultSoh}
+          onTogglePromo={(id) => {
+            void storeOpsApi.togglePromo(id).then((res) => {
+              if (res.ok && res.state) applyServerStoreOpsState(res.state);
+            });
+          }}
+          onClearPromos={handleClearPromos}
+          onAddToCart={(item) =>
+            enqueueCartItem({
+              id: `${item.sku}-${item.category || "Master"}`,
+              sku: item.sku,
+              name: item.name,
+              category: item.category || "Device",
+              price: item.price,
+            })
+          }
+          onOpenUpload={(preset = "ALL_SHEETS") => {
+            setUploadInitialDataset(preset);
+            setIsUploadOpen(true);
+          }}
+          onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
+          isSyncing={isSyncingSheets}
+          sheetSyncStatuses={sheetSyncStatuses}
+          lastSyncMode={lastSyncMode}
+          lastSyncAt={lastSyncAt}
+          onNavigateToComparison={handleNavigateToComparisonCtx}
+          onNavigateToCompatibleAccessories={handleNavigateToCompatibleAccessoriesCtx}
+        />
+      )}
+
+      {activeTab === "HISTORY" && (
+        <ActivityHistoryView
+          activityHistory={activityHistory}
+          dailyOps={dailyOps}
+          activeBatches={batchState.batches}
+          staffPresets={staffPresets}
+          isCartLocked={isCartLocked}
+          isExecutingBod={isExecutingBod}
+          onExecuteBod={handleExecuteBod}
+          onRunManualEod={handleRunManualEod}
+        />
+      )}
+
+      {activeTab === "SETTINGS" && (
+        <SettingsView
+          uiMode={uiMode}
+          onChangeUiMode={handleChangeUiMode}
+          darkMode={darkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          customerMode={customerMode}
+          onToggleCustomerMode={handleToggleCustomerMode}
+          authUser={authUser}
+          onLogout={handleLogout}
+          isSyncingSheets={isSyncingSheets}
+          lastSyncAt={lastSyncAt}
+          lastSyncMode={lastSyncMode}
+          sheetSyncStatuses={sheetSyncStatuses}
+          onSyncSheets={(mode) => syncFromGoogleSheets(true, mode)}
+          onOpenUpload={() => {
+            setUploadInitialDataset("ALL_SHEETS");
+            setIsUploadOpen(true);
+          }}
+          onOpenHistory={() => setActiveTab("HISTORY")}
+          isCartLocked={isCartLocked}
+        />
+      )}
+    </>
+  );
+
+  const batchDrawerModal =
+    uiMode === "new" && isBatchDrawerOpen && !customerMode ? (
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-14 overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Manajemen Batch Aktif"
+        onClick={() => setIsBatchDrawerOpen(false)}
+      >
+        <div
+          className="w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+              Manajemen Batch &amp; BOD Harian
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsBatchDrawerOpen(false)}
+              aria-label="Tutup panel batch"
+              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <ActiveStaffBatchBar
+            batches={batchState.batches}
+            activeBatch={activeBatch}
+            nextBatchNumber={batchState.nextBatchNumber}
+            knownStaffNames={knownStaffNames}
+            staffPresets={staffPresets}
+            isCartLocked={isCartLocked}
+            isExecutingBod={isExecutingBod}
+            onExecuteBod={handleExecuteBod}
+            onSelectBatch={handleSelectBatch}
+            onStartQuickBatch={handleStartQuickBatch}
+            onOpenNewBatchModal={() => {
+              setIsBatchDrawerOpen(false);
+              if (guardCartLock()) return;
+              pendingItemsRef.current = [];
+              setPendingQueue([]);
+              setStaffModal({ open: true, mode: "new_batch" });
+            }}
+            onToggleStatus={handleSetBatchStatus}
+            onUpdateMemberPhone={(batchId, phone) =>
+              handleUpdateBatchMeta(batchId, { memberMapPhone: phone })
+            }
+            onOpenSimulator={() => {
+              setIsBatchDrawerOpen(false);
+              setActiveTab("SIMULATOR");
+            }}
+          />
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+      {uiMode === "new" ? (
+        <NewSidebarShell
+          activeTab={activeTab}
+          onSelectTab={(tab) => setActiveTab(tab)}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebarCollapse={handleToggleSidebarCollapse}
+          isMobileDrawerOpen={isMobileDrawerOpen}
+          onSetMobileDrawerOpen={setIsMobileDrawerOpen}
+          customerMode={customerMode}
+          onToggleCustomerMode={handleToggleCustomerMode}
+          darkMode={darkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          authUser={authUser}
+          onLogout={handleLogout}
+          activeBatchItemCount={activeBatchItemCount}
+          activeBatchNumber={activeBatch?.batchNumber ?? null}
+          readyEtpCount={readyEtpCount}
+          isCartLocked={isCartLocked}
+          onOpenBatchDrawer={() => {
+            if (customerMode) {
+              setActiveTab("SIMULATOR");
+            } else {
+              setIsBatchDrawerOpen(true);
+            }
+          }}
+          isSyncingSheets={isSyncingSheets}
+          lastSyncAt={lastSyncAt}
+          lastSyncMode={lastSyncMode}
+          sheetSyncStatuses={sheetSyncStatuses}
+          onQuickSyncSheets={() => syncFromGoogleSheets(true, "quick")}
+          banners={sharedBanners}
+        >
+          {sharedMainViews}
+          <footer className="mt-8 border-t border-slate-200/70 dark:border-slate-800/70 pt-4 pb-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-1.5 text-center sm:text-left">
+              <div>
+                <strong>DIGI CHOICE</strong> • Digimap Store M238
+              </div>
+              <div>
+                {customerMode
+                  ? "Official Apple Retail Advisor"
+                  : "Auto-EOD Aktif 23:59 WIB • Master Pricelist November 2026"}
+              </div>
+            </div>
+          </footer>
+        </NewSidebarShell>
+      ) : (
+        <>
       {/* Top Sticky Glass Header */}
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
@@ -2801,6 +3475,33 @@ export default function DigiChoiceHomePage() {
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 gap-1.5">
                       <button
                         type="button"
+                        data-testid="legacy-switch-to-new-ui-btn"
+                        onClick={() => handleChangeUiMode("new")}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <LayoutPanelLeft className="w-4 h-4" />
+                          <span>Beralih ke Tampilan Baru (Sidebar)</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="legacy-open-settings-btn"
+                        onClick={() => {
+                          setIsMoreMenuOpen(false);
+                          setActiveTab("SETTINGS");
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Settings className="w-4 h-4" />
+                          <span>Pengaturan Tampilan &amp; Aplikasi</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
                         data-testid="more-upload-excel-btn"
                         onClick={() => {
                           setIsMoreMenuOpen(false);
@@ -2979,367 +3680,12 @@ export default function DigiChoiceHomePage() {
         />
       )}
 
-      {/* Global Sync Warning Banner */}
-      {syncStatus.lastSyncError && (
-        <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3">
-          <div
-            data-testid="sync-warning-banner"
-            className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-medium"
-          >
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-            <div className="min-w-0 flex-1">
-              <span>
-                Sinkronisasi server bermasalah: {syncStatus.lastSyncError}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Temporary Storage Warning Banner when backend falls back to memory/disk */}
-      {!customerMode &&
-        storeOpsHydrated &&
-        !syncStatus.lastSyncError &&
-        (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
-          <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2">
-            <div
-              data-testid="temp-storage-banner"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs font-medium"
-            >
-              <span>
-                Penyimpanan sementara ({syncStatus.storageBackend}) aktif — set GOOGLE_APPS_SCRIPT_URL agar data SOH &amp; Keranjang tidak reset saat reload/cold start.
-              </span>
-            </div>
-          </div>
-        )}
-
-      {/* Honest Empty SOH Banner (only when connected to Google Apps Script) */}
-      {!customerMode &&
-        storeOpsHydrated &&
-        sohItems.length === 0 &&
-        !syncStatus.lastSyncError &&
-        syncStatus.storageBackend === "apps_script" && (
-          <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2">
-            <div
-              data-testid="empty-soh-banner"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs"
-            >
-              <span>
-                Belum ada data SOH tersimpan di server. Silakan upload file SOH terbaru untuk menampilkan stok aktif.
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsUploadOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0"
-              >
-                Upload SOH
-              </button>
-            </div>
-          </div>
-        )}
-
-      {/* Main Content Container */}
-      {notice && (
-        <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-4">
-          <div
-            data-testid="app-notice-banner"
-            className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm ${
-              notice.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : notice.type === "error"
-                ? "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-            }`}
-          >
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} className="font-semibold shrink-0">
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
+      <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 space-y-2">
+        {sharedBanners}
+      </div>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-7">
-        {activeTab === "CHECK_PRICE" && (
-          <BarcodeModal
-            mode="page"
-            isOpen={true}
-            onClose={() => {}}
-            devices={sohAvailableDevices}
-            accessories={sohAvailableAccessories}
-            qoalaTiers={safeQoala}
-            activePromos={activePromos}
-            isCartLocked={isCartLocked}
-            sohQtyBySku={sohQtyBySku}
-            onAddDeviceToCart={handleAddDeviceToCart}
-            onAddAccToCart={handleAddAccToCart}
-            onAddBundleToCart={openTargetCartModal}
-            onNavigateToCompatibleAccessories={(ctx) => {
-              handleFocusedDeviceChange(ctx);
-              setActiveTab("ACCESSORIES");
-            }}
-            onNavigateToComparison={(ctx) => {
-              const targetLob = isValidComparisonLob(ctx.lob) ? ctx.lob : "iPhone";
-              setComparisonState((prev) => ({
-                ...selectComparisonTargetModel(
-                  changeComparisonLob(prev, targetLob),
-                  ctx.model
-                ),
-                ...(ctx.deviceId ? { selectedTargetVariantId: ctx.deviceId } : {}),
-              }));
-              handleFocusedDeviceChange(ctx);
-              setActiveTab("COMPARISON");
-            }}
-          />
-        )}
-
-        {activeTab === "COMPARISON" && (
-          <ComparisonMatrixView
-            customDevices={comparisonDevices.map((d: any) => ({
-              id: asText(d.Device_ID),
-              SKU: asText(d.SAP_Article),
-              UPC: asText(d.UPC),
-              Barcode: asText(d.Barcode_EAN),
-              LOB: detectLob(d.Model_Varian, d.Kategori),
-              Model: asText(d.Model_Varian),
-              Series: asText(d.Seri_Keluarga),
-              Storage: asText(d.Storage),
-              Color: asText(d.Warna),
-              Segment: asText(d.Segmen_Target),
-              Chip: asText(d.Chipset_AI),
-              Display: asText(d.Layar_Refresh_Rate),
-              Camera: asText(d.Kamera_Utama),
-              Battery: asText(d.Baterai_Port),
-              Year: asText(d.Tahun_Rilis),
-              Status: asText(d.Status_SKU, "Active"),
-              SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
-              Promo: asNumber(d.Harga_SRP_Promo),
-              Nominal_Diskon: asNumber(d.Nominal_Diskon),
-            }))}
-            lobDevices={lobDevices}
-            accessories={sohAvailableAccessories}
-            qoalaTiers={safeQoala}
-            activePromos={activePromos}
-            isCartLocked={isCartLocked}
-            sohQtyBySku={sohQtyBySku}
-            customerMode={customerMode}
-            comparisonState={comparisonState}
-            onComparisonStateChange={setComparisonState}
-            onResetComparison={handleResetComparison}
-            onAddToCart={(item) =>
-              enqueueCartItem({
-                id: `${item.sku}-${item.category}`,
-                sku: item.sku,
-                name: item.name,
-                category:
-                  item.category.includes("Qoala") || item.name.toLowerCase().includes("qoala")
-                    ? "Qoala"
-                    : item.category.includes("Bundle") || item.category.includes("Accessory")
-                    ? "Accessory"
-                    : "Device",
-                price: item.price,
-              })
-            }
-            onAddBundleToCart={openTargetCartModal}
-            onFocusedDeviceChange={handleFocusedDeviceChange}
-            onNavigateToCompatibleAccessories={(ctx) => {
-              handleFocusedDeviceChange(ctx);
-              setActiveTab("ACCESSORIES");
-            }}
-          />
-        )}
-
-        {activeTab === "ACCESSORIES" && (
-          <AccessoriesCatalogView
-            accessories={sohAvailableAccessories}
-            qoalaTiers={safeQoala}
-            isCartLocked={isCartLocked}
-            sohQtyBySku={sohQtyBySku}
-            customerMode={customerMode}
-            focusedDeviceContext={focusedDeviceContext}
-            onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
-            onAddAccToCart={handleAddAccToCart}
-            onAddQoalaToCart={handleAddQoalaToCart}
-          />
-        )}
-
-        {activeTab === "SIMULATOR" && (
-          <PaymentSimulatorView
-            batches={batchState.batches}
-            activeBatch={activeBatch}
-            devices={sohAvailableDevices}
-            accessories={sohAvailableAccessories}
-            allDevices={safeDevices}
-            allAccessories={safeAccessories}
-            sohItems={sohItems}
-            qoalaTiers={safeQoala}
-            bankPromos={safeBanks}
-            bnplProviders={safeBnpl}
-            tradeInDevices={safeTradeIn}
-            activePromos={activePromos}
-            staffPresets={staffPresets}
-            isCartLocked={isCartLocked}
-            sohQtyBySku={sohQtyBySku}
-            customerMode={customerMode}
-            onSelectBatch={handleSelectBatch}
-            onOpenNewBatchModal={() => {
-              if (guardCartLock()) return;
-              pendingItemsRef.current = [];
-              setPendingQueue([]);
-              setStaffModal({ open: true, mode: "new_batch" });
-            }}
-            onDeleteBatch={handleDeleteBatch}
-            onSetBatchStatus={handleSetBatchStatus}
-            onUpdateBatchMeta={handleUpdateBatchMeta}
-            onUpdateQty={handleUpdateQty}
-            onRemoveItem={handleRemoveItem}
-            onClearCart={handleClearCart}
-            onAddDeviceToCart={handleAddDeviceToCart}
-            onAddAccToCart={handleAddAccToCart}
-            onAddQoalaToCart={handleAddQoalaToCart}
-            onAddManualItem={handleAddManualItem}
-            onOpenBarcodeModal={() => setActiveTab("CHECK_PRICE")}
-          />
-        )}
-
-        {activeTab === "PRICELIST" && (
-          <MasterPricelistView
-            customDevices={safeDevices.map((d: any) => ({
-              SKU: asText(d.SAP_Article),
-              UPC: asText(d.UPC || d.Barcode_EAN),
-              LOB: detectLob(d.Model_Varian, d.Kategori),
-              Model: asText(d.Model_Varian),
-              Storage: asText(d.Storage),
-              Warna: asText(d.Warna),
-              Segmen: asText(d.Segmen_Target),
-              SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
-              Promo: asNumber(d.Harga_SRP_Promo),
-              Nominal_Diskon: asNumber(d.Nominal_Diskon),
-              Badge: asText(d.Label_Best_Seller),
-            }))}
-            customAccessories={safeAccessories.map((a: any) => ({
-              SKU: asText(a.SAP_Article),
-              SN: asText(a.Serial_Number),
-              Tier: asText(
-                a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
-                "Aksesoris"
-              ),
-              Merk: asText(a.Merek, "-"),
-              Nama_Produk: asText(a.Nama_Produk),
-              SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
-              Promo: asNumber(a.Harga_Promo),
-              Nominal_Diskon: asNumber(a.Nominal_Diskon),
-              Badge: asText(a.Label_Best_Seller),
-            }))}
-            customMasterVas={masterVas}
-            ccBnplTable={ccBnplTable}
-            customQoala={safeQoala.flatMap((q: any) => {
-              const kodeTier = asText(q.Kode_Tier, "QOALA");
-              const minH = asNumber(q.Min_Harga, -1);
-              const maxH = asNumber(q.Max_Harga, -1);
-              const rangeLabel =
-                minH >= 0 && maxH > 0
-                  ? `Harga Device: Rp ${minH.toLocaleString("id-ID")} – Rp ${maxH.toLocaleString("id-ID")}`
-                  : undefined;
-
-              const premi12 = asNumber(q.Premi_12_Bln);
-              const premi18 = asNumber(q.Premi_18_Bln);
-              const premi24 = asNumber(q.Premi_24_Bln);
-
-              const items = [
-                {
-                  SKU_ETP: asText(q.SKU_12_Bln, `${kodeTier}-12M`),
-                  Durasi: "12 Bulan",
-                  Tier: kodeTier,
-                  RangeHarga: rangeLabel,
-                  Nama_Paket: `Proteksi Qoala ${kodeTier} (12 Bulan)`,
-                  SRP: asNumber(q.SRP_12_Bln, Math.round(premi12 * 1.25)),
-                  Premi: premi12,
-                },
-              ];
-
-              if (premi18 > 0) {
-                items.push({
-                  SKU_ETP: asText(q.SKU_18_Bln, `${kodeTier}-18M`),
-                  Durasi: "18 Bulan",
-                  Tier: kodeTier,
-                  RangeHarga: rangeLabel,
-                  Nama_Paket: `Proteksi Qoala ${kodeTier} (18 Bulan)`,
-                  SRP: asNumber(q.SRP_18_Bln, Math.round(premi18 * 1.25)),
-                  Premi: premi18,
-                });
-              }
-
-              items.push({
-                SKU_ETP: asText(q.SKU_24_Bln, `${kodeTier}-24M`),
-                Durasi: "24 Bulan",
-                Tier: kodeTier,
-                RangeHarga: rangeLabel,
-                Nama_Paket: `Proteksi Qoala ${kodeTier} (24 Bulan)`,
-                SRP: asNumber(q.SRP_24_Bln, Math.round(premi24 * 1.25)),
-                Premi: premi24,
-              });
-
-              return items;
-            })}
-            customTradeIn={safeTradeIn.map((t: any, i: number) => ({
-              ID: asText(t.TradeIn_ID || t.Device_ID, `TI-${i + 1}`),
-              Brand: asText(t.Brand || t.Merek, ""),
-              Kategori: asText(t.Kategori, ""),
-              Model: asText(t.Tipe_Device_Lama || t.Model || t.Model_Varian, "-"),
-              Storage: asText(t.Storage),
-              Estimasi_Harga: asNumber(
-                t.Harga_Grade_A || t.Harga_TradeIn || t.Estimasi_Harga || t.Harga
-              ),
-              Harga_Grade_B: asNumber(t.Harga_Grade_B),
-              Harga_Grade_C: asNumber(t.Harga_Grade_C),
-            }))}
-            isCartLocked={isCartLocked}
-            sohItems={sohItems}
-            batches={batchState.batches}
-            sohDeductionLogs={sohDeductionLogs}
-            activePromos={activePromos}
-            onClearSoh={handleClearSoh}
-            onSeedDefaultSoh={handleSeedDefaultSoh}
-            onTogglePromo={(id) => {
-              void storeOpsApi.togglePromo(id).then((res) => {
-                if (res.ok && res.state) applyServerStoreOpsState(res.state);
-              });
-            }}
-            onClearPromos={handleClearPromos}
-            onAddToCart={(item) =>
-              enqueueCartItem({
-                id: `${item.sku}-${item.category || "Master"}`,
-                sku: item.sku,
-                name: item.name,
-                category: item.category || "Device",
-                price: item.price,
-              })
-            }
-            onOpenUpload={(preset = "ALL_SHEETS") => {
-              setUploadInitialDataset(preset);
-              setIsUploadOpen(true);
-            }}
-            onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
-            isSyncing={isSyncingSheets}
-            sheetSyncStatuses={sheetSyncStatuses}
-            lastSyncMode={lastSyncMode}
-            lastSyncAt={lastSyncAt}
-          />
-        )}
-
-        {activeTab === "HISTORY" && (
-          <ActivityHistoryView
-            activityHistory={activityHistory}
-            dailyOps={dailyOps}
-            activeBatches={batchState.batches}
-            staffPresets={staffPresets}
-            isCartLocked={isCartLocked}
-            isExecutingBod={isExecutingBod}
-            onExecuteBod={handleExecuteBod}
-            onRunManualEod={handleRunManualEod}
-          />
-        )}
+        {sharedMainViews}
       </main>
 
       {/* Footer */}
@@ -3465,6 +3811,10 @@ export default function DigiChoiceHomePage() {
           </button>
         )}
       </nav>
+        </>
+      )}
+
+      {batchDrawerModal}
 
       {/* Excel / CSV Upload Modal */}
       <DataUploadModal
