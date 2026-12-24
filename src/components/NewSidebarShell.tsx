@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Calculator,
+  ChevronDown,
   ClipboardCheck,
   Eye,
   EyeOff,
@@ -20,25 +21,34 @@ import {
   ShoppingBag,
   Sun,
   Tag,
+  Upload,
   X,
 } from "lucide-react";
 import type { StaffSessionUser } from "@/lib/staffAuth";
 import type { SheetSyncMode, SheetTabSyncStatus } from "@/utils/csvParser";
-import { getNavTabTitle, type AppNavTab } from "@/lib/uiShell";
-
-interface SidebarNavItem {
-  id: AppNavTab;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  testId: string;
-  staffOnly?: boolean;
-  badgeCount?: number;
-  badgeTone?: "blue" | "amber";
-}
+import {
+  getNavTabTitle,
+  type AccessoriesSubTab,
+  type AppNavTab,
+  type MasterPricelistTab,
+  type PricelistSubMenu,
+  type PromoSubTab,
+  type SohSubTab,
+} from "@/lib/uiShell";
 
 interface NewSidebarShellProps {
   activeTab: AppNavTab;
   onSelectTab: (tab: AppNavTab) => void;
+  accessoriesSubTab: AccessoriesSubTab;
+  onSelectAccessoriesSubTab: (sub: AccessoriesSubTab) => void;
+  pricelistSubMenu: PricelistSubMenu;
+  onSelectPricelistSubMenu: (sub: PricelistSubMenu) => void;
+  sohSubTab: SohSubTab;
+  onSelectSohSubTab: (sub: SohSubTab) => void;
+  masterPricelistTab: MasterPricelistTab;
+  onSelectMasterPricelistTab: (sub: MasterPricelistTab) => void;
+  promoScope: PromoSubTab;
+  onSelectPromoScope: (sub: PromoSubTab) => void;
   isSidebarCollapsed: boolean;
   onToggleSidebarCollapse: () => void;
   isMobileDrawerOpen: boolean;
@@ -59,13 +69,51 @@ interface NewSidebarShellProps {
   lastSyncMode: SheetSyncMode | null;
   sheetSyncStatuses: SheetTabSyncStatus[];
   onQuickSyncSheets: () => void;
+  onOpenUploadModal: () => void;
   banners?: React.ReactNode;
   children: React.ReactNode;
 }
 
+const ACCESSORIES_SUB_ITEMS: { id: AccessoriesSubTab; label: string; testId: string }[] = [
+  { id: "all", label: "Semua Aksesoris", testId: "sidebar-sub-acc-all" },
+  { id: "compare", label: "Bandingkan", testId: "sidebar-sub-acc-compare" },
+  { id: "bundles", label: "Essential Bundling", testId: "sidebar-sub-acc-bundles" },
+];
+
+const SOH_SUB_ITEMS: { id: SohSubTab; label: string; testId: string }[] = [
+  { id: "STOCK", label: "Daftar Stok", testId: "sidebar-sub-soh-stock" },
+  { id: "LOG", label: "Riwayat Potong Stok", testId: "sidebar-sub-soh-log" },
+];
+
+const PROMO_SUB_ITEMS: { id: PromoSubTab; label: string; testId: string }[] = [
+  { id: "Device", label: "Promo Device / Unit", testId: "sidebar-sub-promo-device" },
+  { id: "Accessory", label: "Promo Aksesoris & PWP", testId: "sidebar-sub-promo-accessory" },
+  { id: "VAS", label: "Promo VAS", testId: "sidebar-sub-promo-vas" },
+  { id: "CC_BNPL", label: "CC & BNPL", testId: "sidebar-sub-promo-cc-bnpl" },
+];
+
+const MASTER_SUB_ITEMS: { id: MasterPricelistTab; label: string; testId: string }[] = [
+  { id: "DEVICES", label: "Apple Device", testId: "sidebar-sub-master-devices" },
+  { id: "LEGACY", label: "Legacy Apple Device", testId: "sidebar-sub-master-legacy" },
+  { id: "ACCESSORIES", label: "Accessories", testId: "sidebar-sub-master-accessories" },
+  { id: "MASTER_VAS", label: "Master VAS", testId: "sidebar-sub-master-vas" },
+  { id: "QOALA", label: "Proteksi Qoala", testId: "sidebar-sub-master-qoala" },
+  { id: "TRADEIN", label: "Trade-In Laku6", testId: "sidebar-sub-master-tradein" },
+];
+
 export default function NewSidebarShell({
   activeTab,
   onSelectTab,
+  accessoriesSubTab,
+  onSelectAccessoriesSubTab,
+  pricelistSubMenu,
+  onSelectPricelistSubMenu,
+  sohSubTab,
+  onSelectSohSubTab,
+  masterPricelistTab,
+  onSelectMasterPricelistTab,
+  promoScope,
+  onSelectPromoScope,
   isSidebarCollapsed,
   onToggleSidebarCollapse,
   isMobileDrawerOpen,
@@ -86,9 +134,52 @@ export default function NewSidebarShell({
   lastSyncMode,
   sheetSyncStatuses,
   onQuickSyncSheets,
+  onOpenUploadModal,
   banners,
   children,
 }: NewSidebarShellProps) {
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => ({
+    ACCESSORIES: activeTab === "ACCESSORIES",
+    PRICELIST: activeTab === "PRICELIST",
+    PROMO_STANDALONE: activeTab === "PROMO",
+    PRICELIST_SOH: activeTab === "PRICELIST" && pricelistSubMenu === "SOH",
+    PRICELIST_PROMO: activeTab === "PRICELIST" && pricelistSubMenu === "PROMO",
+    PRICELIST_MASTER: activeTab === "PRICELIST" && pricelistSubMenu === "MASTER",
+  }));
+
+  // Auto-expand active parent groups whenever navigation changes programmatically
+  useEffect(() => {
+    setExpandedGroups((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      if (activeTab === "ACCESSORIES" && !prev.ACCESSORIES) {
+        next.ACCESSORIES = true;
+        changed = true;
+      }
+      if (activeTab === "PROMO" && !prev.PROMO_STANDALONE) {
+        next.PROMO_STANDALONE = true;
+        changed = true;
+      }
+      if (activeTab === "PRICELIST") {
+        if (!prev.PRICELIST) {
+          next.PRICELIST = true;
+          changed = true;
+        }
+        const childKey =
+          pricelistSubMenu === "SOH"
+            ? "PRICELIST_SOH"
+            : pricelistSubMenu === "PROMO"
+            ? "PRICELIST_PROMO"
+            : "PRICELIST_MASTER";
+        if (!prev[childKey]) {
+          next[childKey] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [activeTab, pricelistSubMenu]);
+
   useEffect(() => {
     if (!isMobileDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -98,43 +189,57 @@ export default function NewSidebarShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isMobileDrawerOpen, onSetMobileDrawerOpen]);
 
-  const allConsultItems: SidebarNavItem[] = [
-    {
-      id: "CHECK_PRICE",
-      label: "Scan Barcode & SOH",
-      icon: ScanBarcode,
-      testId: "sidebar-nav-check-price",
-    },
-    {
-      id: "COMPARISON",
-      label: "Komparasi Device",
-      icon: Layers,
-      testId: "sidebar-nav-comparison",
-    },
-    {
-      id: "ACCESSORIES",
-      label: "Aksesoris & Bundling",
-      icon: ShieldCheck,
-      testId: "sidebar-nav-accessories",
-    },
-    {
-      id: "PROMO",
-      label: "Promo Berjalan",
-      icon: Tag,
-      testId: "sidebar-nav-promo",
-      staffOnly: false,
-    },
-    {
-      id: "PRICELIST",
-      label: "Katalog & Pricelist",
-      icon: FileSpreadsheet,
-      testId: "sidebar-nav-pricelist",
-      staffOnly: true,
-    },
-  ];
-  const consultItems = allConsultItems.filter((item) => !customerMode || !item.staffOnly);
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
-  const allTransactionItems: SidebarNavItem[] = [
+  const hasSyncFailure = sheetSyncStatuses.some((s) => s.status === "failed");
+
+  const handleSelectLeafTab = (tab: AppNavTab) => {
+    onSelectTab(tab);
+    onSetMobileDrawerOpen(false);
+  };
+
+  const handleSelectAccessoriesSub = (sub: AccessoriesSubTab) => {
+    onSelectAccessoriesSubTab(sub);
+    onSelectTab("ACCESSORIES");
+    onSetMobileDrawerOpen(false);
+  };
+
+  const handleSelectSohSub = (sub: SohSubTab) => {
+    onSelectPricelistSubMenu("SOH");
+    onSelectSohSubTab(sub);
+    onSelectTab("PRICELIST");
+    onSetMobileDrawerOpen(false);
+  };
+
+  const handleSelectPromoSub = (sub: PromoSubTab, standalone: boolean) => {
+    onSelectPromoScope(sub);
+    if (standalone) {
+      onSelectTab("PROMO");
+    } else {
+      onSelectPricelistSubMenu("PROMO");
+      onSelectTab("PRICELIST");
+    }
+    onSetMobileDrawerOpen(false);
+  };
+
+  const handleSelectMasterSub = (sub: MasterPricelistTab) => {
+    onSelectPricelistSubMenu("MASTER");
+    onSelectMasterPricelistTab(sub);
+    onSelectTab("PRICELIST");
+    onSetMobileDrawerOpen(false);
+  };
+
+  const transactionItems: {
+    id: AppNavTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    testId: string;
+    staffOnly?: boolean;
+    badgeCount?: number;
+    badgeTone?: "blue" | "amber";
+  }[] = [
     {
       id: "SIMULATOR",
       label: customerMode ? "Simulasi & Pilihan" : "Simulasi & Checkout",
@@ -160,14 +265,9 @@ export default function NewSidebarShell({
       staffOnly: true,
     },
   ];
-  const transactionItems = allTransactionItems.filter((item) => !customerMode || !item.staffOnly);
-
-  const hasSyncFailure = sheetSyncStatuses.some((s) => s.status === "failed");
-
-  const handleSelectNav = (tab: AppNavTab) => {
-    onSelectTab(tab);
-    onSetMobileDrawerOpen(false);
-  };
+  const visibleTransactionItems = transactionItems.filter(
+    (item) => !customerMode || !item.staffOnly
+  );
 
   const renderSidebarBody = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
@@ -175,7 +275,7 @@ export default function NewSidebarShell({
       <div className="flex h-[52px] md:h-14 shrink-0 items-center justify-between gap-2 px-4 border-b border-slate-200/80 dark:border-slate-800/80">
         <button
           type="button"
-          onClick={() => handleSelectNav("CHECK_PRICE")}
+          onClick={() => handleSelectLeafTab("CHECK_PRICE")}
           className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
         >
           <div className="w-8 h-8 shrink-0 rounded-lg bg-white border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1">
@@ -216,46 +316,356 @@ export default function NewSidebarShell({
       {/* Scrollable Navigation Groups */}
       <nav
         aria-label="Menu Utama DigiChoice"
-        className="flex-1 overflow-y-auto px-3 py-4 space-y-6"
+        className="flex-1 overflow-y-auto px-3 py-4 space-y-5"
       >
         <div className="space-y-1">
           <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
             Konsultasi &amp; Produk
           </div>
-          {consultItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
+
+          {/* 1. Scan Barcode (Leaf) */}
+          <button
+            type="button"
+            data-testid="sidebar-nav-check-price"
+            aria-current={activeTab === "CHECK_PRICE" ? "page" : undefined}
+            onClick={() => handleSelectLeafTab("CHECK_PRICE")}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-3 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              activeTab === "CHECK_PRICE"
+                ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
+                : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+            }`}
+          >
+            <ScanBarcode
+              className={`w-[18px] h-[18px] shrink-0 ${
+                activeTab === "CHECK_PRICE"
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            />
+            <span className="truncate">Scan Barcode</span>
+          </button>
+
+          {/* 2. Komparasi Device (Leaf) */}
+          <button
+            type="button"
+            data-testid="sidebar-nav-comparison"
+            aria-current={activeTab === "COMPARISON" ? "page" : undefined}
+            onClick={() => handleSelectLeafTab("COMPARISON")}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-3 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              activeTab === "COMPARISON"
+                ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
+                : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+            }`}
+          >
+            <Layers
+              className={`w-[18px] h-[18px] shrink-0 ${
+                activeTab === "COMPARISON"
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            />
+            <span className="truncate">Komparasi Device</span>
+          </button>
+
+          {/* 3. Aksesoris & Bundling (Accordion) */}
+          <div>
+            <button
+              type="button"
+              data-testid="sidebar-nav-accessories"
+              aria-expanded={Boolean(expandedGroups.ACCESSORIES)}
+              onClick={() => toggleGroup("ACCESSORIES")}
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                activeTab === "ACCESSORIES"
+                  ? "bg-blue-50/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 font-semibold"
+                  : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ShieldCheck
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    activeTab === "ACCESSORIES"
+                      ? "text-blue-600 dark:text-blue-400"
+                      : "text-slate-500 dark:text-slate-400"
+                  }`}
+                />
+                <span className="truncate">Aksesoris &amp; Bundling</span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-150 ${
+                  expandedGroups.ACCESSORIES ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {expandedGroups.ACCESSORIES && (
+              <div className="mt-0.5 ml-5 pl-3 border-l border-slate-200 dark:border-slate-700/80 space-y-0.5">
+                {ACCESSORIES_SUB_ITEMS.map((sub) => {
+                  const subActive = activeTab === "ACCESSORIES" && accessoriesSubTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      data-testid={sub.testId}
+                      aria-current={subActive ? "page" : undefined}
+                      onClick={() => handleSelectAccessoriesSub(sub.id)}
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg flex items-center text-left text-[13px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        subActive
+                          ? "bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 font-semibold"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <span className="truncate">{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 4a. Customer Mode ONLY: standalone Promo Berjalan accordion */}
+          {customerMode && (
+            <div>
               <button
-                key={item.id}
                 type="button"
-                data-testid={item.testId}
-                aria-current={active ? "page" : undefined}
-                onClick={() => handleSelectNav(item.id)}
-                className={`w-full min-h-[42px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  active
-                    ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
+                data-testid="sidebar-nav-promo"
+                aria-expanded={Boolean(expandedGroups.PROMO_STANDALONE)}
+                onClick={() => toggleGroup("PROMO_STANDALONE")}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  activeTab === "PROMO"
+                    ? "bg-blue-50/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 font-semibold"
                     : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <Icon
+                  <Tag
                     className={`w-[18px] h-[18px] shrink-0 ${
-                      active ? "text-blue-600 dark:text-blue-400" : "text-slate-500 dark:text-slate-400"
+                      activeTab === "PROMO"
+                        ? "text-blue-600 dark:text-blue-400"
+                        : "text-slate-500 dark:text-slate-400"
                     }`}
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">Promo Berjalan</span>
                 </span>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-150 ${
+                    expandedGroups.PROMO_STANDALONE ? "rotate-180" : ""
+                  }`}
+                />
               </button>
-            );
-          })}
+
+              {expandedGroups.PROMO_STANDALONE && (
+                <div className="mt-0.5 ml-5 pl-3 border-l border-slate-200 dark:border-slate-700/80 space-y-0.5">
+                  {PROMO_SUB_ITEMS.map((sub) => {
+                    const subActive = activeTab === "PROMO" && promoScope === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        data-testid={`${sub.testId}-customer`}
+                        aria-current={subActive ? "page" : undefined}
+                        onClick={() => handleSelectPromoSub(sub.id, true)}
+                        className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg flex items-center text-left text-[13px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                          subActive
+                            ? "bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 font-semibold"
+                            : "text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-800/60"
+                        }`}
+                      >
+                        <span className="truncate">{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4b. Staff Mode ONLY: Katalog & Pricelist nested accordion (single home for Promo Berjalan) */}
+          {!customerMode && (
+            <div>
+              <button
+                type="button"
+                data-testid="sidebar-nav-pricelist"
+                aria-expanded={Boolean(expandedGroups.PRICELIST)}
+                onClick={() => toggleGroup("PRICELIST")}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  activeTab === "PRICELIST"
+                    ? "bg-blue-50/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 font-semibold"
+                    : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <FileSpreadsheet
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      activeTab === "PRICELIST"
+                        ? "text-blue-600 dark:text-blue-400"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  />
+                  <span className="truncate">Katalog &amp; Pricelist</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-150 ${
+                    expandedGroups.PRICELIST ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {expandedGroups.PRICELIST && (
+                <div className="mt-0.5 ml-5 pl-3 border-l border-slate-200 dark:border-slate-700/80 space-y-0.5">
+                  {/* Stock on Hand nested group */}
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="sidebar-sub-soh"
+                      aria-expanded={Boolean(expandedGroups.PRICELIST_SOH)}
+                      onClick={() => toggleGroup("PRICELIST_SOH")}
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[13px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        activeTab === "PRICELIST" && pricelistSubMenu === "SOH"
+                          ? "text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50/70 dark:bg-emerald-500/10"
+                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 font-medium"
+                      }`}
+                    >
+                      <span className="truncate">Stock on Hand</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+                          expandedGroups.PRICELIST_SOH ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {expandedGroups.PRICELIST_SOH && (
+                      <div className="mt-0.5 ml-3 pl-2.5 border-l border-slate-200/80 dark:border-slate-700/60 space-y-0.5">
+                        {SOH_SUB_ITEMS.map((leaf) => {
+                          const leafActive =
+                            activeTab === "PRICELIST" &&
+                            pricelistSubMenu === "SOH" &&
+                            sohSubTab === leaf.id;
+                          return (
+                            <button
+                              key={leaf.id}
+                              type="button"
+                              data-testid={leaf.testId}
+                              aria-current={leafActive ? "page" : undefined}
+                              onClick={() => handleSelectSohSub(leaf.id)}
+                              className={`w-full min-h-[34px] px-2 py-1 rounded-lg flex items-center text-left text-[12.5px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                leafActive
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 font-semibold"
+                                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-800/60"
+                              }`}
+                            >
+                              <span className="truncate">{leaf.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Promo Berjalan nested group */}
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="sidebar-sub-promo"
+                      aria-expanded={Boolean(expandedGroups.PRICELIST_PROMO)}
+                      onClick={() => toggleGroup("PRICELIST_PROMO")}
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[13px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        activeTab === "PRICELIST" && pricelistSubMenu === "PROMO"
+                          ? "text-blue-700 dark:text-blue-300 font-semibold bg-blue-50/70 dark:bg-blue-500/10"
+                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 font-medium"
+                      }`}
+                    >
+                      <span className="truncate">Promo Berjalan</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+                          expandedGroups.PRICELIST_PROMO ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {expandedGroups.PRICELIST_PROMO && (
+                      <div className="mt-0.5 ml-3 pl-2.5 border-l border-slate-200/80 dark:border-slate-700/60 space-y-0.5">
+                        {PROMO_SUB_ITEMS.map((leaf) => {
+                          const leafActive =
+                            activeTab === "PRICELIST" &&
+                            pricelistSubMenu === "PROMO" &&
+                            promoScope === leaf.id;
+                          return (
+                            <button
+                              key={leaf.id}
+                              type="button"
+                              data-testid={leaf.testId}
+                              aria-current={leafActive ? "page" : undefined}
+                              onClick={() => handleSelectPromoSub(leaf.id, false)}
+                              className={`w-full min-h-[34px] px-2 py-1 rounded-lg flex items-center text-left text-[12.5px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                leafActive
+                                  ? "bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 font-semibold"
+                                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-800/60"
+                              }`}
+                            >
+                              <span className="truncate">{leaf.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Master Pricelist nested group */}
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="sidebar-sub-master"
+                      aria-expanded={Boolean(expandedGroups.PRICELIST_MASTER)}
+                      onClick={() => toggleGroup("PRICELIST_MASTER")}
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[13px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        activeTab === "PRICELIST" && pricelistSubMenu === "MASTER"
+                          ? "text-blue-700 dark:text-blue-300 font-semibold bg-blue-50/70 dark:bg-blue-500/10"
+                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 font-medium"
+                      }`}
+                    >
+                      <span className="truncate">Master Pricelist</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+                          expandedGroups.PRICELIST_MASTER ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {expandedGroups.PRICELIST_MASTER && (
+                      <div className="mt-0.5 ml-3 pl-2.5 border-l border-slate-200/80 dark:border-slate-700/60 space-y-0.5">
+                        {MASTER_SUB_ITEMS.map((leaf) => {
+                          const leafActive =
+                            activeTab === "PRICELIST" &&
+                            pricelistSubMenu === "MASTER" &&
+                            masterPricelistTab === leaf.id;
+                          return (
+                            <button
+                              key={leaf.id}
+                              type="button"
+                              data-testid={leaf.testId}
+                              aria-current={leafActive ? "page" : undefined}
+                              onClick={() => handleSelectMasterSub(leaf.id)}
+                              className={`w-full min-h-[34px] px-2 py-1 rounded-lg flex items-center text-left text-[12.5px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                leafActive
+                                  ? "bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 font-semibold"
+                                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:text-slate-100 dark:hover:bg-slate-800/60"
+                              }`}
+                            >
+                              <span className="truncate">{leaf.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-1">
           <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
             Transaksi &amp; Kasir
           </div>
-          {transactionItems.map((item) => {
+          {visibleTransactionItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             const showBadge = typeof item.badgeCount === "number" && item.badgeCount > 0;
@@ -265,8 +675,8 @@ export default function NewSidebarShell({
                 type="button"
                 data-testid={item.testId}
                 aria-current={active ? "page" : undefined}
-                onClick={() => handleSelectNav(item.id)}
-                className={`w-full min-h-[42px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                onClick={() => handleSelectLeafTab(item.id)}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   active
                     ? item.id === "READY_ETP"
                       ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-semibold"
@@ -314,7 +724,7 @@ export default function NewSidebarShell({
             onToggleCustomerMode();
             onSetMobileDrawerOpen(false);
           }}
-          className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
+          className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
             customerMode
               ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 font-semibold"
               : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
@@ -336,7 +746,7 @@ export default function NewSidebarShell({
           type="button"
           data-testid="sidebar-theme-toggle"
           onClick={onToggleDarkMode}
-          className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors whitespace-nowrap"
+          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors whitespace-nowrap"
         >
           <span className="flex items-center gap-3 min-w-0">
             {darkMode ? (
@@ -349,50 +759,68 @@ export default function NewSidebarShell({
         </button>
 
         {!customerMode && (
-          <button
-            type="button"
-            data-testid="sidebar-sync-btn"
-            disabled={isSyncingSheets}
-            onClick={onQuickSyncSheets}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 disabled:opacity-60 transition-colors whitespace-nowrap"
-            title={
-              lastSyncAt
-                ? `Sync terakhir ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Cepat" : "Penuh"})`
-                : "Klik untuk sinkronisasi ulang Google Sheets"
-            }
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <RefreshCw
-                className={`w-[17px] h-[17px] shrink-0 ${
-                  isSyncingSheets
-                    ? "animate-spin text-blue-600 dark:text-blue-400"
+          <>
+            <button
+              type="button"
+              data-testid="sidebar-sync-btn"
+              disabled={isSyncingSheets}
+              onClick={onQuickSyncSheets}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 disabled:opacity-60 transition-colors whitespace-nowrap"
+              title={
+                lastSyncAt
+                  ? `Sync terakhir ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Cepat" : "Penuh"})`
+                  : "Klik untuk sinkronisasi ulang Google Sheets"
+              }
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <RefreshCw
+                  className={`w-[17px] h-[17px] shrink-0 ${
+                    isSyncingSheets
+                      ? "animate-spin text-blue-600 dark:text-blue-400"
+                      : hasSyncFailure
+                      ? "text-rose-500"
+                      : "text-slate-500 dark:text-slate-400"
+                  }`}
+                />
+                <span className="truncate">
+                  {isSyncingSheets
+                    ? "Menyinkronkan..."
                     : hasSyncFailure
-                    ? "text-rose-500"
-                    : "text-slate-500 dark:text-slate-400"
-                }`}
-              />
-              <span className="truncate">
-                {isSyncingSheets
-                  ? "Menyinkronkan..."
-                  : hasSyncFailure
-                  ? "Sync Gagal (Ulangi)"
-                  : "Sync Google Sheets"}
+                    ? "Sync Gagal (Ulangi)"
+                    : "Sync Google Sheets"}
+                </span>
               </span>
-            </span>
-            {lastSyncAt && !isSyncingSheets && (
-              <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
-                {lastSyncAt.replace(/\s*WIB/i, "")}
+              {lastSyncAt && !isSyncingSheets && (
+                <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
+                  {lastSyncAt.replace(/\s*WIB/i, "")}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="sidebar-upload-btn"
+              onClick={() => {
+                onOpenUploadModal();
+                onSetMobileDrawerOpen(false);
+              }}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 transition-colors whitespace-nowrap"
+              title="Buka pusat upload Excel / CSV (SOH, Promo, Master Pricelist, VAS, Trade-In, BNPL)"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Upload className="w-[17px] h-[17px] shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate">Upload Data</span>
               </span>
-            )}
-          </button>
+            </button>
+          </>
         )}
 
         <button
           type="button"
           data-testid="sidebar-nav-settings"
           aria-current={activeTab === "SETTINGS" ? "page" : undefined}
-          onClick={() => handleSelectNav("SETTINGS")}
-          className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
+          onClick={() => handleSelectLeafTab("SETTINGS")}
+          className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
             activeTab === "SETTINGS"
               ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
               : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"

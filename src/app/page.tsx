@@ -32,8 +32,13 @@ import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import NewSidebarShell from "@/components/NewSidebarShell";
 import StaffLoginGate from "@/components/StaffLoginGate";
 import {
+  type AccessoriesSubTab,
   type AppNavTab,
+  type MasterPricelistTab,
+  type PricelistSubMenu,
+  type PromoSubTab,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
+  type SohSubTab,
   UI_MODE_STORAGE_KEY,
   type UiMode,
   getReadyEtpBatches,
@@ -638,6 +643,11 @@ function mapUploadedAccessories(
 
 export default function DigiChoiceHomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
+  const [accessoriesSubTab, setAccessoriesSubTab] = useState<AccessoriesSubTab>("all");
+  const [pricelistSubMenu, setPricelistSubMenu] = useState<PricelistSubMenu>("SOH");
+  const [sohSubTab, setSohSubTab] = useState<SohSubTab>("STOCK");
+  const [masterPricelistTab, setMasterPricelistTab] = useState<MasterPricelistTab>("DEVICES");
+  const [promoScope, setPromoScope] = useState<PromoSubTab>("Device");
   const [uiMode, setUiMode] = useState<UiMode>("new");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
@@ -2717,6 +2727,7 @@ export default function DigiChoiceHomePage() {
 
   const handleNavigateToCompatibleAccessoriesCtx = (ctx: FocusedDeviceContext) => {
     handleFocusedDeviceChange(ctx);
+    setAccessoriesSubTab("all");
     setActiveTab("ACCESSORIES");
   };
 
@@ -2790,15 +2801,19 @@ export default function DigiChoiceHomePage() {
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs"
           >
             <span>
-              Belum ada data SOH tersimpan di server. Silakan upload file SOH terbaru untuk menampilkan stok aktif.
+              {uiMode === "new"
+                ? 'Belum ada data SOH tersimpan di server. Gunakan menu "Upload Data" di sidebar untuk mengunggah file SOH terbaru.'
+                : "Belum ada data SOH tersimpan di server. Silakan upload file SOH terbaru untuk menampilkan stok aktif."}
             </span>
-            <button
-              type="button"
-              onClick={() => setIsUploadOpen(true)}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0"
-            >
-              Upload SOH
-            </button>
+            {uiMode !== "new" && (
+              <button
+                type="button"
+                onClick={() => setIsUploadOpen(true)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0"
+              >
+                Upload SOH
+              </button>
+            )}
           </div>
         )}
 
@@ -2908,6 +2923,9 @@ export default function DigiChoiceHomePage() {
           onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
           onAddAccToCart={handleAddAccToCart}
           onAddQoalaToCart={handleAddQoalaToCart}
+          activeTab={uiMode === "new" ? accessoriesSubTab : undefined}
+          onActiveTabChange={setAccessoriesSubTab}
+          hideInternalTabs={uiMode === "new"}
         />
       )}
 
@@ -2917,6 +2935,10 @@ export default function DigiChoiceHomePage() {
           ccBnplTable={ccBnplTable}
           devices={mappedPricelistDevices}
           accessories={mappedPricelistAccessories}
+          selectedScope={uiMode === "new" ? promoScope : undefined}
+          onSelectedScopeChange={setPromoScope}
+          hideInternalTabs={uiMode === "new"}
+          hideUploadButtons={uiMode === "new"}
           onTogglePromo={(id) => {
             void storeOpsApi.togglePromo(id).then((res) => {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
@@ -3090,6 +3112,16 @@ export default function DigiChoiceHomePage() {
           lastSyncAt={lastSyncAt}
           onNavigateToComparison={handleNavigateToComparisonCtx}
           onNavigateToCompatibleAccessories={handleNavigateToCompatibleAccessoriesCtx}
+          subMenu={uiMode === "new" ? pricelistSubMenu : undefined}
+          onSubMenuChange={setPricelistSubMenu}
+          activeMasterTab={uiMode === "new" ? masterPricelistTab : undefined}
+          onActiveMasterTabChange={setMasterPricelistTab}
+          sohSubTab={uiMode === "new" ? sohSubTab : undefined}
+          onSohSubTabChange={setSohSubTab}
+          promoScope={uiMode === "new" ? promoScope : undefined}
+          onPromoScopeChange={setPromoScope}
+          hideInternalTabs={uiMode === "new"}
+          hideUploadButtons={uiMode === "new"}
         />
       )}
 
@@ -3195,6 +3227,16 @@ export default function DigiChoiceHomePage() {
         <NewSidebarShell
           activeTab={activeTab}
           onSelectTab={(tab) => setActiveTab(tab)}
+          accessoriesSubTab={accessoriesSubTab}
+          onSelectAccessoriesSubTab={setAccessoriesSubTab}
+          pricelistSubMenu={pricelistSubMenu}
+          onSelectPricelistSubMenu={setPricelistSubMenu}
+          sohSubTab={sohSubTab}
+          onSelectSohSubTab={setSohSubTab}
+          masterPricelistTab={masterPricelistTab}
+          onSelectMasterPricelistTab={setMasterPricelistTab}
+          promoScope={promoScope}
+          onSelectPromoScope={setPromoScope}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebarCollapse={handleToggleSidebarCollapse}
           isMobileDrawerOpen={isMobileDrawerOpen}
@@ -3221,6 +3263,10 @@ export default function DigiChoiceHomePage() {
           lastSyncMode={lastSyncMode}
           sheetSyncStatuses={sheetSyncStatuses}
           onQuickSyncSheets={() => syncFromGoogleSheets(true, "quick")}
+          onOpenUploadModal={() => {
+            setUploadInitialDataset("ALL_SHEETS");
+            setIsUploadOpen(true);
+          }}
           banners={sharedBanners}
         >
           {sharedMainViews}

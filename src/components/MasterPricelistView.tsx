@@ -115,6 +115,16 @@ export interface MasterPricelistViewProps {
   onClearPromos?: () => void;
   onNavigateToComparison?: (ctx: FocusedDeviceContext) => void;
   onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
+  subMenu?: SubMenu;
+  onSubMenuChange?: (subMenu: SubMenu) => void;
+  activeMasterTab?: Tab;
+  onActiveMasterTabChange?: (tab: Tab) => void;
+  sohSubTab?: "STOCK" | "LOG";
+  onSohSubTabChange?: (tab: "STOCK" | "LOG") => void;
+  promoScope?: "Device" | "Accessory" | "VAS" | "CC_BNPL";
+  onPromoScopeChange?: (scope: "Device" | "Accessory" | "VAS" | "CC_BNPL") => void;
+  hideInternalTabs?: boolean;
+  hideUploadButtons?: boolean;
 }
 
 type SubMenu = "MASTER" | "SOH" | "PROMO";
@@ -261,9 +271,29 @@ function MasterPricelistContent({
   onClearPromos,
   onNavigateToComparison,
   onNavigateToCompatibleAccessories,
+  subMenu: controlledSubMenu,
+  onSubMenuChange,
+  activeMasterTab: controlledMasterTab,
+  onActiveMasterTabChange,
+  sohSubTab,
+  onSohSubTabChange,
+  promoScope,
+  onPromoScopeChange,
+  hideInternalTabs = false,
+  hideUploadButtons = false,
 }: MasterPricelistViewProps) {
-  const [subMenu, setSubMenu] = useState<SubMenu>("SOH");
-  const [tab, setTab] = useState<Tab>("DEVICES");
+  const [internalSubMenu, setInternalSubMenu] = useState<SubMenu>("SOH");
+  const [internalTab, setInternalTab] = useState<Tab>("DEVICES");
+  const subMenu = controlledSubMenu ?? internalSubMenu;
+  const setSubMenu = (next: SubMenu) => {
+    if (controlledSubMenu === undefined) setInternalSubMenu(next);
+    onSubMenuChange?.(next);
+  };
+  const tab = controlledMasterTab ?? internalTab;
+  const setTab = (next: Tab) => {
+    if (controlledMasterTab === undefined) setInternalTab(next);
+    onActiveMasterTabChange?.(next);
+  };
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Semua");
 
@@ -715,6 +745,10 @@ function MasterPricelistContent({
     resetAllFilters();
   };
 
+  useEffect(() => {
+    resetAllFilters();
+  }, [controlledMasterTab]);
+
   const shown = filtered.slice(0, limit);
   const isQoala = tab === "QOALA";
   const isMasterVas = tab === "MASTER_VAS";
@@ -746,52 +780,54 @@ function MasterPricelistContent({
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* 3 Sub-Menu Hub Navigation */}
-      <div className="rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-2 sm:p-2.5 dark:border-slate-800 dark:bg-slate-900/60">
-        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setSubMenu("SOH")}
-            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
-              subMenu === "SOH"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <span>Stock On Hand (SOH)</span>
-            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
-              ({sohItems.length.toLocaleString("id-ID")})
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMenu("PROMO")}
-            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
-              subMenu === "PROMO"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <span>Promo Berjalan</span>
-            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
-              ({activePromos.filter((p) => p.isActive).length})
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMenu("MASTER")}
-            className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
-              subMenu === "MASTER"
-                ? "bg-slate-900 text-white shadow-sm dark:bg-blue-600"
-                : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <span>Master Pricelist</span>
-            <span className="hidden sm:inline ml-1.5 text-[11px] opacity-75">
-              ({totalAllItems.toLocaleString("id-ID")})
-            </span>
-          </button>
+      {!hideInternalTabs && (
+        <div className="rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-2 sm:p-2.5 dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setSubMenu("SOH")}
+              className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+                subMenu === "SOH"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>Stock On Hand (SOH)</span>
+              <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
+                ({sohItems.length.toLocaleString("id-ID")})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubMenu("PROMO")}
+              className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+                subMenu === "PROMO"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>Promo Berjalan</span>
+              <span className="hidden sm:inline ml-1.5 text-[11px] opacity-80">
+                ({activePromos.filter((p) => p.isActive).length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubMenu("MASTER")}
+              className={`rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-extrabold transition text-center ${
+                subMenu === "MASTER"
+                  ? "bg-slate-900 text-white shadow-sm dark:bg-blue-600"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>Master Pricelist</span>
+              <span className="hidden sm:inline ml-1.5 text-[11px] opacity-75">
+                ({totalAllItems.toLocaleString("id-ID")})
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {subMenu === "SOH" ? (
         <SohStockView
@@ -803,6 +839,10 @@ function MasterPricelistContent({
           onSeedDefaultSoh={onSeedDefaultSoh}
           masterPriceBySku={masterPriceBySku}
           isCartLocked={isCartLocked}
+          subTab={sohSubTab}
+          onSubTabChange={onSohSubTabChange}
+          hideInternalTabs={hideInternalTabs}
+          hideUploadButtons={hideUploadButtons}
           onAddToCart={
             onAddToCart
               ? (item) =>
@@ -826,6 +866,10 @@ function MasterPricelistContent({
           onTogglePromo={(id) => onTogglePromo?.(id)}
           onOpenUploadPromo={(preset = "PROMO") => onOpenUpload?.(preset)}
           onClearPromos={() => onClearPromos?.()}
+          selectedScope={promoScope}
+          onSelectedScopeChange={onPromoScopeChange}
+          hideInternalTabs={hideInternalTabs}
+          hideUploadButtons={hideUploadButtons}
         />
       ) : (
         <>
@@ -863,7 +907,7 @@ function MasterPricelistContent({
                   </button>
                 </>
               )}
-              {onOpenUpload && (
+              {!hideUploadButtons && onOpenUpload && (
                 <button
                   type="button"
                   onClick={() => onOpenUpload("ALL_SHEETS")}
@@ -925,24 +969,26 @@ function MasterPricelistContent({
             </details>
           )}
 
-          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-            {tabs
-              .filter((t) => !t.hide)
-              .map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => switchTab(t.id)}
-                  className={`rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition ${
-                    tab === t.id
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  {t.label} <span className="opacity-70">({data[t.id].length.toLocaleString("id-ID")})</span>
-                </button>
-              ))}
-          </div>
+          {!hideInternalTabs && (
+            <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+              {tabs
+                .filter((t) => !t.hide)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => switchTab(t.id)}
+                    className={`rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition ${
+                      tab === t.id
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {t.label} <span className="opacity-70">({data[t.id].length.toLocaleString("id-ID")})</span>
+                  </button>
+                ))}
+            </div>
+          )}
 
           {/* Search & Filter Toolbar */}
           {usesCascade ? (
@@ -1329,7 +1375,11 @@ function MasterPricelistContent({
 
           {list.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-6 sm:p-8 text-center text-xs sm:text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-              {isMasterVas
+              {hideUploadButtons
+                ? isMasterVas
+                  ? 'Belum ada data Master VAS. Gunakan "Sync Google Sheets" atau menu "Upload Data" di sidebar.'
+                  : 'Belum ada data. Gunakan "Sync Google Sheets" atau menu "Upload Data" di sidebar.'
+                : isMasterVas
                 ? 'Belum ada data Master VAS. Klik "Sync Sheets" atau "Upload Excel & CSV".'
                 : 'Belum ada data. Klik "Sync Sheets" atau "Upload Excel".'}
             </div>
@@ -1798,44 +1848,8 @@ function MasterPricelistContent({
                             )}
 
                             {onAddToCart && !isTradeIn && (
-                              <td className="whitespace-nowrap p-2.5 text-right">
-                                <div className="inline-flex items-center justify-end gap-1">
-                                  {isDevice && onNavigateToComparison && (
-                                    <button
-                                      type="button"
-                                      title="Bandingkan Device"
-                                      onClick={() =>
-                                        onNavigateToComparison({
-                                          lob: r.lobCat || r.category || "iPhone",
-                                          model: r.name,
-                                          sku: r.sku,
-                                          price: activePrice > 0 ? activePrice : undefined,
-                                        })
-                                      }
-                                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
-                                    >
-                                      <GitCompare className="w-3 h-3" />
-                                      <span className="hidden lg:inline">Komparasi</span>
-                                    </button>
-                                  )}
-                                  {isDevice && onNavigateToCompatibleAccessories && (
-                                    <button
-                                      type="button"
-                                      title="Lihat Aksesoris Kompatibel"
-                                      onClick={() =>
-                                        onNavigateToCompatibleAccessories({
-                                          lob: r.lobCat || r.category || "iPhone",
-                                          model: r.name,
-                                          sku: r.sku,
-                                          price: activePrice > 0 ? activePrice : undefined,
-                                        })
-                                      }
-                                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
-                                    >
-                                      <Headphones className="w-3 h-3" />
-                                      <span className="hidden lg:inline">Aksesoris</span>
-                                    </button>
-                                  )}
+                              <td className="whitespace-nowrap p-2 text-right">
+                                <div className="inline-flex flex-col items-end gap-1">
                                   {r.canAddToCart && (
                                     <button
                                       type="button"
@@ -1852,10 +1866,50 @@ function MasterPricelistContent({
                                             : "Device",
                                         })
                                       }
-                                      className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+                                      className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300 whitespace-nowrap"
                                     >
                                       {isCartLocked ? "Terkunci (BOD)" : "+ Keranjang"}
                                     </button>
+                                  )}
+                                  {isDevice && (onNavigateToComparison || onNavigateToCompatibleAccessories) && (
+                                    <div className="inline-flex items-center gap-1">
+                                      {onNavigateToComparison && (
+                                        <button
+                                          type="button"
+                                          title="Bandingkan Device"
+                                          onClick={() =>
+                                            onNavigateToComparison({
+                                              lob: r.lobCat || r.category || "iPhone",
+                                              model: r.name,
+                                              sku: r.sku,
+                                              price: activePrice > 0 ? activePrice : undefined,
+                                            })
+                                          }
+                                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                        >
+                                          <GitCompare className="w-2.5 h-2.5" />
+                                          <span className="hidden xl:inline">Komparasi</span>
+                                        </button>
+                                      )}
+                                      {onNavigateToCompatibleAccessories && (
+                                        <button
+                                          type="button"
+                                          title="Lihat Aksesoris Kompatibel"
+                                          onClick={() =>
+                                            onNavigateToCompatibleAccessories({
+                                              lob: r.lobCat || r.category || "iPhone",
+                                              model: r.name,
+                                              sku: r.sku,
+                                              price: activePrice > 0 ? activePrice : undefined,
+                                            })
+                                          }
+                                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                        >
+                                          <Headphones className="w-2.5 h-2.5" />
+                                          <span className="hidden xl:inline">Aksesoris</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
                               </td>

@@ -50,6 +50,10 @@ interface SohStockViewProps {
   isCartLocked?: boolean;
   onNavigateToComparison?: (ctx: FocusedDeviceContext) => void;
   onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
+  subTab?: "STOCK" | "LOG";
+  onSubTabChange?: (tab: "STOCK" | "LOG") => void;
+  hideInternalTabs?: boolean;
+  hideUploadButtons?: boolean;
 }
 
 const PAGE_LIMIT = 150;
@@ -66,8 +70,17 @@ export default function SohStockView({
   isCartLocked = false,
   onNavigateToComparison,
   onNavigateToCompatibleAccessories,
+  subTab: controlledSubTab,
+  onSubTabChange,
+  hideInternalTabs = false,
+  hideUploadButtons = false,
 }: SohStockViewProps) {
-  const [subTab, setSubTab] = useState<"STOCK" | "LOG">("STOCK");
+  const [internalSubTab, setInternalSubTab] = useState<"STOCK" | "LOG">("STOCK");
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = (next: "STOCK" | "LOG") => {
+    if (controlledSubTab === undefined) setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"ALL" | "Device" | "Accessory">("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "AVAILABLE" | "HOLD" | "EMPTY">("ALL");
@@ -224,14 +237,16 @@ export default function SohStockView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenUploadSoh}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm transition"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Upload Excel / CSV SOH
-          </button>
+          {!hideUploadButtons && (
+            <button
+              type="button"
+              onClick={onOpenUploadSoh}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm transition"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Upload Excel / CSV SOH
+            </button>
+          )}
 
           {!confirmClear ? (
             <button
@@ -318,45 +333,51 @@ export default function SohStockView({
       </div>
 
       {/* Sub-Tabs: Daftar Stok vs Log Finish */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => setSubTab("STOCK")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              subTab === "STOCK"
-                ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-            }`}
-          >
-            <PackageCheck className="w-3.5 h-3.5" />
-            Daftar Stok ({effectiveList.length.toLocaleString("id-ID")})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("LOG")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              subTab === "LOG"
-                ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            Riwayat Potong Stok Finish ({sohDeductionLogs.length})
-          </button>
-        </div>
+      {(!hideInternalTabs || (sohItems.length === 0 && onSeedDefaultSoh)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!hideInternalTabs ? (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setSubTab("STOCK")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  subTab === "STOCK"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                <PackageCheck className="w-3.5 h-3.5" />
+                Daftar Stok ({effectiveList.length.toLocaleString("id-ID")})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab("LOG")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  subTab === "LOG"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                Riwayat Potong Stok Finish ({sohDeductionLogs.length})
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
 
-        {sohItems.length === 0 && onSeedDefaultSoh && (
-          <button
-            type="button"
-            onClick={onSeedDefaultSoh}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Muat SOH Default Dari Master Katalog
-          </button>
-        )}
-      </div>
+          {sohItems.length === 0 && onSeedDefaultSoh && (
+            <button
+              type="button"
+              onClick={onSeedDefaultSoh}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Muat SOH Default Dari Master Katalog
+            </button>
+          )}
+        </div>
+      )}
 
       {subTab === "STOCK" ? (
         <>

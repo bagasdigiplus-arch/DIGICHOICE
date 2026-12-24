@@ -19,6 +19,18 @@ export type AppNavTab =
   | "HISTORY"
   | "SETTINGS";
 
+export type AccessoriesSubTab = "all" | "compare" | "bundles";
+export type PricelistSubMenu = "SOH" | "PROMO" | "MASTER";
+export type SohSubTab = "STOCK" | "LOG";
+export type MasterPricelistTab =
+  | "DEVICES"
+  | "LEGACY"
+  | "ACCESSORIES"
+  | "MASTER_VAS"
+  | "QOALA"
+  | "TRADEIN";
+export type PromoSubTab = "Device" | "Accessory" | "VAS" | "CC_BNPL";
+
 export const UI_MODE_STORAGE_KEY = "digichoice_ui_mode";
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "digichoice_sidebar_collapsed";
 
@@ -58,7 +70,7 @@ export function getNavTabTitle(tab: AppNavTab, customerMode = false): string {
   if (customerMode && tab === "SIMULATOR") return "Simulasi & Pilihan";
   switch (tab) {
     case "CHECK_PRICE":
-      return "Scan Barcode & SOH";
+      return "Scan Barcode";
     case "COMPARISON":
       return "Komparasi Device";
     case "ACCESSORIES":

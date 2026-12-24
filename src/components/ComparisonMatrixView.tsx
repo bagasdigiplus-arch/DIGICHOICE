@@ -62,7 +62,6 @@ import {
   isExcludedCatalogStatus,
   resolveActiveColorAndStorageSelection,
 } from "@/lib/upgradeRecommendation";
-import CopyableSku from "./CopyableSku";
 
 interface ComparisonMatrixViewProps {
   customDevices?: any[];
@@ -1898,16 +1897,6 @@ export default function ComparisonMatrixView({
                 </div>
                 <div className="text-xs text-slate-600 dark:text-teal-100/80 flex flex-wrap items-center gap-1.5">
                   <span>{activeQoalaOption.coverage}</span>
-                  {!customerMode && (
-                    <>
-                      <span>•</span>
-                      <CopyableSku
-                        sku={activeQoalaOption.sku}
-                        prefix="SKU: "
-                        className="bg-teal-100 text-teal-900 hover:bg-teal-200 dark:bg-teal-900/60 dark:text-teal-200 dark:hover:bg-teal-800/70 text-[11px]"
-                      />
-                    </>
-                  )}
                 </div>
               </div>
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
@@ -2142,23 +2131,18 @@ export default function ComparisonMatrixView({
                                 {opt.name}
                               </div>
                             </button>
-                            {!customerMode && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-teal-200/75">
-                                <CopyableSku
-                                  sku={opt.sku}
-                                  prefix="SKU: "
-                                  className="bg-teal-100 text-teal-900 hover:bg-teal-200 dark:bg-teal-900/60 dark:text-teal-200 dark:hover:bg-teal-800/70 text-[10px]"
-                                />
-                                {(() => {
-                                  const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
-                                  return sn ? <span>• SN: {sn}</span> : null;
-                                })()}
-                                {(() => {
-                                  const q = lookupSohQty(sohQtyBySku, opt.sku);
-                                  return q !== undefined ? <span>• SOH: {q}</span> : null;
-                                })()}
-                              </div>
-                            )}
+                            {!customerMode && (() => {
+                              const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
+                              const q = lookupSohQty(sohQtyBySku, opt.sku);
+                              if (!sn && q === undefined) return null;
+                              return (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-teal-200/75">
+                                  {sn && <span>SN: {sn}</span>}
+                                  {sn && q !== undefined && <span>•</span>}
+                                  {q !== undefined && <span>SOH: {q}</span>}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 

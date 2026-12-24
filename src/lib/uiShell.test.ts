@@ -14,6 +14,7 @@ import {
 import {
   getEtpChecklistKey,
   getEtpChecklistProgress,
+  getNavTabTitle,
   getReadyEtpBatches,
   isBatchInEtpQueue,
   isBatchSoldOrFinished,
@@ -30,6 +31,7 @@ test("resolveInitialUiMode defaults to new when key is missing or unknown", () =
   assert.equal(resolveInitialUiMode("invalid"), "new");
   assert.equal(resolveInitialUiMode("new"), "new");
   assert.equal(resolveInitialUiMode("legacy"), "legacy");
+  assert.equal(getNavTabTitle("CHECK_PRICE"), "Scan Barcode");
 });
 
 test("finished_etp queue, interactive checklist, completion archive, and partitionTargetBatches work end to end", () => {

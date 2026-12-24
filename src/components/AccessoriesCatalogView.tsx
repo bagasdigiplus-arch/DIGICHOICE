@@ -54,6 +54,9 @@ interface AccessoriesCatalogViewProps {
   customerMode?: boolean;
   focusedDeviceContext?: FocusedDeviceContext | null;
   onClearFocusedDeviceContext?: () => void;
+  activeTab?: 'all' | 'compare' | 'bundles';
+  onActiveTabChange?: (tab: 'all' | 'compare' | 'bundles') => void;
+  hideInternalTabs?: boolean;
 }
 
 type QuickAccChip =
@@ -91,6 +94,9 @@ export default function AccessoriesCatalogView({
   customerMode = false,
   focusedDeviceContext = null,
   onClearFocusedDeviceContext,
+  activeTab: controlledActiveTab,
+  onActiveTabChange,
+  hideInternalTabs = false,
 }: AccessoriesCatalogViewProps) {
   const accessories = useMemo<CompareAccessoryCandidate[]>(() => {
     return rawAccessories.map((raw) => {
@@ -163,7 +169,12 @@ export default function AccessoriesCatalogView({
   }, [rawEssentialBundles]);
 
   // Navigation & Search/Filter States
-  const [activeTab, setActiveTab] = useState<'all' | 'compare' | 'bundles'>('all');
+  const [internalActiveTab, setInternalActiveTab] = useState<'all' | 'compare' | 'bundles'>('all');
+  const activeTab = controlledActiveTab ?? internalActiveTab;
+  const setActiveTab = (next: 'all' | 'compare' | 'bundles') => {
+    if (controlledActiveTab === undefined) setInternalActiveTab(next);
+    onActiveTabChange?.(next);
+  };
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedBrand, setSelectedBrand] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -492,49 +503,51 @@ export default function AccessoriesCatalogView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 w-full sm:w-auto">
-          <button
-            type="button"
-            data-testid="acc-tab-all"
-            onClick={() => setActiveTab('all')}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
-              activeTab === 'all'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span>Semua ({accessories.length.toLocaleString('id-ID')})</span>
-          </button>
+        {!hideInternalTabs && (
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 w-full sm:w-auto">
+            <button
+              type="button"
+              data-testid="acc-tab-all"
+              onClick={() => setActiveTab('all')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
+                activeTab === 'all'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Semua ({accessories.length.toLocaleString('id-ID')})</span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="acc-tab-compare"
-            onClick={() => setActiveTab('compare')}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
-              activeTab === 'compare'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <GitCompare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span>Bandingkan ({compareSkus.length}/3)</span>
-          </button>
+            <button
+              type="button"
+              data-testid="acc-tab-compare"
+              onClick={() => setActiveTab('compare')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
+                activeTab === 'compare'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Bandingkan ({compareSkus.length}/3)</span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="acc-tab-bundles"
-            onClick={() => setActiveTab('bundles')}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
-              activeTab === 'bundles'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span>Bundling ({contextMatchedBundles.length})</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              data-testid="acc-tab-bundles"
+              onClick={() => setActiveTab('bundles')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition ${
+                activeTab === 'bundles'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Bundling ({contextMatchedBundles.length})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Context Carry-Over Banner Ringkas 1 Baris di Semua Sub-Tab (Semua, Bandingkan, Bundling) */}
@@ -1597,9 +1610,6 @@ export default function AccessoriesCatalogView({
                           </span>
                         )}
                       </div>
-                      {!customerMode && (
-                        <CopyableSku sku={b.sapArticleAksesoris} className="text-xs" />
-                      )}
                     </div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
                       {b.namaPaket}
@@ -1725,12 +1735,6 @@ export default function AccessoriesCatalogView({
                         </div>
                         <div className="text-[11px] text-teal-700 dark:text-teal-300 mt-0.5">
                           Tier {q.rangeLabel}
-                          {!customerMode && (
-                            <>
-                              {" "}
-                              • <span className="font-mono">{q.sku}</span>
-                            </>
-                          )}
                         </div>
                       </div>
                       <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
@@ -1797,12 +1801,6 @@ export default function AccessoriesCatalogView({
                                 <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                                   {formatRupiah(opt.price)}
                                 </span>
-                                {!customerMode && (
-                                  <>
-                                    <span>•</span>
-                                    <span className="font-mono text-[10px]">{opt.sku}</span>
-                                  </>
-                                )}
                               </div>
                             </div>
 

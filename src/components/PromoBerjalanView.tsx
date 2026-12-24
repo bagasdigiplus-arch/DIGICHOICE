@@ -18,7 +18,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import type { ActivePromoRule, PromoCcBnplTable, PromoScope } from "@/types/ascg";
+import type { ActivePromoRule, PromoCcBnplTable } from "@/types/ascg";
 import {
   resolvePromoUnitDetails,
   type PromoCatalogAccessory,
@@ -42,9 +42,13 @@ interface PromoBerjalanViewProps {
   onTogglePromo: (id: string) => void;
   onOpenUploadPromo: (preset?: "PROMO" | "PROMO_VAS" | "BNPL") => void;
   onClearPromos: () => void;
+  selectedScope?: PromoSubTab;
+  onSelectedScopeChange?: (scope: PromoSubTab) => void;
+  hideInternalTabs?: boolean;
+  hideUploadButtons?: boolean;
 }
 
-type PromoSubTab = PromoScope | "CC_BNPL";
+type PromoSubTab = "Device" | "Accessory" | "VAS" | "CC_BNPL";
 type PageSizeOption = 24 | 48 | 100;
 
 const PAGE_SIZE_OPTIONS: readonly PageSizeOption[] = [24, 48, 100];
@@ -469,8 +473,17 @@ export default function PromoBerjalanView({
   onTogglePromo,
   onOpenUploadPromo,
   onClearPromos,
+  selectedScope: controlledSelectedScope,
+  onSelectedScopeChange,
+  hideInternalTabs = false,
+  hideUploadButtons = false,
 }: PromoBerjalanViewProps) {
-  const [selectedScope, setSelectedScope] = useState<PromoSubTab>("Device");
+  const [internalSelectedScope, setInternalSelectedScope] = useState<PromoSubTab>("Device");
+  const selectedScope = controlledSelectedScope ?? internalSelectedScope;
+  const setSelectedScope = (nextScope: PromoSubTab) => {
+    if (controlledSelectedScope === undefined) setInternalSelectedScope(nextScope);
+    onSelectedScopeChange?.(nextScope);
+  };
   const [viewMode, setViewMode] = useState<PromoViewMode>("ALL_ROWS");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -572,7 +585,6 @@ export default function PromoBerjalanView({
       Device: segmentedPromos.Device.length,
       Accessory: segmentedPromos.Accessory.length,
       VAS: segmentedPromos.VAS.length,
-      Provider: 0,
       CC_BNPL: ccRows.length,
     }),
     [segmentedPromos, ccRows.length]
@@ -742,30 +754,34 @@ export default function PromoBerjalanView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenUploadPromo("PROMO")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Upload Promo Device &amp; Acc
-          </button>
+          {!hideUploadButtons && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenUploadPromo("PROMO")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Upload Promo Device &amp; Acc
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onOpenUploadPromo("PROMO_VAS")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Upload Promo VAS
-          </button>
+              <button
+                type="button"
+                onClick={() => onOpenUploadPromo("PROMO_VAS")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 sm:py-2 text-xs font-bold text-white shadow-sm"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Upload Promo VAS
+              </button>
+            </>
+          )}
 
           {!confirmClear ? (
             <button
               type="button"
               disabled={activePromos.length === 0}
               onClick={() => setConfirmClear(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 px-3 py-1.5 sm:py-2 text-xs font-bold text-rose-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 px-3 py-1.5 sm:py-2 text-xs font-bold text-rose-700 whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear Data Promo
@@ -796,44 +812,46 @@ export default function PromoBerjalanView({
       </div>
 
       {/* 4 Scope Switcher Cards — border & ring biru sinkron 100% ke segmen aktif */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {SCOPE_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = selectedScope === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-testid={`promo-scope-tab-${tab.id}`}
-              aria-pressed={active}
-              data-active={active ? "true" : "false"}
-              onClick={() => handleSelectScope(tab.id)}
-              className={`rounded-xl p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? "border-2 border-blue-600 ring-2 ring-blue-600/20 bg-blue-50/80 dark:border-blue-500 dark:bg-blue-950/40"
-                  : "border border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-                  <Icon className={`w-4 h-4 ${active ? "text-blue-600 dark:text-blue-400" : "text-slate-500"}`} />
-                  {tab.label}
+      {!hideInternalTabs && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {SCOPE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = selectedScope === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`promo-scope-tab-${tab.id}`}
+                aria-pressed={active}
+                data-active={active ? "true" : "false"}
+                onClick={() => handleSelectScope(tab.id)}
+                className={`rounded-xl p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  active
+                    ? "border-2 border-blue-600 ring-2 ring-blue-600/20 bg-blue-50/80 dark:border-blue-500 dark:bg-blue-950/40"
+                    : "border border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
+                    <Icon className={`w-4 h-4 ${active ? "text-blue-600 dark:text-blue-400" : "text-slate-500"}`} />
+                    {tab.label}
+                  </div>
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                      active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    }`}
+                  >
+                    {counts[tab.id].toLocaleString("id-ID")}
+                  </span>
                 </div>
-                <span
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                    active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  }`}
-                >
-                  {counts[tab.id].toLocaleString("id-ID")}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                {tab.desc}
-              </p>
-            </button>
-          );
-        })}
-      </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  {tab.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {selectedScope === "CC_BNPL" ? (
         <div className="space-y-3" data-testid="promo-cc-bnpl-section">
@@ -1096,7 +1114,9 @@ export default function PromoBerjalanView({
                   : `Belum ada aturan promo aktif di kategori ${selectedScope === "VAS" ? "Promo VAS (Qoala & Operator)" : selectedScope}.`}
               </p>
               <p className="text-xs text-slate-500">
-                Klik {selectedScope === "VAS" ? '"Upload Promo VAS"' : '"Upload Promo Device & Acc"'} untuk mengunggah daftar promo terbaru.
+                {hideUploadButtons
+                  ? "Gunakan menu Upload Data di sidebar untuk mengunggah daftar promo terbaru."
+                  : `Klik ${selectedScope === "VAS" ? '"Upload Promo VAS"' : '"Upload Promo Device & Acc"'} untuk mengunggah daftar promo terbaru.`}
               </p>
             </div>
           ) : viewMode === "GROUPED" ? (
