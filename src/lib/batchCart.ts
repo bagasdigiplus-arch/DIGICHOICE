@@ -179,6 +179,9 @@ export function addItemsToBatch(
       return {
         ...batch,
         items: nextItems,
+        ...(batch.status === "finished_etp" || batch.status === "Finish"
+          ? { etpNeedsResync: true }
+          : {}),
         updatedAt: now,
       };
     }),
@@ -202,6 +205,9 @@ export function updateBatchItemQty(
         items: batch.items
           .map((item) => (item.id === itemId ? { ...item, qty: item.qty + delta } : item))
           .filter((item) => item.qty > 0),
+        ...(batch.status === "finished_etp" || batch.status === "Finish"
+          ? { etpNeedsResync: true }
+          : {}),
         updatedAt: now,
       };
     }),
@@ -222,6 +228,9 @@ export function removeBatchItem(
       return {
         ...batch,
         items: batch.items.filter((item) => item.id !== itemId),
+        ...(batch.status === "finished_etp" || batch.status === "Finish"
+          ? { etpNeedsResync: true }
+          : {}),
         updatedAt: now,
       };
     }),
@@ -241,6 +250,9 @@ export function clearBatchItems(
         ? {
             ...batch,
             items: [],
+            ...(batch.status === "finished_etp" || batch.status === "Finish"
+              ? { etpNeedsResync: true }
+              : {}),
             updatedAt: now,
             paymentConfig: batch.paymentConfig
               ? { ...batch.paymentConfig, promoDisabled: false }
@@ -268,16 +280,22 @@ export function setBatchStatus(
         updatedAt: now,
       };
       if (status === "finished_etp" || status === "Finish") {
-        next.finishedAt = batch.finishedAt || now;
+        next.finishedAt =
+          batch.status === "finished_etp" || batch.status === "Finish"
+            ? now
+            : batch.finishedAt || now;
+        delete next.etpNeedsResync;
         if (!Array.isArray(next.etpCheckedItemIds)) {
           next.etpCheckedItemIds = [];
         }
       } else if (status === "etp_completed") {
         next.finishedAt = batch.finishedAt || now;
         next.etpCompletedAt = now;
+        delete next.etpNeedsResync;
       } else if (status === "Hold") {
         delete next.finishedAt;
         delete next.etpCompletedAt;
+        delete next.etpNeedsResync;
         next.etpCheckedItemIds = [];
       }
       return next;
@@ -314,6 +332,9 @@ export function updateBatchMetadata(
               ...patch.paymentConfig,
             }
           : batch.paymentConfig,
+        ...(batch.status === "finished_etp" || batch.status === "Finish"
+          ? { etpNeedsResync: true }
+          : {}),
         updatedAt: now,
       };
     }),
@@ -435,6 +456,7 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
         ? { etpCompletedAt: b.etpCompletedAt }
         : {}),
       ...(etpCheckedItemIds ? { etpCheckedItemIds } : {}),
+      ...(b.etpNeedsResync === true ? { etpNeedsResync: true } : {}),
       paymentConfig: pc,
     });
   });

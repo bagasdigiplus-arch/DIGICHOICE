@@ -242,7 +242,7 @@ export interface CartItem {
   id: string;
   sku: string;
   name: string;
-  category: "Device" | "Accessory" | "Qoala" | "Manual";
+  category: "Device" | "Accessory" | "Qoala" | "Manual" | "VAS";
   segmen?: SegmenTarget;
   brand?: string;
   bestSeller?: boolean;
@@ -281,6 +281,7 @@ export interface CartBatch {
   finishedAt?: string;
   etpCompletedAt?: string;
   etpCheckedItemIds?: string[];
+  etpNeedsResync?: boolean;
   paymentConfig?: BatchPaymentConfig;
 }
 

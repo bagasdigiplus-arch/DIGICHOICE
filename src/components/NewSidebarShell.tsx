@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FolderCheck,
   History,
   Layers,
   LogOut,
@@ -62,6 +63,7 @@ interface NewSidebarShellProps {
   activeBatchItemCount: number;
   activeBatchNumber: number | null;
   readyEtpCount: number;
+  completedEtpCount?: number;
   isCartLocked: boolean;
   onOpenBatchDrawer: () => void;
   isSyncingSheets: boolean;
@@ -127,6 +129,7 @@ export default function NewSidebarShell({
   activeBatchItemCount,
   activeBatchNumber,
   readyEtpCount,
+  completedEtpCount = 0,
   isCartLocked,
   onOpenBatchDrawer,
   isSyncingSheets,
@@ -238,7 +241,7 @@ export default function NewSidebarShell({
     testId: string;
     staffOnly?: boolean;
     badgeCount?: number;
-    badgeTone?: "blue" | "amber";
+    badgeTone?: "blue" | "amber" | "emerald";
   }[] = [
     {
       id: "SIMULATOR",
@@ -256,6 +259,15 @@ export default function NewSidebarShell({
       staffOnly: true,
       badgeCount: readyEtpCount,
       badgeTone: "amber",
+    },
+    {
+      id: "COMPLETED_ETP",
+      label: "Sudah Diinput ETP",
+      icon: FolderCheck,
+      testId: "sidebar-nav-completed-etp",
+      staffOnly: true,
+      badgeCount: completedEtpCount,
+      badgeTone: "emerald",
     },
     {
       id: "HISTORY",
@@ -680,6 +692,8 @@ export default function NewSidebarShell({
                   active
                     ? item.id === "READY_ETP"
                       ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-semibold"
+                      : item.id === "COMPLETED_ETP"
+                      ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300 font-semibold"
                       : "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
                     : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
                 }`}
@@ -690,6 +704,8 @@ export default function NewSidebarShell({
                       active
                         ? item.id === "READY_ETP"
                           ? "text-amber-600 dark:text-amber-400"
+                          : item.id === "COMPLETED_ETP"
+                          ? "text-emerald-600 dark:text-emerald-400"
                           : "text-blue-600 dark:text-blue-400"
                         : "text-slate-500 dark:text-slate-400"
                     }`}
@@ -702,6 +718,8 @@ export default function NewSidebarShell({
                     className={`min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0 ${
                       item.badgeTone === "amber"
                         ? "bg-amber-500 text-slate-950"
+                        : item.badgeTone === "emerald"
+                        ? "bg-emerald-600 text-white"
                         : "bg-blue-600 text-white"
                     }`}
                   >

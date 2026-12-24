@@ -2,12 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Banknote,
   Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Copy,
   CreditCard,
   Minus,
@@ -32,7 +34,6 @@ import type {
 import {
   DEFAULT_BATCH_PAYMENT_CONFIG,
   STAFF_PRESETS,
-  buildEtpBatchSummary,
   resolveEtpItemCodes,
   validateMemberMapPhone,
 } from "@/lib/batchCart";
@@ -73,6 +74,7 @@ import {
   isBatchCompletedEtp,
   isBatchInEtpQueue,
 } from "@/lib/uiShell";
+import { getOperationalDateParts } from "@/lib/wibTime";
 
 interface PaymentSimulatorViewProps {
   batches: CartBatch[];
@@ -112,6 +114,7 @@ interface PaymentSimulatorViewProps {
   onAddQoalaToCart: (tier: any, duration: 12 | 18 | 24) => void;
   onAddManualItem: (name: string, sku: string, price: number) => void;
   onOpenBarcodeModal: () => void;
+  onOpenReadyEtp?: () => void;
 }
 
 const formatIDR = (val: number) =>
@@ -152,6 +155,7 @@ export default function PaymentSimulatorView({
   onAddQoalaToCart,
   onAddManualItem,
   onOpenBarcodeModal,
+  onOpenReadyEtp,
 }: PaymentSimulatorViewProps) {
   const [statusFilter, setStatusFilter] = useState<"ALL" | BatchStatus>("ALL");
   const [mobileBatchPanelOpen, setMobileBatchPanelOpen] = useState(false);
@@ -173,7 +177,6 @@ export default function PaymentSimulatorView({
   const [manualSku, setManualSku] = useState("");
   const [manualPrice, setManualPrice] = useState(0);
 
-  const [copiedSummary, setCopiedSummary] = useState(false);
   const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
   const copiedCodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -641,38 +644,20 @@ export default function PaymentSimulatorView({
     }
   };
 
-  const handleCopyEtpSummary = () => {
-    if (hasPendingManualCommitRef.current) {
-      flushManualTradeInDraft(currentBatchId);
-    }
-    const devName = stripTradeInEstimateSuffix(
-      selectedTradeIn?.Tipe_Device_Lama ||
-        selectedTradeIn?.Model_Lama ||
-        (isManualTradeInActive ? "Input Manual Laku6" : "Device Lama")
+  const activeBatchSentToEtp = Boolean(activeBatch && isBatchInEtpQueue(activeBatch.status));
+  const activeBatchCompletedEtp = Boolean(activeBatch && isBatchCompletedEtp(activeBatch.status));
+  const activeBatchNeedsResync = Boolean(activeBatchSentToEtp && activeBatch?.etpNeedsResync);
+  const activeBatchSentTimeLabel = (() => {
+    const raw = activeBatch?.finishedAt || activeBatch?.updatedAt;
+    if (!raw) return "";
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return "";
+    const parts = getOperationalDateParts(d);
+    return (
+      parts.timeLabel ||
+      `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")} WIB`
     );
-    const summaryText = buildEtpBatchSummary(activeBatch, {
-      items: cart,
-      subtotal,
-      promoDiscount,
-      promoLabels: promoEval.matches.map((m) => m.promo.title),
-      tradeInValue,
-      tradeInLabel: devName,
-      tradeInGrade: isManualTradeInActive ? "Harga Manual" : cfg.tradeInGrade,
-      bankDiscount,
-      bnplPromoLabel,
-      bnplCashback,
-      voucherAmount: cfg.voucherAmount,
-      mapclubPoints: cfg.mapclubPoints,
-      netPayable,
-      splitDpCash: cfg.splitDpCash,
-      paymentMethod: cfg.paymentMethod,
-      tenor: effectiveTenor,
-      monthlyInstallment,
-    });
-    navigator.clipboard?.writeText(summaryText);
-    setCopiedSummary(true);
-    setTimeout(() => setCopiedSummary(false), 2000);
-  };
+  })();
 
   const phoneValidation = validateMemberMapPhone(activeBatch?.memberMapPhone || "");
   const activeSchemeLabel =
@@ -732,8 +717,8 @@ export default function PaymentSimulatorView({
             </div>
             <div className="text-[11px] text-emerald-100/80">
               {totalSavings > 0
-                ? "Gabungan Promo + Trade-In + Bank / Voucher / BNPL"
-                : "Pilih promo, Trade-In, atau voucher untuk melihat potongan"}
+                ? "Gabungan Promo + Trade-In + Bank / Nominal Promo / BNPL"
+                : "Pilih promo, Trade-In, atau nominal promo untuk melihat potongan"}
             </div>
           </div>
         </div>
@@ -758,25 +743,26 @@ export default function PaymentSimulatorView({
               </div>
             </div>
 
-            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+            <div className="flex sm:hidden items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onOpenNewBatchModal}
-                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1 transition"
               >
-                <Plus className="w-3 h-3" /> Baru
+                <Plus className="w-3.5 h-3.5" /> Baru
               </button>
               <button
                 type="button"
+                data-testid="mobile-batch-toggle-btn"
                 onClick={() => setMobileBatchPanelOpen((v) => !v)}
                 aria-expanded={mobileBatchPanelOpen}
-                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-200 text-xs font-extrabold inline-flex items-center gap-1.5 border border-blue-300 dark:border-blue-500/40 shadow-sm transition whitespace-nowrap"
               >
                 <span>{mobileBatchPanelOpen ? "Tutup" : `Lihat (${holdCount}H/${finishCount}F)`}</span>
                 {mobileBatchPanelOpen ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
+                  <ChevronUp className="w-4 h-4 shrink-0" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
+                  <ChevronDown className="w-4 h-4 shrink-0" />
                 )}
               </button>
             </div>
@@ -1053,41 +1039,95 @@ export default function PaymentSimulatorView({
                 </p>
               )}
 
-              <div className="space-y-1">
-                <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Status Transaksi Batch #{activeBatch.batchNumber}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">
+                    Status Transaksi Batch #{activeBatch.batchNumber}
+                  </div>
+                  {activeBatchSentToEtp && (
+                    <span
+                      data-testid="batch-etp-sent-badge"
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        activeBatchNeedsResync
+                          ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {activeBatchNeedsResync ? (
+                        <>
+                          <AlertTriangle className="w-3 h-3" />
+                          Ada perubahan, perlu kirim ulang
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-3 h-3" />
+                          Sudah Terkirim ke ETP
+                          {activeBatchSentTimeLabel ? ` (${activeBatchSentTimeLabel})` : ""}
+                        </>
+                      )}
+                    </span>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => onSetBatchStatus(activeBatch.id, "Hold")}
-                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
+                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
                       activeBatch.status === "Hold"
                         ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
-                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     }`}
                   >
-                    <PauseCircle className="w-4 h-4" />
-                    Hold (Ditunda)
+                    <PauseCircle className="w-4 h-4 shrink-0" />
+                    <span>Hold (Ditunda)</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onSetBatchStatus(activeBatch.id, "finished_etp")}
-                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
-                      isBatchInEtpQueue(activeBatch.status)
-                        ? "bg-emerald-500 text-slate-950 border-emerald-500 shadow-sm"
-                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    data-testid="simulator-finish-etp-top-btn"
+                    disabled={activeBatchCompletedEtp || (activeBatchSentToEtp && !activeBatchNeedsResync)}
+                    onClick={() => {
+                      if (hasPendingManualCommitRef.current) {
+                        flushManualTradeInDraft(currentBatchId);
+                      }
+                      onSetBatchStatus(activeBatch.id, "finished_etp");
+                    }}
+                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
+                      activeBatchSentToEtp && !activeBatchNeedsResync
+                        ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 cursor-not-allowed"
+                        : activeBatchNeedsResync
+                        ? "bg-amber-500 hover:bg-amber-600 text-slate-950 border-amber-500 shadow-sm"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300"
                     }`}
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    Finish &amp; Kirim ke Folder ETP
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {activeBatchNeedsResync
+                        ? "Kirim Ulang ke ETP"
+                        : activeBatchSentToEtp || activeBatchCompletedEtp
+                        ? "Sudah Terkirim ke ETP"
+                        : "Finish & Kirim ke ETP"}
+                    </span>
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {activeBatch.status === "Hold"
-                    ? "Hold: Masih bisa ditambah item."
-                    : "Siap Input ETP: Masuk antrean khusus kasir ETP."}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {activeBatch.status === "Hold"
+                      ? "Hold: Masih bisa ditambah item."
+                      : activeBatchNeedsResync
+                      ? "Ada perubahan setelah kirim. Tekan Kirim Ulang ke ETP untuk memperbarui antrean."
+                      : "Terkirim ke folder Siap Input ETP."}
+                  </p>
+                  {activeBatchSentToEtp && onOpenReadyEtp && (
+                    <button
+                      type="button"
+                      onClick={onOpenReadyEtp}
+                      className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      Buka Siap Input ETP
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1928,7 +1968,7 @@ export default function PaymentSimulatorView({
             <div className="flex items-center gap-2">
               <Banknote className="w-4 h-4 text-blue-500" />
               <h3 className="text-xs sm:text-sm font-extrabold">
-                2B. Promo Bank, Voucher &amp; MAPCLUB
+                2B. Promo Bank, Nominal Promo &amp; MAPCLUB
               </h3>
             </div>
             <select
@@ -1964,24 +2004,36 @@ export default function PaymentSimulatorView({
               </div>
             )}
             <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                placeholder="Voucher (Rp)"
-                value={cfg.voucherAmount || ""}
-                onChange={(e) =>
-                  updatePaymentCfg({ voucherAmount: Number(e.target.value) })
-                }
-                className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
-              />
-              <input
-                type="number"
-                placeholder="MAPCLUB (Rp)"
-                value={cfg.mapclubPoints || ""}
-                onChange={(e) =>
-                  updatePaymentCfg({ mapclubPoints: Number(e.target.value) })
-                }
-                className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
-              />
+              <div className="min-w-0">
+                <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 truncate">
+                  Nominal Promo (Rp)
+                </label>
+                <input
+                  type="number"
+                  aria-label="Nominal Promo (Rp)"
+                  placeholder="0"
+                  value={cfg.voucherAmount || ""}
+                  onChange={(e) =>
+                    updatePaymentCfg({ voucherAmount: Number(e.target.value) })
+                  }
+                  className="w-full min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 truncate">
+                  MAPCLUB (Rp)
+                </label>
+                <input
+                  type="number"
+                  aria-label="MAPCLUB (Rp)"
+                  placeholder="0"
+                  value={cfg.mapclubPoints || ""}
+                  onChange={(e) =>
+                    updatePaymentCfg({ mapclubPoints: Number(e.target.value) })
+                  }
+                  className="w-full min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
+                />
+              </div>
             </div>
           </div>
 
@@ -2617,7 +2669,7 @@ export default function PaymentSimulatorView({
             )}
             {cfg.voucherAmount > 0 && (
               <div className="flex justify-between text-amber-400">
-                <span>Voucher</span>
+                <span>Nominal Promo</span>
                 <span className="font-mono">-{formatIDR(cfg.voucherAmount)}</span>
               </div>
             )}
@@ -2651,51 +2703,87 @@ export default function PaymentSimulatorView({
 
           <div className="space-y-2">
             {!customerMode && activeBatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasPendingManualCommitRef.current) {
-                    flushManualTradeInDraft(currentBatchId);
-                  }
-                  onSetBatchStatus(
-                    activeBatch.id,
-                    activeBatch.status === "Hold" ? "finished_etp" : "Hold"
-                  );
-                }}
-                className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                  activeBatch.status === "Hold"
-                    ? "bg-blue-600 hover:bg-blue-500 text-white"
-                    : "bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30"
-                }`}
-              >
-                {activeBatch.status === "Hold" ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" /> Finish &amp; Kirim ke Folder ETP
-                  </>
-                ) : (
-                  <>
-                    <PauseCircle className="w-4 h-4" /> Kembalikan ke Hold
-                  </>
+              <>
+                {activeBatchSentToEtp && (
+                  <div
+                    className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border ${
+                      activeBatchNeedsResync
+                        ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                        : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                    }`}
+                  >
+                    {activeBatchNeedsResync ? (
+                      <>
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>Ada perubahan, perlu kirim ulang</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Sudah Terkirim ke ETP
+                          {activeBatchSentTimeLabel ? ` (${activeBatchSentTimeLabel})` : ""}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 )}
-              </button>
-            )}
 
-            <button
-              type="button"
-              onClick={handleCopyEtpSummary}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-2"
-            >
-              {copiedSummary ? (
-                <>
-                  <Check className="w-4 h-4" /> Tersalin!
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />{" "}
-                  {customerMode ? "Salin Ringkasan" : "Salin Ringkasan ETP"}
-                </>
-              )}
-            </button>
+                {activeBatch.status === "Hold" ? (
+                  <button
+                    type="button"
+                    data-testid="simulator-finish-etp-footer-btn"
+                    onClick={() => {
+                      if (hasPendingManualCommitRef.current) {
+                        flushManualTradeInDraft(currentBatchId);
+                      }
+                      onSetBatchStatus(activeBatch.id, "finished_etp");
+                    }}
+                    className="w-full min-h-[42px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Finish &amp; Kirim ke ETP</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {activeBatchNeedsResync && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hasPendingManualCommitRef.current) {
+                            flushManualTradeInDraft(currentBatchId);
+                          }
+                          onSetBatchStatus(activeBatch.id, "finished_etp");
+                        }}
+                        className="w-full min-h-[42px] py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Kirim Ulang ke ETP</span>
+                      </button>
+                    )}
+                    {onOpenReadyEtp && (
+                      <button
+                        type="button"
+                        data-testid="simulator-open-ready-etp-btn"
+                        onClick={onOpenReadyEtp}
+                        className="w-full min-h-[42px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <ClipboardCheck className="w-4 h-4" />
+                        <span>Buka Siap Input ETP</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSetBatchStatus(activeBatch.id, "Hold")}
+                      className="w-full min-h-[40px] py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <PauseCircle className="w-4 h-4" />
+                      <span>Kembalikan ke Hold</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -2748,34 +2836,45 @@ export default function PaymentSimulatorView({
             {customerMode ? "Ringkasan" : "Layar ETP"}
           </button>
           {!customerMode && activeBatch && (
-            <button
-              type="button"
-              onClick={() => {
-                if (hasPendingManualCommitRef.current) {
-                  flushManualTradeInDraft(currentBatchId);
-                }
-                onSetBatchStatus(
-                  activeBatch.id,
-                  activeBatch.status === "Hold" ? "finished_etp" : "Hold"
-                );
-              }}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap ${
-                activeBatch.status === "Hold"
-                  ? "bg-blue-600 hover:bg-blue-500 text-white"
-                  : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-              }`}
-            >
-              {activeBatch.status === "Hold" ? "Finish ETP" : "Hold"}
-            </button>
+            activeBatch.status === "Hold" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (hasPendingManualCommitRef.current) {
+                    flushManualTradeInDraft(currentBatchId);
+                  }
+                  onSetBatchStatus(activeBatch.id, "finished_etp");
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition whitespace-nowrap"
+              >
+                Finish ETP
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeBatchNeedsResync) {
+                    if (hasPendingManualCommitRef.current) {
+                      flushManualTradeInDraft(currentBatchId);
+                    }
+                    onSetBatchStatus(activeBatch.id, "finished_etp");
+                  } else if (onOpenReadyEtp) {
+                    onOpenReadyEtp();
+                  } else {
+                    onSetBatchStatus(activeBatch.id, "Hold");
+                  }
+                }}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold transition whitespace-nowrap inline-flex items-center gap-1 ${
+                  activeBatchNeedsResync
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-emerald-600 text-white"
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{activeBatchNeedsResync ? "Kirim Ulang" : "Terkirim ETP"}</span>
+              </button>
+            )
           )}
-          <button
-            type="button"
-            onClick={handleCopyEtpSummary}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold transition whitespace-nowrap"
-          >
-            {copiedSummary ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedSummary ? "Tersalin" : customerMode ? "Salin" : "Salin ETP"}</span>
-          </button>
         </div>
       </div>
     </div>

@@ -12,6 +12,7 @@ import {
   reconcileSohWithBatchTransitions,
 } from "./storeOperations";
 import {
+  getCompletedEtpBatches,
   getEtpChecklistKey,
   getEtpChecklistProgress,
   getNavTabTitle,
@@ -85,11 +86,14 @@ test("finished_etp queue, interactive checklist, completion archive, and partiti
   assert.equal(roundTripBatch.status, "finished_etp");
   assert.deepEqual(roundTripBatch.etpCheckedItemIds, [firstKey]);
 
-  // Complete ETP -> moves out of queue, keeps SOH deducted (no double deduction), records history
+  // Complete ETP -> moves out of queue into completed ETP archive, keeps SOH deducted (no double deduction), records history
   const completedRes = markBatchCompletedEtp(normalized, finishedBatch.id, "2026-12-23T10:20:00+07:00");
   assert.ok(completedRes.completedBatch);
   assert.equal(completedRes.completedBatch?.status, "etp_completed");
   assert.equal(getReadyEtpBatches(completedRes.state.batches).length, 1);
+  assert.equal(getCompletedEtpBatches(completedRes.state.batches).length, 1);
+  assert.equal(getCompletedEtpBatches(completedRes.state.batches)[0].id, finishedBatch.id);
+  assert.equal(getNavTabTitle("COMPLETED_ETP"), "Sudah Diinput ETP");
 
   const history = recordEtpCompletionInHistory(
     [],
@@ -144,4 +148,23 @@ test("SOH deducts once on Hold -> finished_etp and does not double-deduct on fin
     sohDeductionLogs: afterFinish.sohDeductionLogs,
   });
   assert.equal(afterRevert.sohItems[0].onHandQty, 5);
+});
+
+test("editing a finished_etp batch marks etpNeedsResync and resending clears it", () => {
+  const created = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "WIJAYA" });
+  let state = addItemsToBatch(created.state, created.batch.id, [
+    { id: "DEV-1", sku: "SKU-IP", name: "iPhone 17 Pro", category: "Device", price: 20000000, qty: 1 },
+  ]);
+  state = setBatchStatus(state, created.batch.id, "finished_etp", "2026-12-23T10:00:00+07:00");
+  assert.equal(state.batches[0].etpNeedsResync, undefined);
+
+  state = addItemsToBatch(state, created.batch.id, [
+    { id: "ACC-1", sku: "SKU-C", name: "Case", category: "Accessory", price: 500000, qty: 1 },
+  ]);
+  assert.equal(state.batches[0].etpNeedsResync, true);
+  assert.equal(normalizeStoredBatchState(state).batches[0].etpNeedsResync, true);
+
+  state = setBatchStatus(state, created.batch.id, "finished_etp", "2026-12-23T10:05:00+07:00");
+  assert.equal(state.batches[0].etpNeedsResync, undefined);
+  assert.equal(state.batches[0].finishedAt, "2026-12-23T10:05:00+07:00");
 });

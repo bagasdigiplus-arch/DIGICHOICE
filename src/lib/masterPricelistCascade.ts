@@ -230,6 +230,7 @@ export function buildEtpKasirItemBreakdown(
     Device: "Unit Utama",
     Accessory: "Aksesoris",
     Qoala: "Proteksi/VAS",
+    VAS: "VAS Provider",
     Manual: "Manual/VAS",
   };
 

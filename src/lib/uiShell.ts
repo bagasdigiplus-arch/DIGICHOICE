@@ -16,6 +16,7 @@ export type AppNavTab =
   | "PRICELIST"
   | "SIMULATOR"
   | "READY_ETP"
+  | "COMPLETED_ETP"
   | "HISTORY"
   | "SETTINGS";
 
@@ -83,6 +84,8 @@ export function getNavTabTitle(tab: AppNavTab, customerMode = false): string {
       return "Simulasi & Checkout";
     case "READY_ETP":
       return "Siap Input ETP";
+    case "COMPLETED_ETP":
+      return "Sudah Diinput ETP";
     case "HISTORY":
       return "Riwayat Aktivitas";
     case "SETTINGS":
@@ -96,6 +99,19 @@ export function getReadyEtpBatches(batches: readonly CartBatch[]): CartBatch[] {
     .sort((a, b) => {
       const ta = Date.parse(a.finishedAt || a.updatedAt || a.createdAt || "");
       const tb = Date.parse(b.finishedAt || b.updatedAt || b.createdAt || "");
+      const safeA = Number.isFinite(ta) ? ta : 0;
+      const safeB = Number.isFinite(tb) ? tb : 0;
+      if (safeB !== safeA) return safeB - safeA;
+      return b.batchNumber - a.batchNumber;
+    });
+}
+
+export function getCompletedEtpBatches(batches: readonly CartBatch[]): CartBatch[] {
+  return (Array.isArray(batches) ? batches : [])
+    .filter((b) => b && isBatchCompletedEtp(b.status))
+    .sort((a, b) => {
+      const ta = Date.parse(a.etpCompletedAt || a.updatedAt || a.createdAt || "");
+      const tb = Date.parse(b.etpCompletedAt || b.updatedAt || b.createdAt || "");
       const safeA = Number.isFinite(ta) ? ta : 0;
       const safeB = Number.isFinite(tb) ? tb : 0;
       if (safeB !== safeA) return safeB - safeA;

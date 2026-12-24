@@ -26,7 +26,15 @@ import {
   ActivePromoRule,
   AppleLobCategory,
   MasterDevice,
+  MasterVasItem,
 } from "@/types/ascg";
+import {
+  doesVasMatchQuery,
+  getProviderVasItems,
+  getVasCascadeOptions,
+  getVasEffectivePricing,
+  normalizeVasDuration,
+} from "@/lib/vasProvider";
 import { lookupSohQty, normalizeSkuKey } from "@/lib/storeOperations";
 import {
   cleanScannedBarcodeValue,
@@ -74,9 +82,11 @@ interface BarcodeModalProps {
   devices: MasterDevice[];
   accessories: AccessoryItem[];
   qoalaTiers?: any[];
+  masterVas?: MasterVasItem[];
   activePromos?: ActivePromoRule[];
   onAddDeviceToCart: (device: MasterDevice) => void;
   onAddAccToCart: (acc: AccessoryItem) => void;
+  onAddVasToCart?: (vas: MasterVasItem) => void;
   onAddBundleToCart?: (items: AddableCartItem[]) => void;
   onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
   onNavigateToComparison?: (ctx: FocusedDeviceContext & { deviceId?: string }) => void;
@@ -196,9 +206,11 @@ export default function BarcodeModal({
   devices = [],
   accessories = [],
   qoalaTiers = [],
+  masterVas = [],
   activePromos = [],
   onAddDeviceToCart,
   onAddAccToCart,
+  onAddVasToCart,
   onAddBundleToCart,
   onNavigateToCompatibleAccessories,
   onNavigateToComparison,
@@ -216,12 +228,16 @@ export default function BarcodeModal({
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
 
   // Fitur Pilihan Bertingkat & Cek Harga + Essential Bundling Sinkron
-  const [productGroup, setProductGroup] = useState<"DEVICE" | "ACC">("DEVICE");
+  const [productGroup, setProductGroup] = useState<"DEVICE" | "ACC" | "VAS">("DEVICE");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedBrand, setSelectedBrand] = useState<string>("ALL");
+  const [selectedVasDuration, setSelectedVasDuration] = useState<string>("ALL");
   const [selectedItemId, setSelectedItemId] = useState<string>("");
   const [inspectedTarget, setInspectedTarget] = useState<
-    { kind: "DEVICE"; item: any } | { kind: "ACC"; item: any } | null
+    | { kind: "DEVICE"; item: any }
+    | { kind: "ACC"; item: any }
+    | { kind: "VAS"; item: MasterVasItem }
+    | null
   >(null);
   const [selectedQoalaDuration, setSelectedQoalaDuration] = useState<12 | 18 | 24>(24);
   const [selectedBundleSkus, setSelectedBundleSkus] = useState<Record<string, boolean>>({});
@@ -430,21 +446,34 @@ export default function BarcodeModal({
     };
   }, [cameraActive, stopCamera]);
 
-  // Reset filter bertingkat saat ganti Device / Acc
+  // Reset filter bertingkat saat ganti Device / Acc / VAS
   useEffect(() => {
     setSelectedCategory("ALL");
     setSelectedBrand("ALL");
+    setSelectedVasDuration("ALL");
     setSelectedItemId("");
   }, [productGroup]);
 
   useEffect(() => {
-    setSelectedBrand("ALL");
+    if (productGroup === "VAS") {
+      setSelectedCategory("ALL");
+      setSelectedVasDuration("ALL");
+    }
     setSelectedItemId("");
-  }, [selectedCategory]);
+  }, [selectedBrand, productGroup]);
+
+  useEffect(() => {
+    if (productGroup === "VAS") {
+      setSelectedVasDuration("ALL");
+    } else {
+      setSelectedBrand("ALL");
+    }
+    setSelectedItemId("");
+  }, [selectedCategory, productGroup]);
 
   useEffect(() => {
     setSelectedItemId("");
-  }, [selectedBrand]);
+  }, [selectedVasDuration]);
 
   const startCameraScanner = async () => {
     setCameraError(null);
@@ -606,8 +635,24 @@ export default function BarcodeModal({
     }
   };
 
-  // Opsi Kategori Device / Kategori Acc
+  // Provider VAS only (exclude Qoala protection items)
+  const providerVasList = useMemo(() => getProviderVasItems(masterVas), [masterVas]);
+
+  const vasCascade = useMemo(
+    () =>
+      getVasCascadeOptions(providerVasList, {
+        provider: selectedBrand === "ALL" ? "" : selectedBrand,
+        kategori: selectedCategory === "ALL" ? "" : selectedCategory,
+        durationKey: selectedVasDuration === "ALL" ? "" : selectedVasDuration,
+      }),
+    [providerVasList, selectedBrand, selectedCategory, selectedVasDuration]
+  );
+
+  // Opsi Kategori Device / Kategori Acc / Kategori VAS
   const categoryOptions = useMemo(() => {
+    if (productGroup === "VAS") {
+      return vasCascade.categories;
+    }
     if (productGroup === "DEVICE") {
       const cats = Array.from(new Set(devices.map((d) => detectDeviceCategory(d))));
       return cats.sort(
@@ -617,10 +662,13 @@ export default function BarcodeModal({
       );
     }
     return Array.from(new Set(accessories.map((a) => detectAccCategory(a))));
-  }, [productGroup, devices, accessories]);
+  }, [productGroup, devices, accessories, vasCascade.categories]);
 
-  // Opsi Merek berdasarkan Kategori terpilih
+  // Opsi Merek / Provider berdasarkan Kategori terpilih
   const brandOptions = useMemo(() => {
+    if (productGroup === "VAS") {
+      return vasCascade.providers;
+    }
     if (productGroup === "DEVICE") {
       return ["Apple"];
     }
@@ -630,10 +678,13 @@ export default function BarcodeModal({
     return Array.from(
       new Set(filtered.map((a) => String(a.Merek || "Apple").trim()).filter(Boolean))
     );
-  }, [productGroup, accessories, selectedCategory]);
+  }, [productGroup, accessories, selectedCategory, vasCascade.providers]);
 
   // Opsi Tipe Device / Tipe Acc sesuai pilihan bertingkat (urut terbaru -> terlama untuk Device)
   const filteredDropdownItems = useMemo(() => {
+    if (productGroup === "VAS") {
+      return vasCascade.filteredItems;
+    }
     if (productGroup === "DEVICE") {
       return devices
         .filter(
@@ -662,28 +713,42 @@ export default function BarcodeModal({
         String(a.Merek || "Apple").trim() === selectedBrand;
       return catOk && brandOk;
     });
-  }, [productGroup, devices, accessories, selectedCategory, selectedBrand]);
+  }, [productGroup, devices, accessories, selectedCategory, selectedBrand, vasCascade.filteredItems]);
 
-  const dropdownOptionLabels = useMemo(
-    () =>
-      buildDisambiguatedOptionLabels(filteredDropdownItems, {
-        getName: (item: any) =>
-          productGroup === "DEVICE"
-            ? formatBarcodeDeviceOptionLabel(item)
-            : formatBarcodeAccOptionLabel(item),
-        getPrice: (item: any) =>
-          computePriceCheckBreakdown({
-            kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
-            item,
-            activePromos,
-          }).activePrice,
-        getSku: (item: any) => String(item?.SAP_Article || ""),
-      }),
-    [filteredDropdownItems, productGroup, activePromos]
-  );
+  const dropdownOptionLabels = useMemo(() => {
+    if (productGroup === "VAS") {
+      return (filteredDropdownItems as MasterVasItem[]).map((v) => {
+        const pricing = getVasEffectivePricing(v);
+        const dur = normalizeVasDuration(v.durasiTenor);
+        return `${v.provider} - ${v.namaLayananVas} (${dur.shortLabel}) · ${formatIDR(
+          pricing.activePrice
+        )}`;
+      });
+    }
+    return buildDisambiguatedOptionLabels(filteredDropdownItems, {
+      getName: (item: any) =>
+        productGroup === "DEVICE"
+          ? formatBarcodeDeviceOptionLabel(item)
+          : formatBarcodeAccOptionLabel(item),
+      getPrice: (item: any) =>
+        computePriceCheckBreakdown({
+          kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
+          item,
+          activePromos,
+        }).activePrice,
+      getSku: (item: any) => String(item?.SAP_Article || ""),
+    });
+  }, [filteredDropdownItems, productGroup, activePromos]);
 
   const selectedDropdownObject = useMemo(() => {
     if (!selectedItemId) return null;
+    if (productGroup === "VAS") {
+      return (
+        (filteredDropdownItems as MasterVasItem[]).find(
+          (v, idx) => `${v.sku || idx}` === selectedItemId
+        ) || null
+      );
+    }
     if (productGroup === "DEVICE") {
       return (
         filteredDropdownItems.find((d: any) => d.Device_ID === selectedItemId) ||
@@ -696,10 +761,10 @@ export default function BarcodeModal({
     );
   }, [selectedItemId, filteredDropdownItems, productGroup]);
 
-  // Hasil Pencarian Teks / Barcode EAN-13 / UPC-A (Device) / SN (Aksesoris)
+  // Hasil Pencarian Teks / Barcode EAN-13 / UPC-A (Device) / SN (Aksesoris) / SKU & Article Mapemall (VAS)
   const matchedResults = useMemo(() => {
     const cleaned = cleanScannedBarcodeValue(query);
-    if (!cleaned) return { matchedDevices: [], matchedAcc: [] };
+    if (!cleaned) return { matchedDevices: [], matchedAcc: [], matchedVas: [] as MasterVasItem[] };
 
     const matchedDevices = devices.filter((d: any) =>
       doesBarcodeMatchRecord(cleaned, [
@@ -727,11 +792,14 @@ export default function BarcodeModal({
       ])
     );
 
+    const matchedVas = providerVasList.filter((v) => doesVasMatchQuery(v, cleaned));
+
     return {
       matchedDevices: matchedDevices.slice(0, 8),
       matchedAcc: matchedAcc.slice(0, 8),
+      matchedVas: matchedVas.slice(0, 8),
     };
-  }, [query, devices, accessories]);
+  }, [query, devices, accessories, providerVasList]);
 
   const handleFeedback = (label: string) => {
     setAddedFeedback(label);
@@ -741,10 +809,17 @@ export default function BarcodeModal({
   // Sinkronkan pilihan dropdown ke inspectedTarget (Kartu Cek Harga)
   useEffect(() => {
     if (selectedDropdownObject) {
-      setInspectedTarget({
-        kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
-        item: selectedDropdownObject,
-      });
+      if (productGroup === "VAS") {
+        setInspectedTarget({
+          kind: "VAS",
+          item: selectedDropdownObject as MasterVasItem,
+        });
+      } else {
+        setInspectedTarget({
+          kind: productGroup === "DEVICE" ? "DEVICE" : "ACC",
+          item: selectedDropdownObject,
+        });
+      }
     }
   }, [selectedDropdownObject, productGroup]);
 
@@ -752,22 +827,27 @@ export default function BarcodeModal({
   useEffect(() => {
     const devLen = matchedResults.matchedDevices.length;
     const accLen = matchedResults.matchedAcc.length;
-    if (devLen + accLen === 1) {
+    const vasLen = matchedResults.matchedVas.length;
+    if (devLen + accLen + vasLen === 1) {
       if (devLen === 1) {
         setInspectedTarget({ kind: "DEVICE", item: matchedResults.matchedDevices[0] });
-      } else {
+      } else if (accLen === 1) {
         setInspectedTarget({ kind: "ACC", item: matchedResults.matchedAcc[0] });
+      } else {
+        setInspectedTarget({ kind: "VAS", item: matchedResults.matchedVas[0] });
       }
     }
   }, [matchedResults]);
 
   const inspectedTargetKey = inspectedTarget
-    ? `${inspectedTarget.kind}:${String(
-        inspectedTarget.item?.SAP_Article ||
-          inspectedTarget.item?.Device_ID ||
-          inspectedTarget.item?.Acc_ID ||
-          ""
-      )}`
+    ? inspectedTarget.kind === "VAS"
+      ? `VAS:${inspectedTarget.item.sku}`
+      : `${inspectedTarget.kind}:${String(
+          inspectedTarget.item?.SAP_Article ||
+            inspectedTarget.item?.Device_ID ||
+            inspectedTarget.item?.Acc_ID ||
+            ""
+        )}`
     : "";
 
   useEffect(() => {
@@ -778,6 +858,15 @@ export default function BarcodeModal({
 
   const inspectedPricing = useMemo(() => {
     if (!inspectedTarget) return null;
+    if (inspectedTarget.kind === "VAS") {
+      const vp = getVasEffectivePricing(inspectedTarget.item);
+      return {
+        normalPrice: vp.normalPrice,
+        activePrice: vp.activePrice,
+        nominalDiskon: vp.discountAmount,
+        promoLabel: inspectedTarget.item.keteranganPromoBr || "",
+      };
+    }
     return computePriceCheckBreakdown({
       kind: inspectedTarget.kind,
       item: inspectedTarget.item,
@@ -923,7 +1012,9 @@ export default function BarcodeModal({
   if (!isOpen) return null;
 
   const totalFound =
-    matchedResults.matchedDevices.length + matchedResults.matchedAcc.length;
+    matchedResults.matchedDevices.length +
+    matchedResults.matchedAcc.length +
+    matchedResults.matchedVas.length;
 
   const isPageMode = mode === "page";
 
@@ -944,10 +1035,10 @@ export default function BarcodeModal({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-extrabold truncate">
-              Scan / Cek Harga
+              Scan Barcode
             </h2>
             <p className="text-[11px] text-slate-400 truncate">
-              Kamera, scanner Bluetooth, UPC / SN / SKU, atau pilih varian produk
+              Kamera, scanner Bluetooth, UPC / SN / SKU / Article Mapemall, atau pilih varian produk
             </p>
           </div>
         </div>
@@ -1318,6 +1409,80 @@ export default function BarcodeModal({
                     </div>
                   );
                 })}
+
+                {matchedResults.matchedVas.map((v, idx) => {
+                  const vp = getVasEffectivePricing(v);
+                  const dur = normalizeVasDuration(v.durasiTenor);
+                  const isFocused =
+                    inspectedTarget?.kind === "VAS" &&
+                    inspectedTarget.item.sku === v.sku;
+                  return (
+                    <div
+                      key={`${v.sku || idx}-vas`}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition ${
+                        isFocused
+                          ? "bg-teal-50/80 dark:bg-teal-950/30 border-teal-500"
+                          : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInspectedTarget({ kind: "VAS", item: v })}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-teal-700 dark:text-teal-300">
+                          <span>SKU: {v.sku}</span>
+                          {v.articleMapemall && <span>• MAP: {v.articleMapemall}</span>}
+                          <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-800 dark:text-teal-200 font-sans font-bold">
+                            {dur.shortLabel}
+                          </span>
+                        </div>
+                        <div className="text-xs font-bold whitespace-normal break-words mt-0.5 text-slate-900 dark:text-white">
+                          {v.provider} - {v.namaLayananVas}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {formatIDR(vp.activePrice)}
+                          </span>
+                          {vp.discountAmount > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                              Hemat {formatIDR(vp.discountAmount)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCartLocked}
+                        onClick={() => {
+                          if (onAddVasToCart) {
+                            onAddVasToCart(v);
+                            handleFeedback(v.namaLayananVas);
+                          } else {
+                            emitAddableItems(
+                              [
+                                {
+                                  id: `VAS-${v.sku}`,
+                                  sku: v.sku,
+                                  name: `${v.provider} - ${v.namaLayananVas}`,
+                                  category: "VAS",
+                                  brand: v.provider,
+                                  price: vp.activePrice,
+                                  qty: 1,
+                                },
+                              ],
+                              v.namaLayananVas
+                            );
+                          }
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isCartLocked ? "BOD" : "Cart"}</span>
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1325,6 +1490,148 @@ export default function BarcodeModal({
 
         {/* KARTU CEK HARGA TERFOKUS + ESSENTIAL BUNDLING OTOMATIS (KHUSUS DEVICE) */}
         {inspectedTarget && inspectedPricing && (() => {
+          if (inspectedTarget.kind === "VAS") {
+            const v = inspectedTarget.item;
+            const vp = getVasEffectivePricing(v);
+            const dur = normalizeVasDuration(v.durasiTenor);
+            return (
+              <div
+                data-testid="check-price-card-vas"
+                className="rounded-2xl border-2 border-teal-500/40 bg-gradient-to-br from-teal-50/80 via-white to-slate-50 dark:from-teal-950/30 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 space-y-4 shadow-sm"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-600 text-white">
+                        VAS Provider
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                        {v.provider}
+                      </span>
+                      {v.statusLayanan && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                          {v.statusLayanan}
+                        </span>
+                      )}
+                      <CopyableSku sku={v.sku} prefix="SKU: " className="text-[11px]" />
+                      {v.articleMapemall && (
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          • Article Mapemall: {v.articleMapemall}
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
+                      {v.namaLayananVas}
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {v.kategoriVas} · {dur.label}
+                      {v.tipeLayananKuota ? ` · ${v.tipeLayananKuota}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="sm:text-right shrink-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Harga Jual Aktif
+                    </div>
+                    <div className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {formatIDR(vp.activePrice)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Harga Normal, Aktif, Diskon */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 p-3 rounded-xl bg-white/90 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Harga Normal (SRP)</div>
+                    <div
+                      className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 ${
+                        vp.discountAmount > 0
+                          ? "line-through text-slate-400"
+                          : "text-slate-800 dark:text-slate-200"
+                      }`}
+                    >
+                      {formatIDR(vp.normalPrice)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Harga Aktif</div>
+                    <div className="text-xs sm:text-sm font-extrabold text-teal-600 dark:text-teal-400 tabular-nums mt-0.5">
+                      {formatIDR(vp.activePrice)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Nominal Diskon</div>
+                    <div
+                      className={`text-xs sm:text-sm font-extrabold tabular-nums mt-0.5 ${
+                        vp.discountAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500"
+                      }`}
+                    >
+                      {vp.discountAmount > 0 ? `Hemat ${formatIDR(vp.discountAmount)}` : "Rp 0"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 16-column Detail Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Kompatibilitas Device</div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">{v.kompatibilitasDevice || "-"}</div>
+                  </div>
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Tier Harga VAS</div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">{v.tierHargaVas || "-"}</div>
+                  </div>
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Promo &amp; BR</div>
+                    <div className="font-semibold text-amber-700 dark:text-amber-300">{v.keteranganPromoBr || "-"}</div>
+                  </div>
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Rekomendasi Bundling Store</div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">{v.rekomendasiBundling || "-"}</div>
+                  </div>
+                  <div className="sm:col-span-2 rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Benefit &amp; Cakupan Layanan</div>
+                    <div className="font-medium text-slate-700 dark:text-slate-200 leading-relaxed">{v.benefitCakupan || "-"}</div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    data-testid="check-price-add-vas-btn"
+                    disabled={isCartLocked}
+                    onClick={() => {
+                      if (onAddVasToCart) {
+                        onAddVasToCart(v);
+                        handleFeedback(v.namaLayananVas);
+                      } else {
+                        emitAddableItems(
+                          [
+                            {
+                              id: `VAS-${v.sku}`,
+                              sku: v.sku,
+                              name: `${v.provider} - ${v.namaLayananVas}`,
+                              category: "VAS",
+                              brand: v.provider,
+                              price: vp.activePrice,
+                              qty: 1,
+                            },
+                          ],
+                          v.namaLayananVas
+                        );
+                      }
+                    }}
+                    className="min-h-[42px] px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isCartLocked ? "Terkunci (BOD)" : "Masukkan ke Keranjang"}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
           const isDevice = inspectedTarget.kind === "DEVICE";
           const item = inspectedTarget.item;
           const readyQty = isDevice
@@ -1909,16 +2216,35 @@ export default function BarcodeModal({
               <Filter className="w-3.5 h-3.5" />
               <span>Pilihan Produk</span>
             </div>
-            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              Cek Stok SOH &gt; 0
-            </span>
+            <div className="flex items-center gap-2">
+              {productGroup === "VAS" && (
+                <button
+                  type="button"
+                  data-testid="vas-filter-reset-btn"
+                  onClick={() => {
+                    setSelectedBrand("ALL");
+                    setSelectedCategory("ALL");
+                    setSelectedVasDuration("ALL");
+                    setSelectedItemId("");
+                    setQuery("");
+                  }}
+                  className="text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-teal-600 dark:hover:text-teal-400 underline underline-offset-2"
+                >
+                  Reset Filter
+                </button>
+              )}
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                {productGroup === "VAS" ? "Provider (Non-Qoala)" : "Cek Stok SOH > 0"}
+              </span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
+              data-testid="barcode-tab-device"
               onClick={() => setProductGroup("DEVICE")}
-              className={`py-2 rounded-xl text-xs font-bold border transition ${
+              className={`min-h-[40px] py-2 rounded-xl text-xs font-bold border transition ${
                 productGroup === "DEVICE"
                   ? "bg-blue-600 text-white border-blue-600"
                   : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
@@ -1928,58 +2254,132 @@ export default function BarcodeModal({
             </button>
             <button
               type="button"
+              data-testid="barcode-tab-acc"
               onClick={() => setProductGroup("ACC")}
-              className={`py-2 rounded-xl text-xs font-bold border transition ${
+              className={`min-h-[40px] py-2 rounded-xl text-xs font-bold border transition ${
                 productGroup === "ACC"
                   ? "bg-blue-600 text-white border-blue-600"
                   : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
               }`}
             >
-              Acc ({accessories.length})
+              Aksesoris ({accessories.length})
+            </button>
+            <button
+              type="button"
+              data-testid="barcode-tab-vas"
+              onClick={() => setProductGroup("VAS")}
+              className={`min-h-[40px] py-2 rounded-xl text-xs font-bold border transition ${
+                productGroup === "VAS"
+                  ? "bg-teal-600 text-white border-teal-600"
+                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              VAS ({providerVasList.length})
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                {productGroup === "DEVICE" ? "Kategori Device" : "Kategori Acc"}
-              </label>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
-              >
-                <option value="ALL">Semua Kategori</option>
-                {categoryOptions.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {productGroup === "VAS" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Provider / Brand
+                </label>
+                <select
+                  data-testid="vas-provider-select"
+                  value={selectedBrand}
+                  onChange={(e) => setSelectedBrand(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Provider</option>
+                  {vasCascade.providers.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                Merek
-              </label>
-              <select
-                value={selectedBrand}
-                onChange={(e) => setSelectedBrand(e.target.value)}
-                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
-              >
-                <option value="ALL">Semua Merek</option>
-                {brandOptions.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Kategori VAS
+                </label>
+                <select
+                  data-testid="vas-category-select"
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Kategori</option>
+                  {vasCascade.categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Durasi / Tenor Kontrak
+                </label>
+                <select
+                  data-testid="vas-duration-select"
+                  value={selectedVasDuration}
+                  onChange={(e) => setSelectedVasDuration(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Durasi</option>
+                  {vasCascade.durations.map((dur) => (
+                    <option key={dur.key} value={dur.key}>
+                      {dur.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  {productGroup === "DEVICE" ? "Kategori Device" : "Kategori Acc"}
+                </label>
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Kategori</option>
+                  {categoryOptions.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Merek
+                </label>
+                <select
+                  value={selectedBrand}
+                  onChange={(e) => setSelectedBrand(e.target.value)}
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="ALL">Semua Merek</option>
+                  {brandOptions.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-              Pilih Varian ({filteredDropdownItems.length})
+              Pilih Produk ({filteredDropdownItems.length})
             </label>
             <select
               data-testid="check-price-variant-select"
@@ -1987,21 +2387,30 @@ export default function BarcodeModal({
               onChange={(e) => setSelectedItemId(e.target.value)}
               className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
             >
-              <option value="">
-                {productGroup === "DEVICE" ? "-- Pilih Device --" : "-- Pilih Aksesoris --"}
-              </option>
+              <option value="">-- Pilih Produk --</option>
               {productGroup === "DEVICE"
                 ? filteredDropdownItems.map((d: any, idx: number) => (
                     <option key={d.Device_ID} value={d.Device_ID}>
                       {dropdownOptionLabels[idx] || formatBarcodeDeviceOptionLabel(d)}
                     </option>
                   ))
-                : filteredDropdownItems.map((a: any, idx: number) => (
+                : productGroup === "ACC"
+                ? filteredDropdownItems.map((a: any, idx: number) => (
                     <option key={a.Acc_ID} value={a.Acc_ID}>
                       {dropdownOptionLabels[idx] || formatBarcodeAccOptionLabel(a)}
                     </option>
+                  ))
+                : (filteredDropdownItems as MasterVasItem[]).map((v, idx) => (
+                    <option key={`${v.sku || idx}`} value={`${v.sku || idx}`}>
+                      {dropdownOptionLabels[idx]}
+                    </option>
                   ))}
             </select>
+            {productGroup === "VAS" && providerVasList.length === 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                Belum ada data layanan VAS Provider yang tersedia. Upload sheet PRICELIST VAS dari tombol Upload Data di sidebar.
+              </p>
+            )}
           </div>
         </div>
       </div>

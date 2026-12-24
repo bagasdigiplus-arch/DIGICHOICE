@@ -41,6 +41,7 @@ import {
   type SohSubTab,
   UI_MODE_STORAGE_KEY,
   type UiMode,
+  getCompletedEtpBatches,
   getReadyEtpBatches,
   isBatchInEtpQueue,
   markBatchCompletedEtp,
@@ -48,6 +49,7 @@ import {
   resolveInitialUiMode,
   toggleEtpChecklistItem,
 } from "@/lib/uiShell";
+import { getVasEffectivePricing } from "@/lib/vasProvider";
 
 const TabViewFallback = () => (
   <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -88,6 +90,10 @@ const TargetCartModal = dynamic(() => import("@/components/TargetCartModal"), {
   ssr: false,
 });
 const ReadyEtpQueueView = dynamic(() => import("@/components/ReadyEtpQueueView"), {
+  ssr: false,
+  loading: TabViewFallback,
+});
+const CompletedEtpView = dynamic(() => import("@/components/CompletedEtpView"), {
   ssr: false,
   loading: TabViewFallback,
 });
@@ -738,7 +744,10 @@ export default function DigiChoiceHomePage() {
       const next = !prev;
       if (next) {
         setActiveTab((curr) =>
-          curr === "PRICELIST" || curr === "HISTORY" || curr === "READY_ETP"
+          curr === "PRICELIST" ||
+          curr === "HISTORY" ||
+          curr === "READY_ETP" ||
+          curr === "COMPLETED_ETP"
             ? "CHECK_PRICE"
             : curr
         );
@@ -2449,7 +2458,7 @@ export default function DigiChoiceHomePage() {
       });
       setNotice({
         type: "ok",
-        text: `Batch #${targetBatch.batchNumber} dikirim ke folder Siap Input ETP. Batch baru siap digunakan.`,
+        text: `Batch #${targetBatch.batchNumber} berhasil dikirim ke folder Siap Input ETP.`,
       });
       return;
     }
@@ -2505,7 +2514,7 @@ export default function DigiChoiceHomePage() {
     if (completedBatchNumber !== null) {
       setNotice({
         type: "ok",
-        text: `Batch #${completedBatchNumber} selesai diinput ke ETP & dicatat di Riwayat.`,
+        text: `Batch #${completedBatchNumber} selesai dan dipindahkan ke menu Sudah Diinput ETP.`,
       });
     }
   };
@@ -2588,6 +2597,19 @@ export default function DigiChoiceHomePage() {
       category: "Qoala",
       brand: "Qoala",
       price,
+    });
+  };
+
+  const handleAddVasToCart = (vas: MasterVasItem) => {
+    const pricing = getVasEffectivePricing(vas);
+    const label = `${vas.provider ? `${vas.provider} - ` : ""}${vas.namaLayananVas}`;
+    enqueueCartItem({
+      id: `VAS-${vas.sku || `${vas.provider}-${vas.namaLayananVas}`}`,
+      sku: vas.sku || vas.articleMapemall || "VAS",
+      name: label,
+      category: "VAS",
+      brand: vas.provider,
+      price: pricing.activePrice,
     });
   };
 
@@ -2714,6 +2736,7 @@ export default function DigiChoiceHomePage() {
     ? activeBatch.items.reduce((sum, item) => sum + Math.max(0, Number(item.qty || 0)), 0)
     : 0;
   const readyEtpCount = getReadyEtpBatches(batchState.batches).length;
+  const completedEtpCount = getCompletedEtpBatches(batchState.batches).length;
 
   const handleNavigateToComparisonCtx = (ctx: FocusedDeviceContext & { deviceId?: string }) => {
     const targetLob = isValidComparisonLob(ctx.lob) ? ctx.lob : "iPhone";
@@ -2848,11 +2871,13 @@ export default function DigiChoiceHomePage() {
           devices={sohAvailableDevices}
           accessories={sohAvailableAccessories}
           qoalaTiers={safeQoala}
+          masterVas={masterVas}
           activePromos={activePromos}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
           onAddDeviceToCart={handleAddDeviceToCart}
           onAddAccToCart={handleAddAccToCart}
+          onAddVasToCart={handleAddVasToCart}
           onAddBundleToCart={openTargetCartModal}
           onNavigateToCompatibleAccessories={handleNavigateToCompatibleAccessoriesCtx}
           onNavigateToComparison={handleNavigateToComparisonCtx}
@@ -2916,6 +2941,7 @@ export default function DigiChoiceHomePage() {
         <AccessoriesCatalogView
           accessories={sohAvailableAccessories}
           qoalaTiers={safeQoala}
+          masterVas={masterVas}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
           customerMode={customerMode}
@@ -2923,6 +2949,7 @@ export default function DigiChoiceHomePage() {
           onClearFocusedDeviceContext={() => setFocusedDeviceContext(null)}
           onAddAccToCart={handleAddAccToCart}
           onAddQoalaToCart={handleAddQoalaToCart}
+          onAddVasToCart={handleAddVasToCart}
           activeTab={uiMode === "new" ? accessoriesSubTab : undefined}
           onActiveTabChange={setAccessoriesSubTab}
           hideInternalTabs={uiMode === "new"}
@@ -2989,6 +3016,7 @@ export default function DigiChoiceHomePage() {
           onAddQoalaToCart={handleAddQoalaToCart}
           onAddManualItem={handleAddManualItem}
           onOpenBarcodeModal={() => setActiveTab("CHECK_PRICE")}
+          onOpenReadyEtp={() => setActiveTab("READY_ETP")}
         />
       )}
 
@@ -3007,6 +3035,20 @@ export default function DigiChoiceHomePage() {
           onRevertBatchToHold={(batchId) => handleSetBatchStatus(batchId, "Hold")}
           onToggleBatchPromoDisabled={handleToggleBatchPromoDisabled}
           onGoToSimulator={() => setActiveTab("SIMULATOR")}
+        />
+      )}
+
+      {activeTab === "COMPLETED_ETP" && (
+        <CompletedEtpView
+          batches={batchState.batches}
+          devices={safeDevices}
+          accessories={safeAccessories}
+          sohItems={sohItems}
+          bankPromos={safeBanks}
+          bnplProviders={safeBnpl}
+          tradeInDevices={safeTradeIn}
+          activePromos={activePromos}
+          onOpenReadyEtp={() => setActiveTab("READY_ETP")}
         />
       )}
 
@@ -3179,7 +3221,7 @@ export default function DigiChoiceHomePage() {
         >
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
             <div className="text-sm font-extrabold text-slate-900 dark:text-white">
-              Manajemen Batch &amp; BOD Harian
+              Manajemen Batch
             </div>
             <button
               type="button"
@@ -3191,6 +3233,7 @@ export default function DigiChoiceHomePage() {
             </button>
           </div>
           <ActiveStaffBatchBar
+            layout="vertical"
             batches={batchState.batches}
             activeBatch={activeBatch}
             nextBatchNumber={batchState.nextBatchNumber}
@@ -3250,6 +3293,7 @@ export default function DigiChoiceHomePage() {
           activeBatchItemCount={activeBatchItemCount}
           activeBatchNumber={activeBatch?.batchNumber ?? null}
           readyEtpCount={readyEtpCount}
+          completedEtpCount={completedEtpCount}
           isCartLocked={isCartLocked}
           onOpenBatchDrawer={() => {
             if (customerMode) {

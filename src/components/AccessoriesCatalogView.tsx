@@ -17,7 +17,19 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { AccessoryArticle, AccessoryItem, EssentialBundleItem } from '@/types/ascg';
+import {
+  AccessoryArticle,
+  AccessoryItem,
+  EssentialBundleItem,
+  MasterVasItem,
+} from '@/types/ascg';
+import {
+  filterProviderVasByDeviceContext,
+  getAvailableVasDurations,
+  getDefaultVasDurationKey,
+  getVasEffectivePricing,
+  normalizeVasDuration,
+} from '@/lib/vasProvider';
 import { type FocusedDeviceContext } from '@/lib/deviceCatalogRules';
 import {
   buildEssentialBundlingPlan,
@@ -47,8 +59,10 @@ interface AccessoriesCatalogViewProps {
   accessories: Array<AccessoryArticle | AccessoryItem>;
   essentialBundles?: EssentialBundleItem[];
   qoalaTiers?: any[];
+  masterVas?: MasterVasItem[];
   onAddAccToCart?: (acc: any) => void;
   onAddQoalaToCart?: (tier: any, duration: 12 | 18 | 24) => void;
+  onAddVasToCart?: (vas: MasterVasItem) => void;
   isCartLocked?: boolean;
   sohQtyBySku?: Map<string, number>;
   customerMode?: boolean;
@@ -87,8 +101,10 @@ export default function AccessoriesCatalogView({
   accessories: rawAccessories = [],
   essentialBundles: rawEssentialBundles,
   qoalaTiers = [],
+  masterVas = [],
   onAddAccToCart,
   onAddQoalaToCart,
+  onAddVasToCart,
   isCartLocked = false,
   sohQtyBySku,
   customerMode = false,
@@ -98,6 +114,40 @@ export default function AccessoriesCatalogView({
   onActiveTabChange,
   hideInternalTabs = false,
 }: AccessoriesCatalogViewProps) {
+  const [selectedVasDurationKey, setSelectedVasDurationKey] = useState<string>('');
+
+  const providerVasForContext = useMemo(
+    () => filterProviderVasByDeviceContext(masterVas, focusedDeviceContext),
+    [masterVas, focusedDeviceContext]
+  );
+
+  const availableVasDurations = useMemo(
+    () => getAvailableVasDurations(providerVasForContext),
+    [providerVasForContext]
+  );
+
+  const effectiveVasDurationKey = useMemo(() => {
+    if (
+      selectedVasDurationKey &&
+      availableVasDurations.some((d) => d.key === selectedVasDurationKey)
+    ) {
+      return selectedVasDurationKey;
+    }
+    return getDefaultVasDurationKey(availableVasDurations);
+  }, [selectedVasDurationKey, availableVasDurations]);
+
+  const filteredProviderVasCards = useMemo(() => {
+    if (!effectiveVasDurationKey) return [];
+    return providerVasForContext.filter(
+      (v) => normalizeVasDuration(v.durasiTenor).key === effectiveVasDurationKey
+    );
+  }, [providerVasForContext, effectiveVasDurationKey]);
+
+  const activeVasDurationMeta = useMemo(
+    () => availableVasDurations.find((d) => d.key === effectiveVasDurationKey) || null,
+    [availableVasDurations, effectiveVasDurationKey]
+  );
+
   const accessories = useMemo<CompareAccessoryCandidate[]>(() => {
     return rawAccessories.map((raw) => {
       const a = raw as any;
@@ -1980,6 +2030,160 @@ export default function AccessoriesCatalogView({
           </div>
         </section>
       )}
+
+      {/* Rekomendasi Provider (VAS) — Posisi Paling Bawah Essential Bundling */}
+      {(availableVasDurations.length > 0 || !customerMode) &&
+        (controlledActiveTab === 'bundles' || !hideInternalTabs) && (
+          <section
+            data-testid="essential-bundling-vas-section"
+            aria-label="Rekomendasi Provider (VAS)"
+            className="bg-white dark:bg-slate-900/90 border border-teal-200/80 dark:border-teal-500/30 rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                    Rekomendasi Provider (VAS)
+                  </h2>
+                  {activeVasDurationMeta?.key === '12M' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-500/25">
+                      Rekomendasi Utama (1 Tahun)
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {focusedDeviceContext?.model
+                    ? `Pilihan paket provider aktif yang cocok untuk ${focusedDeviceContext.model}.`
+                    : 'Pilihan paket provider dan layanan VAS aktif (terpisah dari Proteksi Qoala).'}
+                </p>
+              </div>
+
+              {availableVasDurations.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="tablist"
+                  aria-label="Pilih durasi paket provider VAS"
+                >
+                  {availableVasDurations.map((dur) => {
+                    const isSelected = dur.key === effectiveVasDurationKey;
+                    return (
+                      <button
+                        key={dur.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        data-testid={`vas-duration-chip-${dur.key}`}
+                        onClick={() => setSelectedVasDurationKey(dur.key)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                          isSelected
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                        }`}
+                      >
+                        <span>{dur.label}</span>
+                        {dur.key === '12M' && (
+                          <span
+                            className={`text-[10px] font-extrabold ${
+                              isSelected ? 'text-amber-200' : 'text-teal-600 dark:text-teal-400'
+                            }`}
+                          >
+                            Utama
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {filteredProviderVasCards.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Belum ada paket Provider (VAS) aktif. Upload sheet PRICELIST VAS dari tombol Upload Data di sidebar untuk menampilkan rekomendasi di sini.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {filteredProviderVasCards.map((vas, idx) => {
+                  const vp = getVasEffectivePricing(vas);
+                  const dur = normalizeVasDuration(vas.durasiTenor);
+                  return (
+                    <article
+                      key={`${vas.provider}-${vas.namaLayananVas}-${idx}`}
+                      data-testid="essential-bundling-vas-card"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-teal-100 text-teal-900 dark:bg-teal-500/20 dark:text-teal-200">
+                            {vas.provider}
+                          </span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            {dur.shortLabel}
+                          </span>
+                          {dur.key === '12M' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-400/90 text-slate-950">
+                              ★ Rekomendasi Utama
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          {vas.namaLayananVas}
+                        </h3>
+
+                        {vas.tipeLayananKuota && (
+                          <div className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                            {vas.tipeLayananKuota}
+                          </div>
+                        )}
+
+                        {vas.keteranganPromoBr && (
+                          <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            {vas.keteranganPromoBr}
+                          </div>
+                        )}
+
+                        {vas.benefitCakupan && vas.benefitCakupan !== '-' && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                            {vas.benefitCakupan}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            {formatRupiah(vp.activePrice)}
+                          </div>
+                          {vp.discountAmount > 0 && vp.normalPrice > vp.activePrice && (
+                            <div className="text-[11px] text-slate-400 line-through tabular-nums">
+                              {formatRupiah(vp.normalPrice)}
+                            </div>
+                          )}
+                        </div>
+
+                        {onAddVasToCart && (
+                          <button
+                            type="button"
+                            disabled={isCartLocked}
+                            onClick={() => {
+                              onAddVasToCart(vas);
+                              triggerToast(`${vas.namaLayananVas} ditambahkan ke keranjang`);
+                            }}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{isCartLocked ? 'BOD' : 'Tambah'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
     </div>
   );
 }
