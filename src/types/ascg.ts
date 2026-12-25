@@ -282,6 +282,7 @@ export interface CartBatch {
   etpCompletedAt?: string;
   etpCheckedItemIds?: string[];
   etpNeedsResync?: boolean;
+  version?: number;
   paymentConfig?: BatchPaymentConfig;
 }
 

@@ -457,6 +457,9 @@ export function normalizeStoredBatchState(raw: unknown): BatchCartState {
         : {}),
       ...(etpCheckedItemIds ? { etpCheckedItemIds } : {}),
       ...(b.etpNeedsResync === true ? { etpNeedsResync: true } : {}),
+      ...(Number.isInteger(Number(b.version)) && Number(b.version) > 0
+        ? { version: Number(b.version) }
+        : {}),
       paymentConfig: pc,
     });
   });

@@ -63,6 +63,22 @@ export function setClientLastKnownVersion(version: number): void {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+let unauthorizedNotified = false;
+
+export function setRealtimeUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+  if (handler) {
+    unauthorizedNotified = false;
+  }
+}
+
+function notifyUnauthorized(): void {
+  if (unauthorizedNotified) return;
+  unauthorizedNotified = true;
+  unauthorizedHandler?.();
+}
+
 async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
   activeMutationCount += 1;
   try {
@@ -104,6 +120,9 @@ export async function fetchStoreOpsSnapshotDetailed(
     const data = (await res.json()) as SyncActionResponse;
     const syncErr = data?.syncError || data?.lastSyncError;
     if (!res.ok || !data?.ok || Boolean(syncErr)) {
+      if (res.status === 401) {
+        notifyUnauthorized();
+      }
       const errMsg = syncErr || data?.error || `HTTP ${res.status}`;
       return {
         ok: false,
@@ -190,6 +209,9 @@ export async function postStoreOpsAction(
       }
       const syncErr = data.syncError || data.lastSyncError;
       if (!res.ok || data.ok === false || Boolean(syncErr)) {
+        if (res.status === 401) {
+          notifyUnauthorized();
+        }
         const errMsg = syncErr || data.error || `HTTP ${res.status}`;
         return {
           ok: false,
@@ -223,6 +245,10 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
       cache: "no-store",
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
     });
+    if (res.status === 401) {
+      notifyUnauthorized();
+      return null;
+    }
     if (!res.ok) return null;
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
@@ -259,6 +285,9 @@ export async function publishSyncedMasterBundle(
       if (data?.state?.version) {
         setClientLastKnownVersion(data.state.version);
       }
+      if (res.status === 401) {
+        notifyUnauthorized();
+      }
       return {
         ok: res.ok && data?.ok !== false,
         statusCode: res.status,
@@ -281,8 +310,10 @@ export function subscribeStoreOpsRealtime(params: {
   onState: (state: SharedStoreOpsPayload, meta?: SyncStatusInfo) => void;
   onStatusChange?: (connected: boolean) => void;
   onSyncStatus?: (status: SyncStatusInfo) => void;
+  onUnauthorized?: () => void;
 }): () => void {
   if (typeof window === "undefined") return () => {};
+  unauthorizedNotified = false;
 
   let ws: WebSocket | null = null;
   let closed = false;
@@ -358,6 +389,20 @@ export function subscribeStoreOpsRealtime(params: {
         };
         emitStatus(nextStatus);
         params.onState(result.state, nextStatus);
+      } else if (result.statusCode === 401) {
+        closed = true;
+        clearTimers();
+        try {
+          ws?.close();
+        } catch {
+          // ignore
+        }
+        emitStatus({
+          connected: false,
+          storageBackend: result.storageBackend ?? currentStatus.storageBackend,
+          lastSyncError: result.error || "Sesi staf tidak valid. Silakan login ulang.",
+        });
+        params.onUnauthorized?.();
       } else {
         emitStatus({
           connected: false,
@@ -437,7 +482,18 @@ export function subscribeStoreOpsRealtime(params: {
       emitStatus({ connected: false });
     };
 
-    ws.onclose = () => {
+    ws.onclose = (evt) => {
+      if (evt?.code === 4401) {
+        closed = true;
+        clearTimers();
+        emitStatus({
+          connected: false,
+          lastSyncError: "Sesi telah berakhir. Silakan login ulang.",
+        });
+        notifyUnauthorized();
+        params.onUnauthorized?.();
+        return;
+      }
       if (!openedThisSocket) {
         consecutiveWsFailures += 1;
       }
@@ -516,8 +572,28 @@ export const storeOpsApi = {
     postStoreOpsAction({ action: "BOD_START", staffName }),
   runEod: (forced = true) =>
     postStoreOpsAction({ action: "EOD_RUN", forced }),
-  replaceBatches: (batches: CartBatch[], nextBatchNumber: number) =>
-    postStoreOpsAction({ action: "REPLACE_BATCHES", batches, nextBatchNumber }),
+  upsertBatch: (batch: CartBatch, nextBatchNumber?: number) =>
+    postStoreOpsAction({ action: "UPSERT_BATCH", batch, nextBatchNumber }),
+  setBatchStatus: (
+    batchId: string,
+    status: CartBatch["status"],
+    options?: { createFollowUpHold?: boolean; followUpStaffName?: string }
+  ) =>
+    postStoreOpsAction({
+      action: "SET_BATCH_STATUS",
+      batchId,
+      status,
+      ...(options?.createFollowUpHold ? { createFollowUpHold: true } : {}),
+      ...(options?.followUpStaffName
+        ? { followUpStaffName: options.followUpStaffName }
+        : {}),
+    }),
+  toggleEtpCheck: (batchId: string, itemKey: string) =>
+    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey }),
+  completeEtp: (batchId: string) =>
+    postStoreOpsAction({ action: "COMPLETE_ETP", batchId }),
+  deleteBatch: (batchId: string) =>
+    postStoreOpsAction({ action: "DELETE_BATCH", batchId }),
   seedDefaultSoh: (sohItems: SohItem[]) =>
     postStoreOpsAction({ action: "SEED_DEFAULT_SOH", sohItems }),
   uploadSoh: (sohItems: SohItem[]) =>

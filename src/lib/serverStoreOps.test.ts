@@ -12,6 +12,7 @@ import {
   executeStoreOpsAction,
   executeStoreOpsActionAsync,
   getStoreOpsHealthAsync,
+  getSyncEnvConfigWarning,
   loadMasterBundleServerAsync,
   resetServerStoreOpsForTest,
   resolveAppsScriptSyncConfig,
@@ -30,7 +31,7 @@ function clearAppsScriptEnv() {
   delete process.env.SYNC_SECRET;
 }
 
-test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES rejects before BOD and succeeds after BOD", () => {
+test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES returns 409, and UPSERT_BATCH respects BOD lock", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-ops-test-"));
   process.env.DIGICHOICE_DATA_DIR = tmpDir;
   clearAppsScriptEnv();
@@ -43,10 +44,20 @@ test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES rejects before BOD
 
     const b1 = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "NADIVA" });
 
-    // Before BOD: adding a batch must be blocked with 409
-    const blocked = executeStoreOpsAction({
+    // Legacy REPLACE_BATCHES is permanently rejected with HTTP 409
+    const legacyRes = executeStoreOpsAction({
       action: "REPLACE_BATCHES",
       batches: b1.state.batches,
+      nextBatchNumber: b1.state.nextBatchNumber,
+    });
+    assert.equal(legacyRes.ok, false);
+    assert.equal(legacyRes.statusCode, 409);
+    assert.match(String(legacyRes.error || ""), /muat ulang|refresh/i);
+
+    // Before BOD: UPSERT_BATCH must be blocked with 409
+    const blocked = executeStoreOpsAction({
+      action: "UPSERT_BATCH",
+      batch: b1.batch,
       nextBatchNumber: b1.state.nextBatchNumber,
     });
     assert.equal(blocked.ok, false);
@@ -62,10 +73,10 @@ test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES rejects before BOD
     assert.equal(bodRes.state.dailyOps.bodCompletedDate, getOperationalDateParts().dateKey);
     assert.equal(bodRes.state.dailyOps.bodStartedBy, "NADIVA");
 
-    // After BOD: adding a batch succeeds
+    // After BOD: UPSERT_BATCH succeeds
     const afterBod = executeStoreOpsAction({
-      action: "REPLACE_BATCHES",
-      batches: b1.state.batches,
+      action: "UPSERT_BATCH",
+      batch: b1.batch,
       nextBatchNumber: b1.state.nextBatchNumber,
     });
     assert.equal(afterBod.ok, true);
@@ -917,5 +928,145 @@ test("Legacy APPS_SCRIPT_PRICE_LIST_URL without getOpsState falls back cleanly t
     delete process.env.DIGICHOICE_DATA_DIR;
     resetServerStoreOpsForTest();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Granular batch mutations isolate concurrent batches, keep COMPLETE_ETP idempotent, and restore SOH on delete", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-granular-"));
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  clearAppsScriptEnv();
+  resetServerStoreOpsForTest();
+
+  try {
+    executeStoreOpsAction({ action: "BOD_START", staffName: "SPV" });
+    executeStoreOpsAction({
+      action: "UPLOAD_SOH",
+      sohItems: [
+        {
+          sku: "APP-17-PRO",
+          productName: "iPhone 17 Pro",
+          category: "iPhone",
+          itemType: "Device",
+          onHandQty: 3,
+        },
+      ],
+    });
+
+    const b1 = createBatch(EMPTY_BATCH_CART_STATE, {
+      staffName: "NADIVA",
+      items: [
+        {
+          id: "DEV-1",
+          sku: "APP-17-PRO",
+          name: "iPhone 17 Pro",
+          category: "Device",
+          price: 20_000_000,
+          qty: 1,
+        },
+      ],
+    });
+    const b2 = createBatch(b1.state, { staffName: "WIJAYA" });
+
+    executeStoreOpsAction({ action: "UPSERT_BATCH", batch: b1.batch });
+    const afterB2 = executeStoreOpsAction({ action: "UPSERT_BATCH", batch: b2.batch });
+    assert.equal(afterB2.state.batches.length, 2);
+
+    // Updating batch 2 must NOT erase or overwrite batch 1
+    const finished1 = executeStoreOpsAction({
+      action: "SET_BATCH_STATUS",
+      batchId: b1.batch.id,
+      status: "finished_etp",
+    });
+    assert.equal(finished1.ok, true);
+    assert.equal(finished1.state.batches.length, 2);
+    assert.equal(finished1.state.sohItems[0].onHandQty, 2);
+
+    // Toggle checklist item on batch 1
+    const checked = executeStoreOpsAction({
+      action: "TOGGLE_ETP_CHECK",
+      batchId: b1.batch.id,
+      itemKey: "DEV-1::APP-17-PRO::0",
+    });
+    assert.equal(checked.ok, true);
+    assert.equal(
+      checked.state.batches.find((b) => b.id === b1.batch.id)?.etpCheckedItemIds?.length,
+      1
+    );
+
+    // Repeated COMPLETE_ETP must be idempotent (no duplicate SOH deduction or history)
+    const done1 = executeStoreOpsAction({
+      action: "COMPLETE_ETP",
+      batchId: b1.batch.id,
+    });
+    assert.equal(done1.ok, true);
+    assert.equal(done1.state.sohItems[0].onHandQty, 2);
+    assert.equal(done1.state.activityHistory.length, 1);
+
+    const done2 = executeStoreOpsAction({
+      action: "COMPLETE_ETP",
+      batchId: b1.batch.id,
+    });
+    assert.equal(done2.ok, true);
+    assert.equal(done2.mutated, false);
+    assert.equal(done2.state.sohItems[0].onHandQty, 2);
+    assert.equal(done2.state.activityHistory.length, 1);
+
+    // Deleting a sold batch restores SOH cleanly while keeping batch 2 intact
+    const del = executeStoreOpsAction({
+      action: "DELETE_BATCH",
+      batchId: b1.batch.id,
+    });
+    assert.equal(del.ok, true);
+    assert.equal(del.state.batches.length, 1);
+    assert.equal(del.state.batches[0].id, b2.batch.id);
+    assert.equal(del.state.sohItems[0].onHandQty, 3);
+  } finally {
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Manual EOD_RUN is debounced against rapid duplicate submissions", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-eod-debounce-"));
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  clearAppsScriptEnv();
+  resetServerStoreOpsForTest();
+
+  try {
+    executeStoreOpsAction({ action: "BOD_START", staffName: "SPV" });
+    const first = executeStoreOpsAction({ action: "EOD_RUN", forced: true });
+    assert.equal(first.ok, true);
+    assert.equal(first.mutated, true);
+    assert.equal(first.state.activityHistory.length, 1);
+
+    const second = executeStoreOpsAction({ action: "EOD_RUN", forced: true });
+    assert.equal(second.ok, true);
+    assert.equal(second.mutated, false);
+    assert.equal(second.state.activityHistory.length, 1);
+  } finally {
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("getSyncEnvConfigWarning warns in production when APPS_SCRIPT_PRICE_LIST_URL is set without sync URL/secret", () => {
+  const origNodeEnv = process.env.NODE_ENV;
+  clearAppsScriptEnv();
+  try {
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    process.env.APPS_SCRIPT_PRICE_LIST_URL = "https://script.google.com/macros/s/test/exec";
+    const warning = getSyncEnvConfigWarning();
+    assert.ok(warning);
+    assert.match(warning, /GOOGLE_APPS_SCRIPT_URL/);
+    assert.match(warning, /GOOGLE_APPS_SCRIPT_SECRET/);
+
+    process.env.GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/ops/exec";
+    process.env.GOOGLE_APPS_SCRIPT_SECRET = "secret-value";
+    assert.equal(getSyncEnvConfigWarning(), null);
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+    clearAppsScriptEnv();
   }
 });

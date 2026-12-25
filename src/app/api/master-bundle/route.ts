@@ -1,14 +1,27 @@
 import { NextResponse } from "next/server";
+import { requireStaffSessionForRequest } from "@/lib/serverStaffAuth";
 import {
   loadMasterBundleServerAsync,
+  loadStoreOpsState,
   saveMasterBundleServerAsync,
 } from "@/lib/serverStoreOps";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const auth = requireStaffSessionForRequest(req, {
+      dailyOps: loadStoreOpsState().dailyOps,
+      checkOrigin: false,
+    });
+    if (!auth.ok) {
+      return NextResponse.json(
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const result = await loadMasterBundleServerAsync();
     return NextResponse.json(
       {
@@ -36,6 +49,17 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const auth = requireStaffSessionForRequest(req, {
+      dailyOps: loadStoreOpsState().dailyOps,
+      requiredRole: "SPV",
+    });
+    if (!auth.ok) {
+      return NextResponse.json(
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const body = (await req.json().catch(() => ({}))) as {
       bundle?: Record<string, unknown> | null;
     };

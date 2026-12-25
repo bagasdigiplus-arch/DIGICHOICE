@@ -3,11 +3,6 @@ import {
   ALLOWED_PRICE_LIST_TARGET_TABS,
   isAllowedPriceListTargetTab,
 } from "@/lib/priceListReplace";
-import {
-  AUTH_COOKIE_NAME,
-  parseCookieHeader,
-  verifySignedSessionToken,
-} from "@/lib/serverStaffAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,7 +66,20 @@ function isSameOriginIfPresent(req: Request): boolean {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const { requireStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
+  const { loadStoreOpsState } = await import("@/lib/serverStoreOps");
+  const auth = requireStaffSessionForRequest(req, {
+    dailyOps: loadStoreOpsState().dailyOps,
+    checkOrigin: false,
+  });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { ok: false, code: auth.code, error: auth.error },
+      { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const endpoint = resolveAppsScriptEndpoint();
   return NextResponse.json(
     {
@@ -93,19 +101,20 @@ export async function POST(req: Request) {
       );
     }
 
-    const cookies = parseCookieHeader(req.headers.get("cookie"));
-    const token = cookies[AUTH_COOKIE_NAME];
-    const verified = verifySignedSessionToken(token, new Date());
-    if (!verified.valid || !verified.user) {
+    const { requireStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
+    const { loadStoreOpsState } = await import("@/lib/serverStoreOps");
+    const auth = requireStaffSessionForRequest(req, {
+      dailyOps: loadStoreOpsState().dailyOps,
+      requiredRole: "SPV",
+      checkOrigin: false,
+    });
+    if (!auth.ok) {
       return NextResponse.json(
-        {
-          ok: false,
-          code: "UNAUTHORIZED",
-          error: "Sesi staf tidak valid atau telah kedaluwarsa. Silakan login ulang.",
-        },
-        { status: 401, headers: { "Cache-Control": "no-store" } }
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
       );
     }
+    const verified = { user: auth.user };
 
     const endpoint = resolveAppsScriptEndpoint();
     if (!endpoint.configured || !endpoint.url) {

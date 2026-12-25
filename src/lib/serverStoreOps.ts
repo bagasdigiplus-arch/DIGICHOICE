@@ -11,9 +11,20 @@ import type {
   SohItem,
   StorageBackend,
 } from "@/types/ascg";
-import { STAFF_PRESETS, normalizeStoredBatchState } from "./batchCart";
+import {
+  STAFF_PRESETS,
+  createBatch,
+  deleteBatch,
+  normalizeStoredBatchState,
+  setBatchStatus,
+} from "./batchCart";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 import { deduplicateActivePromos } from "./promoEngine";
+import {
+  markBatchCompletedEtp,
+  recordEtpCompletionInHistory,
+  toggleEtpChecklistItem,
+} from "./uiShell";
 import {
   INITIAL_DAILY_OPS,
   executeBod,
@@ -74,6 +85,7 @@ type GlobalStoreHolder = typeof globalThis & {
   __digiChoiceLegacyPriceListLogged?: boolean;
   __digiChoiceAuthRequiredUntil?: number;
   __digiChoiceAuthRequiredLogged?: boolean;
+  __digiChoiceSyncConfigWarnLogged?: boolean;
 };
 
 const globalHolder = globalThis as GlobalStoreHolder;
@@ -91,6 +103,7 @@ export function resetServerStoreOpsForTest(): void {
   delete globalHolder.__digiChoiceLegacyPriceListLogged;
   delete globalHolder.__digiChoiceAuthRequiredUntil;
   delete globalHolder.__digiChoiceAuthRequiredLogged;
+  delete globalHolder.__digiChoiceSyncConfigWarnLogged;
 }
 
 function getPrimaryDataDir(): string {
@@ -164,7 +177,42 @@ function isUnsupportedOpsActionError(code?: string, error?: string): boolean {
   return /action\b.*\btidak dikenali|unsupported\s+action/i.test(msg);
 }
 
+const MANUAL_EOD_DEBOUNCE_MS = 60_000;
+
+export function getSyncEnvConfigWarning(): string | null {
+  if (process.env.NODE_ENV !== "production") return null;
+  const priceListUrl = String(process.env.APPS_SCRIPT_PRICE_LIST_URL || "").trim();
+  if (!priceListUrl) return null;
+
+  const missing: string[] = [];
+  if (!String(process.env.GOOGLE_APPS_SCRIPT_URL || "").trim()) {
+    missing.push("GOOGLE_APPS_SCRIPT_URL");
+  }
+  if (
+    !String(
+      process.env.GOOGLE_APPS_SCRIPT_SECRET || process.env.SYNC_SECRET || ""
+    ).trim()
+  ) {
+    missing.push("GOOGLE_APPS_SCRIPT_SECRET");
+  }
+  if (missing.length === 0) return null;
+
+  return `Konfigurasi sinkronisasi production tidak lengkap: APPS_SCRIPT_PRICE_LIST_URL terisi tetapi ${missing.join(
+    " dan "
+  )} kosong. Aplikasi berisiko jatuh ke disk/memori lokal.`;
+}
+
+function logSyncEnvConfigWarningIfNeeded(): void {
+  const warning = getSyncEnvConfigWarning();
+  if (!warning) return;
+  if (!globalHolder.__digiChoiceSyncConfigWarnLogged) {
+    globalHolder.__digiChoiceSyncConfigWarnLogged = true;
+    console.error(`[store-ops][ENV-WARNING] ${warning}`);
+  }
+}
+
 export function getActiveStorageBackend(): StorageBackend {
+  logSyncEnvConfigWarningIfNeeded();
   if (getEffectiveAppsScriptSyncConfig()) return "apps_script";
   return resolveWritableDiskDir() ? "disk" : "memory";
 }
@@ -1258,11 +1306,33 @@ function executeStoreOpsActionInternal(
   }
 
   if (action === "EOD_RUN") {
+    const forced = Boolean(body?.forced);
+    const now = new Date();
+    const lastEodMs = currentAfterAutoEod.dailyOps.lastEodAt
+      ? Date.parse(currentAfterAutoEod.dailyOps.lastEodAt)
+      : NaN;
+    const withinDebounce =
+      Number.isFinite(lastEodMs) &&
+      now.getTime() - lastEodMs >= 0 &&
+      now.getTime() - lastEodMs < MANUAL_EOD_DEBOUNCE_MS;
+
+    if (forced && withinDebounce) {
+      return {
+        statusCode: 200,
+        ok: true,
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
     const eod = executeEodArchiveAndReset({
       dailyOps: currentAfterAutoEod.dailyOps,
       batches: currentAfterAutoEod.batches,
       activityHistory: currentAfterAutoEod.activityHistory,
-      forced: Boolean(body?.forced),
+      now,
+      forced,
     });
     const updated = commitStoreOpsStateInternal(
       {
@@ -1286,13 +1356,20 @@ function executeStoreOpsActionInternal(
   }
 
   if (action === "REPLACE_BATCHES") {
-    const incomingBatches = Array.isArray(body?.batches)
-      ? (body.batches as CartBatch[])
-      : [];
-    if (
-      isCartLockedByBod(currentAfterAutoEod.dailyOps) &&
-      incomingBatches.length > 0
-    ) {
+    return {
+      statusCode: 409,
+      ok: false,
+      error:
+        "Versi aplikasi sudah usang (REPLACE_BATCHES tidak lagi didukung). Muat ulang (refresh) halaman DigiChoice agar sinkronisasi keranjang tetap aman.",
+      state: currentAfterAutoEod,
+      storageBackend,
+      serverNowIso,
+      mutated: false,
+    };
+  }
+
+  if (action === "UPSERT_BATCH") {
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
       return {
         statusCode: 409,
         ok: false,
@@ -1305,16 +1382,100 @@ function executeStoreOpsActionInternal(
       };
     }
 
-    const normalized = normalizeStoredBatchState({
-      batches: incomingBatches,
-      nextBatchNumber: Number(
-        body?.nextBatchNumber || currentAfterAutoEod.nextBatchNumber
+    const rawBatch = body?.batch;
+    if (!rawBatch || typeof rawBatch !== "object") {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "Data batch tidak valid.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const normalizedOne = normalizeStoredBatchState({
+      batches: [rawBatch],
+      nextBatchNumber: Math.max(
+        currentAfterAutoEod.nextBatchNumber,
+        Number(body?.nextBatchNumber || 1)
       ),
     });
+    const incoming = normalizedOne.batches[0];
+    if (!incoming || !incoming.id) {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "ID batch wajib diisi.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const existingIdx = currentAfterAutoEod.batches.findIndex(
+      (b) => b.id === incoming.id
+    );
+    const nextBatches = [...currentAfterAutoEod.batches];
+
+    if (existingIdx >= 0) {
+      const existing = nextBatches[existingIdx];
+      const existingVer = Math.max(0, Number(existing.version || 0));
+      const incomingVer = Math.max(0, Number(incoming.version || 0));
+      const existingMs = Date.parse(existing.updatedAt || "");
+      const incomingMs = Date.parse(incoming.updatedAt || "");
+
+      const isStaleVersion =
+        incomingVer > 0 && existingVer > 0 && incomingVer < existingVer;
+      const isStaleTimestamp =
+        (incomingVer === 0 || existingVer === 0 || incomingVer === existingVer) &&
+        Number.isFinite(existingMs) &&
+        Number.isFinite(incomingMs) &&
+        incomingMs < existingMs;
+
+      if (isStaleVersion || isStaleTimestamp) {
+        return {
+          statusCode: 200,
+          ok: true,
+          state: currentAfterAutoEod,
+          storageBackend,
+          serverNowIso,
+          mutated: false,
+        };
+      }
+
+      const mergedBatch: CartBatch = {
+        ...incoming,
+        version: Math.max(existingVer, incomingVer) + 1,
+        updatedAt:
+          Number.isFinite(incomingMs) && incomingMs > Date.parse(serverNowIso)
+            ? incoming.updatedAt
+            : serverNowIso,
+      };
+      nextBatches[existingIdx] = mergedBatch;
+    } else {
+      nextBatches.push({
+        ...incoming,
+        version: Math.max(1, Number(incoming.version || 1)),
+        updatedAt: incoming.updatedAt || serverNowIso,
+      });
+    }
+
+    const maxNum = nextBatches.reduce(
+      (m, b) => Math.max(m, Number(b.batchNumber || 0)),
+      0
+    );
+    const nextBatchNumber = Math.max(
+      currentAfterAutoEod.nextBatchNumber,
+      maxNum + 1,
+      Number(body?.nextBatchNumber || 1)
+    );
 
     const reconciled = reconcileSohWithBatchTransitions({
       prevBatches: currentAfterAutoEod.batches,
-      nextBatches: normalized.batches,
+      nextBatches,
       sohItems: currentAfterAutoEod.sohItems,
       sohDeductionLogs: currentAfterAutoEod.sohDeductionLogs,
     });
@@ -1322,8 +1483,434 @@ function executeStoreOpsActionInternal(
     const updated = commitStoreOpsStateInternal(
       {
         ...currentAfterAutoEod,
-        batches: normalized.batches,
-        nextBatchNumber: normalized.nextBatchNumber,
+        batches: nextBatches,
+        nextBatchNumber,
+        sohItems: reconciled.sohItems,
+        sohDeductionLogs: reconciled.sohDeductionLogs,
+      },
+      options
+    );
+    return {
+      statusCode: 200,
+      ok: true,
+      state: updated,
+      storageBackend,
+      serverNowIso,
+      mutated: true,
+    };
+  }
+
+  if (action === "SET_BATCH_STATUS") {
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
+      return {
+        statusCode: 409,
+        ok: false,
+        error:
+          "Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const batchId = String(body?.batchId || "").trim();
+    const rawStatus = String(body?.status || "");
+    const status =
+      rawStatus === "etp_completed"
+        ? "etp_completed"
+        : rawStatus === "finished_etp"
+        ? "finished_etp"
+        : rawStatus === "Finish"
+        ? "Finish"
+        : rawStatus === "Hold"
+        ? "Hold"
+        : null;
+    if (!batchId || !status) {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "batchId dan status batch wajib valid.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const target = currentAfterAutoEod.batches.find((b) => b.id === batchId);
+    if (!target) {
+      return {
+        statusCode: 404,
+        ok: false,
+        error: "Batch tidak ditemukan di server.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    if (target.status === status && !body?.createFollowUpHold) {
+      return {
+        statusCode: 200,
+        ok: true,
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    if (status === "etp_completed") {
+      if (target.status === "etp_completed") {
+        return {
+          statusCode: 200,
+          ok: true,
+          state: currentAfterAutoEod,
+          storageBackend,
+          serverNowIso,
+          mutated: false,
+        };
+      }
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const completed = markBatchCompletedEtp(
+        {
+          batches: currentAfterAutoEod.batches,
+          activeBatchId: batchId,
+          nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
+        },
+        batchId,
+        nowIso
+      );
+      const nextBatches = completed.state.batches.map((b) =>
+        b.id === batchId ? { ...b, version: Math.max(0, Number(b.version || 0)) + 1 } : b
+      );
+      const nextHistory = completed.completedBatch
+        ? recordEtpCompletionInHistory(
+            currentAfterAutoEod.activityHistory,
+            completed.completedBatch,
+            now
+          )
+        : currentAfterAutoEod.activityHistory;
+      const reconciled = reconcileSohWithBatchTransitions({
+        prevBatches: currentAfterAutoEod.batches,
+        nextBatches,
+        sohItems: currentAfterAutoEod.sohItems,
+        sohDeductionLogs: currentAfterAutoEod.sohDeductionLogs,
+      });
+      const updated = commitStoreOpsStateInternal(
+        {
+          ...currentAfterAutoEod,
+          batches: nextBatches,
+          sohItems: reconciled.sohItems,
+          sohDeductionLogs: reconciled.sohDeductionLogs,
+          activityHistory: nextHistory,
+        },
+        options
+      );
+      return {
+        statusCode: 200,
+        ok: true,
+        state: updated,
+        storageBackend,
+        serverNowIso,
+        mutated: true,
+      };
+    }
+
+    let cartState = setBatchStatus(
+      {
+        batches: currentAfterAutoEod.batches,
+        activeBatchId: batchId,
+        nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
+      },
+      batchId,
+      status,
+      serverNowIso
+    );
+    cartState = {
+      ...cartState,
+      batches: cartState.batches.map((b) =>
+        b.id === batchId ? { ...b, version: Math.max(0, Number(b.version || 0)) + 1 } : b
+      ),
+    };
+
+    if (
+      body?.createFollowUpHold === true &&
+      (status === "finished_etp" || status === "Finish") &&
+      !cartState.batches.some((b) => b.id !== batchId && b.status === "Hold")
+    ) {
+      const followUpStaff =
+        String(body?.followUpStaffName || target.staffName || "Staf").trim() || "Staf";
+      const created = createBatch(cartState, {
+        staffName: followUpStaff,
+        status: "Hold",
+        nowIso: serverNowIso,
+      });
+      cartState = {
+        ...created.state,
+        batches: created.state.batches.map((b) =>
+          b.id === created.batch.id ? { ...b, version: 1 } : b
+        ),
+      };
+    }
+
+    const reconciled = reconcileSohWithBatchTransitions({
+      prevBatches: currentAfterAutoEod.batches,
+      nextBatches: cartState.batches,
+      sohItems: currentAfterAutoEod.sohItems,
+      sohDeductionLogs: currentAfterAutoEod.sohDeductionLogs,
+    });
+
+    const updated = commitStoreOpsStateInternal(
+      {
+        ...currentAfterAutoEod,
+        batches: cartState.batches,
+        nextBatchNumber: cartState.nextBatchNumber,
+        sohItems: reconciled.sohItems,
+        sohDeductionLogs: reconciled.sohDeductionLogs,
+      },
+      options
+    );
+    return {
+      statusCode: 200,
+      ok: true,
+      state: updated,
+      storageBackend,
+      serverNowIso,
+      mutated: true,
+    };
+  }
+
+  if (action === "TOGGLE_ETP_CHECK") {
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
+      return {
+        statusCode: 409,
+        ok: false,
+        error:
+          "Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const batchId = String(body?.batchId || "").trim();
+    const itemKey = String(body?.itemKey || "").trim();
+    if (!batchId || !itemKey) {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "batchId dan itemKey wajib diisi.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const target = currentAfterAutoEod.batches.find((b) => b.id === batchId);
+    if (!target) {
+      return {
+        statusCode: 404,
+        ok: false,
+        error: "Batch tidak ditemukan di server.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const toggled = toggleEtpChecklistItem(
+      {
+        batches: currentAfterAutoEod.batches,
+        activeBatchId: batchId,
+        nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
+      },
+      batchId,
+      itemKey,
+      serverNowIso
+    );
+    const nextBatches = toggled.batches.map((b) =>
+      b.id === batchId ? { ...b, version: Math.max(0, Number(b.version || 0)) + 1 } : b
+    );
+    const updated = commitStoreOpsStateInternal(
+      {
+        ...currentAfterAutoEod,
+        batches: nextBatches,
+      },
+      options
+    );
+    return {
+      statusCode: 200,
+      ok: true,
+      state: updated,
+      storageBackend,
+      serverNowIso,
+      mutated: true,
+    };
+  }
+
+  if (action === "COMPLETE_ETP") {
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
+      return {
+        statusCode: 409,
+        ok: false,
+        error:
+          "Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const batchId = String(body?.batchId || "").trim();
+    if (!batchId) {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "batchId wajib diisi.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const target = currentAfterAutoEod.batches.find((b) => b.id === batchId);
+    if (!target) {
+      return {
+        statusCode: 404,
+        ok: false,
+        error: "Batch tidak ditemukan di server.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    // Strictly idempotent: repeated COMPLETE_ETP never double-deducts SOH or duplicates history
+    if (target.status === "etp_completed") {
+      return {
+        statusCode: 200,
+        ok: true,
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const completed = markBatchCompletedEtp(
+      {
+        batches: currentAfterAutoEod.batches,
+        activeBatchId: batchId,
+        nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
+      },
+      batchId,
+      nowIso
+    );
+    const nextBatches = completed.state.batches.map((b) =>
+      b.id === batchId ? { ...b, version: Math.max(0, Number(b.version || 0)) + 1 } : b
+    );
+    const nextHistory = completed.completedBatch
+      ? recordEtpCompletionInHistory(
+          currentAfterAutoEod.activityHistory,
+          completed.completedBatch,
+          now
+        )
+      : currentAfterAutoEod.activityHistory;
+    const reconciled = reconcileSohWithBatchTransitions({
+      prevBatches: currentAfterAutoEod.batches,
+      nextBatches,
+      sohItems: currentAfterAutoEod.sohItems,
+      sohDeductionLogs: currentAfterAutoEod.sohDeductionLogs,
+    });
+    const updated = commitStoreOpsStateInternal(
+      {
+        ...currentAfterAutoEod,
+        batches: nextBatches,
+        sohItems: reconciled.sohItems,
+        sohDeductionLogs: reconciled.sohDeductionLogs,
+        activityHistory: nextHistory,
+      },
+      options
+    );
+    return {
+      statusCode: 200,
+      ok: true,
+      state: updated,
+      storageBackend,
+      serverNowIso,
+      mutated: true,
+    };
+  }
+
+  if (action === "DELETE_BATCH") {
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
+      return {
+        statusCode: 409,
+        ok: false,
+        error:
+          "Keranjang terkunci sebelum Begin of Day (BOD) dijalankan hari ini.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const batchId = String(body?.batchId || "").trim();
+    if (!batchId) {
+      return {
+        statusCode: 400,
+        ok: false,
+        error: "batchId wajib diisi.",
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    if (!currentAfterAutoEod.batches.some((b) => b.id === batchId)) {
+      return {
+        statusCode: 200,
+        ok: true,
+        state: currentAfterAutoEod,
+        storageBackend,
+        serverNowIso,
+        mutated: false,
+      };
+    }
+
+    const deleted = deleteBatch(
+      {
+        batches: currentAfterAutoEod.batches,
+        activeBatchId: null,
+        nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
+      },
+      batchId
+    );
+    const reconciled = reconcileSohWithBatchTransitions({
+      prevBatches: currentAfterAutoEod.batches,
+      nextBatches: deleted.batches,
+      sohItems: currentAfterAutoEod.sohItems,
+      sohDeductionLogs: currentAfterAutoEod.sohDeductionLogs,
+    });
+    const updated = commitStoreOpsStateInternal(
+      {
+        ...currentAfterAutoEod,
+        batches: deleted.batches,
+        nextBatchNumber: deleted.nextBatchNumber,
         sohItems: reconciled.sohItems,
         sohDeductionLogs: reconciled.sohDeductionLogs,
       },
@@ -1760,12 +2347,15 @@ export interface StoreOpsHealthStatus {
   serverNowIso: string;
   lastSyncError?: string;
   syncError?: string;
+  syncConfigWarning?: string;
   error?: string;
 }
 
 export async function getStoreOpsHealthAsync(): Promise<StoreOpsHealthStatus> {
   const serverNowIso = new Date().toISOString();
   const todayKey = getOperationalDateParts().dateKey;
+  logSyncEnvConfigWarningIfNeeded();
+  const syncConfigWarning = getSyncEnvConfigWarning() || undefined;
 
   const hydration = await ensureStoreOpsHydratedDetailedAsync();
   const appsScriptConfigured = Boolean(resolveAppsScriptSyncConfig());
@@ -1792,6 +2382,7 @@ export async function getStoreOpsHealthAsync(): Promise<StoreOpsHealthStatus> {
     appsScriptReachable,
     ...(legacyPriceListOnly ? { legacyPriceListOnly: true } : {}),
     ...(appsScriptAuthRequired ? { appsScriptAuthRequired: true } : {}),
+    ...(syncConfigWarning ? { syncConfigWarning } : {}),
     sohCount: Array.isArray(state.sohItems) ? state.sohItems.length : 0,
     batchCount: Array.isArray(state.batches) ? state.batches.length : 0,
     promoCount: Array.isArray(state.activePromos) ? state.activePromos.length : 0,

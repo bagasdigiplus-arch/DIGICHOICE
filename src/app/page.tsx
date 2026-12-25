@@ -199,6 +199,7 @@ import {
   applySohAndPromoUploadsSequentially,
   fetchSyncedMasterBundle,
   publishSyncedMasterBundle,
+  setRealtimeUnauthorizedHandler,
   storeOpsApi,
   subscribeStoreOpsRealtime,
 } from "@/lib/realtimeSyncClient";
@@ -1066,6 +1067,7 @@ export default function DigiChoiceHomePage() {
   const batchStateRef = useRef<BatchCartState>(EMPTY_BATCH_CART_STATE);
   const batchSyncGuardRef = useRef<BatchSyncGuardState>(INITIAL_BATCH_SYNC_GUARD_STATE);
   const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyBatchIdsRef = useRef<Set<string>>(new Set());
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -1346,26 +1348,50 @@ export default function DigiChoiceHomePage() {
     [applyServerStoreOpsState]
   );
 
-  const flushBatchSyncToServer = useCallback(() => {
-    if (batchSyncDebounceTimerRef.current) {
-      clearTimeout(batchSyncDebounceTimerRef.current);
-      batchSyncDebounceTimerRef.current = null;
-    }
-    const snapshot = batchStateRef.current;
-    const begun = beginBatchSyncRequest(batchSyncGuardRef.current);
-    batchSyncGuardRef.current = begun.nextState;
-    const reqSeq = begun.requestSeq;
+  const flushBatchSyncToServer = useCallback(
+    (explicitAction?: () => Promise<import("@/lib/realtimeSyncClient").SyncActionResponse>) => {
+      if (batchSyncDebounceTimerRef.current) {
+        clearTimeout(batchSyncDebounceTimerRef.current);
+        batchSyncDebounceTimerRef.current = null;
+      }
+      const snapshot = batchStateRef.current;
+      const dirtyIds = Array.from(dirtyBatchIdsRef.current);
+      dirtyBatchIdsRef.current.clear();
 
-    persistStoreOpsLocalCache(
-      buildLocalSnapshotPayload({
-        batches: snapshot.batches,
-        nextBatchNumber: snapshot.nextBatchNumber,
-      })
-    );
+      if (!explicitAction && dirtyIds.length === 0) {
+        return;
+      }
 
-    void storeOpsApi
-      .replaceBatches(snapshot.batches, snapshot.nextBatchNumber)
-      .then((res) => {
+      const begun = beginBatchSyncRequest(batchSyncGuardRef.current);
+      batchSyncGuardRef.current = begun.nextState;
+      const reqSeq = begun.requestSeq;
+
+      persistStoreOpsLocalCache(
+        buildLocalSnapshotPayload({
+          batches: snapshot.batches,
+          nextBatchNumber: snapshot.nextBatchNumber,
+        })
+      );
+
+      const runner = async () => {
+        if (explicitAction) {
+          return explicitAction();
+        }
+        let lastRes: import("@/lib/realtimeSyncClient").SyncActionResponse = {
+          ok: true,
+        };
+        for (const id of dirtyIds) {
+          const batchToSync = snapshot.batches.find((b) => b.id === id);
+          if (!batchToSync) continue;
+          lastRes = await storeOpsApi.upsertBatch(batchToSync, snapshot.nextBatchNumber);
+          if (!lastRes.ok || lastRes.syncError) {
+            return lastRes;
+          }
+        }
+        return lastRes;
+      };
+
+      void runner().then((res) => {
         const finished = finishBatchSyncRequest(batchSyncGuardRef.current, reqSeq);
         batchSyncGuardRef.current = finished.nextState;
 
@@ -1383,24 +1409,30 @@ export default function DigiChoiceHomePage() {
           }));
           return;
         }
-        const errMsg = res.error || "Gagal menyinkronkan keranjang ke server.";
-        setSyncStatus((prev) => ({
-          ...prev,
-          connected: res.statusCode === 409 ? prev.connected : false,
-          storageBackend: res.storageBackend ?? prev.storageBackend,
-          lastSyncError: res.statusCode === 409 ? prev.lastSyncError : errMsg,
-        }));
-        setNotice({ type: "error", text: errMsg });
+        if (!res.ok) {
+          const errMsg = res.error || "Gagal menyinkronkan keranjang ke server.";
+          setSyncStatus((prev) => ({
+            ...prev,
+            connected: res.statusCode === 409 ? prev.connected : false,
+            storageBackend: res.storageBackend ?? prev.storageBackend,
+            lastSyncError: res.statusCode === 409 ? prev.lastSyncError : errMsg,
+          }));
+          setNotice({ type: "error", text: errMsg });
+        }
       });
-  }, [applyServerStoreOpsState, buildLocalSnapshotPayload, persistStoreOpsLocalCache]);
+    },
+    [applyServerStoreOpsState, buildLocalSnapshotPayload, persistStoreOpsLocalCache]
+  );
 
   const updateBatchState = useCallback(
     (
       updater: (prev: BatchCartState) => BatchCartState,
       syncToServer = true,
-      debounceMs = 0
+      debounceMs = 0,
+      customServerAction?: () => Promise<import("@/lib/realtimeSyncClient").SyncActionResponse>
     ) => {
-      const next = updater(batchStateRef.current);
+      const prev = batchStateRef.current;
+      const next = updater(prev);
       batchStateRef.current = next;
       setBatchState(next);
       try {
@@ -1420,6 +1452,15 @@ export default function DigiChoiceHomePage() {
 
       if (!syncToServer) return;
 
+      if (!customServerAction) {
+        const prevById = new Map(prev.batches.map((b) => [b.id, b]));
+        for (const batch of next.batches) {
+          if (prevById.get(batch.id) !== batch) {
+            dirtyBatchIdsRef.current.add(batch.id);
+          }
+        }
+      }
+
       batchSyncGuardRef.current = recordLocalBatchMutation(
         batchSyncGuardRef.current,
         Date.now(),
@@ -1433,10 +1474,10 @@ export default function DigiChoiceHomePage() {
 
       if (debounceMs > 0) {
         batchSyncDebounceTimerRef.current = setTimeout(() => {
-          flushBatchSyncToServer();
+          flushBatchSyncToServer(customServerAction);
         }, debounceMs);
       } else {
-        flushBatchSyncToServer();
+        flushBatchSyncToServer(customServerAction);
       }
     },
     [flushBatchSyncToServer]
@@ -1456,7 +1497,22 @@ export default function DigiChoiceHomePage() {
       // ignore corrupted local cache
     }
 
+    if (!authUser) {
+      setRealtimeUnauthorizedHandler(null);
+      return;
+    }
+
+    const handleUnauthorized = () => {
+      saveCachedStaffSession(null);
+      setAuthUser(null);
+      setAuthExpiredNotice(true);
+      void fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => {});
+    };
+
+    setRealtimeUnauthorizedHandler(handleUnauthorized);
+
     const unsubscribe = subscribeStoreOpsRealtime({
+      onUnauthorized: handleUnauthorized,
       onSyncStatus: (status) => {
         syncStatusRef.current = status;
         setSyncStatus(status);
@@ -1562,7 +1618,10 @@ export default function DigiChoiceHomePage() {
 
     const timer = setInterval(() => {
       setWibMinuteTick(Date.now());
-      if (shouldTriggerAutoEod(dailyOpsRef.current, batchStateRef.current.batches)) {
+      if (
+        authUser.role === "SPV" &&
+        shouldTriggerAutoEod(dailyOpsRef.current, batchStateRef.current.batches)
+      ) {
         void storeOpsApi.runEod(false).then((res) => {
           if (res.ok && res.state) {
             applyServerStoreOpsState(res.state);
@@ -1579,10 +1638,11 @@ export default function DigiChoiceHomePage() {
     }, 30_000);
 
     return () => {
+      setRealtimeUnauthorizedHandler(null);
       unsubscribe();
       clearInterval(timer);
     };
-  }, [applyServerStoreOpsState, persistMaster, updateBatchState]);
+  }, [applyServerStoreOpsState, authUser, persistMaster, updateBatchState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -2442,27 +2502,42 @@ export default function DigiChoiceHomePage() {
       targetBatch.status === "Hold" &&
       (status === "Finish" || status === "finished_etp")
     ) {
-      updateBatchState((prev) => {
-        const updated = setBatchStatus(prev, batchId, "finished_etp");
-        const nextOpenHold = updated.batches.find(
-          (b) => b.id !== batchId && b.status === "Hold"
-        );
-        if (nextOpenHold) {
-          return { ...updated, activeBatchId: nextOpenHold.id };
-        }
-        const created = createBatch(updated, {
-          staffName: targetBatch.staffName || authUser?.name || "Staf",
-          status: "Hold",
-        });
-        return created.state;
-      });
+      const followUpStaffName = targetBatch.staffName || authUser?.name || "Staf";
+      updateBatchState(
+        (prev) => {
+          const updated = setBatchStatus(prev, batchId, "finished_etp");
+          const nextOpenHold = updated.batches.find(
+            (b) => b.id !== batchId && b.status === "Hold"
+          );
+          if (nextOpenHold) {
+            return { ...updated, activeBatchId: nextOpenHold.id };
+          }
+          const created = createBatch(updated, {
+            staffName: followUpStaffName,
+            status: "Hold",
+          });
+          return created.state;
+        },
+        true,
+        0,
+        () =>
+          storeOpsApi.setBatchStatus(batchId, "finished_etp", {
+            createFollowUpHold: true,
+            followUpStaffName,
+          })
+      );
       setNotice({
         type: "ok",
         text: `Batch #${targetBatch.batchNumber} berhasil dikirim ke folder Siap Input ETP.`,
       });
       return;
     }
-    updateBatchState((prev) => setBatchStatus(prev, batchId, status));
+    updateBatchState(
+      (prev) => setBatchStatus(prev, batchId, status),
+      true,
+      0,
+      () => storeOpsApi.setBatchStatus(batchId, status)
+    );
   };
 
   const handleConfirmRevertFinishToHold = () => {
@@ -2470,10 +2545,15 @@ export default function DigiChoiceHomePage() {
     setPendingRevertFinishBatch(null);
     if (!pending) return;
     if (guardCartLock()) return;
-    updateBatchState((prev) => ({
-      ...setBatchStatus(prev, pending.batchId, "Hold"),
-      activeBatchId: pending.batchId,
-    }));
+    updateBatchState(
+      (prev) => ({
+        ...setBatchStatus(prev, pending.batchId, "Hold"),
+        activeBatchId: pending.batchId,
+      }),
+      true,
+      0,
+      () => storeOpsApi.setBatchStatus(pending.batchId, "Hold")
+    );
     setActiveTab("SIMULATOR");
     setNotice({
       type: "warn",
@@ -2482,7 +2562,12 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleToggleEtpItemCheck = (batchId: string, itemKey: string) => {
-    updateBatchState((prev) => toggleEtpChecklistItem(prev, batchId, itemKey));
+    updateBatchState(
+      (prev) => toggleEtpChecklistItem(prev, batchId, itemKey),
+      true,
+      0,
+      () => storeOpsApi.toggleEtpCheck(batchId, itemKey)
+    );
   };
 
   const handleCompleteEtpBatch = (batchId: string) => {
@@ -2490,27 +2575,32 @@ export default function DigiChoiceHomePage() {
     const now = new Date();
     const nowIso = now.toISOString();
     let completedBatchNumber: number | null = null;
-    updateBatchState((prev) => {
-      const result = markBatchCompletedEtp(prev, batchId, nowIso);
-      if (result.completedBatch) {
-        completedBatchNumber = result.completedBatch.batchNumber;
-        const nextHistory = recordEtpCompletionInHistory(
-          activityHistoryRef.current,
-          result.completedBatch,
-          now
-        );
-        activityHistoryRef.current = nextHistory;
-        setActivityHistory(nextHistory);
-        persistStoreOpsLocalCache(
-          buildLocalSnapshotPayload({
-            batches: result.state.batches,
-            nextBatchNumber: result.state.nextBatchNumber,
-            activityHistory: nextHistory,
-          })
-        );
-      }
-      return result.state;
-    });
+    updateBatchState(
+      (prev) => {
+        const result = markBatchCompletedEtp(prev, batchId, nowIso);
+        if (result.completedBatch) {
+          completedBatchNumber = result.completedBatch.batchNumber;
+          const nextHistory = recordEtpCompletionInHistory(
+            activityHistoryRef.current,
+            result.completedBatch,
+            now
+          );
+          activityHistoryRef.current = nextHistory;
+          setActivityHistory(nextHistory);
+          persistStoreOpsLocalCache(
+            buildLocalSnapshotPayload({
+              batches: result.state.batches,
+              nextBatchNumber: result.state.nextBatchNumber,
+              activityHistory: nextHistory,
+            })
+          );
+        }
+        return result.state;
+      },
+      true,
+      0,
+      () => storeOpsApi.completeEtp(batchId)
+    );
     if (completedBatchNumber !== null) {
       setNotice({
         type: "ok",
@@ -2535,7 +2625,12 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleDeleteBatch = (batchId: string) => {
-    updateBatchState((prev) => deleteBatch(prev, batchId));
+    updateBatchState(
+      (prev) => deleteBatch(prev, batchId),
+      true,
+      0,
+      () => storeOpsApi.deleteBatch(batchId)
+    );
   };
 
   const handleAddDeviceToCart = (device: MasterDevice) => {
@@ -3911,6 +4006,7 @@ export default function DigiChoiceHomePage() {
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         initialDataset={uploadInitialDataset}
+        userRole={authUser.role}
         devices={safeDevices}
         accessories={safeAccessories}
         masterVas={masterVas}

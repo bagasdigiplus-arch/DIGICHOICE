@@ -109,6 +109,7 @@ interface DataUploadModalProps {
   isSyncingSheets?: boolean;
   sheetSyncStatuses?: Array<{ key: string; tabName: string; status: string; rowCount: number }>;
   onResetAllToDefault: () => void;
+  userRole?: "STAFF" | "SPV";
 }
 
 const DATASET_META: Record<
@@ -242,7 +243,9 @@ export default function DataUploadModal({
   isSyncingSheets = false,
   sheetSyncStatuses = [],
   onResetAllToDefault,
+  userRole = "STAFF",
 }: DataUploadModalProps) {
+  const isSpv = userRole === "SPV";
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
 
   // State Tab 1: Sync Master Data / Template Standar
@@ -1427,81 +1430,89 @@ export default function DataUploadModal({
 
                 {(onClearSoh || onClearPromos) && (
                   <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-blue-200/70">
-                    {onClearSoh &&
-                      (confirmClearTarget === "SOH" ? (
-                        <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
-                          <span className="text-[11px] font-bold text-rose-700">
-                            Hapus semua SOH?
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClearSoh();
-                              setConfirmClearTarget(null);
-                            }}
-                            className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
-                          >
-                            Ya, Clear SOH
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmClearTarget(null)}
-                            className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={sohItems.length === 0}
-                          onClick={() => setConfirmClearTarget("SOH")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Clear Data SOH ({sohItems.length})
-                        </button>
-                      ))}
+                    {isSpv ? (
+                      <>
+                        {onClearSoh &&
+                          (confirmClearTarget === "SOH" ? (
+                            <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
+                              <span className="text-[11px] font-bold text-rose-700">
+                                Hapus semua SOH?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClearSoh();
+                                  setConfirmClearTarget(null);
+                                }}
+                                className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                              >
+                                Ya, Clear SOH
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmClearTarget(null)}
+                                className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={sohItems.length === 0}
+                              onClick={() => setConfirmClearTarget("SOH")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Clear Data SOH ({sohItems.length})
+                            </button>
+                          ))}
 
-                    {onClearPromos &&
-                      (confirmClearTarget === "PROMO" ? (
-                        <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
-                          <span className="text-[11px] font-bold text-rose-700">
-                            Hapus semua Promo?
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClearPromos();
-                              setConfirmClearTarget(null);
-                              setLastPromoUploadedAt("");
-                              try {
-                                window.localStorage.removeItem(PROMO_LAST_UPLOADED_KEY);
-                              } catch {}
-                            }}
-                            className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
-                          >
-                            Ya, Clear Promo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmClearTarget(null)}
-                            className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={activePromos.length === 0}
-                          onClick={() => setConfirmClearTarget("PROMO")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Clear Data Promo ({activePromos.length})
-                        </button>
-                      ))}
+                        {onClearPromos &&
+                          (confirmClearTarget === "PROMO" ? (
+                            <div className="flex items-center gap-1.5 bg-white border border-rose-300 rounded-lg px-2 py-1">
+                              <span className="text-[11px] font-bold text-rose-700">
+                                Hapus semua Promo?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClearPromos();
+                                  setConfirmClearTarget(null);
+                                  setLastPromoUploadedAt("");
+                                  try {
+                                    window.localStorage.removeItem(PROMO_LAST_UPLOADED_KEY);
+                                  } catch {}
+                                }}
+                                className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                              >
+                                Ya, Clear Promo
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmClearTarget(null)}
+                                className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={activePromos.length === 0}
+                              onClick={() => setConfirmClearTarget("PROMO")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-40 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Clear Data Promo ({activePromos.length})
+                            </button>
+                          ))}
+                      </>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Aksi hapus/clear SOH &amp; Promo serta replace Master DB hanya tersedia untuk akun SPV.
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -1801,7 +1812,7 @@ export default function DataUploadModal({
                               : "Belum ada riwayat unggah"}
                           </span>
                         </p>
-                        {onClearPromos && (
+                        {onClearPromos && isSpv && (
                           <button
                             type="button"
                             data-testid="promo-mode-reset-btn"
@@ -2382,17 +2393,23 @@ export default function DataUploadModal({
 
         {/* Footer */}
         <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onResetAllToDefault();
-              onClose();
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-rose-600 transition"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Reset Bawaan
-          </button>
+          {isSpv ? (
+            <button
+              type="button"
+              onClick={() => {
+                onResetAllToDefault();
+                onClose();
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-rose-600 transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Reset Bawaan
+            </button>
+          ) : (
+            <span className="text-[11px] font-semibold text-slate-400">
+              Mode Staff · aksi destruktif khusus SPV
+            </span>
+          )}
 
           <div className="flex items-center gap-2 ml-auto">
             <button
@@ -2407,8 +2424,13 @@ export default function DataUploadModal({
               <button
                 type="button"
                 data-testid="upload-apply-btn"
-                disabled={!canApplyActiveTab}
+                disabled={!canApplyActiveTab || (isPriceListMode && !isSpv)}
                 onClick={() => void handleApply()}
+                title={
+                  isPriceListMode && !isSpv
+                    ? "Replace ke Master Database hanya tersedia untuk role SPV"
+                    : undefined
+                }
                 className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
               >
                 {isSyncingPriceListDb ? (
@@ -2420,7 +2442,9 @@ export default function DataUploadModal({
                   {isSyncingPriceListDb
                     ? "Mengirim ke Master DB..."
                     : isPriceListMode
-                    ? "Replace ke Master Database"
+                    ? isSpv
+                      ? "Replace ke Master Database"
+                      : "Replace Master DB (SPV Only)"
                     : "Terapkan"}
                 </span>
               </button>

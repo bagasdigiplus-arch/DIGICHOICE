@@ -7,13 +7,14 @@ import {
   StaffRole,
   StaffSessionUser,
   computeWibEndOfDayExpiry,
+  isSessionInvalidatedByEod,
   isSessionValidForDate,
   mergeStaffDirectory,
   normalizeNik,
   parseStaffDirectoryRows,
 } from "./staffAuth";
 
-// Salted scrypt digest for the store access passcode (never store plaintext credential literals)
+// Salted scrypt digest for local dev/test fallback only (disabled in production)
 const DEFAULT_PASSCODE_SALT = "7abe5aa6cf272bccc9e62ac6ae73c441";
 const DEFAULT_PASSCODE_HASH =
   "566ddf7713000c77a1b34d08ff9e65fb546a046e9cd299f0577d457dd65d835f";
@@ -27,6 +28,19 @@ const SCRYPT_OPTIONS: crypto.ScryptOptions = {
 };
 
 export const AUTH_COOKIE_NAME = "dc_staff_session";
+
+export const SPV_ONLY_STORE_OPS_ACTIONS = new Set([
+  "CLEAR_SOH",
+  "CLEAR_PROMO",
+  "EOD_RUN",
+  "UPLOAD_SOH",
+  "UPLOAD_PROMO",
+  "SEED_DEFAULT_SOH",
+]);
+
+export function isSpvOnlyStoreOpsAction(action: unknown): boolean {
+  return SPV_ONLY_STORE_OPS_ACTIONS.has(String(action || "").trim().toUpperCase());
+}
 
 const globalForAuth = globalThis as typeof globalThis & {
   __digiChoiceStaffCache?: {
@@ -79,18 +93,24 @@ function safeTimingEqual(a: Buffer, b: Buffer): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
 function getAuthSigningSecret(): string {
   const configured =
     process.env.AUTH_SESSION_SECRET?.trim() ||
     process.env.STORE_STAFF_PASSCODE?.trim();
   if (configured) return configured;
 
+  if (isProductionRuntime()) {
+    throw createCodedAuthError(
+      "AUTH_CONFIG_MISSING",
+      "Konfigurasi autentikasi production belum lengkap: wajib set env AUTH_SESSION_SECRET dan STORE_STAFF_PASSCODE sebelum menjalankan server."
+    );
+  }
+
   if (!globalForSecret.__digiChoiceDevAuthSecret) {
-    if (process.env.VERCEL || process.env.NODE_ENV === "production") {
-      console.warn(
-        "[staff-auth] AUTH_SESSION_SECRET atau STORE_STAFF_PASSCODE belum diset; memakai kunci acak in-memory sementara per proses server."
-      );
-    }
     globalForSecret.__digiChoiceDevAuthSecret = crypto
       .randomBytes(32)
       .toString("hex");
@@ -115,6 +135,14 @@ function verifyEnvPasscode(candidate: string, envPasscode: string): boolean {
       .digest();
     return safeTimingEqual(expectedHmac, submittedHmac);
   } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "AUTH_CONFIG_MISSING"
+    ) {
+      throw err;
+    }
     throw createCodedAuthError(
       "AUTH_CRYPTO_ERROR",
       "Gagal memverifikasi passcode dengan HMAC-SHA256.",
@@ -131,6 +159,13 @@ export function verifyStorePasscode(submittedPassword: unknown): boolean {
   const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
   if (envPasscode) {
     return verifyEnvPasscode(candidate, envPasscode);
+  }
+
+  if (isProductionRuntime()) {
+    throw createCodedAuthError(
+      "AUTH_CONFIG_MISSING",
+      "Konfigurasi autentikasi production belum lengkap: wajib set env STORE_STAFF_PASSCODE (dan AUTH_SESSION_SECRET) sebelum login dapat digunakan."
+    );
   }
 
   try {
@@ -161,6 +196,13 @@ export async function verifyStorePasscodeAsync(
   const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
   if (envPasscode) {
     return verifyEnvPasscode(candidate, envPasscode);
+  }
+
+  if (isProductionRuntime()) {
+    throw createCodedAuthError(
+      "AUTH_CONFIG_MISSING",
+      "Konfigurasi autentikasi production belum lengkap: wajib set env STORE_STAFF_PASSCODE (dan AUTH_SESSION_SECRET) sebelum login dapat digunakan."
+    );
   }
 
   try {
@@ -473,6 +515,138 @@ export async function loadServerStaffDirectory(
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+export type StaffAuthCheckResult =
+  | { ok: true; user: StaffSessionUser }
+  | { ok: false; statusCode: 401 | 403 | 500; code: string; error: string };
+
+export function isSameOriginHeaders(headers: {
+  origin?: string | null;
+  host?: string | null;
+  xForwardedHost?: string | null;
+}): boolean {
+  const origin = String(headers.origin || "").trim();
+  if (!origin) return true;
+  const hostHeader = String(headers.xForwardedHost || headers.host || "")
+    .split(",")[0]
+    .trim();
+  if (!hostHeader) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    return originHost === hostHeader.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+export function verifyStaffSessionFromCookieHeader(params: {
+  cookieHeader: string | null | undefined;
+  dailyOps?: { lastEodDate?: string | null; lastEodAt?: string | null } | null;
+  requiredRole?: StaffRole;
+  now?: Date;
+}): StaffAuthCheckResult {
+  const now = params.now || new Date();
+  const cookies = parseCookieHeader(params.cookieHeader ?? null);
+  const token = cookies[AUTH_COOKIE_NAME];
+
+  if (!token) {
+    return {
+      ok: false,
+      statusCode: 401,
+      code: "UNAUTHORIZED",
+      error: "Sesi staf tidak ditemukan. Silakan login terlebih dahulu.",
+    };
+  }
+
+  let verified: ReturnType<typeof verifySignedSessionToken>;
+  try {
+    verified = verifySignedSessionToken(token, now);
+  } catch (err) {
+    const errCode =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code || "")
+        : "";
+    if (errCode === "AUTH_CONFIG_MISSING") {
+      return {
+        ok: false,
+        statusCode: 500,
+        code: "AUTH_CONFIG_MISSING",
+        error:
+          "Konfigurasi autentikasi server belum lengkap (STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET).",
+      };
+    }
+    return {
+      ok: false,
+      statusCode: 401,
+      code: "UNAUTHORIZED",
+      error: "Sesi staf tidak valid. Silakan login ulang.",
+    };
+  }
+
+  if (!verified.valid || !verified.user) {
+    return {
+      ok: false,
+      statusCode: 401,
+      code: "UNAUTHORIZED",
+      error: "Sesi staf tidak valid atau telah kedaluwarsa. Silakan login ulang.",
+    };
+  }
+
+  if (params.dailyOps && isSessionInvalidatedByEod(verified.user, params.dailyOps, now)) {
+    return {
+      ok: false,
+      statusCode: 401,
+      code: "SESSION_INVALIDATED_EOD",
+      error: "Sesi telah berakhir karena End of Day (EOD). Silakan login ulang.",
+    };
+  }
+
+  if (params.requiredRole && verified.user.role !== params.requiredRole) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: `Akses ditolak. Aksi ini hanya dapat dilakukan oleh role ${params.requiredRole}.`,
+    };
+  }
+
+  return { ok: true, user: verified.user };
+}
+
+export function requireStaffSessionForRequest(
+  req: Request,
+  options?: {
+    dailyOps?: { lastEodDate?: string | null; lastEodAt?: string | null } | null;
+    requiredRole?: StaffRole;
+    checkOrigin?: boolean;
+  }
+): StaffAuthCheckResult {
+  const method = req.method.toUpperCase();
+  const shouldCheckOrigin =
+    options?.checkOrigin ?? (method !== "GET" && method !== "HEAD" && method !== "OPTIONS");
+
+  if (
+    shouldCheckOrigin &&
+    !isSameOriginHeaders({
+      origin: req.headers.get("origin"),
+      host: req.headers.get("host"),
+      xForwardedHost: req.headers.get("x-forwarded-host"),
+    })
+  ) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ORIGIN",
+      error: "Origin request tidak valid.",
+    };
+  }
+
+  return verifyStaffSessionFromCookieHeader({
+    cookieHeader: req.headers.get("cookie"),
+    dailyOps: options?.dailyOps,
+    requiredRole: options?.requiredRole,
+  });
 }
 
 export function resetServerAuthStateForTest(): void {

@@ -17,6 +17,9 @@ import {
   fromBase64Url,
   toBase64Url,
   verifySignedSessionToken,
+  isSameOriginHeaders,
+  isSpvOnlyStoreOpsAction,
+  verifyStaffSessionFromCookieHeader,
   verifyStorePasscode,
   verifyStorePasscodeAsync,
 } from "./serverStaffAuth";
@@ -278,7 +281,7 @@ test("Session tokens remain valid across warm resets without AUTH_SESSION_SECRET
   }
 });
 
-test("POST /api/auth/login returns 200 ok:true and Set-Cookie for active NIK 26036846 even in production mode without AUTH_SESSION_SECRET", async () => {
+test("POST /api/auth/login fails fast in production without env secrets and succeeds when configured", async () => {
   const origNodeEnv = process.env.NODE_ENV;
   const origSecret = process.env.AUTH_SESSION_SECRET;
   const origPass = process.env.STORE_STAFF_PASSCODE;
@@ -287,7 +290,7 @@ test("POST /api/auth/login returns 200 ok:true and Set-Cookie for active NIK 260
   (process.env as Record<string, string | undefined>).NODE_ENV = "production";
 
   try {
-    const req = new Request("https://digichoice.vercel.app/api/auth/login", {
+    const missingReq = new Request("https://digichoice.vercel.app/api/auth/login", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -297,6 +300,27 @@ test("POST /api/auth/login returns 200 ok:true and Set-Cookie for active NIK 260
         "sec-fetch-site": "same-origin",
       },
       body: JSON.stringify({ nik: "26036846", password: "m238" }),
+    });
+
+    const missingRes = await loginPostHandler(missingReq);
+    assert.equal(missingRes.status, 500);
+    const missingBody = (await missingRes.json()) as { ok?: boolean; code?: string };
+    assert.equal(missingBody.ok, false);
+    assert.equal(missingBody.code, "AUTH_CONFIG_MISSING");
+
+    process.env.STORE_STAFF_PASSCODE = "prod-test-pass";
+    process.env.AUTH_SESSION_SECRET = "prod-test-secret";
+
+    const req = new Request("https://digichoice.vercel.app/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        host: "digichoice.vercel.app",
+        "x-forwarded-proto": "https",
+        origin: "https://digichoice.vercel.app",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ nik: "26036846", password: "prod-test-pass" }),
     });
 
     const res = await loginPostHandler(req);
@@ -365,5 +389,86 @@ test("isSessionInvalidatedByEod expires sessions issued before EOD on the same o
 
   // Fresh login after EOD remains valid
   assert.equal(isSessionInvalidatedByEod(postEodSession, todayEod, now), false);
+});
+
+test("Production mode fails fast without STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET", async () => {
+  const origNodeEnv = process.env.NODE_ENV;
+  const origPass = process.env.STORE_STAFF_PASSCODE;
+  const origSecret = process.env.AUTH_SESSION_SECRET;
+  delete process.env.STORE_STAFF_PASSCODE;
+  delete process.env.AUTH_SESSION_SECRET;
+  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+
+  try {
+    assert.throws(() => verifyStorePasscode("m238"), /STORE_STAFF_PASSCODE/);
+    await assert.rejects(
+      () => verifyStorePasscodeAsync("m238"),
+      /STORE_STAFF_PASSCODE/
+    );
+    const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.role === "SPV")!;
+    assert.throws(() => createSignedSessionToken(spvEntry), /AUTH_SESSION_SECRET/);
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+    if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;
+    else process.env.STORE_STAFF_PASSCODE = origPass;
+    if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
+    else process.env.AUTH_SESSION_SECRET = origSecret;
+  }
+});
+
+test("verifyStaffSessionFromCookieHeader enforces auth, EOD invalidation, SPV role, and Origin check", () => {
+  const now = new Date("2026-12-06T12:00:00+07:00");
+  const staffEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.role === "STAFF")!;
+  const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.role === "SPV")!;
+
+  const staffToken = createSignedSessionToken(staffEntry, new Date("2026-12-06T09:00:00+07:00")).token;
+  const spvToken = createSignedSessionToken(spvEntry, new Date("2026-12-06T11:30:00+07:00")).token;
+
+  const missingCheck = verifyStaffSessionFromCookieHeader({ cookieHeader: "", now });
+  assert.equal(missingCheck.ok, false);
+  if (!missingCheck.ok) assert.equal(missingCheck.statusCode, 401);
+
+  const staffCheck = verifyStaffSessionFromCookieHeader({
+    cookieHeader: `${AUTH_COOKIE_NAME}=${encodeURIComponent(staffToken)}`,
+    requiredRole: "SPV",
+    now,
+  });
+  assert.equal(staffCheck.ok, false);
+  if (!staffCheck.ok) assert.equal(staffCheck.statusCode, 403);
+
+  const eodCheck = verifyStaffSessionFromCookieHeader({
+    cookieHeader: `${AUTH_COOKIE_NAME}=${encodeURIComponent(staffToken)}`,
+    dailyOps: { lastEodDate: "2026-12-06", lastEodAt: "2026-12-06T10:00:00+07:00" },
+    now,
+  });
+  assert.equal(eodCheck.ok, false);
+  if (!eodCheck.ok) {
+    assert.equal(eodCheck.statusCode, 401);
+    assert.equal(eodCheck.code, "SESSION_INVALIDATED_EOD");
+  }
+
+  const spvCheck = verifyStaffSessionFromCookieHeader({
+    cookieHeader: `${AUTH_COOKIE_NAME}=${encodeURIComponent(spvToken)}`,
+    dailyOps: { lastEodDate: "2026-12-06", lastEodAt: "2026-12-06T10:00:00+07:00" },
+    requiredRole: "SPV",
+    now,
+  });
+  assert.equal(spvCheck.ok, true);
+
+  assert.equal(isSpvOnlyStoreOpsAction("CLEAR_SOH"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("CLEAR_PROMO"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("EOD_RUN"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_SOH"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_PROMO"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("UPSERT_BATCH"), false);
+
+  assert.equal(
+    isSameOriginHeaders({ origin: "https://evil.example", host: "store.digimap.id" }),
+    false
+  );
+  assert.equal(
+    isSameOriginHeaders({ origin: "https://store.digimap.id", host: "store.digimap.id" }),
+    true
+  );
 });
 

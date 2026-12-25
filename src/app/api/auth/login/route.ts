@@ -22,8 +22,8 @@ function mapStageToErrorCode(stage: LoginStage, err: unknown): string {
     err && typeof err === "object" && "code" in err
       ? String((err as { code?: unknown }).code || "")
       : "";
-  if (errCode === "AUTH_CRYPTO_ERROR") {
-    return "AUTH_CRYPTO_ERROR";
+  if (errCode === "AUTH_CRYPTO_ERROR" || errCode === "AUTH_CONFIG_MISSING") {
+    return errCode;
   }
 
   switch (stage) {
@@ -152,7 +152,10 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Terjadi kendala saat memproses login.",
+        error:
+          code === "AUTH_CONFIG_MISSING"
+            ? "Konfigurasi autentikasi server belum lengkap (STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET). Hubungi admin/SPV."
+            : "Terjadi kendala saat memproses login.",
         code,
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }

@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import {
+  isSpvOnlyStoreOpsAction,
+  requireStaffSessionForRequest,
+} from "@/lib/serverStaffAuth";
+import {
   checkAndRunAutoEodServerAsync,
   executeStoreOpsActionAsync,
+  loadStoreOpsState,
 } from "@/lib/serverStoreOps";
 
 export const runtime = "nodejs";
@@ -9,6 +14,17 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
+    const auth = requireStaffSessionForRequest(req, {
+      dailyOps: loadStoreOpsState().dailyOps,
+      checkOrigin: false,
+    });
+    if (!auth.ok) {
+      return NextResponse.json(
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     let knownVersion = 0;
     try {
       const url = new URL(req.url);
@@ -75,7 +91,28 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const auth = requireStaffSessionForRequest(req, {
+      dailyOps: loadStoreOpsState().dailyOps,
+    });
+    if (!auth.ok) {
+      return NextResponse.json(
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.statusCode, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (isSpvOnlyStoreOpsAction(body?.action) && auth.user.role !== "SPV") {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "FORBIDDEN_ROLE",
+          error: "Aksi ini hanya dapat dilakukan oleh akun SPV.",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const result = await executeStoreOpsActionAsync(body);
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(

@@ -382,6 +382,120 @@ export interface PwpOptionPromo {
   badgeText: string;
 }
 
+interface ScopedPromoIndex {
+  bySku: Map<string, ActivePromoRule[]>;
+  keywordOrFallback: ActivePromoRule[];
+}
+
+interface PromoRuleIndex {
+  validPromos: ActivePromoRule[];
+  Device: ScopedPromoIndex;
+  Accessory: ScopedPromoIndex;
+  VasOrProvider: ScopedPromoIndex;
+}
+
+const promoIndexWeakCache = new WeakMap<
+  readonly ActivePromoRule[],
+  Map<string, PromoRuleIndex>
+>();
+
+function createScopedIndex(): ScopedPromoIndex {
+  return { bySku: new Map(), keywordOrFallback: [] };
+}
+
+function pushRuleToMap(
+  map: Map<string, ActivePromoRule[]>,
+  skuKey: string,
+  rule: ActivePromoRule
+) {
+  let bucket = map.get(skuKey);
+  if (!bucket) {
+    bucket = [];
+    map.set(skuKey, bucket);
+  }
+  if (!bucket.includes(rule)) {
+    bucket.push(rule);
+  }
+}
+
+function getPromoRuleIndex(
+  activePromos: readonly ActivePromoRule[],
+  operationalDateKey: string
+): PromoRuleIndex {
+  let byDate = promoIndexWeakCache.get(activePromos);
+  if (!byDate) {
+    byDate = new Map();
+    promoIndexWeakCache.set(activePromos, byDate);
+  }
+  const cached = byDate.get(operationalDateKey);
+  if (cached) return cached;
+
+  const validPromos: ActivePromoRule[] = [];
+  const Device = createScopedIndex();
+  const Accessory = createScopedIndex();
+  const VasOrProvider = createScopedIndex();
+
+  for (const rule of activePromos) {
+    if (!isPromoRuleCurrentlyValid(rule, operationalDateKey)) continue;
+    validPromos.push(rule);
+
+    const target =
+      rule.scope === "Device"
+        ? Device
+        : rule.scope === "Accessory"
+        ? Accessory
+        : VasOrProvider;
+
+    const skus = Array.isArray(rule.targetSkus) ? rule.targetSkus : [];
+    for (const rawSku of skus) {
+      const key = normalizeSkuKey(rawSku);
+      if (key) pushRuleToMap(target.bySku, key, rule);
+    }
+
+    const hasKeywords =
+      (Array.isArray(rule.targetKeywords) && rule.targetKeywords.some(Boolean)) ||
+      Boolean(rule.providerName);
+    if (hasKeywords || skus.length === 0) {
+      target.keywordOrFallback.push(rule);
+    }
+  }
+
+  const index: PromoRuleIndex = {
+    validPromos,
+    Device,
+    Accessory,
+    VasOrProvider,
+  };
+  if (byDate.size > 4) {
+    byDate.clear();
+  }
+  byDate.set(operationalDateKey, index);
+  return index;
+}
+
+function getCandidateRulesForSku(
+  scoped: ScopedPromoIndex,
+  rawSku: string
+): ActivePromoRule[] {
+  const skuKey = normalizeSkuKey(rawSku);
+  const bySku = skuKey ? scoped.bySku.get(skuKey) : undefined;
+  if (!bySku || bySku.length === 0) {
+    return scoped.keywordOrFallback;
+  }
+  if (scoped.keywordOrFallback.length === 0) {
+    return bySku;
+  }
+  const seen = new Set<ActivePromoRule>(bySku);
+  const merged = [...bySku];
+  for (const rule of scoped.keywordOrFallback) {
+    if (!seen.has(rule)) {
+      seen.add(rule);
+      merged.push(rule);
+    }
+  }
+  return merged;
+}
+
 /**
  * Deteksi otomatis apakah sebuah item Aksesoris di Essential Bundling / Suggestions
  * memiliki Promo PWP (Purchase with Purchase) aktif untuk device terpilih.
@@ -404,14 +518,16 @@ export function detectPwpPromoForAccessory(params: {
     activePromos,
     operationalDateKey,
   } = params;
-  if (!Array.isArray(activePromos) || price <= 0) return null;
+  if (!Array.isArray(activePromos) || activePromos.length === 0 || price <= 0) return null;
 
   const resolvedDateKey =
     operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
   const normalizedDeviceSku = normalizeSkuKey(deviceSku);
+  const index = getPromoRuleIndex(activePromos, resolvedDateKey);
+  const candidates = getCandidateRulesForSku(index.Accessory, sku);
+
   let best: PwpOptionPromo | null = null;
-  for (const rule of activePromos) {
-    if (!isPromoRuleCurrentlyValid(rule, resolvedDateKey) || rule.scope !== "Accessory") continue;
+  for (const rule of candidates) {
     if (
       rule.requiredDeviceSkus &&
       rule.requiredDeviceSkus.length > 0 &&
@@ -523,9 +639,7 @@ export function detectApplicableCartPromos(params: {
 
   const resolvedDateKey =
     operationalDateKey || getOperationalDateParts(new Date(), STORE_TIMEZONE).dateKey;
-  const validPromos = activePromos.filter((r) =>
-    isPromoRuleCurrentlyValid(r, resolvedDateKey)
-  );
+  const promoIndex = getPromoRuleIndex(activePromos, resolvedDateKey);
 
   const matches: DetectedPromoMatch[] = [];
   const cartDeviceSkus = new Set(
@@ -548,9 +662,9 @@ export function detectApplicableCartPromos(params: {
     let bestDisc = 0;
 
     let freeGiftRule: ActivePromoRule | null = null;
+    const deviceCandidates = getCandidateRulesForSku(promoIndex.Device, item.sku);
 
-    for (const rule of validPromos) {
-      if (!rule.isActive || rule.scope !== "Device") continue;
+    for (const rule of deviceCandidates) {
       if (
         rule.requiredDeviceSkus &&
         rule.requiredDeviceSkus.length > 0 &&
@@ -601,9 +715,9 @@ export function detectApplicableCartPromos(params: {
     let bestDisc = 0;
 
     let freeGiftRule: ActivePromoRule | null = null;
+    const accCandidates = getCandidateRulesForSku(promoIndex.Accessory, item.sku);
 
-    for (const rule of validPromos) {
-      if (!rule.isActive || rule.scope !== "Accessory") continue;
+    for (const rule of accCandidates) {
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (
         rule.requiredDeviceSkus &&
@@ -664,11 +778,12 @@ export function detectApplicableCartPromos(params: {
       continue;
     }
     const lineTotal = Number(item.price || 0) * Number(item.qty || 1);
+    const normItemSku = normalizeSkuKey(item.sku);
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
+    const vasCandidates = getCandidateRulesForSku(promoIndex.VasOrProvider, item.sku);
 
-    for (const rule of validPromos) {
-      if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
+    for (const rule of vasCandidates) {
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
       const keywords = [
@@ -677,7 +792,7 @@ export function detectApplicableCartPromos(params: {
       ].filter(Boolean);
       const skuMatch =
         rule.targetSkus.length > 0 &&
-        rule.targetSkus.some((s) => normalizeSkuKey(s) === normalizeSkuKey(item.sku));
+        rule.targetSkus.some((s) => normalizeSkuKey(s) === normItemSku);
       const kwMatch =
         keywords.length > 0 &&
         keywords.some(
@@ -710,8 +825,7 @@ export function detectApplicableCartPromos(params: {
   if (!matches.some((m) => m.promo.scope === "VAS" || m.promo.scope === "Provider") && vasProviderContext.trim()) {
     let bestRule: ActivePromoRule | null = null;
     let bestDisc = 0;
-    for (const rule of validPromos) {
-      if (!rule.isActive || (rule.scope !== "VAS" && rule.scope !== "Provider")) continue;
+    for (const rule of promoIndex.VasOrProvider.keywordOrFallback) {
       if (rule.requiredWithDevice && !hasDeviceInCart) continue;
       if (rule.minTransaction > 0 && cartSubtotal < rule.minTransaction) continue;
       const keywords = [
