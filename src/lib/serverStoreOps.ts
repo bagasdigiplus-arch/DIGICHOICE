@@ -31,6 +31,7 @@ import {
   executeEodArchiveAndReset,
   getOperationalDateParts,
   isCartLockedByBod,
+  normalizeSkuKey,
   reconcileSohWithBatchTransitions,
   shouldTriggerAutoEod,
 } from "./storeOperations";
@@ -58,18 +59,118 @@ interface OpsMetaCache {
   updatedAt: string;
 }
 
+export const STORE_OPS_SCHEMA_VERSION = "t05-v1";
+export const STORE_OPS_CELL_CHUNK_SIZE = 40_000;
+
+export const STORE_OPS_TAB_NAMES = {
+  META: "Store_Meta",
+  BATCHES: "Active_Batches",
+  SOH: "SOH_Items",
+  PROMOS: "Active_Promos",
+  LEGACY: "__DC_SYNC_STATE__",
+} as const;
+
+export const STORE_OPS_HEADERS = {
+  META: ["key", "value", "updatedAt"],
+  BATCHES: [
+    "batchId",
+    "batchNumber",
+    "staffName",
+    "status",
+    "version",
+    "updatedAt",
+    "createdAt",
+    "etpCompletedAt",
+    "itemsCount",
+    "payloadJson",
+  ],
+  SOH: [
+    "normalizedSku",
+    "sku",
+    "productName",
+    "itemType",
+    "category",
+    "lob",
+    "brand",
+    "onHandQty",
+    "unitPrice",
+    "updatedAt",
+    "extraJson",
+  ],
+  PROMOS: [
+    "promoId",
+    "code",
+    "title",
+    "scope",
+    "promoType",
+    "isActive",
+    "discountType",
+    "discountValue",
+    "minTransaction",
+    "periodLabel",
+    "updatedAt",
+    "payloadJson",
+  ],
+} as const;
+
+export type RemoteStorageFormat = "split_v1" | "legacy_blob";
+
+export type SheetCellValue = string | number | boolean;
+
+export interface SplitStoreOpsTables {
+  storeMeta: SheetCellValue[][];
+  activeBatches: SheetCellValue[][];
+  sohItems: SheetCellValue[][];
+  activePromos: SheetCellValue[][];
+}
+
+export interface SohDeltaPatch {
+  normalizedSku: string;
+  sku: string;
+  deltaQty: number;
+  absoluteQty: number;
+}
+
+export interface IncrementalOpsPatchPayload {
+  action: "patchOpsState";
+  schemaVersion: string;
+  expectedVersion: number;
+  actionReason?: string;
+  metaRows: SheetCellValue[][];
+  replaceMetaKeys?: string[];
+  replaceBatches: boolean;
+  batchRows?: SheetCellValue[][];
+  upsertBatches?: SheetCellValue[][];
+  deleteBatchIds?: string[];
+  replaceSoh: boolean;
+  sohRows?: SheetCellValue[][];
+  sohDeltas?: SohDeltaPatch[];
+  sohExplicitlyCleared: boolean;
+  replacePromos: boolean;
+  promoRows?: SheetCellValue[][];
+  upsertPromos?: SheetCellValue[][];
+  promoExplicitlyCleared: boolean;
+  version: number;
+  masterRevision: number;
+  updatedAt: string;
+}
+
 interface AppsScriptOpsResponse {
   ok?: boolean;
   code?: string;
   error?: string;
+  warning?: string;
   empty?: boolean;
   unchanged?: boolean;
   conflict?: boolean;
+  legacyFallback?: boolean;
+  storageFormat?: RemoteStorageFormat;
   version?: number;
   masterRevision?: number;
   updatedAt?: string;
   stateJson?: string;
   state?: Partial<SharedStoreOpsPayload>;
+  tables?: Partial<SplitStoreOpsTables>;
 }
 
 type GlobalStoreHolder = typeof globalThis & {
@@ -79,6 +180,9 @@ type GlobalStoreHolder = typeof globalThis & {
   __digiChoiceOpsMetaCache?: OpsMetaCache;
   __digiChoiceRemoteVersion?: number;
   __digiChoiceRemoteHydrated?: boolean;
+  __digiChoiceRemoteStorageFormat?: RemoteStorageFormat;
+  __digiChoiceLegacyFallbackWarned?: boolean;
+  __digiChoiceSplitWriteFallbackWarned?: boolean;
   __digiChoiceAppsScriptQueue?: Promise<void>;
   __digiChoiceLastSyncError?: string | null;
   __digiChoiceLegacyPriceListOnlyUntil?: number;
@@ -97,6 +201,9 @@ export function resetServerStoreOpsForTest(): void {
   delete globalHolder.__digiChoiceOpsMetaCache;
   delete globalHolder.__digiChoiceRemoteVersion;
   delete globalHolder.__digiChoiceRemoteHydrated;
+  delete globalHolder.__digiChoiceRemoteStorageFormat;
+  delete globalHolder.__digiChoiceLegacyFallbackWarned;
+  delete globalHolder.__digiChoiceSplitWriteFallbackWarned;
   delete globalHolder.__digiChoiceAppsScriptQueue;
   delete globalHolder.__digiChoiceLastSyncError;
   delete globalHolder.__digiChoiceLegacyPriceListOnlyUntil;
@@ -270,22 +377,540 @@ async function flushSyncQueue(): Promise<void> {
   }
 }
 
+export function chunkStringForSheetCells(
+  raw: string,
+  maxLen: number = STORE_OPS_CELL_CHUNK_SIZE
+): string[] {
+  if (!raw) return [];
+  const safeMax = Math.max(1000, Math.floor(maxLen));
+  const parts: string[] = [];
+  for (let offset = 0; offset < raw.length; offset += safeMax) {
+    parts.push(raw.slice(offset, offset + safeMax));
+  }
+  return parts;
+}
+
+function serializeChunkedMetaEntries(
+  prefix: string,
+  value: unknown,
+  updatedAt: string
+): SheetCellValue[][] {
+  const json = JSON.stringify(Array.isArray(value) ? value : []);
+  const chunks = chunkStringForSheetCells(json, STORE_OPS_CELL_CHUNK_SIZE);
+  const rows: SheetCellValue[][] = [[`${prefix}_chunkCount`, chunks.length, updatedAt]];
+  chunks.forEach((chunk, idx) => {
+    rows.push([`${prefix}_${idx}`, chunk, updatedAt]);
+  });
+  return rows;
+}
+
+function deserializeChunkedMetaEntries<T>(
+  map: Map<string, string>,
+  prefix: string
+): T[] {
+  const rawCount = Number(map.get(`${prefix}_chunkCount`) || 0);
+  if (Number.isFinite(rawCount) && rawCount > 0) {
+    let joined = "";
+    for (let i = 0; i < rawCount; i++) {
+      joined += map.get(`${prefix}_${i}`) || "";
+    }
+    try {
+      const parsed = JSON.parse(joined);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  const single = map.get(prefix);
+  if (single) {
+    try {
+      const parsed = JSON.parse(single);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function serializeBatchRow(batch: CartBatch, fallbackUpdatedAt: string): SheetCellValue[] {
+  const updatedAt = String(batch.updatedAt || fallbackUpdatedAt);
+  const itemsCount = Array.isArray(batch.items) ? batch.items.length : 0;
+  return [
+    String(batch.id || ""),
+    Number(batch.batchNumber || 0),
+    String(batch.staffName || ""),
+    String(batch.status || "Hold"),
+    Number(batch.version || 1),
+    updatedAt,
+    String(batch.createdAt || ""),
+    String(batch.etpCompletedAt || ""),
+    itemsCount,
+    JSON.stringify(batch),
+  ];
+}
+
+function serializeSohRow(item: SohItem, updatedAt: string): SheetCellValue[] {
+  const sku = String(item.sku || "").trim();
+  const normalizedSku = normalizeSkuKey(sku);
+  const {
+    sku: _s,
+    productName,
+    itemType,
+    category,
+    lob,
+    brand,
+    onHandQty,
+    unitPrice,
+    ...rest
+  } = item as SohItem & Record<string, unknown>;
+  void _s;
+  const extraKeys = Object.keys(rest).filter((k) => rest[k] !== undefined);
+  const extraJson =
+    extraKeys.length > 0
+      ? JSON.stringify(
+          extraKeys.reduce<Record<string, unknown>>((acc, k) => {
+            acc[k] = rest[k];
+            return acc;
+          }, {})
+        )
+      : "";
+  return [
+    normalizedSku,
+    sku,
+    String(productName || ""),
+    String(itemType || ""),
+    String(category || ""),
+    String(lob || ""),
+    String(brand || ""),
+    Number.isFinite(Number(onHandQty)) ? Number(onHandQty) : 0,
+    Number.isFinite(Number(unitPrice)) ? Number(unitPrice) : 0,
+    updatedAt,
+    extraJson,
+  ];
+}
+
+function serializePromoRow(promo: ActivePromoRule, updatedAt: string): SheetCellValue[] {
+  return [
+    String(promo.id || ""),
+    String(promo.code || ""),
+    String(promo.title || ""),
+    String(promo.scope || ""),
+    String(promo.promoType || ""),
+    Boolean(promo.isActive),
+    String(promo.discountType || ""),
+    Number.isFinite(Number(promo.discountValue)) ? Number(promo.discountValue) : 0,
+    Number.isFinite(Number(promo.minTransaction)) ? Number(promo.minTransaction) : 0,
+    String(promo.periodLabel || ""),
+    updatedAt,
+    JSON.stringify(promo),
+  ];
+}
+
+function buildCoreMetaRows(state: SharedStoreOpsPayload): SheetCellValue[][] {
+  const updatedAt = String(state.updatedAt || new Date().toISOString());
+  return [
+    ["schemaVersion", STORE_OPS_SCHEMA_VERSION, updatedAt],
+    ["version", Number(state.version || 1), updatedAt],
+    ["revisionEpoch", String(state.revisionEpoch || ""), updatedAt],
+    ["nextBatchNumber", Number(state.nextBatchNumber || 1), updatedAt],
+    ["masterRevision", Number(state.masterRevision || 0), updatedAt],
+    ["updatedAt", updatedAt, updatedAt],
+    ["sohExplicitlyCleared", Boolean(state.sohExplicitlyCleared) ? "true" : "false", updatedAt],
+    ["promoExplicitlyCleared", Boolean(state.promoExplicitlyCleared) ? "true" : "false", updatedAt],
+    ["dailyOps", JSON.stringify(state.dailyOps || INITIAL_DAILY_OPS), updatedAt],
+    ["staffPresets", JSON.stringify(state.staffPresets || STAFF_PRESETS), updatedAt],
+  ];
+}
+
+export function buildSplitStoreOpsTables(
+  state: SharedStoreOpsPayload
+): SplitStoreOpsTables {
+  const updatedAt = String(state.updatedAt || new Date().toISOString());
+  const storeMeta: SheetCellValue[][] = [
+    ...buildCoreMetaRows(state),
+    ...serializeChunkedMetaEntries("activityHistory", state.activityHistory, updatedAt),
+    ...serializeChunkedMetaEntries("sohDeductionLogs", state.sohDeductionLogs, updatedAt),
+  ];
+  const activeBatches = (Array.isArray(state.batches) ? state.batches : [])
+    .filter((b) => Boolean(b && b.id))
+    .map((b) => serializeBatchRow(b, updatedAt));
+  const sohItems = (Array.isArray(state.sohItems) ? state.sohItems : [])
+    .filter((s) => Boolean(s && normalizeSkuKey(s.sku)))
+    .map((s) => serializeSohRow(s, updatedAt));
+  const activePromos = (Array.isArray(state.activePromos) ? state.activePromos : [])
+    .filter((p) => Boolean(p && p.id))
+    .map((p) => serializePromoRow(p, updatedAt));
+
+  return { storeMeta, activeBatches, sohItems, activePromos };
+}
+
+export function parseSplitStoreOpsTables(
+  tables: Partial<SplitStoreOpsTables>
+): SharedStoreOpsPayload | null {
+  const metaRows = Array.isArray(tables.storeMeta) ? tables.storeMeta : [];
+  if (metaRows.length === 0) {
+    return null;
+  }
+
+  const metaMap = new Map<string, string>();
+  for (const row of metaRows) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const key = String(row[0] ?? "").trim();
+    if (!key || key === "key") continue;
+    metaMap.set(key, String(row[1] ?? ""));
+  }
+
+  const version = Number(metaMap.get("version") || 0);
+  if (!Number.isFinite(version) || version <= 0) {
+    return null;
+  }
+
+  let dailyOps: DailyOpsState = { ...INITIAL_DAILY_OPS };
+  const rawDaily = metaMap.get("dailyOps");
+  if (rawDaily) {
+    try {
+      const parsed = JSON.parse(rawDaily) as Partial<DailyOpsState>;
+      if (parsed && typeof parsed === "object") {
+        dailyOps = { ...INITIAL_DAILY_OPS, ...parsed };
+      }
+    } catch {
+      // keep initial dailyOps fallback
+    }
+  }
+
+  let staffPresets: string[] = [...STAFF_PRESETS];
+  const rawPresets = metaMap.get("staffPresets");
+  if (rawPresets) {
+    try {
+      staffPresets = cleanStaffPresets(JSON.parse(rawPresets));
+    } catch {
+      staffPresets = [...STAFF_PRESETS];
+    }
+  }
+
+  const activityHistory = deserializeChunkedMetaEntries<ActivityHistoryEntry>(
+    metaMap,
+    "activityHistory"
+  );
+  const sohDeductionLogs = deserializeChunkedMetaEntries<
+    SharedStoreOpsPayload["sohDeductionLogs"][number]
+  >(metaMap, "sohDeductionLogs");
+
+  const batches: CartBatch[] = [];
+  for (const row of Array.isArray(tables.activeBatches) ? tables.activeBatches : []) {
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const id = String(row[0] ?? "").trim();
+    if (!id || id === "batchId") continue;
+    const payloadJson = String(row[9] ?? "").trim();
+    if (!payloadJson) continue;
+    try {
+      const parsed = JSON.parse(payloadJson) as CartBatch;
+      if (parsed && typeof parsed === "object" && parsed.id) {
+        batches.push(parsed);
+      }
+    } catch {
+      // skip malformed single row without corrupting entire store
+    }
+  }
+
+  const sohItems: SohItem[] = [];
+  for (const row of Array.isArray(tables.sohItems) ? tables.sohItems : []) {
+    if (!Array.isArray(row) || row.length < 8) continue;
+    const normSku = String(row[0] ?? "").trim();
+    const sku = String(row[1] ?? "").trim() || normSku;
+    if (!normSku || normSku === "normalizedSku") continue;
+    const extraRaw = String(row[10] ?? "").trim();
+    let extraObj: Record<string, unknown> = {};
+    if (extraRaw) {
+      try {
+        const parsed = JSON.parse(extraRaw);
+        if (parsed && typeof parsed === "object") {
+          extraObj = parsed as Record<string, unknown>;
+        }
+      } catch {
+        extraObj = {};
+      }
+    }
+    const unitPriceRaw = Number(row[8] ?? 0);
+    sohItems.push({
+      ...extraObj,
+      sku,
+      productName: String(row[2] ?? ""),
+      itemType: (String(row[3] ?? "Device") || "Device") as SohItem["itemType"],
+      category: String(row[4] ?? ""),
+      ...(row[5] !== "" && row[5] !== undefined ? { lob: String(row[5]) } : {}),
+      ...(row[6] !== "" && row[6] !== undefined ? { brand: String(row[6]) } : {}),
+      onHandQty: Number.isFinite(Number(row[7])) ? Number(row[7]) : 0,
+      ...(Number.isFinite(unitPriceRaw) && unitPriceRaw > 0
+        ? { unitPrice: unitPriceRaw }
+        : {}),
+    });
+  }
+
+  const activePromos: ActivePromoRule[] = [];
+  for (const row of Array.isArray(tables.activePromos) ? tables.activePromos : []) {
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const id = String(row[0] ?? "").trim();
+    if (!id || id === "promoId") continue;
+    const payloadJson = String(row[11] ?? "").trim();
+    if (!payloadJson) continue;
+    try {
+      const parsed = JSON.parse(payloadJson) as ActivePromoRule;
+      if (parsed && typeof parsed === "object" && parsed.id) {
+        activePromos.push(parsed);
+      }
+    } catch {
+      // skip malformed promo row
+    }
+  }
+
+  return hydrateStateFromParsed({
+    version,
+    revisionEpoch: metaMap.get("revisionEpoch") || newRevisionEpoch(),
+    nextBatchNumber: Number(metaMap.get("nextBatchNumber") || 1),
+    masterRevision: Number(metaMap.get("masterRevision") || 0),
+    updatedAt: metaMap.get("updatedAt") || new Date().toISOString(),
+    sohExplicitlyCleared: metaMap.get("sohExplicitlyCleared") === "true",
+    promoExplicitlyCleared: metaMap.get("promoExplicitlyCleared") === "true",
+    dailyOps,
+    staffPresets,
+    activityHistory,
+    sohDeductionLogs,
+    batches,
+    sohItems,
+    activePromos,
+  });
+}
+
+export function computeSohDeltas(
+  prevSohItems: SohItem[],
+  nextSohItems: SohItem[]
+): SohDeltaPatch[] {
+  const prevMap = new Map<string, SohItem>();
+  for (const item of Array.isArray(prevSohItems) ? prevSohItems : []) {
+    const key = normalizeSkuKey(item.sku);
+    if (key) prevMap.set(key, item);
+  }
+  const nextMap = new Map<string, SohItem>();
+  for (const item of Array.isArray(nextSohItems) ? nextSohItems : []) {
+    const key = normalizeSkuKey(item.sku);
+    if (key) nextMap.set(key, item);
+  }
+
+  const deltas: SohDeltaPatch[] = [];
+  nextMap.forEach((nextItem, normSku) => {
+    const prevItem = prevMap.get(normSku);
+    const prevQty = Number.isFinite(Number(prevItem?.onHandQty))
+      ? Number(prevItem!.onHandQty)
+      : 0;
+    const nextQty = Number.isFinite(Number(nextItem.onHandQty))
+      ? Number(nextItem.onHandQty)
+      : 0;
+    const deltaQty = nextQty - prevQty;
+    if (deltaQty !== 0) {
+      deltas.push({
+        normalizedSku: normSku,
+        sku: String(nextItem.sku || prevItem?.sku || normSku),
+        deltaQty,
+        absoluteQty: nextQty,
+      });
+    }
+  });
+  return deltas;
+}
+
+export function buildIncrementalOpsPatch(params: {
+  prevState: SharedStoreOpsPayload | null;
+  nextState: SharedStoreOpsPayload;
+  expectedVersion: number;
+  actionReason?: string;
+}): IncrementalOpsPatchPayload {
+  const { prevState, nextState, expectedVersion, actionReason } = params;
+  const updatedAt = String(nextState.updatedAt || new Date().toISOString());
+  const reason = String(actionReason || "");
+
+  const metaRows: SheetCellValue[][] = [...buildCoreMetaRows(nextState)];
+  const replaceMetaKeys: string[] = [];
+
+  const historyChanged =
+    !prevState ||
+    JSON.stringify(prevState.activityHistory) !==
+      JSON.stringify(nextState.activityHistory);
+  if (historyChanged) {
+    metaRows.push(
+      ...serializeChunkedMetaEntries(
+        "activityHistory",
+        nextState.activityHistory,
+        updatedAt
+      )
+    );
+    replaceMetaKeys.push("activityHistory_");
+  }
+
+  const logsChanged =
+    !prevState ||
+    JSON.stringify(prevState.sohDeductionLogs) !==
+      JSON.stringify(nextState.sohDeductionLogs);
+  if (logsChanged) {
+    metaRows.push(
+      ...serializeChunkedMetaEntries(
+        "sohDeductionLogs",
+        nextState.sohDeductionLogs,
+        updatedAt
+      )
+    );
+    replaceMetaKeys.push("sohDeductionLogs_");
+  }
+
+  // Active_Batches: per batch.id incremental upsert/delete; full replace on EOD or initial migration
+  const replaceBatches =
+    !prevState ||
+    reason === "EOD_RUN" ||
+    reason === "EOD_AUTO" ||
+    reason === "SYNC_CLIENT_SNAPSHOT";
+  let batchRows: SheetCellValue[][] | undefined;
+  let upsertBatches: SheetCellValue[][] | undefined;
+  let deleteBatchIds: string[] | undefined;
+
+  if (replaceBatches) {
+    batchRows = (nextState.batches || [])
+      .filter((b) => Boolean(b && b.id))
+      .map((b) => serializeBatchRow(b, updatedAt));
+  } else {
+    const prevBatchMap = new Map<string, string>();
+    for (const b of prevState.batches || []) {
+      prevBatchMap.set(b.id, JSON.stringify(b));
+    }
+    const nextBatchIds = new Set<string>();
+    const changed: SheetCellValue[][] = [];
+    for (const b of nextState.batches || []) {
+      if (!b?.id) continue;
+      nextBatchIds.add(b.id);
+      if (prevBatchMap.get(b.id) !== JSON.stringify(b)) {
+        changed.push(serializeBatchRow(b, updatedAt));
+      }
+    }
+    const removed: string[] = [];
+    prevBatchMap.forEach((_val, id) => {
+      if (!nextBatchIds.has(id)) removed.push(id);
+    });
+    if (changed.length > 0) upsertBatches = changed;
+    if (removed.length > 0) deleteBatchIds = removed;
+  }
+
+  // SOH_Items: full replace ONLY on UPLOAD_SOH / CLEAR_SOH / SEED_DEFAULT_SOH / initial snapshot;
+  // otherwise send compact per-normalizedSku delta qty patches (e.g. COMPLETE_ETP, finished_etp, DELETE_BATCH).
+  const replaceSoh =
+    !prevState ||
+    reason === "UPLOAD_SOH" ||
+    reason === "CLEAR_SOH" ||
+    reason === "SEED_DEFAULT_SOH" ||
+    (reason === "SYNC_CLIENT_SNAPSHOT" &&
+      prevState.sohItems.length === 0 &&
+      nextState.sohItems.length > 0);
+  let sohRows: SheetCellValue[][] | undefined;
+  let sohDeltas: SohDeltaPatch[] | undefined;
+
+  if (replaceSoh) {
+    sohRows = (nextState.sohItems || [])
+      .filter((s) => Boolean(s && normalizeSkuKey(s.sku)))
+      .map((s) => serializeSohRow(s, updatedAt));
+  } else {
+    const computed = computeSohDeltas(prevState.sohItems, nextState.sohItems);
+    if (computed.length > 0) sohDeltas = computed;
+  }
+
+  // Active_Promos: rewritten ONLY on UPLOAD_PROMO / CLEAR_PROMO (or initial adoption);
+  // TOGGLE_PROMO sends a single-row upsert. All other ops leave Active_Promos untouched.
+  const replacePromos =
+    !prevState ||
+    reason === "UPLOAD_PROMO" ||
+    reason === "CLEAR_PROMO" ||
+    (reason === "SYNC_CLIENT_SNAPSHOT" &&
+      prevState.activePromos.length === 0 &&
+      nextState.activePromos.length > 0);
+  let promoRows: SheetCellValue[][] | undefined;
+  let upsertPromos: SheetCellValue[][] | undefined;
+
+  if (replacePromos) {
+    promoRows = (nextState.activePromos || [])
+      .filter((p) => Boolean(p && p.id))
+      .map((p) => serializePromoRow(p, updatedAt));
+  } else if (reason === "TOGGLE_PROMO") {
+    const prevPromoMap = new Map<string, string>();
+    for (const p of prevState.activePromos || []) {
+      prevPromoMap.set(p.id, JSON.stringify(p));
+    }
+    const changed = (nextState.activePromos || [])
+      .filter((p) => p?.id && prevPromoMap.get(p.id) !== JSON.stringify(p))
+      .map((p) => serializePromoRow(p, updatedAt));
+    if (changed.length > 0) upsertPromos = changed;
+  }
+
+  return {
+    action: "patchOpsState",
+    schemaVersion: STORE_OPS_SCHEMA_VERSION,
+    expectedVersion,
+    ...(actionReason ? { actionReason } : {}),
+    metaRows,
+    ...(replaceMetaKeys.length > 0 ? { replaceMetaKeys } : {}),
+    replaceBatches,
+    ...(batchRows ? { batchRows } : {}),
+    ...(upsertBatches ? { upsertBatches } : {}),
+    ...(deleteBatchIds ? { deleteBatchIds } : {}),
+    replaceSoh,
+    ...(sohRows ? { sohRows } : {}),
+    ...(sohDeltas ? { sohDeltas } : {}),
+    sohExplicitlyCleared: Boolean(nextState.sohExplicitlyCleared),
+    replacePromos,
+    ...(promoRows ? { promoRows } : {}),
+    ...(upsertPromos ? { upsertPromos } : {}),
+    promoExplicitlyCleared: Boolean(nextState.promoExplicitlyCleared),
+    version: Number(nextState.version || 1),
+    masterRevision: Number(nextState.masterRevision || 0),
+    updatedAt,
+  };
+}
+
+function warnLegacyDualReadFallback(detail?: string): void {
+  if (globalHolder.__digiChoiceLegacyFallbackWarned) return;
+  globalHolder.__digiChoiceLegacyFallbackWarned = true;
+  console.warn(
+    `[store-ops][T-05-DUAL-READ] ${
+      detail ||
+      `Tab split T-05 (${STORE_OPS_TAB_NAMES.META}, ${STORE_OPS_TAB_NAMES.BATCHES}, ${STORE_OPS_TAB_NAMES.SOH}, ${STORE_OPS_TAB_NAMES.PROMOS}) belum dibuat atau masih kosong; membaca format lama (${STORE_OPS_TAB_NAMES.LEGACY}). Data operasional aktif tetap aman. Jalankan migrateLegacyStateToSplitTabs() pada Code.gs Revisi 15.`
+    }`
+  );
+}
+
 function parseRemoteStatePayload(
   data: AppsScriptOpsResponse
 ): SharedStoreOpsPayload | null {
   try {
+    if (data.tables && typeof data.tables === "object") {
+      const fromTables = parseSplitStoreOpsTables(data.tables);
+      if (fromTables) {
+        globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
+        return fromTables;
+      }
+    }
     if (typeof data.stateJson === "string" && data.stateJson.trim()) {
       const parsed = JSON.parse(data.stateJson) as Partial<SharedStoreOpsPayload>;
       if (parsed && typeof parsed === "object") {
+        globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
+        warnLegacyDualReadFallback(data.warning);
         return hydrateStateFromParsed(parsed);
       }
     }
     if (data.state && typeof data.state === "object") {
+      globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
+      warnLegacyDualReadFallback(data.warning);
       return hydrateStateFromParsed(data.state);
     }
     return null;
   } catch (err) {
-    console.warn("[apps-script-sync] Failed parsing remote stateJson:", err);
+    console.warn("[apps-script-sync] Failed parsing remote state payload:", err);
     return null;
   }
 }
@@ -652,6 +1277,12 @@ async function fetchRemoteMetaCached(
     masterRevision: Math.max(0, Number(data.masterRevision || 0)),
     updatedAt: String(data.updatedAt || new Date().toISOString()),
   };
+  if (data.storageFormat === "split_v1") {
+    globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
+  } else if (data.legacyFallback || data.storageFormat === "legacy_blob") {
+    globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
+    warnLegacyDualReadFallback(data.warning);
+  }
   globalHolder.__digiChoiceOpsMetaCache = meta;
   return meta;
 }
@@ -748,6 +1379,13 @@ export async function ensureStoreOpsHydratedDetailedAsync(options?: {
     delete globalHolder.__digiChoiceLegacyPriceListLogged;
     delete globalHolder.__digiChoiceAuthRequiredUntil;
     delete globalHolder.__digiChoiceAuthRequiredLogged;
+
+    if (res.storageFormat === "split_v1") {
+      globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
+    } else if (res.legacyFallback || res.storageFormat === "legacy_blob") {
+      globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
+      warnLegacyDualReadFallback(res.warning);
+    }
 
     if (res.empty) {
       globalHolder.__digiChoiceRemoteVersion = 0;
@@ -891,23 +1529,65 @@ async function pushStateToAppsScript(
   cfg: AppsScriptSyncConfig,
   nextState: SharedStoreOpsPayload,
   expectedVersion: number,
-  actionReason?: string
+  actionReason?: string,
+  prevState?: SharedStoreOpsPayload | null
 ): Promise<PushResult> {
   try {
-    const payload: Record<string, unknown> = {
-      action: "setOpsState",
-      expectedVersion,
-      stateJson: JSON.stringify(nextState),
-    };
-    if (actionReason) {
-      payload.actionReason = actionReason;
-    }
+    const preferSplitPatch =
+      globalHolder.__digiChoiceRemoteStorageFormat !== "legacy_blob";
 
-    const res = await postAppsScriptAction(
-      cfg,
-      payload,
-      APPS_SCRIPT_WRITE_TIMEOUT_MS
-    );
+    let res: AppsScriptOpsResponse;
+    if (preferSplitPatch) {
+      const patchPayload = buildIncrementalOpsPatch({
+        prevState: prevState ?? null,
+        nextState,
+        expectedVersion,
+        actionReason,
+      });
+      res = await postAppsScriptAction(
+        cfg,
+        patchPayload as unknown as Record<string, unknown>,
+        APPS_SCRIPT_WRITE_TIMEOUT_MS
+      );
+
+      // Seamless fallback to legacy setOpsState when remote Web App is still Revisi 14
+      if (isUnsupportedOpsActionError(res.code, res.error)) {
+        globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
+        if (!globalHolder.__digiChoiceSplitWriteFallbackWarned) {
+          globalHolder.__digiChoiceSplitWriteFallbackWarned = true;
+          console.warn(
+            "[store-ops][T-05-DUAL-WRITE-FALLBACK] Apps Script remote belum mendukung patchOpsState (masih Revisi 14). Menggunakan fallback setOpsState sementara. Redeploy google-apps-script/Code.gs Revisi 15 untuk mengaktifkan penyimpanan 4 tab terpisah."
+          );
+        }
+        const legacyPayload: Record<string, unknown> = {
+          action: "setOpsState",
+          expectedVersion,
+          stateJson: JSON.stringify(nextState),
+        };
+        if (actionReason) legacyPayload.actionReason = actionReason;
+        res = await postAppsScriptAction(
+          cfg,
+          legacyPayload,
+          APPS_SCRIPT_WRITE_TIMEOUT_MS
+        );
+      } else if (res.ok !== false && res.storageFormat === "split_v1") {
+        globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
+      }
+    } else {
+      const legacyPayload: Record<string, unknown> = {
+        action: "setOpsState",
+        expectedVersion,
+        stateJson: JSON.stringify(nextState),
+      };
+      if (actionReason) {
+        legacyPayload.actionReason = actionReason;
+      }
+      res = await postAppsScriptAction(
+        cfg,
+        legacyPayload,
+        APPS_SCRIPT_WRITE_TIMEOUT_MS
+      );
+    }
 
     if (res.conflict || res.code === "VERSION_CONFLICT") {
       const latest = parseRemoteStatePayload(res);
@@ -947,7 +1627,7 @@ async function pushStateToAppsScript(
     }
 
     if (res.ok === false) {
-      const msg = res.error || res.code || "setOpsState gagal.";
+      const msg = res.error || res.code || "Penulisan state ke Apps Script gagal.";
       globalHolder.__digiChoiceLastSyncError = msg;
       return { synced: false, conflict: false, code: res.code, error: msg };
     }
@@ -980,14 +1660,15 @@ async function pushStateToAppsScript(
 function enqueuePushStateToAppsScript(
   nextState: SharedStoreOpsPayload,
   expectedVersion: number,
-  actionReason?: string
+  actionReason?: string,
+  prevState?: SharedStoreOpsPayload | null
 ): Promise<PushResult> {
   const cfg = getEffectiveAppsScriptSyncConfig();
   if (!cfg) {
     return Promise.resolve({ synced: false, conflict: false });
   }
   return enqueueSyncOp(() =>
-    pushStateToAppsScript(cfg, nextState, expectedVersion, actionReason)
+    pushStateToAppsScript(cfg, nextState, expectedVersion, actionReason, prevState)
   );
 }
 
@@ -1045,7 +1726,8 @@ export async function checkAndRunAutoEodServerAsync(): Promise<{
     const pushRes = await enqueuePushStateToAppsScript(
       result.state,
       expectedVersion,
-      "EOD_AUTO"
+      "EOD_AUTO",
+      preAutoEodState
     );
     if (!pushRes.synced) {
       if (!pushRes.conflict && !pushRes.remoteState) {
@@ -1157,7 +1839,8 @@ export async function executeStoreOpsActionAsync(
     const pushRes = await enqueuePushStateToAppsScript(
       result.state,
       expectedVersion,
-      action
+      action,
+      preAttemptState
     );
     if (pushRes.synced) {
       return {
@@ -2332,6 +3015,8 @@ export interface StoreOpsHealthStatus {
   degraded: boolean;
   statusCode: number;
   storageBackend: StorageBackend;
+  storageFormat?: RemoteStorageFormat;
+  legacyDualReadFallback?: boolean;
   appsScriptConfigured: boolean;
   appsScriptReachable: boolean;
   legacyPriceListOnly?: boolean;
@@ -2372,12 +3057,17 @@ export async function getStoreOpsHealthAsync(): Promise<StoreOpsHealthStatus> {
   const storageBackend: StorageBackend = degraded
     ? "sync_error"
     : getActiveStorageBackend();
+  const storageFormat = globalHolder.__digiChoiceRemoteStorageFormat;
 
   return {
     ok: !degraded,
     degraded,
     statusCode: degraded ? 503 : 200,
     storageBackend,
+    ...(storageFormat ? { storageFormat } : {}),
+    ...(globalHolder.__digiChoiceLegacyFallbackWarned
+      ? { legacyDualReadFallback: true }
+      : {}),
     appsScriptConfigured,
     appsScriptReachable,
     ...(legacyPriceListOnly ? { legacyPriceListOnly: true } : {}),

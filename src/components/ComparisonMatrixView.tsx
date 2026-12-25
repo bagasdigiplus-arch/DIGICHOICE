@@ -1405,7 +1405,7 @@ export default function ComparisonMatrixView({
                 selectComparisonBaselineModel(prev, e.target.value)
               )
             }
-            className="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full min-h-[44px] rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="">-- Pilih Perangkat --</option>
             {baselinePool.modelOptions.map((modelName) => (
@@ -1475,7 +1475,7 @@ export default function ComparisonMatrixView({
                 selectComparisonTargetModel(prev, e.target.value)
               )
             }
-            className="w-full rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full min-h-[44px] rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-zinc-800 px-3 sm:px-3.5 py-2.5 text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {groupedUpgradeModels.length === 0 ? (
               <option value="">Belum ada unit aktif di LOB {selectedLob}</option>
@@ -1754,82 +1754,87 @@ export default function ComparisonMatrixView({
               {isMatrixExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           </div>
-          <div className={`${isMatrixExpanded ? "block" : "hidden lg:block"} overflow-x-auto`}>
-            <table className="w-full text-xs sm:text-sm text-left">
-              <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-[11px] sm:text-xs uppercase text-zinc-500">
-                <tr>
-                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-1/4">Parameter</th>
-                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%]">{leftDevice.model}</th>
-                  <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%] text-blue-600 dark:text-blue-400">
-                    {rightDevice.model}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Chipset &amp; Performa
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lChip}</td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rChip}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Layar &amp; Refresh Rate
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
-                    {lDisplay} ({lRefresh})
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rDisplay} ({rRefresh})
-                  </td>
-                </tr>
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Kamera / Sensor
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lCamera}</td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rCamera}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Baterai
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lBattery}</td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rBattery}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Port &amp; Koneksi
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lPort}</td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
-                    {rPort}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500">
-                    Apple Intelligence
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
-                    {leftDevice.appleIntelligence
-                      ? "Didukung"
-                      : "Tidak Didukung"}
-                  </td>
-                  <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                    {rightDevice.appleIntelligence
-                      ? "Didukung Penuh"
-                      : "Standard Ecosystem"}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div className={`${isMatrixExpanded ? "block" : "hidden lg:block"} relative`}>
+            <div className="sm:hidden px-3 py-1 text-[10px] font-medium text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-800/40 border-b border-zinc-200/70 dark:border-zinc-800 flex items-center justify-end gap-1">
+              <span>Geser tabel ke samping →</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[420px] text-xs sm:text-sm text-left">
+                <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-[11px] sm:text-xs uppercase text-zinc-500">
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-800 px-3 py-2.5 sm:px-6 sm:py-3.5 w-1/4 shadow-[1px_0_0_rgba(148,163,184,0.25)]">Parameter</th>
+                    <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%]">{leftDevice.model}</th>
+                    <th className="px-3 py-2.5 sm:px-6 sm:py-3.5 w-[37.5%] text-blue-600 dark:text-blue-400">
+                      {rightDevice.model}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Chipset &amp; Performa
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lChip}</td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
+                      {rChip}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Layar &amp; Refresh Rate
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
+                      {lDisplay} ({lRefresh})
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
+                      {rDisplay} ({rRefresh})
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Kamera / Sensor
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lCamera}</td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
+                      {rCamera}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Baterai
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lBattery}</td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
+                      {rBattery}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Port &amp; Koneksi
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">{lPort}</td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-zinc-900 dark:text-white">
+                      {rPort}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-2.5 sm:px-6 sm:py-3.5 font-medium text-zinc-500 shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                      Apple Intelligence
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5">
+                      {leftDevice.appleIntelligence
+                        ? "Didukung"
+                        : "Tidak Didukung"}
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-6 sm:py-3.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                      {rightDevice.appleIntelligence
+                        ? "Didukung Penuh"
+                        : "Standard Ecosystem"}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           </div>
         </div>
@@ -1864,7 +1869,9 @@ export default function ComparisonMatrixView({
               </div>
               {showBundlingDetail && (
                 <p className="text-xs text-slate-600 dark:text-teal-200/80 mt-1">
-                  Proteksi Qoala (12 / 18 / Rekomendasi 24 Bulan) + aksesoris kompatibel ber-SOH ready.
+                  {customerMode
+                    ? "Proteksi Qoala (12 / 18 / Rekomendasi 24 Bulan) + aksesoris kompatibel yang tersedia di toko."
+                    : "Proteksi Qoala (12 / 18 / Rekomendasi 24 Bulan) + aksesoris kompatibel ber-SOH ready."}
                 </p>
               )}
             </div>
@@ -1885,7 +1892,11 @@ export default function ComparisonMatrixView({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-600 text-white">
                     {activeQoalaOption.duration === 24
-                      ? "VAS • Proteksi Qoala (Rekomendasi 24 Bulan)"
+                      ? customerMode
+                        ? "Layanan Proteksi Qoala (Rekomendasi 24 Bulan)"
+                        : "VAS • Proteksi Qoala (Rekomendasi 24 Bulan)"
+                      : customerMode
+                      ? `Layanan Proteksi Qoala (${activeQoalaOption.duration} Bulan)`
                       : `VAS • Proteksi Qoala (${activeQoalaOption.duration} Bulan)`}
                   </span>
                   <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
@@ -1979,7 +1990,9 @@ export default function ComparisonMatrixView({
           {/* Filter Tab Kategori Essential Bundling */}
           {bundlingPlan.groups.length === 0 ? (
             <div className="p-4 rounded-xl bg-white border border-teal-200/80 dark:bg-slate-900/75 dark:border-teal-500/30 text-xs text-slate-600 dark:text-teal-200/80">
-              Belum ada aksesoris ber-SOH &gt; 0 yang sesuai dengan tipe{" "}
+              {customerMode
+                ? "Belum ada aksesoris tersedia di toko yang sesuai dengan tipe "
+                : "Belum ada aksesoris ber-SOH > 0 yang sesuai dengan tipe "}
               <strong className="text-slate-900 dark:text-white">{rightDevice.model}</strong>.
             </div>
           ) : (

@@ -2,11 +2,17 @@
 import Papa from "papaparse";
 import {
   GOOGLE_SHEET_CSV_URLS,
+  SHEETS_FETCH_MAX_RETRIES,
+  SHEETS_FETCH_TIMEOUT_MS,
   getSheetCsvUrlCandidatesByKey,
   getSheetTabDisplayName,
   type SheetCsvSourceType,
   type SheetCsvUrlCandidate,
 } from "@/config/sheets";
+import {
+  fetchWithTimeoutRetry,
+  formatFriendlySyncError,
+} from "@/lib/fetchWithRetry";
 import {
   AccessoryCategory5,
   AccessoryItem,
@@ -306,10 +312,20 @@ export async function fetchSheetCsvRowsWithFallback(
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
     try {
-      const res = await fetch(candidate.url, { cache: "no-store" });
+      const res = await fetchWithTimeoutRetry(
+        candidate.url,
+        { cache: "no-store" },
+        {
+          timeoutMs: SHEETS_FETCH_TIMEOUT_MS,
+          maxRetries: SHEETS_FETCH_MAX_RETRIES,
+        }
+      );
       if (!res.ok) {
         sawNonEmptyError = true;
-        lastError = `HTTP ${res.status}`;
+        lastError = formatFriendlySyncError({
+          statusCode: res.status,
+          context: "sheets",
+        });
         continue;
       }
 
@@ -409,7 +425,14 @@ export async function fetchSheetCsvRowsWithFallback(
       };
     } catch (err) {
       sawNonEmptyError = true;
-      lastError = err instanceof Error ? err.message : "Network error";
+      const isTimeout =
+        err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
+      lastError = formatFriendlySyncError({
+        statusCode: 0,
+        context: "sheets",
+        isTimeout,
+        isNetwork: !isTimeout,
+      });
     }
   }
 
@@ -1934,24 +1957,29 @@ export async function loadAllAscgSheetData(options?: {
     return fetchSheetCsvRowsWithFallback(candidates, { key, tabName });
   };
 
-  const [
-    plDeviceRes,
-    plAccRes,
-    plQoalaRes,
-    masterDevRes,
-    compMatrixRes,
-    masterAccRes,
-    bundlesRes,
-    proteksiQoalaRes,
-    bankPromoRes,
-    bnplSheetRes,
-    tradeInRes,
-    legacyRes,
-    staffRes,
-    masterPromoAccRes,
-    masterVasRes,
-    produkFokusRes,
-  ] = await Promise.all([
+  const emptyTabFallback = (
+    key: keyof typeof GOOGLE_SHEET_CSV_URLS,
+    reason: unknown,
+    overrideTabName?: string
+  ): { rows: string[][]; status: SheetTabSyncStatus } => ({
+    rows: [],
+    status: {
+      key,
+      tabName: overrideTabName || getSheetTabDisplayName(key),
+      status: "failed",
+      rowCount: 0,
+      error: formatFriendlySyncError({
+        statusCode: 0,
+        context: "sheets",
+        isTimeout:
+          reason instanceof Error &&
+          (reason.name === "AbortError" || reason.name === "TimeoutError"),
+        isNetwork: true,
+      }),
+    },
+  });
+
+  const settledResults = await Promise.allSettled([
     fetchTabByKey("PRICE_LIST_APPLE_DEVICE", isFull),
     fetchTabByKey("PRICE_LIST_ACCESSORIES", isFull),
     fetchTabByKey("PRICE_LIST_QOALA", isFull),
@@ -1982,6 +2010,39 @@ export async function loadAllAscgSheetData(options?: {
     fetchTabByKey("MASTER_VAS", isFull),
     fetchTabByKey("PRODUK_FOKUS", true),
   ]);
+
+  const unwrapSettled = (
+    idx: number,
+    key: keyof typeof GOOGLE_SHEET_CSV_URLS,
+    overrideTabName?: string
+  ): { rows: string[][]; status: SheetTabSyncStatus } => {
+    const settled = settledResults[idx];
+    if (settled && settled.status === "fulfilled") {
+      return settled.value;
+    }
+    return emptyTabFallback(
+      key,
+      settled && settled.status === "rejected" ? settled.reason : null,
+      overrideTabName
+    );
+  };
+
+  const plDeviceRes = unwrapSettled(0, "PRICE_LIST_APPLE_DEVICE");
+  const plAccRes = unwrapSettled(1, "PRICE_LIST_ACCESSORIES");
+  const plQoalaRes = unwrapSettled(2, "PRICE_LIST_QOALA");
+  const masterDevRes = unwrapSettled(3, "MASTER_DEVICES");
+  const compMatrixRes = unwrapSettled(4, "COMPARISON_MATRIX");
+  const masterAccRes = unwrapSettled(5, "MASTER_ACCESSORIES");
+  const bundlesRes = unwrapSettled(6, "ESSENTIAL_BUNDLES");
+  const proteksiQoalaRes = unwrapSettled(7, "PROTEKSI_QOALA");
+  const bankPromoRes = unwrapSettled(8, "PROMO_BANK", "Promo Bank (2B)");
+  const bnplSheetRes = unwrapSettled(9, "PROMO_CC_BNPL");
+  const tradeInRes = unwrapSettled(10, "TRADEIN_LAKU6");
+  const legacyRes = unwrapSettled(11, "LEGACY_APPLE_DEVICES");
+  const staffRes = unwrapSettled(12, "STAFF_SALES");
+  const masterPromoAccRes = unwrapSettled(13, "MASTER_PROMO_ACC");
+  const masterVasRes = unwrapSettled(14, "MASTER_VAS");
+  const produkFokusRes = unwrapSettled(15, "PRODUK_FOKUS");
 
   const plDeviceRows = plDeviceRes.rows;
   const plAccRows = plAccRes.rows;

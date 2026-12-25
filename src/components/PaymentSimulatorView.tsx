@@ -571,7 +571,7 @@ export default function PaymentSimulatorView({
     : "";
   const bnplPromoLabel =
     cfg.paymentMethod === "BNPL" && selectedBnpl
-      ? `${bnplResolution.activeGroup?.partnerName || selectedBnpl.Nama_Provider || "BNPL"} — ${bnplPromoTitle}`
+      ? `${bnplResolution.activeGroup?.partnerName || selectedBnpl.Nama_Provider || (customerMode ? "Cicilan Tanpa Kartu" : "BNPL")} — ${bnplPromoTitle}`
       : "";
 
   const promoDiscount = promoEval.totalPromoDiscount;
@@ -662,9 +662,11 @@ export default function PaymentSimulatorView({
   const phoneValidation = validateMemberMapPhone(activeBatch?.memberMapPhone || "");
   const activeSchemeLabel =
     cfg.paymentMethod === "FULL"
-      ? "Full Payment"
+      ? customerMode
+        ? "Bayar Penuh"
+        : "Full Payment"
       : cfg.paymentMethod === "BNPL"
-      ? `${bnplPromoLabel || "BNPL"} • ${effectiveTenor} Bln`
+      ? `${bnplPromoLabel || (customerMode ? "Cicilan Tanpa Kartu" : "BNPL")} • ${effectiveTenor} Bln`
       : `Cicilan 0%${selectedBank?.Nama_Bank ? ` (${selectedBank.Nama_Bank})` : ""} • ${effectiveTenor} Bln`;
 
   return (
@@ -992,7 +994,7 @@ export default function PaymentSimulatorView({
                     onChange={(e) =>
                       onUpdateBatchMeta(activeBatch.id, { staffName: e.target.value })
                     }
-                    className="w-full rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold focus:border-blue-500 focus:outline-none"
+                    className="w-full min-h-[44px] sm:min-h-0 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-base sm:text-xs font-bold focus:border-blue-500 focus:outline-none"
                   >
                     {Array.from(
                       new Set([
@@ -1028,7 +1030,7 @@ export default function PaymentSimulatorView({
                       })
                     }
                     placeholder="081234567890"
-                    className="w-full rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none"
+                    className="w-full min-h-[44px] sm:min-h-0 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-base sm:text-xs font-mono focus:border-blue-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1068,11 +1070,11 @@ export default function PaymentSimulatorView({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => onSetBatchStatus(activeBatch.id, "Hold")}
-                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
+                    className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
                       activeBatch.status === "Hold"
                         ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
                         : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -1091,7 +1093,7 @@ export default function PaymentSimulatorView({
                       }
                       onSetBatchStatus(activeBatch.id, "finished_etp");
                     }}
-                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
+                    className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
                       activeBatchSentToEtp && !activeBatchNeedsResync
                         ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 cursor-not-allowed"
                         : activeBatchNeedsResync
@@ -1975,7 +1977,7 @@ export default function PaymentSimulatorView({
               value={cfg.selectedBankId}
               onChange={(e) => handleSelectBank(e.target.value)}
               aria-label="Pilih Promo Bank"
-              className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+              className="w-full min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-base sm:text-xs"
             >
               <option value="">-- Pilih Promo Bank --</option>
               {bankPromos.map((b: any, idx: number) => (
@@ -1999,7 +2001,7 @@ export default function PaymentSimulatorView({
                       manualBankDiscount: Number(e.target.value),
                     })
                   }
-                  className="w-32 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-right font-semibold"
+                  className="w-32 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-right text-base sm:text-xs font-semibold"
                 />
               </div>
             )}
@@ -2016,7 +2018,7 @@ export default function PaymentSimulatorView({
                   onChange={(e) =>
                     updatePaymentCfg({ voucherAmount: Number(e.target.value) })
                   }
-                  className="w-full min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
+                  className="w-full min-w-0 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-base sm:text-xs"
                 />
               </div>
               <div className="min-w-0">
@@ -2031,7 +2033,7 @@ export default function PaymentSimulatorView({
                   onChange={(e) =>
                     updatePaymentCfg({ mapclubPoints: Number(e.target.value) })
                   }
-                  className="w-full min-w-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs"
+                  className="w-full min-w-0 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-base sm:text-xs"
                 />
               </div>
             </div>
@@ -2050,13 +2052,19 @@ export default function PaymentSimulatorView({
                   key={m}
                   type="button"
                   onClick={() => updatePaymentCfg({ paymentMethod: m })}
-                  className={`py-2 rounded-xl text-xs font-bold border ${
+                  className={`min-h-[44px] py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold border leading-tight ${
                     cfg.paymentMethod === m
                       ? "bg-indigo-600 text-white border-indigo-600"
                       : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
                   }`}
                 >
-                  {m === "FULL" ? "Full Pay" : m === "CC_0" ? "Cicilan 0%" : "BNPL"}
+                  {m === "FULL"
+                    ? "Bayar Penuh"
+                    : m === "CC_0"
+                    ? "Cicilan 0%"
+                    : customerMode
+                    ? "Cicilan Tanpa Kartu"
+                    : "BNPL"}
                 </button>
               ))}
             </div>
@@ -2068,7 +2076,7 @@ export default function PaymentSimulatorView({
                     htmlFor="sim-bnpl-provider"
                     className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
                   >
-                    1. Pilih Provider BNPL
+                    {customerMode ? "1. Pilih Penyedia Cicilan" : "1. Pilih Provider BNPL"}
                   </label>
                   <select
                     id="sim-bnpl-provider"
@@ -2086,9 +2094,9 @@ export default function PaymentSimulatorView({
                         tenor: resolved.effectiveTenor,
                       });
                     }}
-                    aria-label="Pilih Provider BNPL"
+                    aria-label={customerMode ? "Pilih Penyedia Cicilan" : "Pilih Provider BNPL"}
                     data-testid="bnpl-partner-select"
-                    className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-base sm:text-sm font-semibold"
                   >
                     {bnplResolution.groups.map((group) => (
                       <option key={group.partnerKey} value={group.partnerKey}>
@@ -2148,7 +2156,9 @@ export default function PaymentSimulatorView({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       <span>
-                        3. Program BNPL Aktif • {effectiveTenor} Bln (
+                        {customerMode
+                          ? `3. Program Cicilan Aktif • ${effectiveTenor} Bln (`
+                          : `3. Program BNPL Aktif • ${effectiveTenor} Bln (`}
                         {bnplResolution.filteredPromoOptions.length} program)
                       </span>
                     </div>
@@ -2662,7 +2672,9 @@ export default function PaymentSimulatorView({
             {bnplCashback > 0 && (
               <div className="flex justify-between text-indigo-300">
                 <span className="truncate pr-2">
-                  Promo BNPL ({bnplPromoTitle})
+                  {customerMode
+                    ? `Promo Cicilan (${bnplPromoTitle})`
+                    : `Promo BNPL (${bnplPromoTitle})`}
                 </span>
                 <span className="font-mono shrink-0">-{formatIDR(bnplCashback)}</span>
               </div>
@@ -2739,7 +2751,7 @@ export default function PaymentSimulatorView({
                       }
                       onSetBatchStatus(activeBatch.id, "finished_etp");
                     }}
-                    className="w-full min-h-[42px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Finish &amp; Kirim ke ETP</span>
@@ -2755,7 +2767,7 @@ export default function PaymentSimulatorView({
                           }
                           onSetBatchStatus(activeBatch.id, "finished_etp");
                         }}
-                        className="w-full min-h-[42px] py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                        className="w-full min-h-[44px] py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         <span>Kirim Ulang ke ETP</span>
@@ -2766,7 +2778,7 @@ export default function PaymentSimulatorView({
                         type="button"
                         data-testid="simulator-open-ready-etp-btn"
                         onClick={onOpenReadyEtp}
-                        className="w-full min-h-[42px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                        className="w-full min-h-[44px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                       >
                         <ClipboardCheck className="w-4 h-4" />
                         <span>Buka Siap Input ETP</span>
@@ -2775,7 +2787,7 @@ export default function PaymentSimulatorView({
                     <button
                       type="button"
                       onClick={() => onSetBatchStatus(activeBatch.id, "Hold")}
-                      className="w-full min-h-[40px] py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                      className="w-full min-h-[44px] py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                     >
                       <PauseCircle className="w-4 h-4" />
                       <span>Kembalikan ke Hold</span>
@@ -2792,7 +2804,9 @@ export default function PaymentSimulatorView({
       <div
         data-testid="mobile-etp-sticky-bar"
         className={`xl:hidden sticky ${
-          hasBottomNav ? "bottom-14 md:bottom-2" : "bottom-2"
+          hasBottomNav
+            ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-2"
+            : "bottom-[calc(0.5rem+env(safe-area-inset-bottom))] md:bottom-2"
         } z-30 rounded-xl sm:rounded-2xl bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 shadow-xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2`}
       >
         <div className="min-w-0">
@@ -2816,7 +2830,7 @@ export default function PaymentSimulatorView({
             </span>
             <span className="text-[11px] font-semibold text-blue-300 tabular-nums">
               {cfg.paymentMethod === "FULL"
-                ? "• Full Payment"
+                ? "• Bayar Penuh"
                 : `• ${formatIDR(monthlyInstallment)}/bln (${effectiveTenor}x)`}
             </span>
           </div>
@@ -2831,7 +2845,7 @@ export default function PaymentSimulatorView({
                 block: "start",
               });
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-100 transition whitespace-nowrap"
+            className="min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-100 transition whitespace-nowrap"
           >
             {customerMode ? "Ringkasan" : "Layar ETP"}
           </button>
@@ -2845,7 +2859,7 @@ export default function PaymentSimulatorView({
                   }
                   onSetBatchStatus(activeBatch.id, "finished_etp");
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition whitespace-nowrap"
+                className="min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition whitespace-nowrap"
               >
                 Finish ETP
               </button>
@@ -2864,7 +2878,7 @@ export default function PaymentSimulatorView({
                     onSetBatchStatus(activeBatch.id, "Hold");
                   }
                 }}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold transition whitespace-nowrap inline-flex items-center gap-1 ${
+                className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold transition whitespace-nowrap inline-flex items-center gap-1 ${
                   activeBatchNeedsResync
                     ? "bg-amber-500 text-slate-950"
                     : "bg-emerald-600 text-white"

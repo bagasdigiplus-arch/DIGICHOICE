@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import * as XLSX from "xlsx";
-import Papa from "papaparse";
 import {
   X,
   Upload,
@@ -37,9 +36,7 @@ import {
 } from "@/types/ascg";
 import { formatRupiah } from "@/utils/formatters";
 import {
-  detectSheetDatasetType,
   matrixToObjects,
-  parseWorkbookSheetsBundle,
   type ParsedWorkbookBundle,
   type ParseResultSummary,
   type UploadDatasetType,
@@ -48,7 +45,6 @@ import {
 import {
   activePromosToStandardRows,
   buildStandardPromoWorkbook,
-  expandWorksheetMerges,
   type PromoConversionResult,
 } from "@/lib/promoImportConverter";
 import {
@@ -60,12 +56,18 @@ import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   PRICE_LIST_REPLACE_TARGETS,
   checkPriceListSlotCompatibility,
-  extractAndSanitizeFirstSheetMatrix,
   isPriceListReplaceDataset,
   normalizeRawSheetMatrix,
   type FirstSheetMatrixExtraction,
   type SlotCompatibilityResult,
 } from "@/lib/priceListReplace";
+import {
+  EXCEL_PARSE_STAGE_LABELS,
+  ExcelParseCancelledError,
+  evaluateSheetsWithWorker,
+  parseUploadFileWithWorker,
+  type ExcelParseProgress,
+} from "@/lib/excelParseClient";
 import {
   fetchMasterPricelistSyncStatus,
   syncPriceListMatrixToMasterSheet,
@@ -145,28 +147,28 @@ const DATASET_META: Record<
       "Kode Promo, Nama Promo, Scope (VAS), Target SKU, Target Keyword (Qoala / Telkomsel / Indosat / XL), Tipe Diskon, Nominal Diskon, Periode",
   },
   DEVICES: {
-    label: "Price List Apple Device (Replace Tab Master Database)",
-    desc: "Membaca tab pertama (index 0) file Excel raw PRICE LIST DIGIMAP lalu me-replace penuh tab 'PRICE LIST APPLE DEVICE' di Master Database - DigiChoice.",
+    label: "Price List Apple Device (Perbarui Daftar Pusat)",
+    desc: "Membaca lembar pertama file Excel PRICE LIST DIGIMAP lalu memperbarui seluruh daftar harga unit Apple di Master Database DigiChoice.",
     acceptedCols:
-      "Tab Index 0 (18 kolom A:R): Infinite Article, SAP Article, SAPDescription, Category, Normal Price, Promotion Price",
+      "Lembar pertama (18 kolom): Kode Infinite, SKU SAP, Nama Produk, Kategori, Harga Normal, Harga Promo",
   },
   ACCESSORIES: {
-    label: "Price List Accessories (Replace Tab Master Database)",
-    desc: "Membaca tab pertama (index 0) file Excel raw Accessories (4.200+ baris) lalu me-replace penuh tab 'PRICE LIST ACCESSORIES' di Master Database dengan chunking otomatis.",
+    label: "Price List Accessories (Perbarui Daftar Pusat)",
+    desc: "Membaca lembar pertama file Excel Accessories (4.200+ baris) lalu memperbarui seluruh daftar harga aksesoris di Master Database secara bertahap dan aman.",
     acceptedCols:
-      "Tab Index 0 (10 kolom A:J): Brand, SAP Article, Article Mapemall, SAP Description, Category, Reference SRP, Current SRP Cash, Repricing Cash, BR/ Zoutn, Remarks",
+      "Lembar pertama (10 kolom): Merek, SKU SAP, Kode Mapemall, Nama Produk, Kategori, Harga Referensi, Harga Jual, Keterangan",
   },
   QOALA: {
     label: "Proteksi Qoala (Tier Matrix & Pricelist SAP)",
-    desc: "Mendukung tab 'PRICE LIST QOALA' format Matrix (12/18/24 Months) maupun format Pricelist SAP (KLAVVIP(12-65), KLAELITE, KLADUO, KLAACCY TIER) serta '5. Proteksi Qoala'.",
+    desc: "Mendukung daftar harga Proteksi Qoala format paket 12/18/24 bulan maupun daftar harga SAP serta lembar '5. Proteksi Qoala'.",
     acceptedCols:
-      "Harga Unit Gadget, QOALA Description, 12/18/24 Months — ATAU — Brand, SAP Article, SAP Description, Reference SRP, Current SRP Cash, Repricing Cash",
+      "Harga Unit Gadget, Nama Paket Qoala, 12/18/24 Bulan — ATAU — Merek, SKU SAP, Deskripsi, Harga Normal & Promo",
   },
   MASTER_VAS: {
-    label: "Price List VAS (Replace Tab Master Database)",
-    desc: "Membaca tab pertama (index 0) file Excel raw Provider & Protection lalu me-replace penuh tab 'PRICELIST VAS' (tanpa spasi) di Master Database.",
+    label: "Price List Layanan Tambahan (Perbarui Daftar Pusat)",
+    desc: "Membaca lembar pertama file Excel Provider & Proteksi lalu memperbarui seluruh daftar layanan tambahan (PRICELIST VAS) di Master Database.",
     acceptedCols:
-      "Tab Index 0 (14 kolom A:N): Brand, SAP Article, SAP Description, Bundling Promo, BR, Remarks (Indosat, QOALA, Telkomsel, XXL, TAMAT, BTS MOP)",
+      "Lembar pertama (14 kolom): Merek, SKU SAP, Deskripsi, Promo Paket, BR, Catatan",
   },
   PROMO_CC: {
     label: "Promo Kartu Kredit & Bank (0% / Cashback)",
@@ -185,36 +187,6 @@ const DATASET_META: Record<
     acceptedCols: "TradeIn ID / SKU, Merek, Kategori, Produk / Model, Penyimpanan, Harga Grade A, Grade B, Grade C",
   },
 };
-
-function sheetToObjectsAndMatrix(worksheet: XLSX.WorkSheet): {
-  rows: Record<string, unknown>[];
-  rawMatrix: unknown[][];
-} {
-  const expandedMatrix = expandWorksheetMerges(worksheet);
-  return {
-    rows: matrixToObjects(expandedMatrix),
-    rawMatrix: expandedMatrix,
-  };
-}
-
-function decodeSpreadsheetTextBuffer(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return new TextDecoder("utf-16le").decode(bytes);
-  }
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return new TextDecoder("utf-16be").decode(bytes);
-  }
-  let nullOdd = 0;
-  const sampleLen = Math.min(200, bytes.length);
-  for (let i = 1; i < sampleLen; i += 2) {
-    if (bytes[i] === 0) nullOdd++;
-  }
-  if (sampleLen >= 20 && nullOdd > sampleLen / 4) {
-    return new TextDecoder("utf-16le").decode(bytes);
-  }
-  return new TextDecoder("utf-8").decode(bytes);
-}
 
 export default function DataUploadModal({
   isOpen,
@@ -303,11 +275,37 @@ export default function DataUploadModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const activeParseCancelRef = useRef<(() => void) | null>(null);
+  const parseSeqRef = useRef<number>(0);
+
+  const [isParsingFile, setIsParsingFile] = useState<boolean>(false);
+  const [parseProgress, setParseProgress] = useState<ExcelParseProgress | null>(null);
+
+  const cancelActiveParse = useCallback((resetMessage = true) => {
+    parseSeqRef.current += 1;
+    if (activeParseCancelRef.current) {
+      const cancelFn = activeParseCancelRef.current;
+      activeParseCancelRef.current = null;
+      cancelFn();
+    }
+    setIsParsingFile(false);
+    if (resetMessage) {
+      setParseProgress(null);
+    }
+  }, []);
+
+  const handleRequestClose = useCallback(() => {
+    cancelActiveParse(true);
+    onClose();
+  }, [cancelActiveParse, onClose]);
 
   const PROMO_LAST_UPLOADED_KEY = "digichoice_promo_last_uploaded_at_v1";
 
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      cancelActiveParse(true);
+      return;
+    }
     let active = true;
     if (initialDataset) {
       setSelectedMode(initialDataset);
@@ -334,6 +332,8 @@ export default function DataUploadModal({
       setSyncErrorMsg("");
       setSyncVerification(null);
       setShowAppsScriptGuide(false);
+      setIsParsingFile(false);
+      setParseProgress(null);
       try {
         setLastPromoUploadedAt(
           window.localStorage.getItem(PROMO_LAST_UPLOADED_KEY) || ""
@@ -362,26 +362,27 @@ export default function DataUploadModal({
     return () => {
       active = false;
     };
-  }, [isOpen, initialDataset]);
+  }, [isOpen, initialDataset, cancelActiveParse]);
 
   React.useEffect(() => {
     return () => {
+      cancelActiveParse(false);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
-  }, []);
+  }, [cancelActiveParse]);
 
   React.useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        onClose();
+        handleRequestClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, handleRequestClose]);
 
   const activeConversion = modalTab === "STANDARD" ? promoConversion : null;
 
@@ -418,130 +419,116 @@ export default function DataUploadModal({
 
   if (!isOpen) return null;
 
-  const evaluateSheets = (
-    sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[],
-    type: UploadDatasetType,
-    mode: UploadUpdateMode
+  const existingDataPayload = {
+    devices,
+    accessories,
+    masterVas,
+    qoalaTiers,
+    bankPromos,
+    bnplProviders,
+    tradeInDevices,
+    sohItems,
+    activePromos,
+  };
+
+  const applyEvalResultToState = (
+    evalResult: {
+      bundle: ParsedWorkbookBundle | null;
+      summary: ParseResultSummary | null;
+      errorMsg?: string;
+      promoConversion?: PromoConversionResult;
+    } | null
   ) => {
-    const result = parseWorkbookSheetsBundle(
-      sheets,
-      type,
-      {
-        devices,
-        accessories,
-        masterVas,
-        qoalaTiers,
-        bankPromos,
-        bnplProviders,
-        tradeInDevices,
-        sohItems,
-        activePromos,
-      },
-      mode
-    );
-    const conv = result.promoConversion || result.summary?.promoConversion || null;
+    const conv =
+      evalResult?.promoConversion || evalResult?.summary?.promoConversion || null;
     setPromoConversion(conv);
     setPromoPage(1);
     setPromoSearch("");
 
-    if (result.errorMsg || !result.bundle || !result.summary) {
-      setErrorMsg(result.errorMsg || "Format file tidak dikenali.");
+    if (!evalResult || evalResult.errorMsg || !evalResult.bundle || !evalResult.summary) {
+      setErrorMsg(evalResult?.errorMsg || "Format file tidak dikenali.");
       setPendingBundle(null);
       setPreviewSummary(null);
       return;
     }
     setErrorMsg("");
-    setPendingBundle(result.bundle);
-    setPreviewSummary(result.summary);
+    setPendingBundle(evalResult.bundle);
+    setPreviewSummary(evalResult.summary);
   };
 
-  const readWorkbookSheets = async (
-    file: File,
-    targetType: UploadDatasetType
-  ): Promise<{
-    sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[];
-    firstExtract: FirstSheetMatrixExtraction | null;
-  }> => {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    const buffer = await file.arrayBuffer();
-    const isStrictPriceList = isPriceListReplaceDataset(targetType);
+  const evaluateSheets = (
+    sheets: { name: string; rows: Record<string, unknown>[]; rawMatrix?: unknown[][] }[],
+    type: UploadDatasetType,
+    mode: UploadUpdateMode,
+    extractOverride: FirstSheetMatrixExtraction | null = firstSheetExtract
+  ) => {
+    cancelActiveParse(false);
+    const seq = parseSeqRef.current;
+    setIsParsingFile(true);
+    setParseProgress({
+      stage: "NORMALIZING_SKU",
+      percent: 42,
+      message: "Menormalkan ulang kunci SKU...",
+    });
 
-    const parseDelimitedFallback = () => {
-      const text = decodeSpreadsheetTextBuffer(buffer);
-      const parsed = Papa.parse<unknown[]>(text, {
-        header: false,
-        skipEmptyLines: isStrictPriceList ? false : true,
-        delimiter: text.includes("\t") ? "\t" : undefined,
+    const handle = evaluateSheetsWithWorker({
+      sheets,
+      firstExtract: extractOverride,
+      targetType: type,
+      requestedUpdateMode: mode,
+      existingData: existingDataPayload,
+      onProgress: (progress) => {
+        if (parseSeqRef.current !== seq) return;
+        setParseProgress(progress);
+      },
+    });
+    activeParseCancelRef.current = handle.cancel;
+
+    void handle.promise
+      .then((result) => {
+        if (parseSeqRef.current !== seq) return;
+        activeParseCancelRef.current = null;
+        setIsParsingFile(false);
+        setParseProgress({
+          stage: "DONE",
+          percent: 100,
+          message: `Selesai mencocokkan (${result.normalizedSkuCount.toLocaleString("id-ID")} SKU dinormalisasi).`,
+        });
+        if (isPriceListReplaceDataset(type) && result.slotCompatibility) {
+          setSlotCompatibility(result.slotCompatibility);
+        }
+        if (result.emptyFirstSheetError) {
+          setErrorMsg(result.emptyFirstSheetError);
+          setPendingBundle(null);
+          setPreviewSummary(null);
+          return;
+        }
+        applyEvalResultToState(result.evalResult);
+      })
+      .catch((err) => {
+        if (parseSeqRef.current !== seq) return;
+        activeParseCancelRef.current = null;
+        setIsParsingFile(false);
+        if (err instanceof ExcelParseCancelledError) {
+          setParseProgress(null);
+          return;
+        }
+        const message =
+          err instanceof Error ? err.message : "Gagal memproses ulang file.";
+        setParseProgress({ stage: "ERROR", percent: 0, message });
+        setErrorMsg(message);
+        setPendingBundle(null);
+        setPreviewSummary(null);
       });
-      const rawMatrix = parsed.data || [];
-      const normalized = normalizeRawSheetMatrix(rawMatrix);
-      const firstExtract: FirstSheetMatrixExtraction = {
-        sourceSheetName: file.name,
-        values: normalized.values,
-        rowCount: normalized.rowCount,
-        colCount: normalized.colCount,
-        nonEmptyRowCount: normalized.nonEmptyRowCount,
-        ignoredSheetNames: [],
-      };
-      return {
-        sheets: [
-          {
-            name: file.name,
-            rows: matrixToObjects(isStrictPriceList ? normalized.values : rawMatrix),
-            rawMatrix: isStrictPriceList ? normalized.values : rawMatrix,
-          },
-        ],
-        firstExtract,
-      };
-    };
-
-    if (ext === "csv" || ext === "tsv" || ext === "txt") {
-      return parseDelimitedFallback();
-    }
-
-    try {
-      const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
-      const firstExtract = extractAndSanitizeFirstSheetMatrix(workbook);
-
-      if (isStrictPriceList) {
-        // WAJIB ambil sheet index 0 saja — abaikan tab ke-2 dan seterusnya
-        return {
-          sheets: [
-            {
-              name: firstExtract.sourceSheetName,
-              rows: matrixToObjects(firstExtract.values),
-              rawMatrix: firstExtract.values,
-            },
-          ],
-          firstExtract,
-        };
-      }
-
-      const parsedSheets = workbook.SheetNames.map((sheetName) => {
-        const { rows, rawMatrix } = sheetToObjectsAndMatrix(workbook.Sheets[sheetName]);
-        return {
-          name: sheetName,
-          rows,
-          rawMatrix,
-        };
-      });
-      if (parsedSheets.some((s) => s.rows.length > 0 || s.rawMatrix.length > 0)) {
-        return { sheets: parsedSheets, firstExtract };
-      }
-    } catch {
-      if (isStrictPriceList) {
-        return parseDelimitedFallback();
-      }
-      // Fallback ke parser TSV/CSV apabila .xls adalah ekspor teks/UTF-16LE
-    }
-
-    return parseDelimitedFallback();
   };
 
   const processUploadedFile = async (
     file: File,
     forcedDataset?: UploadDatasetType
   ) => {
+    cancelActiveParse(false);
+    const seq = parseSeqRef.current;
+
     setErrorMsg("");
     setSyncErrorMsg("");
     setSyncVerification(null);
@@ -550,7 +537,16 @@ export default function DataUploadModal({
     setSlotCompatibility(null);
     setPreviewSummary(null);
     setPendingBundle(null);
+    setPromoConversion(null);
+    setRawSheets(null);
+    setFirstSheetExtract(null);
     setFileName(file.name);
+    setIsParsingFile(true);
+    setParseProgress({
+      stage: "READING_SHEET",
+      percent: 6,
+      message: `Membuka file "${file.name}"...`,
+    });
 
     const targetType = forcedDataset ?? selectedType;
     if (forcedDataset) {
@@ -558,48 +554,65 @@ export default function DataUploadModal({
     }
 
     try {
-      const { sheets, firstExtract } = await readWorkbookSheets(file, targetType);
-      setRawSheets(sheets);
-      setFirstSheetExtract(firstExtract);
+      const buffer = await file.arrayBuffer();
+      if (parseSeqRef.current !== seq) return;
 
-      if (isPriceListReplaceDataset(targetType)) {
-        if (!firstExtract || firstExtract.nonEmptyRowCount === 0 || firstExtract.values.length === 0) {
-          setErrorMsg(
-            `Tab pertama ("${firstExtract?.sourceSheetName || file.name}") kosong atau gagal diparsing. Data lama di Master Database tidak diubah.`
-          );
-          return;
-        }
-        setUpdateMode("replace");
-        const compat = checkPriceListSlotCompatibility(targetType, firstExtract.values);
-        setSlotCompatibility(compat);
-        evaluateSheets([sheets[0]], targetType, "replace");
+      const handle = parseUploadFileWithWorker({
+        fileName: file.name,
+        buffer,
+        targetType,
+        requestedUpdateMode: updateMode,
+        forcedDataset,
+        existingData: existingDataPayload,
+        onProgress: (progress) => {
+          if (parseSeqRef.current !== seq) return;
+          setParseProgress(progress);
+        },
+      });
+      activeParseCancelRef.current = handle.cancel;
+
+      const result = await handle.promise;
+      if (parseSeqRef.current !== seq) return;
+      activeParseCancelRef.current = null;
+      setIsParsingFile(false);
+      setParseProgress({
+        stage: "DONE",
+        percent: 100,
+        message: `Selesai memproses "${file.name}" (${result.normalizedSkuCount.toLocaleString("id-ID")} SKU dinormalisasi).`,
+      });
+
+      setRawSheets(result.sheets);
+      setFirstSheetExtract(result.firstExtract);
+
+      if (result.emptyFirstSheetError) {
+        setErrorMsg(result.emptyFirstSheetError);
         return;
       }
 
-      const detectedTypes = sheets
-        .map((s) => detectSheetDatasetType(s.name, s.rows, s.rawMatrix))
-        .filter((t): t is NonNullable<typeof t> => Boolean(t));
-      let nextMode =
-        forcedDataset === "PROMO" || forcedDataset === "SOH" || forcedDataset === "PROMO_VAS"
-          ? "replace"
-          : updateMode;
-      if (
-        targetType === "ALL_SHEETS" &&
-        detectedTypes.length > 0 &&
-        detectedTypes.every((t) => t === "SOH" || t === "PROMO")
-      ) {
-        nextMode = "replace";
+      if (isPriceListReplaceDataset(targetType)) {
+        setUpdateMode("replace");
+        setSlotCompatibility(result.slotCompatibility);
+        applyEvalResultToState(result.evalResult);
+        return;
       }
-      if (nextMode !== updateMode) {
-        setUpdateMode(nextMode);
+
+      if (result.nextMode !== updateMode) {
+        setUpdateMode(result.nextMode);
       }
-      evaluateSheets(sheets, targetType, nextMode);
+      applyEvalResultToState(result.evalResult);
     } catch (err) {
+      if (parseSeqRef.current !== seq) return;
+      activeParseCancelRef.current = null;
+      setIsParsingFile(false);
+      if (err instanceof ExcelParseCancelledError) {
+        setParseProgress(null);
+        return;
+      }
+      const message = `Gagal membaca file: ${err instanceof Error ? err.message : "Unknown error"}`;
       setRawSheets(null);
       setFirstSheetExtract(null);
-      setErrorMsg(
-        `Gagal membaca file: ${err instanceof Error ? err.message : "Unknown error"}`
-      );
+      setParseProgress({ stage: "ERROR", percent: 0, message });
+      setErrorMsg(message);
     }
   };
 
@@ -749,7 +762,7 @@ export default function DataUploadModal({
     if (isPriceListReplaceDataset(selectedType)) {
       if (!firstSheetExtract || firstSheetExtract.nonEmptyRowCount === 0) {
         setSyncErrorMsg(
-          "File tidak memiliki baris data valid pada tab pertama (index 0). Data lama di Master Database tidak dihapus."
+          "File tidak memiliki baris data yang bisa dibaca pada lembar pertama. Data lama tetap aman dan tidak berubah — periksa file Excel lalu unggah ulang."
         );
         return;
       }
@@ -1272,6 +1285,7 @@ export default function DataUploadModal({
     modalTab === "STANDARD" &&
     selectedMode !== "SHEET_BANK_BNPL" &&
     Boolean(pendingBundle) &&
+    !isParsingFile &&
     !isSyncingPriceListDb &&
     !isSlotBlockedByMismatch;
   const resolvedGeminiUrl =
@@ -1301,7 +1315,7 @@ export default function DataUploadModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             aria-label="Tutup modal upload"
             className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition shrink-0"
           >
@@ -1730,12 +1744,12 @@ export default function DataUploadModal({
                           }`}
                         >
                           {appsScriptStatus?.configured
-                            ? "Apps Script Terhubung"
-                            : "Apps Script Belum Dikonfigurasi"}
+                            ? "Koneksi Master Harga Siap"
+                            : "Koneksi Master Harga Belum Siap"}
                         </span>
                       </div>
                       <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                        Hanya membaca <strong>tab sheet pertama (index 0)</strong> ({priceListTargetSpec.expectedColsHint}), membersihkan isi lama dengan <code className="font-mono text-[10px]">clearContents()</code>, lalu menulis ulang seluruh baris mulai sel A1 dalam batch aman tanpa menyentuh tab turunan lainnya.
+                        Sistem hanya membaca <strong>lembar pertama</strong> file Anda ({priceListTargetSpec.expectedColsHint}), mengganti isi daftar lama secara otomatis, lalu menyimpan seluruh baris terbaru dengan aman tanpa mengubah tab lain.
                       </p>
                     </div>
                   ) : (
@@ -1882,6 +1896,66 @@ export default function DataUploadModal({
                 </>
               )}
 
+              {parseProgress && (isParsingFile || parseProgress.stage === "DONE") && (
+                <div
+                  data-testid="upload-parse-progress"
+                  role="status"
+                  aria-live="polite"
+                  className={`p-3.5 rounded-xl border space-y-2 ${
+                    parseProgress.stage === "DONE"
+                      ? "bg-emerald-50/80 border-emerald-200 text-emerald-900"
+                      : "bg-blue-50/80 border-blue-200 text-blue-950"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isParsingFile ? (
+                        <RefreshCw className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                      <span className="text-xs font-bold truncate">
+                        {EXCEL_PARSE_STAGE_LABELS[parseProgress.stage]}
+                      </span>
+                      <span
+                        data-testid="upload-parse-progress-stage"
+                        className="sr-only"
+                      >
+                        {parseProgress.stage}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold tabular-nums">
+                        {Math.min(100, Math.max(0, Math.round(parseProgress.percent)))}%
+                      </span>
+                      {isParsingFile && (
+                        <button
+                          type="button"
+                          data-testid="upload-parse-cancel-btn"
+                          onClick={() => cancelActiveParse(true)}
+                          className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border border-blue-300 bg-white hover:bg-blue-100 text-[11px] font-bold text-blue-800 transition"
+                        >
+                          Batal
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-white/90 border border-slate-200/80 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-200 ${
+                        parseProgress.stage === "DONE" ? "bg-emerald-600" : "bg-blue-600"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.max(4, Math.round(parseProgress.percent)))}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] leading-snug opacity-90">
+                    {parseProgress.message}
+                  </p>
+                </div>
+              )}
+
               {errorMsg && (
                 <div
                   data-testid="upload-error-banner"
@@ -2004,44 +2078,55 @@ export default function DataUploadModal({
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                    <div className="space-y-1 flex-1">
+                    <div className="space-y-1 flex-1 min-w-0">
                       <p className="font-bold">
-                        Gagal Replace ke Google Sheets Master Database
+                        Daftar harga belum berhasil diperbarui ke pusat
                       </p>
-                      <p className="text-[11px] leading-relaxed">{syncErrorMsg}</p>
+                      <p className="text-[11px] leading-relaxed">
+                        Data lama di toko tetap aman. Periksa koneksi internet toko lalu coba unggah ulang, atau hubungi SPV/admin toko bila masalah berlanjut.
+                      </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAppsScriptGuide((prev) => !prev)}
-                    className="text-[11px] font-bold text-rose-900 underline hover:text-rose-700"
-                  >
-                    {showAppsScriptGuide
-                      ? "Sembunyikan Panduan Redeploy Code.gs"
-                      : "Lihat Panduan Setup & Redeploy Code.gs Apps Script"}
-                  </button>
-                  {showAppsScriptGuide && (
-                    <div className="p-2.5 rounded-lg bg-white border border-rose-200 text-[11px] text-slate-700 space-y-1">
-                      <p className="font-bold text-slate-900">
-                        Langkah Setup / Redeploy Google Apps Script (Master Database - DigiChoice):
+                  <details className="rounded-lg bg-white border border-rose-200 p-2.5 text-[11px] text-slate-700">
+                    <summary className="cursor-pointer font-bold text-rose-900 select-none min-h-[32px] flex items-center">
+                      Detail Teknis (Opsional)
+                    </summary>
+                    <div className="mt-2 space-y-2 border-t border-rose-100 pt-2">
+                      <p className="font-mono text-[11px] text-rose-800 break-words">
+                        {syncErrorMsg}
                       </p>
-                      <ol className="list-decimal list-inside space-y-0.5">
-                        <li>
-                          Buka spreadsheet <strong>Master Database - DigiChoice</strong> →{" "}
-                          <strong>Extensions → Apps Script</strong>.
-                        </li>
-                        <li>
-                          Tempel kode terbaru dari <code className="font-mono">google-apps-script/Code.gs</code> ke <code className="font-mono">Code.gs</code> lalu Save.
-                        </li>
-                        <li>
-                          Klik <strong>Deploy → Manage deployments → Edit (ikon pensil) → Version: New version → Deploy</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).
-                        </li>
-                        <li>
-                          Pastikan URL Web App (<code className="font-mono">/exec</code>) tersimpan di environment variable server <code className="font-mono">APPS_SCRIPT_PRICE_LIST_URL</code>.
-                        </li>
-                      </ol>
+                      <button
+                        type="button"
+                        onClick={() => setShowAppsScriptGuide((prev) => !prev)}
+                        className="text-[11px] font-bold text-slate-700 underline hover:text-slate-900"
+                      >
+                        {showAppsScriptGuide
+                          ? "Sembunyikan panduan admin"
+                          : "Tampilkan panduan koneksi untuk admin"}
+                      </button>
+                      {showAppsScriptGuide && (
+                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700 space-y-1">
+                          <p className="font-bold text-slate-900">
+                            Langkah pengaturan ulang koneksi Master Database:
+                          </p>
+                          <ol className="list-decimal list-inside space-y-0.5">
+                            <li>
+                              Buka spreadsheet <strong>Master Database - DigiChoice</strong> lalu buka menu <strong>Extensions → Apps Script</strong>.
+                            </li>
+                            <li>
+                              Perbarui kode dari berkas <code className="font-mono">google-apps-script/Code.gs</code> lalu simpan.
+                            </li>
+                            <li>
+                              Klik <strong>Deploy → Manage deployments → Edit → Version: New version → Deploy</strong>.
+                            </li>
+                            <li>
+                              Pastikan alamat layanan (<code className="font-mono">/exec</code>) sudah sesuai pada pengaturan server toko.
+                            </li>
+                          </ol>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </details>
                 </div>
               )}
 
@@ -2392,7 +2477,7 @@ export default function DataUploadModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 sm:px-6 sm:py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+        <div className="px-4 py-3 sm:px-6 sm:py-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3 shrink-0">
           {isSpv ? (
             <button
               type="button"
@@ -2400,23 +2485,23 @@ export default function DataUploadModal({
                 onResetAllToDefault();
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-rose-600 transition"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold text-slate-500 hover:text-rose-600 transition"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Reset Bawaan
             </button>
           ) : (
-            <span className="text-[11px] font-semibold text-slate-400">
-              Mode Staff · aksi destruktif khusus SPV
+            <span className="text-[11px] font-semibold text-slate-400 text-center sm:text-left">
+              Mode Staff · aksi hapus/reset khusus SPV
             </span>
           )}
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 sm:ml-auto w-full sm:w-auto">
             <button
               type="button"
               disabled={isSyncingPriceListDb}
-              onClick={onClose}
-              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition"
+              onClick={handleRequestClose}
+              className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition"
             >
               {syncVerification ? "Selesai & Tutup" : modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
             </button>
@@ -2428,10 +2513,10 @@ export default function DataUploadModal({
                 onClick={() => void handleApply()}
                 title={
                   isPriceListMode && !isSpv
-                    ? "Replace ke Master Database hanya tersedia untuk role SPV"
+                    ? "Pembaruan daftar pusat hanya tersedia untuk akun SPV"
                     : undefined
                 }
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
+                className="min-h-[44px] sm:min-h-0 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
               >
                 {isSyncingPriceListDb ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -2440,11 +2525,11 @@ export default function DataUploadModal({
                 )}
                 <span>
                   {isSyncingPriceListDb
-                    ? "Mengirim ke Master DB..."
+                    ? "Mengirim ke Daftar Pusat..."
                     : isPriceListMode
                     ? isSpv
-                      ? "Replace ke Master Database"
-                      : "Replace Master DB (SPV Only)"
+                      ? "Perbarui Daftar Pusat"
+                      : "Khusus SPV"
                     : "Terapkan"}
                 </span>
               </button>

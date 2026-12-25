@@ -6,14 +6,20 @@ import path from "node:path";
 import vm from "node:vm";
 import type { ActivePromoRule, SharedStoreOpsPayload, SohItem } from "@/types/ascg";
 import {
+  STORE_OPS_CELL_CHUNK_SIZE,
+  STORE_OPS_TAB_NAMES,
+  buildIncrementalOpsPatch,
+  buildSplitStoreOpsTables,
   checkAndRunAutoEodServer,
   checkAndRunAutoEodServerAsync,
+  computeSohDeltas,
   ensureStoreOpsHydratedAsync,
   executeStoreOpsAction,
   executeStoreOpsActionAsync,
   getStoreOpsHealthAsync,
   getSyncEnvConfigWarning,
   loadMasterBundleServerAsync,
+  parseSplitStoreOpsTables,
   resetServerStoreOpsForTest,
   resolveAppsScriptSyncConfig,
   saveMasterBundleServerAsync,
@@ -1070,3 +1076,558 @@ test("getSyncEnvConfigWarning warns in production when APPS_SCRIPT_PRICE_LIST_UR
     clearAppsScriptEnv();
   }
 });
+
+test("T-05 split tables round-trip Store_Meta, Active_Batches, SOH_Items, Active_Promos and chunk large history cells", () => {
+  const b1 = createBatch(EMPTY_BATCH_CART_STATE, {
+    staffName: "NADIVA",
+    items: [
+      {
+        id: "DEV-1",
+        sku: "880001-001",
+        name: "iPhone 17 Pro",
+        category: "Device",
+        price: 21_000_000,
+        qty: 1,
+      },
+    ],
+  }).batch;
+
+  const promo: ActivePromoRule = {
+    id: "PROMO-1",
+    code: "CB-100",
+    title: "Cashback 100K",
+    scope: "Device",
+    promoType: "CASHBACK",
+    targetSkus: ["880001-001"],
+    targetKeywords: [],
+    discountType: "FIXED",
+    discountValue: 100_000,
+    minTransaction: 0,
+    periodLabel: "Des 2026",
+    isActive: true,
+  };
+
+  // Large history payload exceeding 1 cell chunk (> 40,000 chars)
+  const bigHistory = Array.from({ length: 280 }, (_, i) => ({
+    id: `HIST-${i}`,
+    entryType: "ETP_COMPLETED" as const,
+    dateKey: "2026-12-25",
+    dayName: "Jumat",
+    dateLabel: "25 Des 2026",
+    recordedAt: "2026-12-25T03:00:00.000Z",
+    recordedTime: "10:00",
+    totalBatches: 1,
+    holdCount: 0,
+    finishCount: 1,
+    totalItemQty: 1,
+    totalRevenue: 21_000_000,
+    batchSnapshots: [],
+    note: "X".repeat(60),
+  }));
+
+  const state: SharedStoreOpsPayload = {
+    version: 12,
+    revisionEpoch: "epoch-t05",
+    batches: [b1],
+    nextBatchNumber: 2,
+    dailyOps: {
+      bodCompletedDate: "2026-12-25",
+      bodStartedAt: "2026-12-25T02:00:00.000Z",
+      bodStartedBy: "NADIVA",
+      lastEodDate: null,
+      lastEodAt: null,
+    },
+    activityHistory: bigHistory,
+    sohItems: [
+      {
+        sku: "880001-001",
+        productName: "iPhone 17 Pro",
+        itemType: "Device",
+        category: "iPhone",
+        lob: "iPhone",
+        brand: "Apple",
+        onHandQty: 5,
+        unitPrice: 21_000_000,
+      },
+    ],
+    sohDeductionLogs: [],
+    activePromos: [promo],
+    staffPresets: ["NADIVA", "WIJAYA"],
+    sohExplicitlyCleared: false,
+    promoExplicitlyCleared: false,
+    masterRevision: 3,
+    updatedAt: "2026-12-25T03:00:00.000Z",
+  };
+
+  const tables = buildSplitStoreOpsTables(state);
+  assert.equal(tables.activeBatches.length, 1);
+  assert.equal(tables.sohItems.length, 1);
+  assert.equal(tables.sohItems[0][0], "880001001"); // normalizedSku
+  assert.equal(tables.activePromos.length, 1);
+
+  // Pastikan tidak ada 1 sel pun di Store_Meta melebihi batas chunk 40.000 karakter
+  for (const row of tables.storeMeta) {
+    assert.ok(String(row[1]).length <= STORE_OPS_CELL_CHUNK_SIZE);
+  }
+  const historyChunks = tables.storeMeta.filter((r) =>
+    String(r[0]).startsWith("activityHistory_")
+  );
+  assert.ok(historyChunks.length >= 3); // chunkCount + minimal 2 chunk
+
+  const restored = parseSplitStoreOpsTables(tables);
+  assert.ok(restored);
+  assert.equal(restored.version, 12);
+  assert.equal(restored.batches.length, 1);
+  assert.equal(restored.batches[0].id, b1.id);
+  assert.equal(restored.sohItems.length, 1);
+  assert.equal(restored.sohItems[0].sku, "880001-001");
+  assert.equal(restored.sohItems[0].onHandQty, 5);
+  assert.equal(restored.activePromos.length, 1);
+  assert.equal(restored.activePromos[0].id, "PROMO-1");
+  assert.equal(restored.activityHistory.length, 280);
+});
+
+test("T-05 buildIncrementalOpsPatch sends delta SOH qty on COMPLETE_ETP and rewrites Active_Promos only on UPLOAD_PROMO/CLEAR_PROMO", () => {
+  const baseBatch = createBatch(EMPTY_BATCH_CART_STATE, {
+    staffName: "NADIVA",
+    status: "finished_etp",
+  }).batch;
+  const completedBatch = { ...baseBatch, status: "etp_completed" as const, version: 2 };
+
+  const baseState: SharedStoreOpsPayload = {
+    version: 3,
+    batches: [baseBatch],
+    nextBatchNumber: 2,
+    dailyOps: {
+      bodCompletedDate: "2026-12-25",
+      bodStartedAt: "2026-12-25T02:00:00.000Z",
+      lastEodDate: null,
+      lastEodAt: null,
+    },
+    activityHistory: [],
+    sohItems: [
+      { sku: "APP 17/PRO", productName: "iPhone 17 Pro", itemType: "Device", category: "iPhone", onHandQty: 4 },
+      { sku: "ACC-CASE-1", productName: "Clear Case", itemType: "Accessory", category: "Casing", onHandQty: 10 },
+    ],
+    sohDeductionLogs: [],
+    activePromos: [
+      {
+        id: "P1",
+        code: "P1",
+        title: "Promo 1",
+        scope: "Device",
+        promoType: "DISCOUNT",
+        targetSkus: ["APP 17/PRO"],
+        targetKeywords: [],
+        discountType: "FIXED",
+        discountValue: 100_000,
+        minTransaction: 0,
+        periodLabel: "Des 2026",
+        isActive: true,
+      },
+    ],
+    staffPresets: ["NADIVA"],
+    updatedAt: "2026-12-25T03:00:00.000Z",
+  };
+
+  const afterEtp: SharedStoreOpsPayload = {
+    ...baseState,
+    version: 4,
+    batches: [completedBatch],
+    sohItems: [
+      { ...baseState.sohItems[0], onHandQty: 3 },
+      baseState.sohItems[1],
+    ],
+  };
+
+  const deltas = computeSohDeltas(baseState.sohItems, afterEtp.sohItems);
+  assert.deepEqual(deltas, [
+    { normalizedSku: "APP17PRO", sku: "APP 17/PRO", deltaQty: -1, absoluteQty: 3 },
+  ]);
+
+  const etpPatch = buildIncrementalOpsPatch({
+    prevState: baseState,
+    nextState: afterEtp,
+    expectedVersion: 3,
+    actionReason: "COMPLETE_ETP",
+  });
+  assert.equal(etpPatch.action, "patchOpsState");
+  assert.equal(etpPatch.replaceBatches, false);
+  assert.equal(etpPatch.upsertBatches?.length, 1);
+  assert.equal(etpPatch.replaceSoh, false);
+  assert.equal(etpPatch.sohRows, undefined);
+  assert.deepEqual(etpPatch.sohDeltas, deltas);
+  assert.equal(etpPatch.replacePromos, false);
+  assert.equal(etpPatch.promoRows, undefined);
+
+  // UPLOAD_PROMO rewrites Active_Promos ONLY (SOH & batches untouched)
+  const promoPatch = buildIncrementalOpsPatch({
+    prevState: afterEtp,
+    nextState: {
+      ...afterEtp,
+      version: 5,
+      activePromos: [{ ...afterEtp.activePromos[0], discountValue: 200_000 }],
+    },
+    expectedVersion: 4,
+    actionReason: "UPLOAD_PROMO",
+  });
+  assert.equal(promoPatch.replacePromos, true);
+  assert.equal(promoPatch.promoRows?.length, 1);
+  assert.equal(promoPatch.replaceSoh, false);
+  assert.equal(promoPatch.sohRows, undefined);
+  assert.equal(promoPatch.replaceBatches, false);
+  assert.equal(promoPatch.upsertBatches, undefined);
+
+  // CLEAR_PROMO rewrites Active_Promos empty
+  const clearPromoPatch = buildIncrementalOpsPatch({
+    prevState: afterEtp,
+    nextState: {
+      ...afterEtp,
+      version: 5,
+      activePromos: [],
+      promoExplicitlyCleared: true,
+    },
+    expectedVersion: 4,
+    actionReason: "CLEAR_PROMO",
+  });
+  assert.equal(clearPromoPatch.replacePromos, true);
+  assert.equal(clearPromoPatch.promoRows?.length, 0);
+  assert.equal(clearPromoPatch.replaceSoh, false);
+
+  // TOGGLE_PROMO sends 1-row upsert instead of full rewrite
+  const togglePatch = buildIncrementalOpsPatch({
+    prevState: afterEtp,
+    nextState: {
+      ...afterEtp,
+      version: 5,
+      activePromos: [{ ...afterEtp.activePromos[0], isActive: false }],
+    },
+    expectedVersion: 4,
+    actionReason: "TOGGLE_PROMO",
+  });
+  assert.equal(togglePatch.replacePromos, false);
+  assert.equal(togglePatch.upsertPromos?.length, 1);
+});
+
+test("T-05 Code.gs Revisi 15 supports dual-read fallback, 1-click migration, batched patchOpsState, and delta SOH updates", () => {
+  const code = fs.readFileSync(
+    path.join(process.cwd(), "google-apps-script", "Code.gs"),
+    "utf8"
+  );
+
+  // In-memory multi-sheet spreadsheet mock
+  const sheetStore = new Map<string, unknown[][]>();
+  const makeMockSheet = (name: string) => {
+    if (!sheetStore.has(name)) sheetStore.set(name, []);
+    const getRows = () => sheetStore.get(name)!;
+    return {
+      hideSheet() {},
+      setFrozenRows() {},
+      getLastRow() {
+        return getRows().length;
+      },
+      getRange(r: number, c: number, numRows = 1, numCols = 1) {
+        return {
+          getValues() {
+            const rows = getRows();
+            const out: unknown[][] = [];
+            for (let i = 0; i < numRows; i += 1) {
+              const row = rows[r - 1 + i] || [];
+              const slice: unknown[] = [];
+              for (let j = 0; j < numCols; j += 1) {
+                slice.push(row[c - 1 + j] ?? "");
+              }
+              out.push(slice);
+            }
+            return out;
+          },
+          setValues(values: unknown[][]) {
+            const rows = getRows();
+            for (let i = 0; i < values.length; i += 1) {
+              const targetRowIdx = r - 1 + i;
+              if (!rows[targetRowIdx]) rows[targetRowIdx] = [];
+              for (let j = 0; j < values[i].length; j += 1) {
+                rows[targetRowIdx][c - 1 + j] = values[i][j];
+              }
+            }
+          },
+          clearContent() {
+            const rows = getRows();
+            for (let i = 0; i < numRows; i += 1) {
+              const targetRowIdx = r - 1 + i;
+              if (!rows[targetRowIdx]) continue;
+              for (let j = 0; j < numCols; j += 1) {
+                rows[targetRowIdx][c - 1 + j] = "";
+              }
+            }
+            // trim completely empty trailing rows so getLastRow() stays accurate
+            while (
+              rows.length > 0 &&
+              rows[rows.length - 1].every((cell) => cell === "" || cell === undefined)
+            ) {
+              rows.pop();
+            }
+          },
+        };
+      },
+    };
+  };
+
+  const mockSpreadsheet = {
+    getSheetByName(name: string) {
+      return sheetStore.has(name) ? makeMockSheet(name) : null;
+    },
+    insertSheet(name: string) {
+      return makeMockSheet(name);
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => mockSpreadsheet,
+      flush: () => {},
+    },
+    LockService: {
+      getScriptLock: () => ({
+        waitLock: () => {},
+        releaseLock: () => {},
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "" }),
+    },
+    ContentService: {
+      MimeType: { JSON: "JSON" },
+      createTextOutput: (txt: string) => ({ setMimeType: () => txt }),
+    },
+    Logger: { log: () => {} },
+    JSON,
+    Date,
+    Number,
+    String,
+    Array,
+    Boolean,
+    Object,
+    Math,
+    isFinite,
+  };
+
+  vm.runInNewContext(code, sandbox);
+  const doPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+  const migrateLegacyStateToSplitTabs = sandbox.migrateLegacyStateToSplitTabs as () => {
+    ok: boolean;
+    migratedVersion: number;
+    counts: { metaRows: number; batchRows: number; sohRows: number; promoRows: number };
+  };
+
+  // 1. Seed legacy __DC_SYNC_STATE__ tab only
+  const legacyBatch = createBatch(EMPTY_BATCH_CART_STATE, { staffName: "NADIVA" }).batch;
+  const legacyState = {
+    version: 5,
+    revisionEpoch: "legacy-ep",
+    nextBatchNumber: 2,
+    masterRevision: 1,
+    dailyOps: { bodCompletedDate: "2026-12-25", bodStartedAt: "2026-12-25T02:00:00Z", bodStartedBy: "NADIVA", lastEodDate: null, lastEodAt: null },
+    batches: [legacyBatch],
+    sohItems: [{ sku: "APP-17-PRO", productName: "iPhone 17 Pro", itemType: "Device", category: "iPhone", onHandQty: 3 }],
+    sohDeductionLogs: [],
+    activePromos: [{ id: "PR-1", code: "PR-1", title: "Promo", scope: "Device", promoType: "CASHBACK", targetSkus: [], targetKeywords: [], discountType: "FIXED", discountValue: 50000, minTransaction: 0, periodLabel: "Des", isActive: true }],
+    activityHistory: [],
+    staffPresets: ["NADIVA"],
+    updatedAt: "2026-12-25T02:00:00Z",
+  };
+  const legacyJson = JSON.stringify(legacyState);
+  sheetStore.set(STORE_OPS_TAB_NAMES.LEGACY, [
+    [5, 1, "2026-12-25T02:00:00Z", 1],
+    [legacyJson],
+  ]);
+
+  // 2. Dual-read fallback returns legacy data + warning
+  const fallbackRead = JSON.parse(
+    doPost({ postData: { contents: JSON.stringify({ action: "getOpsState" }) } })
+  );
+  assert.equal(fallbackRead.ok, true);
+  assert.equal(fallbackRead.storageFormat, "legacy_blob");
+  assert.equal(fallbackRead.legacyFallback, true);
+  assert.ok(String(fallbackRead.warning || "").includes("Store_Meta"));
+  assert.equal(JSON.parse(fallbackRead.stateJson).sohItems[0].onHandQty, 3);
+
+  // 3. Run 1-click migration -> creates all 4 tabs and keeps legacy archive intact
+  const migrated = migrateLegacyStateToSplitTabs();
+  assert.equal(migrated.ok, true);
+  assert.equal(migrated.migratedVersion, 5);
+  assert.equal(migrated.counts.batchRows, 1);
+  assert.equal(migrated.counts.sohRows, 1);
+  assert.equal(migrated.counts.promoRows, 1);
+  assert.ok(sheetStore.has(STORE_OPS_TAB_NAMES.LEGACY));
+
+  // 4. Subsequent getOpsState reads split_v1 tables directly (no legacy blob!)
+  const splitRead = JSON.parse(
+    doPost({ postData: { contents: JSON.stringify({ action: "getOpsState" }) } })
+  );
+  assert.equal(splitRead.ok, true);
+  assert.equal(splitRead.storageFormat, "split_v1");
+  assert.equal(splitRead.legacyFallback, undefined);
+  assert.equal(splitRead.stateJson, undefined);
+  const hydrated = parseSplitStoreOpsTables(splitRead.tables);
+  assert.ok(hydrated);
+  assert.equal(hydrated.sohItems[0].onHandQty, 3);
+
+  // 5. patchOpsState updates batch + SOH delta qty (-1) WITHOUT touching Active_Promos
+  const promosSnapshotBefore = JSON.stringify(sheetStore.get(STORE_OPS_TAB_NAMES.PROMOS));
+  const nextCompleted = {
+    ...hydrated,
+    version: 6,
+    batches: [{ ...legacyBatch, status: "etp_completed" as const, version: 2 }],
+    sohItems: [{ ...hydrated.sohItems[0], onHandQty: 2 }],
+  };
+  const patch = buildIncrementalOpsPatch({
+    prevState: hydrated,
+    nextState: nextCompleted,
+    expectedVersion: 5,
+    actionReason: "COMPLETE_ETP",
+  });
+  const patchRes = JSON.parse(
+    doPost({ postData: { contents: JSON.stringify(patch) } })
+  );
+  assert.equal(patchRes.ok, true);
+  assert.equal(patchRes.storageFormat, "split_v1");
+  assert.equal(patchRes.version, 6);
+  assert.equal(
+    JSON.stringify(sheetStore.get(STORE_OPS_TAB_NAMES.PROMOS)),
+    promosSnapshotBefore
+  );
+  const afterRead = JSON.parse(
+    doPost({ postData: { contents: JSON.stringify({ action: "getOpsState" }) } })
+  );
+  const afterHydrated = parseSplitStoreOpsTables(afterRead.tables);
+  assert.ok(afterHydrated);
+  assert.equal(afterHydrated.batches[0].status, "etp_completed");
+  assert.equal(afterHydrated.sohItems[0].onHandQty, 2);
+
+  // 6. PROTECTED_SOH_WIPE enforced on patchOpsState
+  const wipeAttempt = JSON.parse(
+    doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: "patchOpsState",
+          expectedVersion: 6,
+          replaceSoh: true,
+          sohRows: [],
+          sohExplicitlyCleared: false,
+        }),
+      },
+    })
+  );
+  assert.equal(wipeAttempt.ok, false);
+  assert.equal(wipeAttempt.code, "PROTECTED_SOH_WIPE");
+});
+
+test("T-05 serverStoreOps logs warning on legacy dual-read fallback and uses patchOpsState on split_v1 remote", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-t05-dual-"));
+  const origFetch = globalThis.fetch;
+  const origWarn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+
+  let lastWriteAction = "";
+  const sampleSplitTables = buildSplitStoreOpsTables({
+    version: 2,
+    revisionEpoch: "ep-split",
+    batches: [],
+    nextBatchNumber: 1,
+    dailyOps: {
+      bodCompletedDate: getOperationalDateParts().dateKey,
+      bodStartedAt: new Date().toISOString(),
+      bodStartedBy: "NADIVA",
+      lastEodDate: null,
+      lastEodAt: null,
+    },
+    activityHistory: [],
+    sohItems: [],
+    sohDeductionLogs: [],
+    activePromos: [],
+    staffPresets: ["NADIVA"],
+    sohExplicitlyCleared: false,
+    promoExplicitlyCleared: false,
+    masterRevision: 0,
+    updatedAt: new Date().toISOString(),
+  });
+
+  process.env.DIGICHOICE_DATA_DIR = tmpDir;
+  process.env.GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/test-t05/exec";
+
+  try {
+    // Phase 1: Remote falls back to legacy blob -> server logs clear warning and preserves data
+    resetServerStoreOpsForTest();
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          storageFormat: "legacy_blob",
+          legacyFallback: true,
+          warning: "Tab Store_Meta belum dibuat; fallback ke __DC_SYNC_STATE__.",
+          version: 1,
+          stateJson: JSON.stringify({
+            version: 1,
+            batches: [],
+            nextBatchNumber: 1,
+            dailyOps: { bodCompletedDate: null, bodStartedAt: null, lastEodDate: null, lastEodAt: null },
+            activityHistory: [],
+            sohItems: [{ sku: "KEEP-1", productName: "Keep Item", itemType: "Device", category: "iPhone", onHandQty: 7 }],
+            sohDeductionLogs: [],
+            activePromos: [],
+            staffPresets: ["NADIVA"],
+            updatedAt: new Date().toISOString(),
+          }),
+        }),
+        { status: 200 }
+      )) as typeof fetch;
+
+    const legacyHydrated = await ensureStoreOpsHydratedAsync({ forceRemote: true });
+    assert.equal(legacyHydrated.sohItems.length, 1);
+    assert.equal(legacyHydrated.sohItems[0].onHandQty, 7);
+    assert.ok(warnings.some((w) => w.includes("[store-ops][T-05-DUAL-READ]")));
+
+    const legacyHealth = await getStoreOpsHealthAsync();
+    assert.equal(legacyHealth.storageFormat, "legacy_blob");
+    assert.equal(legacyHealth.legacyDualReadFallback, true);
+
+    // Phase 2: Remote runs split_v1 -> server uses patchOpsState cleanly
+    resetServerStoreOpsForTest();
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { action: string };
+      if (body.action === "getOpsMeta") {
+        return new Response(
+          JSON.stringify({ ok: true, storageFormat: "split_v1", version: 2, masterRevision: 0 }),
+          { status: 200 }
+        );
+      }
+      if (body.action === "getOpsState") {
+        return new Response(
+          JSON.stringify({ ok: true, storageFormat: "split_v1", version: 2, tables: sampleSplitTables }),
+          { status: 200 }
+        );
+      }
+      lastWriteAction = body.action;
+      return new Response(
+        JSON.stringify({ ok: true, storageFormat: "split_v1", version: 3, masterRevision: 0 }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    const bodRes = await executeStoreOpsActionAsync({ action: "BOD_START", staffName: "CITRA" });
+    assert.equal(bodRes.ok, true);
+    assert.equal(lastWriteAction, "patchOpsState");
+  } finally {
+    console.warn = origWarn;
+    globalThis.fetch = origFetch;
+    clearAppsScriptEnv();
+    delete process.env.DIGICHOICE_DATA_DIR;
+    resetServerStoreOpsForTest();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

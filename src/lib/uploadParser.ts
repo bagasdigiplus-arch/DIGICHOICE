@@ -2956,7 +2956,12 @@ export function parseWorkbookSheetsBundle(
     sohItems?: SohItem[];
     activePromos?: ActivePromoRule[];
   },
-  updateMode: UploadUpdateMode = "merge"
+  updateMode: UploadUpdateMode = "merge",
+  onProgress?: (event: {
+    stage: "READING_SHEET" | "NORMALIZING_SKU" | "MATCHING_MASTER";
+    percent: number;
+    message: string;
+  }) => void
 ): {
   bundle: ParsedWorkbookBundle | null;
   summary: ParseResultSummary | null;
@@ -2977,6 +2982,12 @@ export function parseWorkbookSheetsBundle(
       errorMsg: "File kosong atau format header tidak dikenali.",
     };
   }
+
+  onProgress?.({
+    stage: "MATCHING_MASTER",
+    percent: 72,
+    message: `Mencocokkan ${sheets.length} lembar dengan Master Database...`,
+  });
 
   const findSheetsByName = (keywords: string[]) =>
     sheets.filter((s) =>
@@ -3021,6 +3032,12 @@ export function parseWorkbookSheetsBundle(
     const activePromoSheets = classified
       .filter((c) => c.detected === "PROMO")
       .map((c) => c.sheet);
+
+    onProgress?.({
+      stage: "MATCHING_MASTER",
+      percent: 82,
+      message: "Memvalidasi kecocokan SKU eksak dan harga Master...",
+    });
 
     if (sohSheets.length > 0) {
       let currSoh = updateMode === "replace" ? [] : [...(currentData.sohItems || [])];

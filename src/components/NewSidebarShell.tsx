@@ -887,7 +887,7 @@ export default function NewSidebarShell({
   return (
     <div
       data-testid="new-sidebar-shell"
-      className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors"
+      className="min-h-screen max-w-full overflow-x-clip flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors"
     >
       {/* Desktop Collapsible Left Sidebar */}
       <aside
@@ -928,7 +928,7 @@ export default function NewSidebarShell({
               data-testid="mobile-sidebar-toggle"
               onClick={() => onSetMobileDrawerOpen(true)}
               aria-label="Buka menu navigasi"
-              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              className="md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
             >
               <PanelLeftOpen className="w-5 h-5" />
             </button>
@@ -1007,7 +1007,7 @@ export default function NewSidebarShell({
         {banners}
 
         {/* Active View Content */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-6">
+        <main className="flex-1 w-full max-w-[1440px] min-w-0 mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6">
           {children}
         </main>
       </div>

@@ -244,26 +244,30 @@ const PromoRuleCard = memo(function PromoRuleCard({
               Tidak ada detail SKU spesifik pada aturan promo ini.
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs uppercase text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-                <tr>
-                  <th className="p-2.5">SKU</th>
-                  <th className="p-2.5">Tipe &amp; Produk</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resolvedUnits.map((unitRow) => (
-                  <tr
-                    key={unitRow.key}
-                    className="border-t border-slate-200 hover:bg-slate-50 dark:border-slate-800"
-                  >
-                    <td className="p-2.5 font-mono text-xs whitespace-nowrap">
-                      {unitRow.sku && unitRow.sku !== "—" ? (
-                        <CopyableSku sku={unitRow.sku} className="text-xs" />
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
+            <>
+              <div className="sm:hidden px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200/70 dark:border-slate-800 flex items-center justify-end">
+                <span>Geser tabel →</span>
+              </div>
+              <table className="w-full min-w-[380px] text-sm">
+                <thead className="bg-slate-100 text-left text-xs uppercase text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-slate-100 dark:bg-slate-900 p-2.5 shadow-[1px_0_0_rgba(148,163,184,0.25)]">SKU</th>
+                    <th className="p-2.5">Tipe &amp; Produk</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resolvedUnits.map((unitRow) => (
+                    <tr
+                      key={unitRow.key}
+                      className="border-t border-slate-200 hover:bg-slate-50 dark:border-slate-800"
+                    >
+                      <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 p-2.5 font-mono text-xs whitespace-nowrap shadow-[1px_0_0_rgba(148,163,184,0.2)]">
+                        {unitRow.sku && unitRow.sku !== "—" ? (
+                          <CopyableSku sku={unitRow.sku} className="text-xs" />
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                     <td className="p-2.5">
                       <div className="flex items-center gap-2">
                         <span
@@ -290,6 +294,7 @@ const PromoRuleCard = memo(function PromoRuleCard({
                 ))}
               </tbody>
             </table>
+            </>
           )}
         </div>
       )}
@@ -871,7 +876,7 @@ export default function PromoBerjalanView({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari Promo ID, Bank, Provider, Voucher, atau Kuota..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  className="w-full min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                 />
               </div>
 
@@ -886,7 +891,7 @@ export default function PromoBerjalanView({
                   id="cc-bnpl-partner-filter"
                   value={selectedBankBnpl}
                   onChange={(e) => setSelectedBankBnpl(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                  className="w-full min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-base sm:text-sm font-semibold text-slate-800 dark:text-slate-100"
                 >
                   <option value="Semua">Semua Bank / BNPL ({bankBnplOptions.length})</option>
                   {bankBnplOptions.map((partner) => (
@@ -908,7 +913,7 @@ export default function PromoBerjalanView({
                   id="cc-bnpl-tenor-filter"
                   value={selectedTenor}
                   onChange={(e) => setSelectedTenor(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                  className="w-full min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-base sm:text-sm font-semibold text-slate-800 dark:text-slate-100"
                 >
                   <option value="Semua">Semua Tenor ({tenorOptions.length})</option>
                   {tenorOptions.map((tenor) => (
@@ -1001,7 +1006,11 @@ export default function PromoBerjalanView({
                       {ccHeaders.map((header, idx) => (
                         <th
                           key={`cc-hdr-${idx}`}
-                          className="px-3 py-2.5 font-extrabold whitespace-nowrap"
+                          className={`px-3 py-2.5 font-extrabold whitespace-nowrap ${
+                            idx === 0
+                              ? "sticky left-0 z-10 bg-slate-100 dark:bg-slate-900 shadow-[1px_0_0_rgba(148,163,184,0.25)]"
+                              : ""
+                          }`}
                         >
                           {header}
                         </th>
@@ -1022,7 +1031,7 @@ export default function PromoBerjalanView({
                               key={`cc-cell-${rIdx}-${cIdx}`}
                               className={`px-3 py-2.5 align-top ${
                                 isIdCol
-                                  ? "font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap"
+                                  ? "sticky left-0 z-10 bg-white dark:bg-slate-900 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap shadow-[1px_0_0_rgba(148,163,184,0.2)]"
                                   : cIdx === ccPartnerColIdx
                                   ? "font-bold text-blue-700 dark:text-blue-400 whitespace-nowrap"
                                   : "text-slate-700 dark:text-slate-300"

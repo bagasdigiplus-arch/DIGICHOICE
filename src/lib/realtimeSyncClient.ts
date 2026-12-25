@@ -1,3 +1,11 @@
+import {
+  STORE_OPS_MAX_RETRIES,
+  STORE_OPS_TIMEOUT_MS,
+} from "@/config/sheets";
+import {
+  fetchWithTimeoutRetry,
+  formatFriendlySyncError,
+} from "@/lib/fetchWithRetry";
 import type {
   ActivePromoRule,
   CartBatch,
@@ -101,20 +109,28 @@ export async function fetchStoreOpsSnapshotDetailed(
         ? `/api/store-ops?knownVersion=${encodeURIComponent(String(queryVersion))}`
         : "/api/store-ops";
 
-    const res = await fetch(url, {
-      method: "GET",
-      cache: "no-store",
-      headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
-    });
+    const res = await fetchWithTimeoutRetry(
+      url,
+      {
+        method: "GET",
+        cache: "no-store",
+        headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
+      },
+      {
+        timeoutMs: STORE_OPS_TIMEOUT_MS,
+        maxRetries: STORE_OPS_MAX_RETRIES,
+      }
+    );
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
       return {
         ok: false,
         statusCode: res.status,
         storageBackend: "sync_error",
-        error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
-          res.statusText || "non-JSON"
-        })`,
+        error: formatFriendlySyncError({
+          statusCode: res.status,
+          context: "store_ops",
+        }),
       };
     }
     const data = (await res.json()) as SyncActionResponse;
@@ -168,10 +184,17 @@ export async function fetchStoreOpsSnapshotDetailed(
       state: data.state,
     };
   } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
     return {
       ok: false,
       statusCode: 0,
-      error: err instanceof Error ? err.message : "Koneksi jaringan ke server gagal",
+      error: formatFriendlySyncError({
+        statusCode: 0,
+        context: "store_ops",
+        isTimeout,
+        isNetwork: !isTimeout,
+      }),
     };
   }
 }
@@ -186,21 +209,29 @@ export async function postStoreOpsAction(
 ): Promise<SyncActionResponse> {
   return runTrackedMutation(async () => {
     try {
-      const res = await fetch("/api/store-ops", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetchWithTimeoutRetry(
+        "/api/store-ops",
+        {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+          body: JSON.stringify(payload),
+        },
+        {
+          timeoutMs: STORE_OPS_TIMEOUT_MS,
+          maxRetries: STORE_OPS_MAX_RETRIES,
+        }
+      );
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
         return {
           ok: false,
           statusCode: res.status,
           storageBackend: "sync_error",
-          error: `Endpoint /api/store-ops mengembalikan HTTP ${res.status} (${
-            res.statusText || "non-JSON"
-          })`,
+          error: formatFriendlySyncError({
+            statusCode: res.status,
+            context: "store_ops",
+          }),
         };
       }
       const data = (await res.json()) as SyncActionResponse;
@@ -230,10 +261,17 @@ export async function postStoreOpsAction(
         statusCode: res.status,
       };
     } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
       return {
         ok: false,
         statusCode: 0,
-        error: err instanceof Error ? err.message : "Network error",
+        error: formatFriendlySyncError({
+          statusCode: 0,
+          context: "store_ops",
+          isTimeout,
+          isNetwork: !isTimeout,
+        }),
       };
     }
   });
@@ -241,10 +279,17 @@ export async function postStoreOpsAction(
 
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch("/api/master-bundle", {
-      cache: "no-store",
-      headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
-    });
+    const res = await fetchWithTimeoutRetry(
+      "/api/master-bundle",
+      {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
+      },
+      {
+        timeoutMs: STORE_OPS_TIMEOUT_MS,
+        maxRetries: STORE_OPS_MAX_RETRIES,
+      }
+    );
     if (res.status === 401) {
       notifyUnauthorized();
       return null;
@@ -264,21 +309,29 @@ export async function publishSyncedMasterBundle(
 ): Promise<SyncActionResponse> {
   return runTrackedMutation(async () => {
     try {
-      const res = await fetch("/api/master-bundle", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-        body: JSON.stringify({ bundle }),
-      });
+      const res = await fetchWithTimeoutRetry(
+        "/api/master-bundle",
+        {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+          body: JSON.stringify({ bundle }),
+        },
+        {
+          timeoutMs: STORE_OPS_TIMEOUT_MS,
+          maxRetries: STORE_OPS_MAX_RETRIES,
+        }
+      );
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
         return {
           ok: false,
           statusCode: res.status,
           storageBackend: "sync_error",
-          error: `Endpoint /api/master-bundle mengembalikan HTTP ${res.status} (${
-            res.statusText || "non-JSON"
-          })`,
+          error: formatFriendlySyncError({
+            statusCode: res.status,
+            context: "master_bundle",
+          }),
         };
       }
       const data = (await res.json()) as SyncActionResponse;
@@ -294,13 +347,27 @@ export async function publishSyncedMasterBundle(
         storageBackend: data?.storageBackend,
         serverNowIso: data?.serverNowIso,
         state: data?.state,
-        error: data?.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+        error:
+          data?.error ||
+          (!res.ok
+            ? formatFriendlySyncError({
+                statusCode: res.status,
+                context: "master_bundle",
+              })
+            : undefined),
       };
     } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
       return {
         ok: false,
         statusCode: 0,
-        error: err instanceof Error ? err.message : "Network error",
+        error: formatFriendlySyncError({
+          statusCode: 0,
+          context: "master_bundle",
+          isTimeout,
+          isNetwork: !isTimeout,
+        }),
       };
     }
   });
@@ -407,7 +474,12 @@ export function subscribeStoreOpsRealtime(params: {
         emitStatus({
           connected: false,
           storageBackend: result.storageBackend ?? currentStatus.storageBackend,
-          lastSyncError: result.error || `Gagal sinkronisasi server (HTTP ${result.statusCode})`,
+          lastSyncError:
+            result.error ||
+            formatFriendlySyncError({
+              statusCode: result.statusCode,
+              context: "store_ops",
+            }),
         });
       }
     });
@@ -529,18 +601,36 @@ export function subscribeStoreOpsRealtime(params: {
   triggerImmediateSync();
   connect();
 
-  // HTTP polling fallback every 8s when tab is visible and WS is unavailable (serverless/Vercel)
-  pollFallbackTimer = setInterval(() => {
-    if (
-      document.visibilityState === "visible" &&
-      (!ws || ws.readyState !== WebSocket.OPEN)
-    ) {
-      performHttpSync();
+  // HTTP polling fallback every 8s — paused while document is hidden, resumed immediately when visible
+  const startPollingTimer = () => {
+    if (closed || pollFallbackTimer || document.visibilityState === "hidden") return;
+    pollFallbackTimer = setInterval(() => {
+      if (
+        !closed &&
+        document.visibilityState === "visible" &&
+        (!ws || ws.readyState !== WebSocket.OPEN)
+      ) {
+        performHttpSync();
+      }
+    }, 8_000);
+  };
+
+  const stopPollingTimer = () => {
+    if (pollFallbackTimer) {
+      clearInterval(pollFallbackTimer);
+      pollFallbackTimer = null;
     }
-  }, 8_000);
+  };
+
+  startPollingTimer();
 
   const handleFocusOrVisible = () => {
-    if (closed || document.visibilityState === "hidden") return;
+    if (closed) return;
+    if (document.visibilityState === "hidden") {
+      stopPollingTimer();
+      return;
+    }
+    startPollingTimer();
     triggerImmediateSync();
   };
 

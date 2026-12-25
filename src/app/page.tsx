@@ -197,12 +197,14 @@ import type { BackendAppLinksConfig } from "@/lib/backendAppLinks";
 import {
   type SyncStatusInfo,
   applySohAndPromoUploadsSequentially,
+  fetchStoreOpsSnapshotDetailed,
   fetchSyncedMasterBundle,
   publishSyncedMasterBundle,
   setRealtimeUnauthorizedHandler,
   storeOpsApi,
   subscribeStoreOpsRealtime,
 } from "@/lib/realtimeSyncClient";
+import { shouldIgnoreLocalCacheDailyOps } from "@/lib/fetchWithRetry";
 import {
   INITIAL_DAILY_OPS,
   augmentAccessoriesFromSoh,
@@ -783,6 +785,9 @@ export default function DigiChoiceHomePage() {
     syncStatusRef.current = syncStatus;
   }, [syncStatus]);
   const [storeOpsHydrated, setStoreOpsHydrated] = useState<boolean>(false);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [hasStaleSheetsData, setHasStaleSheetsData] = useState<boolean>(false);
+  const [isRetryingSync, setIsRetryingSync] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
   const [authExpiredNotice, setAuthExpiredNotice] = useState<boolean>(false);
@@ -1153,6 +1158,10 @@ export default function DigiChoiceHomePage() {
         setStoreOpsHydrated(true);
       }
 
+      if (options?.isLocalCache && hasHydratedStoreOpsRef.current) {
+        return;
+      }
+
       storeOpsCursorRef.current = incomingCursor;
 
       if (!options?.fromRemoteSync) {
@@ -1164,13 +1173,21 @@ export default function DigiChoiceHomePage() {
 
       const incomingDailyOps = state.dailyOps || INITIAL_DAILY_OPS;
       const prevDailyOps = dailyOpsRef.current;
+      const blockDailyOpsCacheOverwrite = shouldIgnoreLocalCacheDailyOps({
+        isLocalCache: options?.isLocalCache,
+        serverHasHydrated: hasHydratedStoreOpsRef.current,
+        currentBodCompletedDate: prevDailyOps.bodCompletedDate,
+        incomingBodCompletedDate: incomingDailyOps.bodCompletedDate,
+      });
+      const resolvedDailyOps = blockDailyOpsCacheOverwrite ? prevDailyOps : incomingDailyOps;
       const hasNewerEod = Boolean(
-        incomingDailyOps.lastEodAt &&
-          (!prevDailyOps.lastEodAt || incomingDailyOps.lastEodAt > prevDailyOps.lastEodAt) &&
-          (!incomingDailyOps.bodStartedAt ||
-            incomingDailyOps.lastEodAt >= incomingDailyOps.bodStartedAt)
+        !blockDailyOpsCacheOverwrite &&
+          resolvedDailyOps.lastEodAt &&
+          (!prevDailyOps.lastEodAt || resolvedDailyOps.lastEodAt > prevDailyOps.lastEodAt) &&
+          (!resolvedDailyOps.bodStartedAt ||
+            resolvedDailyOps.lastEodAt >= resolvedDailyOps.bodStartedAt)
       );
-      dailyOpsRef.current = incomingDailyOps;
+      dailyOpsRef.current = resolvedDailyOps;
 
       // Protect populated SOH against accidental empty overwrite unless explicitly cleared
       const incomingSoh = Array.isArray(state.sohItems) ? state.sohItems : [];
@@ -1227,7 +1244,7 @@ export default function DigiChoiceHomePage() {
         !options?.allowEmptyBatches &&
         (!options?.fromRemoteSync ||
           incomingCursor.version <= prevVersion ||
-          !incomingDailyOps.bodCompletedDate);
+          !resolvedDailyOps.bodCompletedDate);
 
       const shouldApplyBatches =
         !options?.skipBatches &&
@@ -1502,6 +1519,13 @@ export default function DigiChoiceHomePage() {
       return;
     }
 
+    const updateOnlineState = () => {
+      setIsOffline(typeof navigator !== "undefined" ? !navigator.onLine : false);
+    };
+    updateOnlineState();
+    window.addEventListener("online", updateOnlineState);
+    window.addEventListener("offline", updateOnlineState);
+
     const handleUnauthorized = () => {
       saveCachedStaffSession(null);
       setAuthUser(null);
@@ -1638,6 +1662,8 @@ export default function DigiChoiceHomePage() {
     }, 30_000);
 
     return () => {
+      window.removeEventListener("online", updateOnlineState);
+      window.removeEventListener("offline", updateOnlineState);
       setRealtimeUnauthorizedHandler(null);
       unsubscribe();
       clearInterval(timer);
@@ -1681,6 +1707,10 @@ export default function DigiChoiceHomePage() {
             ? { bnplUrl: backendLinks.bnplSheetUrl }
             : {}),
         });
+        const failedTabCount = (sheetData.tabStatuses || []).filter(
+          (s) => s.status === "failed"
+        ).length;
+        setHasStaleSheetsData(failedTabCount > 0);
         setSheetSyncStatuses(sheetData.tabStatuses || []);
         setLastSyncMode(mode);
         setLastSyncAt(
@@ -1909,10 +1939,11 @@ export default function DigiChoiceHomePage() {
           });
         }
       } catch {
+        setHasStaleSheetsData(true);
         if (showFeedback) {
           setNotice({
             type: "warn",
-            text: "Gagal memuat Google Sheets secara langsung. Pastikan koneksi internet aktif atau gunakan Upload Excel.",
+            text: "Daftar harga belum bisa diperbarui saat ini. Data tersimpan tetap ditampilkan — periksa koneksi lalu tekan Coba Lagi.",
           });
         }
       } finally {
@@ -2878,32 +2909,78 @@ export default function DigiChoiceHomePage() {
     Badge: asText(a.Label_Best_Seller),
   }));
 
+  const showStaleBanner =
+    isOffline || hasStaleSheetsData || Boolean(syncStatus.lastSyncError);
+
+  const handleRetryGlobalSync = async () => {
+    if (isRetryingSync) return;
+    setIsRetryingSync(true);
+    try {
+      const snap = await fetchStoreOpsSnapshotDetailed();
+      if (snap.ok && snap.state) {
+        applyServerStoreOpsState(snap.state, { fromRemoteSync: true });
+        const nextStatus: SyncStatusInfo = {
+          connected: true,
+          storageBackend: snap.storageBackend ?? syncStatusRef.current.storageBackend,
+          lastSyncError: null,
+          lastSyncedAt: snap.serverNowIso || new Date().toISOString(),
+        };
+        syncStatusRef.current = nextStatus;
+        setSyncStatus(nextStatus);
+        setIsOffline(false);
+      } else if (snap.error) {
+        const nextStatus: SyncStatusInfo = {
+          connected: false,
+          storageBackend: snap.storageBackend ?? syncStatusRef.current.storageBackend,
+          lastSyncError: snap.error,
+          lastSyncedAt: syncStatusRef.current.lastSyncedAt,
+        };
+        syncStatusRef.current = nextStatus;
+        setSyncStatus(nextStatus);
+      }
+      await syncFromGoogleSheets(true, "quick");
+    } finally {
+      setIsRetryingSync(false);
+    }
+  };
+
   const sharedBanners = (
     <>
-      {/* Global Sync Warning Banner */}
-      {syncStatus.lastSyncError && (
+      {/* 1-Line Offline / Stale Cache Banner */}
+      {showStaleBanner && (
         <div
           data-testid="sync-warning-banner"
-          className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/10 text-rose-800 dark:text-rose-200 px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-medium"
+          role="status"
+          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200 px-3 py-1.5 sm:px-4 text-xs font-semibold"
         >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-          <div className="min-w-0 flex-1">
-            <span>Sinkronisasi server bermasalah: {syncStatus.lastSyncError}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="truncate">Menampilkan data tersimpan</span>
           </div>
+          <button
+            type="button"
+            data-testid="retry-stale-sync-btn"
+            onClick={() => void handleRetryGlobalSync()}
+            disabled={isRetryingSync || isSyncingSheets}
+            className="min-h-[44px] sm:min-h-[32px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRetryingSync || isSyncingSheets ? "animate-spin" : ""}`} />
+            <span>Coba Lagi</span>
+          </button>
         </div>
       )}
 
       {/* Temporary Storage Warning Banner when backend falls back to memory/disk */}
       {!customerMode &&
         storeOpsHydrated &&
-        !syncStatus.lastSyncError &&
+        !showStaleBanner &&
         (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
           <div
             data-testid="temp-storage-banner"
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs font-medium"
           >
             <span>
-              Penyimpanan sementara ({syncStatus.storageBackend}) aktif — set GOOGLE_APPS_SCRIPT_URL agar data SOH &amp; Keranjang tidak reset saat reload/cold start.
+              Mode penyimpanan sementara aktif — hubungi SPV/admin toko agar koneksi pusat terhubung supaya stok &amp; keranjang tersimpan antar perangkat.
             </span>
           </div>
         )}
@@ -2912,7 +2989,7 @@ export default function DigiChoiceHomePage() {
       {!customerMode &&
         storeOpsHydrated &&
         sohItems.length === 0 &&
-        !syncStatus.lastSyncError &&
+        !showStaleBanner &&
         syncStatus.storageBackend === "apps_script" && (
           <div
             data-testid="empty-soh-banner"
@@ -2920,16 +2997,16 @@ export default function DigiChoiceHomePage() {
           >
             <span>
               {uiMode === "new"
-                ? 'Belum ada data SOH tersimpan di server. Gunakan menu "Upload Data" di sidebar untuk mengunggah file SOH terbaru.'
-                : "Belum ada data SOH tersimpan di server. Silakan upload file SOH terbaru untuk menampilkan stok aktif."}
+                ? 'Belum ada data stok toko tersimpan. Gunakan menu "Upload Data" di sidebar untuk mengunggah file stok terbaru.'
+                : "Belum ada data stok toko tersimpan. Silakan unggah file stok terbaru untuk menampilkan stok aktif."}
             </span>
             {uiMode !== "new" && (
               <button
                 type="button"
                 onClick={() => setIsUploadOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0"
+                className="min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0"
               >
-                Upload SOH
+                Upload Stok
               </button>
             )}
           </div>
@@ -3360,7 +3437,7 @@ export default function DigiChoiceHomePage() {
     ) : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {uiMode === "new" ? (
         <NewSidebarShell
           activeTab={activeTab}
@@ -3874,7 +3951,7 @@ export default function DigiChoiceHomePage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 pt-4 pb-20 md:py-5 px-3 sm:px-6 lg:px-8 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-5 px-3 sm:px-6 lg:px-8 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-1.5 text-center sm:text-left">
           <div>
             <strong>DIGI CHOICE</strong> • Digimap Retail Consultation
@@ -3891,7 +3968,7 @@ export default function DigiChoiceHomePage() {
       <nav
         aria-label="Navigasi Utama Smartphone"
         data-testid="mobile-bottom-nav"
-        className={`md:hidden fixed bottom-0 inset-x-0 z-40 h-14 backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid ${
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] backdrop-blur-xl bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/90 dark:border-slate-800/90 grid ${
           customerMode ? "grid-cols-4" : "grid-cols-6"
         } px-0.5`}
       >

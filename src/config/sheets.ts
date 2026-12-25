@@ -1,3 +1,8 @@
+export const SHEETS_FETCH_TIMEOUT_MS = 9_000;
+export const SHEETS_FETCH_MAX_RETRIES = 2;
+export const STORE_OPS_TIMEOUT_MS = 5_000;
+export const STORE_OPS_MAX_RETRIES = 2;
+
 const SPREADSHEET_ID =
   process.env.NEXT_PUBLIC_SPREADSHEET_ID || "1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4";
 

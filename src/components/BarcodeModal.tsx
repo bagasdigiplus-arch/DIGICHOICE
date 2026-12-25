@@ -418,12 +418,13 @@ export default function BarcodeModal({
         }
       } catch (err) {
         if (!cancelled) {
-          const msg =
-            err instanceof Error && err.message
-              ? err.message
-              : "Gagal memuat modul scanner barcode (WASM).";
+          const isDenied =
+            err instanceof Error &&
+            /notallowed|permission|denied/i.test(err.name + " " + err.message);
           setCameraError(
-            `${msg} Periksa koneksi internet toko, atau gunakan tombol "Scan via Foto" / scanner Bluetooth.`
+            isDenied
+              ? 'Izin kamera belum diaktifkan. Izinkan akses kamera di pengaturan browser, atau gunakan tombol "Scan via Foto".'
+              : 'Pemindai kamera belum bisa disiapkan. Periksa koneksi internet toko, lalu coba lagi atau gunakan tombol "Scan via Foto" / scanner Bluetooth.'
           );
           stopCamera();
         }
@@ -481,7 +482,7 @@ export default function BarcodeModal({
 
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setCameraError(
-        'Kamera live tidak tersedia di browser ini. Gunakan tombol "Scan via Foto" atau pilih produk di bawah.'
+        'Kamera langsung belum tersedia di perangkat ini. Gunakan tombol "Scan via Foto" atau pilih produk secara manual di bawah.'
       );
       return;
     }
@@ -555,7 +556,7 @@ export default function BarcodeModal({
       setCameraActive(true);
     } catch {
       setCameraError(
-        'Izin kamera ditolak atau kamera tidak tersedia. Pastikan akses kamera diizinkan, atau gunakan tombol "Scan via Foto".'
+        'Akses kamera ditolak atau sedang dipakai aplikasi lain. Izinkan kamera di browser lalu coba lagi, atau gunakan tombol "Scan via Foto".'
       );
       stopCamera();
     }
@@ -584,7 +585,12 @@ export default function BarcodeModal({
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new Image();
         image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error("Gagal membaca file foto."));
+        image.onerror = () =>
+          reject(
+            new Error(
+              "Foto tidak bisa dibuka. Pilih foto format JPG/PNG yang jelas lalu coba kembali."
+            )
+          );
         image.src = objectUrl!;
       });
 
@@ -598,7 +604,9 @@ export default function BarcodeModal({
 
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) {
-        throw new Error("Canvas tidak didukung di browser ini.");
+        throw new Error(
+          'Browser ini belum mendukung pembacaan foto barcode. Gunakan scanner Bluetooth atau ketik kode produk secara manual.'
+        );
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
@@ -606,7 +614,7 @@ export default function BarcodeModal({
       const cleaned = cleanScannedBarcodeValue(barcodes?.[0]?.rawValue);
       if (!cleaned) {
         setCameraError(
-          "Barcode tidak terbaca dari foto. Pastikan kode barcode jelas, fokus, dan tidak terpotong."
+          "Barcode belum terbaca dari foto ini. Foto ulang lebih dekat dengan pencahayaan terang dan tidak terpotong."
         );
         return;
       }
@@ -620,9 +628,9 @@ export default function BarcodeModal({
       }
     } catch (err) {
       const msg =
-        err instanceof Error && err.message
+        err instanceof Error && err.message && !/wasm|canvas|decode/i.test(err.message)
           ? err.message
-          : "Gagal memindai barcode dari foto.";
+          : "Barcode dari foto belum berhasil dibaca. Coba foto ulang yang lebih jelas atau ketik kode produk secara manual.";
       setCameraError(msg);
     } finally {
       if (objectUrl) {
@@ -1050,7 +1058,7 @@ export default function BarcodeModal({
               stopCamera();
               onClose();
             }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition shrink-0"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -1172,16 +1180,16 @@ export default function BarcodeModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Scan / ketik UPC, SN, Barcode, atau SKU..."
-              className="w-full min-h-[42px] pl-10 pr-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
+              className="w-full min-h-[44px] pl-10 pr-3 py-2 rounded-xl text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
             />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
             <button
               type="button"
               data-testid="barcode-camera-toggle-btn"
               onClick={cameraActive ? stopCamera : startCameraScanner}
-              className={`flex-1 sm:flex-initial min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition ${
+              className={`flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition ${
                 cameraActive
                   ? "bg-red-600 hover:bg-red-700 text-white"
                   : "bg-blue-600 hover:bg-blue-700 text-white"
@@ -1206,7 +1214,7 @@ export default function BarcodeModal({
               disabled={isPhotoDecoding}
               onClick={() => photoInputRef.current?.click()}
               title="Ambil foto atau pilih gambar barcode"
-              className="flex-1 sm:flex-initial min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-60"
+              className="flex-1 sm:flex-initial min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-60"
             >
               {isPhotoDecoding ? (
                 <>

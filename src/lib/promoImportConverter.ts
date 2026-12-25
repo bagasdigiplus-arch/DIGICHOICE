@@ -369,7 +369,10 @@ export function normalizePromoPeriodRange(
  * Ekspansi seluruh merged cells (`!merges`) pada worksheet SheetJS ke dalam matrix 2D,
  * sehingga sel yang di-merge secara vertikal maupun horizontal terisi otomatis (forward-fill).
  */
-export function expandWorksheetMerges(worksheet: XLSX.WorkSheet): unknown[][] {
+export function expandWorksheetMerges(
+  worksheet: XLSX.WorkSheet,
+  onProgress?: (processed: number, total: number) => void
+): unknown[][] {
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
     header: 1,
     defval: "",
@@ -377,7 +380,9 @@ export function expandWorksheetMerges(worksheet: XLSX.WorkSheet): unknown[][] {
   });
 
   const merges = worksheet["!merges"] || [];
-  for (const merge of merges) {
+  const totalMerges = merges.length;
+  for (let i = 0; i < totalMerges; i++) {
+    const merge = merges[i];
     const startR = merge.s.r;
     const endR = Math.min(merge.e.r, Math.max(0, matrix.length - 1));
     const startC = merge.s.c;
@@ -396,6 +401,10 @@ export function expandWorksheetMerges(worksheet: XLSX.WorkSheet): unknown[][] {
           matrix[r][c] = baseVal;
         }
       }
+    }
+
+    if (onProgress && (i === totalMerges - 1 || (i + 1) % 250 === 0)) {
+      onProgress(i + 1, totalMerges);
     }
   }
 

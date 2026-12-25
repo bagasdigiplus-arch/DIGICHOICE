@@ -1,19 +1,28 @@
 /**
- * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 14)
+ * DIGI CHOICE — Google Apps Script Backend Sync (Revisi 15 / T-05 Split Storage)
  * Spreadsheet target: "Master Database - DigiChoice"
  *
- * Mendukung:
- * 1. replacePriceList (upload Excel replace Price List 3 tab resmi)
- * 2. getOpsMeta, getOpsState, setOpsState (sinkronisasi multi-device via tab tersembunyi __DC_SYNC_STATE__, tanpa Redis/KV)
+ * Perubahan Utama Revisi 15 (T-05):
+ * 1. Memisahkan penyimpanan blob JSON besar (__DC_SYNC_STATE__) menjadi 4 tab terstruktur:
+ *    - Store_Meta      : metadata key-value (version, dailyOps, staffPresets, chunked history/logs)
+ *    - Active_Batches  : 1 baris per batch.id (update granular per batch)
+ *    - SOH_Items       : 1 baris per normalizedSku (update delta qty saat COMPLETE_ETP / transaksi)
+ *    - Active_Promos   : 1 baris per promo.id (ditulis ulang HANYA saat UPLOAD_PROMO / CLEAR_PROMO)
+ * 2. Seluruh pembacaan dan penulisan memakai batched getValues() / setValues() untuk hemat kuota
+ *    Sheets API dan menghindari batas 50.000 karakter per sel.
+ * 3. Dual-read fallback otomatis ke tab lama __DC_SYNC_STATE__ bila 4 tab baru belum dibuat/kosong
+ *    (mengembalikan legacyFallback: true dan warning jelas tanpa merusak data operasional aktif).
+ * 4. Menyediakan fungsi migrasi 1-klik: migrateLegacyStateToSplitTabs().
  *
  * Cara Pasang / Update di Google Sheets:
  * 1. Buka Google Sheets "Master Database - DigiChoice"
  * 2. Klik Extensions -> Apps Script
- * 3. Ganti / tempel seluruh kode di bawah ini ke file Code.gs lalu Save (Ctrl+S)
- * 4. (Opsional) Project Settings -> Script Properties -> tambah SYNC_SECRET jika memakai secret bersama
- * 5. Klik Deploy -> Manage deployments -> klik ikon pensil (Edit) -> Version: "New version" -> Deploy
- *    (Pastikan Execute as: "Me" dan Who has access: "Anyone")
- * 6. Salin URL Web App (/exec) ke environment variable server: GOOGLE_APPS_SCRIPT_URL
+ * 3. Ganti seluruh isi Code.gs dengan kode ini lalu Save (Ctrl+S)
+ * 4. Project Settings -> Script Properties -> pastikan SYNC_SECRET sama dengan GOOGLE_APPS_SCRIPT_SECRET
+ * 5. Deploy -> Manage deployments -> Edit (ikon pensil) -> Version: "New version" -> Deploy
+ *    (Execute as: "Me", Who has access: "Anyone")
+ * 6. Jalankan fungsi migrateLegacyStateToSplitTabs() sekali dari editor Apps Script untuk
+ *    memigrasikan data dari __DC_SYNC_STATE__ ke 4 tab baru (tab lama TIDAK dihapus sebagai arsip rollback).
  */
 
 var ALLOWED_PRICE_LIST_TABS = [
@@ -23,7 +32,55 @@ var ALLOWED_PRICE_LIST_TABS = [
 ];
 
 var SYNC_STATE_SHEET_NAME = "__DC_SYNC_STATE__";
-var SYNC_CHUNK_CHAR_SIZE = 45000; // Di bawah batas 50.000 karakter per sel Google Sheets
+var SYNC_CHUNK_CHAR_SIZE = 45000;
+var SPLIT_SCHEMA_VERSION = "t05-v1";
+var CELL_CHUNK_CHAR_SIZE = 40000;
+
+var TAB_META = "Store_Meta";
+var TAB_BATCHES = "Active_Batches";
+var TAB_SOH = "SOH_Items";
+var TAB_PROMOS = "Active_Promos";
+
+var HEADER_META = ["key", "value", "updatedAt"];
+var HEADER_BATCHES = [
+  "batchId",
+  "batchNumber",
+  "staffName",
+  "status",
+  "version",
+  "updatedAt",
+  "createdAt",
+  "etpCompletedAt",
+  "itemsCount",
+  "payloadJson",
+];
+var HEADER_SOH = [
+  "normalizedSku",
+  "sku",
+  "productName",
+  "itemType",
+  "category",
+  "lob",
+  "brand",
+  "onHandQty",
+  "unitPrice",
+  "updatedAt",
+  "extraJson",
+];
+var HEADER_PROMOS = [
+  "promoId",
+  "code",
+  "title",
+  "scope",
+  "promoType",
+  "isActive",
+  "discountType",
+  "discountValue",
+  "minTransaction",
+  "periodLabel",
+  "updatedAt",
+  "payloadJson",
+];
 
 function jsonResponse_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
@@ -31,18 +88,303 @@ function jsonResponse_(payload) {
   );
 }
 
+function normalizeSkuKey_(raw) {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s\/-]+/g, "");
+}
+
+function safeGetLastRow_(sheet) {
+  if (!sheet) return 0;
+  if (typeof sheet.getLastRow === "function") {
+    return sheet.getLastRow();
+  }
+  return 0;
+}
+
+function hideSheetSafely_(sheet) {
+  try {
+    if (sheet && typeof sheet.hideSheet === "function") {
+      sheet.hideSheet();
+    }
+  } catch (err) {
+    // ignore if sheet cannot be hidden
+  }
+}
+
 function getOrCreateSyncSheet_(ss) {
   var sheet = ss.getSheetByName(SYNC_STATE_SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(SYNC_STATE_SHEET_NAME);
-    try {
-      sheet.hideSheet();
-    } catch (hideErr) {
-      // ignore if sheet cannot be hidden
-    }
+    hideSheetSafely_(sheet);
     sheet.getRange(1, 1, 1, 4).setValues([[0, 0, "", 0]]);
   }
   return sheet;
+}
+
+function getOrCreateStructuredSheet_(ss, name, header) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    hideSheetSafely_(sheet);
+    sheet.getRange(1, 1, 1, header.length).setValues([header]);
+    if (typeof sheet.setFrozenRows === "function") {
+      try {
+        sheet.setFrozenRows(1);
+      } catch (freezeErr) {
+        // ignore
+      }
+    }
+  } else if (safeGetLastRow_(sheet) === 0) {
+    sheet.getRange(1, 1, 1, header.length).setValues([header]);
+  }
+  return sheet;
+}
+
+function readSheetDataRows_(sheet, numCols) {
+  if (!sheet) return [];
+  var lastRow = safeGetLastRow_(sheet);
+  if (lastRow <= 1) return [];
+  return sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+}
+
+function replaceSheetDataRows_(sheet, header, rows) {
+  var numCols = header.length;
+  var prevLastRow = safeGetLastRow_(sheet);
+  var safeRows = Array.isArray(rows) ? rows : [];
+  var normalizedRows = [];
+  for (var i = 0; i < safeRows.length; i++) {
+    var src = Array.isArray(safeRows[i]) ? safeRows[i] : [];
+    var row = [];
+    for (var c = 0; c < numCols; c++) {
+      row.push(c < src.length && src[c] !== undefined && src[c] !== null ? src[c] : "");
+    }
+    normalizedRows.push(row);
+  }
+
+  var allRows = [header].concat(normalizedRows);
+  sheet.getRange(1, 1, allRows.length, numCols).setValues(allRows);
+
+  if (prevLastRow > allRows.length) {
+    sheet
+      .getRange(allRows.length + 1, 1, prevLastRow - allRows.length, numCols)
+      .clearContent();
+  }
+}
+
+function upsertRowsByKey_(sheet, header, incomingRows, keyColIdx) {
+  if (!Array.isArray(incomingRows) || incomingRows.length === 0) return;
+  var numCols = header.length;
+  var existingRows = readSheetDataRows_(sheet, numCols);
+  var indexByKey = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var k = String(existingRows[i][keyColIdx] || "").trim();
+    if (k) indexByKey[k] = i;
+  }
+
+  var toAppend = [];
+  var dirtyMin = -1;
+  var dirtyMax = -1;
+
+  for (var j = 0; j < incomingRows.length; j++) {
+    var src = Array.isArray(incomingRows[j]) ? incomingRows[j] : [];
+    var cleanRow = [];
+    for (var c = 0; c < numCols; c++) {
+      cleanRow.push(
+        c < src.length && src[c] !== undefined && src[c] !== null ? src[c] : ""
+      );
+    }
+    var key = String(cleanRow[keyColIdx] || "").trim();
+    if (!key) continue;
+
+    if (Object.prototype.hasOwnProperty.call(indexByKey, key)) {
+      var idx = indexByKey[key];
+      existingRows[idx] = cleanRow;
+      if (dirtyMin === -1 || idx < dirtyMin) dirtyMin = idx;
+      if (idx > dirtyMax) dirtyMax = idx;
+    } else {
+      indexByKey[key] = existingRows.length + toAppend.length;
+      toAppend.push(cleanRow);
+    }
+  }
+
+  if (dirtyMin !== -1 && dirtyMax >= dirtyMin) {
+    var slice = existingRows.slice(dirtyMin, dirtyMax + 1);
+    sheet.getRange(2 + dirtyMin, 1, slice.length, numCols).setValues(slice);
+  }
+  if (toAppend.length > 0) {
+    sheet
+      .getRange(2 + existingRows.length, 1, toAppend.length, numCols)
+      .setValues(toAppend);
+  }
+}
+
+function deleteRowsByKeys_(sheet, header, keysToDelete, keyColIdx) {
+  if (!Array.isArray(keysToDelete) || keysToDelete.length === 0) return;
+  var deleteSet = {};
+  for (var d = 0; d < keysToDelete.length; d++) {
+    var dk = String(keysToDelete[d] || "").trim();
+    if (dk) deleteSet[dk] = true;
+  }
+  var numCols = header.length;
+  var existingRows = readSheetDataRows_(sheet, numCols);
+  if (existingRows.length === 0) return;
+
+  var kept = [];
+  var changed = false;
+  for (var i = 0; i < existingRows.length; i++) {
+    var rowKey = String(existingRows[i][keyColIdx] || "").trim();
+    if (rowKey && deleteSet[rowKey]) {
+      changed = true;
+      continue;
+    }
+    kept.push(existingRows[i]);
+  }
+  if (changed) {
+    replaceSheetDataRows_(sheet, header, kept);
+  }
+}
+
+function upsertMetaWithPrefixCleanup_(sheet, metaRows, replacePrefixes) {
+  var numCols = HEADER_META.length;
+  var existingRows = readSheetDataRows_(sheet, numCols);
+  var prefixList = Array.isArray(replacePrefixes) ? replacePrefixes : [];
+
+  var filtered = [];
+  for (var i = 0; i < existingRows.length; i++) {
+    var key = String(existingRows[i][0] || "").trim();
+    if (!key) continue;
+    var shouldDrop = false;
+    for (var p = 0; p < prefixList.length; p++) {
+      if (prefixList[p] && key.indexOf(prefixList[p]) === 0) {
+        shouldDrop = true;
+        break;
+      }
+    }
+    if (!shouldDrop) {
+      filtered.push(existingRows[i]);
+    }
+  }
+
+  var indexByKey = {};
+  for (var j = 0; j < filtered.length; j++) {
+    indexByKey[String(filtered[j][0] || "").trim()] = j;
+  }
+
+  var safeIncoming = Array.isArray(metaRows) ? metaRows : [];
+  for (var m = 0; m < safeIncoming.length; m++) {
+    var src = safeIncoming[m];
+    if (!Array.isArray(src) || src.length < 2) continue;
+    var mk = String(src[0] || "").trim();
+    if (!mk) continue;
+    var clean = [
+      mk,
+      src[1] !== undefined && src[1] !== null ? src[1] : "",
+      src[2] !== undefined && src[2] !== null ? src[2] : "",
+    ];
+    if (Object.prototype.hasOwnProperty.call(indexByKey, mk)) {
+      filtered[indexByKey[mk]] = clean;
+    } else {
+      indexByKey[mk] = filtered.length;
+      filtered.push(clean);
+    }
+  }
+
+  replaceSheetDataRows_(sheet, HEADER_META, filtered);
+}
+
+function applySohDeltaPatches_(sheet, deltas, updatedAt) {
+  if (!Array.isArray(deltas) || deltas.length === 0) return;
+  var lastRow = safeGetLastRow_(sheet);
+  if (lastRow <= 1) return;
+
+  var numRows = lastRow - 1;
+  // Single batched read for keys (col A) and qty/price/updatedAt (cols H..J)
+  var keysCol = sheet.getRange(2, 1, numRows, 1).getValues();
+  var qtyBlock = sheet.getRange(2, 8, numRows, 3).getValues();
+
+  var rowIndexByNormSku = {};
+  for (var i = 0; i < keysCol.length; i++) {
+    var norm = normalizeSkuKey_(keysCol[i][0]);
+    if (norm) rowIndexByNormSku[norm] = i;
+  }
+
+  var dirtyMin = -1;
+  var dirtyMax = -1;
+
+  for (var d = 0; d < deltas.length; d++) {
+    var patch = deltas[d];
+    if (!patch || !patch.normalizedSku) continue;
+    var targetKey = normalizeSkuKey_(patch.normalizedSku);
+    if (!Object.prototype.hasOwnProperty.call(rowIndexByNormSku, targetKey)) {
+      continue;
+    }
+    var rIdx = rowIndexByNormSku[targetKey];
+    var currentQty = Number(qtyBlock[rIdx][0] || 0);
+    if (!isFinite(currentQty)) currentQty = 0;
+
+    var nextQty;
+    if (isFinite(Number(patch.absoluteQty))) {
+      nextQty = Math.max(0, Number(patch.absoluteQty));
+    } else {
+      nextQty = Math.max(0, currentQty + Number(patch.deltaQty || 0));
+    }
+
+    qtyBlock[rIdx][0] = nextQty;
+    qtyBlock[rIdx][2] = updatedAt || new Date().toISOString();
+
+    if (dirtyMin === -1 || rIdx < dirtyMin) dirtyMin = rIdx;
+    if (rIdx > dirtyMax) dirtyMax = rIdx;
+  }
+
+  if (dirtyMin !== -1 && dirtyMax >= dirtyMin) {
+    var slice = qtyBlock.slice(dirtyMin, dirtyMax + 1);
+    sheet.getRange(2 + dirtyMin, 8, slice.length, 3).setValues(slice);
+  }
+}
+
+function readSplitMeta_(ss) {
+  var metaSheet = ss.getSheetByName(TAB_META);
+  if (!metaSheet || safeGetLastRow_(metaSheet) <= 1) {
+    return null;
+  }
+  var rows = readSheetDataRows_(metaSheet, HEADER_META.length);
+  var map = {};
+  for (var i = 0; i < rows.length; i++) {
+    var k = String(rows[i][0] || "").trim();
+    if (k) map[k] = rows[i][1];
+  }
+  var version = Number(map.version || 0);
+  if (!isFinite(version) || version <= 0) {
+    return null;
+  }
+  return {
+    version: version,
+    masterRevision: Number(map.masterRevision || 0),
+    updatedAt: String(map.updatedAt || ""),
+    sohExplicitlyCleared: String(map.sohExplicitlyCleared || "") === "true",
+    promoExplicitlyCleared: String(map.promoExplicitlyCleared || "") === "true",
+    rows: rows,
+  };
+}
+
+function readSplitTables_(ss) {
+  var metaInfo = readSplitMeta_(ss);
+  if (!metaInfo) return null;
+  var batchesSheet = ss.getSheetByName(TAB_BATCHES);
+  var sohSheet = ss.getSheetByName(TAB_SOH);
+  var promosSheet = ss.getSheetByName(TAB_PROMOS);
+
+  return {
+    meta: metaInfo,
+    tables: {
+      storeMeta: metaInfo.rows,
+      activeBatches: readSheetDataRows_(batchesSheet, HEADER_BATCHES.length),
+      sohItems: readSheetDataRows_(sohSheet, HEADER_SOH.length),
+      activePromos: readSheetDataRows_(promosSheet, HEADER_PROMOS.length),
+    },
+  };
 }
 
 function readSyncStateMetaAndBody_(sheet, includeBody) {
@@ -75,6 +417,199 @@ function readSyncStateMetaAndBody_(sheet, includeBody) {
   };
 }
 
+function chunkStringForMeta_(raw) {
+  if (!raw) return [];
+  var out = [];
+  for (var offset = 0; offset < raw.length; offset += CELL_CHUNK_CHAR_SIZE) {
+    out.push(raw.slice(offset, offset + CELL_CHUNK_CHAR_SIZE));
+  }
+  return out;
+}
+
+function writeStateObjectToSplitTabs_(ss, stateObj, updatedAtIso) {
+  var updatedAt = updatedAtIso || String(stateObj.updatedAt || new Date().toISOString());
+  var metaSheet = getOrCreateStructuredSheet_(ss, TAB_META, HEADER_META);
+  var batchesSheet = getOrCreateStructuredSheet_(ss, TAB_BATCHES, HEADER_BATCHES);
+  var sohSheet = getOrCreateStructuredSheet_(ss, TAB_SOH, HEADER_SOH);
+  var promosSheet = getOrCreateStructuredSheet_(ss, TAB_PROMOS, HEADER_PROMOS);
+
+  var metaRows = [
+    ["schemaVersion", SPLIT_SCHEMA_VERSION, updatedAt],
+    ["version", Number(stateObj.version || 1), updatedAt],
+    ["revisionEpoch", String(stateObj.revisionEpoch || ""), updatedAt],
+    ["nextBatchNumber", Number(stateObj.nextBatchNumber || 1), updatedAt],
+    ["masterRevision", Number(stateObj.masterRevision || 0), updatedAt],
+    ["updatedAt", updatedAt, updatedAt],
+    ["sohExplicitlyCleared", stateObj.sohExplicitlyCleared ? "true" : "false", updatedAt],
+    ["promoExplicitlyCleared", stateObj.promoExplicitlyCleared ? "true" : "false", updatedAt],
+    ["dailyOps", JSON.stringify(stateObj.dailyOps || {}), updatedAt],
+    ["staffPresets", JSON.stringify(stateObj.staffPresets || []), updatedAt],
+  ];
+
+  var historyChunks = chunkStringForMeta_(
+    JSON.stringify(Array.isArray(stateObj.activityHistory) ? stateObj.activityHistory : [])
+  );
+  metaRows.push(["activityHistory_chunkCount", historyChunks.length, updatedAt]);
+  for (var hi = 0; hi < historyChunks.length; hi++) {
+    metaRows.push(["activityHistory_" + hi, historyChunks[hi], updatedAt]);
+  }
+
+  var logChunks = chunkStringForMeta_(
+    JSON.stringify(
+      Array.isArray(stateObj.sohDeductionLogs) ? stateObj.sohDeductionLogs : []
+    )
+  );
+  metaRows.push(["sohDeductionLogs_chunkCount", logChunks.length, updatedAt]);
+  for (var li = 0; li < logChunks.length; li++) {
+    metaRows.push(["sohDeductionLogs_" + li, logChunks[li], updatedAt]);
+  }
+
+  var batchList = Array.isArray(stateObj.batches) ? stateObj.batches : [];
+  var batchRows = [];
+  for (var b = 0; b < batchList.length; b++) {
+    var batch = batchList[b];
+    if (!batch || !batch.id) continue;
+    batchRows.push([
+      String(batch.id),
+      Number(batch.batchNumber || 0),
+      String(batch.staffName || ""),
+      String(batch.status || "Hold"),
+      Number(batch.version || 1),
+      String(batch.updatedAt || updatedAt),
+      String(batch.createdAt || ""),
+      String(batch.etpCompletedAt || ""),
+      Array.isArray(batch.items) ? batch.items.length : 0,
+      JSON.stringify(batch),
+    ]);
+  }
+
+  var sohList = Array.isArray(stateObj.sohItems) ? stateObj.sohItems : [];
+  var sohRows = [];
+  for (var s = 0; s < sohList.length; s++) {
+    var item = sohList[s];
+    if (!item || !item.sku) continue;
+    var sku = String(item.sku).trim();
+    var normSku = normalizeSkuKey_(sku);
+    if (!normSku) continue;
+    var extra = {};
+    var keys = Object.keys(item);
+    for (var ek = 0; ek < keys.length; ek++) {
+      var prop = keys[ek];
+      if (
+        prop !== "sku" &&
+        prop !== "productName" &&
+        prop !== "itemType" &&
+        prop !== "category" &&
+        prop !== "lob" &&
+        prop !== "brand" &&
+        prop !== "onHandQty" &&
+        prop !== "unitPrice" &&
+        item[prop] !== undefined
+      ) {
+        extra[prop] = item[prop];
+      }
+    }
+    var extraJson = Object.keys(extra).length > 0 ? JSON.stringify(extra) : "";
+    sohRows.push([
+      normSku,
+      sku,
+      String(item.productName || ""),
+      String(item.itemType || ""),
+      String(item.category || ""),
+      String(item.lob || ""),
+      String(item.brand || ""),
+      isFinite(Number(item.onHandQty)) ? Number(item.onHandQty) : 0,
+      isFinite(Number(item.unitPrice)) ? Number(item.unitPrice) : 0,
+      updatedAt,
+      extraJson,
+    ]);
+  }
+
+  var promoList = Array.isArray(stateObj.activePromos) ? stateObj.activePromos : [];
+  var promoRows = [];
+  for (var pr = 0; pr < promoList.length; pr++) {
+    var promo = promoList[pr];
+    if (!promo || !promo.id) continue;
+    promoRows.push([
+      String(promo.id),
+      String(promo.code || ""),
+      String(promo.title || ""),
+      String(promo.scope || ""),
+      String(promo.promoType || ""),
+      Boolean(promo.isActive),
+      String(promo.discountType || ""),
+      isFinite(Number(promo.discountValue)) ? Number(promo.discountValue) : 0,
+      isFinite(Number(promo.minTransaction)) ? Number(promo.minTransaction) : 0,
+      String(promo.periodLabel || ""),
+      updatedAt,
+      JSON.stringify(promo),
+    ]);
+  }
+
+  replaceSheetDataRows_(metaSheet, HEADER_META, metaRows);
+  replaceSheetDataRows_(batchesSheet, HEADER_BATCHES, batchRows);
+  replaceSheetDataRows_(sohSheet, HEADER_SOH, sohRows);
+  replaceSheetDataRows_(promosSheet, HEADER_PROMOS, promoRows);
+
+  return {
+    metaRows: metaRows.length,
+    batchRows: batchRows.length,
+    sohRows: sohRows.length,
+    promoRows: promoRows.length,
+  };
+}
+
+/**
+ * Fungsi migrasi 1-klik yang dapat dijalankan manual dari editor Apps Script.
+ * Membaca state dari tab lama __DC_SYNC_STATE__ lalu menyalinnya ke 4 tab split T-05.
+ * Tab lama __DC_SYNC_STATE__ TIDAK dihapus agar tetap tersedia sebagai arsip rollback.
+ */
+function migrateLegacyStateToSplitTabs() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var legacySheet = ss.getSheetByName(SYNC_STATE_SHEET_NAME);
+    if (!legacySheet) {
+      var emptyResult = {
+        ok: false,
+        reason: "Tab lama __DC_SYNC_STATE__ tidak ditemukan.",
+      };
+      Logger.log(JSON.stringify(emptyResult));
+      return emptyResult;
+    }
+
+    var legacy = readSyncStateMetaAndBody_(legacySheet, true);
+    if (!legacy.stateJson || legacy.version <= 0) {
+      var noDataResult = {
+        ok: false,
+        reason: "Tab __DC_SYNC_STATE__ kosong (version 0).",
+      };
+      Logger.log(JSON.stringify(noDataResult));
+      return noDataResult;
+    }
+
+    var stateObj = JSON.parse(legacy.stateJson);
+    stateObj.version = legacy.version;
+    stateObj.masterRevision = legacy.masterRevision;
+    stateObj.updatedAt = legacy.updatedAt || new Date().toISOString();
+
+    var counts = writeStateObjectToSplitTabs_(ss, stateObj, stateObj.updatedAt);
+    SpreadsheetApp.flush();
+
+    var result = {
+      ok: true,
+      schemaVersion: SPLIT_SCHEMA_VERSION,
+      migratedVersion: legacy.version,
+      counts: counts,
+    };
+    Logger.log(JSON.stringify(result));
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function doGet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var availableTabs = ALLOWED_PRICE_LIST_TABS.filter(function (name) {
@@ -84,10 +619,17 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-14",
+    version: "revisi-15-t05",
+    storageFormat: readSplitMeta_(ss) ? "split_v1" : "legacy_blob",
     allowedTabs: ALLOWED_PRICE_LIST_TABS,
     availableTabs: availableTabs,
-    hasSyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
+    hasSplitTabs: {
+      Store_Meta: Boolean(ss.getSheetByName(TAB_META)),
+      Active_Batches: Boolean(ss.getSheetByName(TAB_BATCHES)),
+      SOH_Items: Boolean(ss.getSheetByName(TAB_SOH)),
+      Active_Promos: Boolean(ss.getSheetByName(TAB_PROMOS)),
+    },
+    hasLegacySyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
     timestamp: new Date().toISOString(),
   });
 }
@@ -136,10 +678,24 @@ function doPost(e) {
 
     if (action === "getOpsMeta") {
       var ssMeta = SpreadsheetApp.getActiveSpreadsheet();
+      var splitMeta = readSplitMeta_(ssMeta);
+      if (splitMeta) {
+        return jsonResponse_({
+          ok: true,
+          storageFormat: "split_v1",
+          empty: false,
+          version: splitMeta.version,
+          masterRevision: splitMeta.masterRevision,
+          updatedAt: splitMeta.updatedAt,
+        });
+      }
+
+      // Dual-read fallback ke tab lama __DC_SYNC_STATE__
       var metaSheet = ssMeta.getSheetByName(SYNC_STATE_SHEET_NAME);
       if (!metaSheet) {
         return jsonResponse_({
           ok: true,
+          storageFormat: "split_v1",
           empty: true,
           version: 0,
           masterRevision: 0,
@@ -149,6 +705,12 @@ function doPost(e) {
       var metaInfo = readSyncStateMetaAndBody_(metaSheet, false);
       return jsonResponse_({
         ok: true,
+        storageFormat: metaInfo.version > 0 ? "legacy_blob" : "split_v1",
+        legacyFallback: metaInfo.version > 0,
+        warning:
+          metaInfo.version > 0
+            ? "Tab Store_Meta belum dibuat/kosong; membaca metadata dari __DC_SYNC_STATE__."
+            : "",
         empty: metaInfo.version === 0,
         version: metaInfo.version,
         masterRevision: metaInfo.masterRevision,
@@ -156,13 +718,44 @@ function doPost(e) {
       });
     }
 
-    if (action === "getOpsState") {
+    if (action === "getOpsState" || action === "getOpsTables") {
       var knownVersion = Number(body.knownVersion || 0);
       var ssRead = SpreadsheetApp.getActiveSpreadsheet();
+      var splitMetaRead = readSplitMeta_(ssRead);
+
+      if (splitMetaRead) {
+        if (
+          isFinite(knownVersion) &&
+          knownVersion > 0 &&
+          splitMetaRead.version === knownVersion
+        ) {
+          return jsonResponse_({
+            ok: true,
+            storageFormat: "split_v1",
+            unchanged: true,
+            version: splitMetaRead.version,
+            masterRevision: splitMetaRead.masterRevision,
+            updatedAt: splitMetaRead.updatedAt,
+          });
+        }
+        var splitRead = readSplitTables_(ssRead);
+        return jsonResponse_({
+          ok: true,
+          storageFormat: "split_v1",
+          empty: false,
+          version: splitRead.meta.version,
+          masterRevision: splitRead.meta.masterRevision,
+          updatedAt: splitRead.meta.updatedAt,
+          tables: splitRead.tables,
+        });
+      }
+
+      // Dual-read fallback ke tab lama __DC_SYNC_STATE__
       var readSheet = ssRead.getSheetByName(SYNC_STATE_SHEET_NAME);
       if (!readSheet) {
         return jsonResponse_({
           ok: true,
+          storageFormat: "split_v1",
           empty: true,
           version: 0,
           masterRevision: 0,
@@ -173,6 +766,7 @@ function doPost(e) {
       if (currentMeta.version === 0 || currentMeta.chunkCount === 0) {
         return jsonResponse_({
           ok: true,
+          storageFormat: "split_v1",
           empty: true,
           version: 0,
           masterRevision: 0,
@@ -186,6 +780,10 @@ function doPost(e) {
       ) {
         return jsonResponse_({
           ok: true,
+          storageFormat: "legacy_blob",
+          legacyFallback: true,
+          warning:
+            "Tab Store_Meta belum dibuat/kosong; menggunakan fallback metadata __DC_SYNC_STATE__.",
           unchanged: true,
           version: currentMeta.version,
           masterRevision: currentMeta.masterRevision,
@@ -195,11 +793,164 @@ function doPost(e) {
       var fullState = readSyncStateMetaAndBody_(readSheet, true);
       return jsonResponse_({
         ok: true,
+        storageFormat: "legacy_blob",
+        legacyFallback: true,
+        warning:
+          "Tab split T-05 (Store_Meta / Active_Batches / SOH_Items / Active_Promos) belum dibuat atau kosong; membaca format lama __DC_SYNC_STATE__. Jalankan migrateLegacyStateToSplitTabs() untuk menyelesaikan migrasi.",
         empty: false,
         version: fullState.version,
         masterRevision: fullState.masterRevision,
         updatedAt: fullState.updatedAt,
         stateJson: fullState.stateJson,
+      });
+    }
+
+    if (action === "patchOpsState") {
+      var expectedVer = Number(body.expectedVersion || 0);
+      lock.waitLock(20000);
+      lockAcquired = true;
+
+      var ssPatch = SpreadsheetApp.getActiveSpreadsheet();
+      var currentSplitMeta = readSplitMeta_(ssPatch);
+      var currentVersion = 0;
+
+      if (currentSplitMeta) {
+        currentVersion = currentSplitMeta.version;
+      } else {
+        var legacyProbeSheet = ssPatch.getSheetByName(SYNC_STATE_SHEET_NAME);
+        if (legacyProbeSheet) {
+          var legacyProbeMeta = readSyncStateMetaAndBody_(legacyProbeSheet, false);
+          currentVersion = legacyProbeMeta.version;
+        }
+      }
+
+      if (isFinite(expectedVer) && expectedVer >= 0 && currentVersion !== expectedVer) {
+        if (currentSplitMeta) {
+          var conflictSplit = readSplitTables_(ssPatch);
+          return jsonResponse_({
+            ok: false,
+            conflict: true,
+            code: "VERSION_CONFLICT",
+            storageFormat: "split_v1",
+            version: conflictSplit.meta.version,
+            masterRevision: conflictSplit.meta.masterRevision,
+            updatedAt: conflictSplit.meta.updatedAt,
+            tables: conflictSplit.tables,
+          });
+        }
+        var legacyConflictSheet = ssPatch.getSheetByName(SYNC_STATE_SHEET_NAME);
+        var legacyConflict = legacyConflictSheet
+          ? readSyncStateMetaAndBody_(legacyConflictSheet, true)
+          : { version: 0, masterRevision: 0, updatedAt: "", stateJson: "" };
+        return jsonResponse_({
+          ok: false,
+          conflict: true,
+          code: "VERSION_CONFLICT",
+          storageFormat: "legacy_blob",
+          legacyFallback: true,
+          version: legacyConflict.version,
+          masterRevision: legacyConflict.masterRevision,
+          updatedAt: legacyConflict.updatedAt,
+          stateJson: legacyConflict.stateJson,
+        });
+      }
+
+      var metaSheetPatch = getOrCreateStructuredSheet_(ssPatch, TAB_META, HEADER_META);
+      var batchesSheetPatch = getOrCreateStructuredSheet_(
+        ssPatch,
+        TAB_BATCHES,
+        HEADER_BATCHES
+      );
+      var sohSheetPatch = getOrCreateStructuredSheet_(ssPatch, TAB_SOH, HEADER_SOH);
+      var promosSheetPatch = getOrCreateStructuredSheet_(
+        ssPatch,
+        TAB_PROMOS,
+        HEADER_PROMOS
+      );
+
+      // Pengaman anti hapus SOH tidak sengaja
+      if (body.replaceSoh === true) {
+        var existingSohCount = Math.max(0, safeGetLastRow_(sohSheetPatch) - 1);
+        var incomingSohRows = Array.isArray(body.sohRows) ? body.sohRows : [];
+        var isExplicitSohClear =
+          body.sohExplicitlyCleared === true ||
+          String(body.actionReason || "") === "CLEAR_SOH";
+        if (existingSohCount > 0 && incomingSohRows.length === 0 && !isExplicitSohClear) {
+          var latestTables = readSplitTables_(ssPatch);
+          return jsonResponse_({
+            ok: false,
+            code: "PROTECTED_SOH_WIPE",
+            storageFormat: "split_v1",
+            error:
+              "Penulisan ditolak: SOH aktif (" +
+              existingSohCount +
+              " SKU) tidak boleh ditimpa array kosong tanpa sohExplicitlyCleared = true.",
+            version: currentVersion,
+            tables: latestTables ? latestTables.tables : undefined,
+          });
+        }
+      }
+
+      var nextVer = currentVersion + 1;
+      var updatedIso = new Date().toISOString();
+      var nextMasterRevPatch = Number(body.masterRevision || 0);
+
+      // 1. Update Active_Batches (replace penuh hanya saat EOD / migrasi awal; selain itu per batch.id)
+      if (body.replaceBatches === true) {
+        replaceSheetDataRows_(batchesSheetPatch, HEADER_BATCHES, body.batchRows || []);
+      } else {
+        if (Array.isArray(body.deleteBatchIds) && body.deleteBatchIds.length > 0) {
+          deleteRowsByKeys_(batchesSheetPatch, HEADER_BATCHES, body.deleteBatchIds, 0);
+        }
+        if (Array.isArray(body.upsertBatches) && body.upsertBatches.length > 0) {
+          upsertRowsByKey_(batchesSheetPatch, HEADER_BATCHES, body.upsertBatches, 0);
+        }
+      }
+
+      // 2. Update SOH_Items (replace penuh hanya saat UPLOAD_SOH / CLEAR_SOH; selain itu delta qty per normalizedSku)
+      if (body.replaceSoh === true) {
+        replaceSheetDataRows_(sohSheetPatch, HEADER_SOH, body.sohRows || []);
+      } else if (Array.isArray(body.sohDeltas) && body.sohDeltas.length > 0) {
+        applySohDeltaPatches_(sohSheetPatch, body.sohDeltas, updatedIso);
+      }
+
+      // 3. Update Active_Promos (rewrite penuh HANYA saat UPLOAD_PROMO / CLEAR_PROMO)
+      if (body.replacePromos === true) {
+        replaceSheetDataRows_(promosSheetPatch, HEADER_PROMOS, body.promoRows || []);
+      } else if (Array.isArray(body.upsertPromos) && body.upsertPromos.length > 0) {
+        upsertRowsByKey_(promosSheetPatch, HEADER_PROMOS, body.upsertPromos, 0);
+      }
+
+      // 4. Update Store_Meta (selalu terakhir sebagai commit marker atomic versi baru)
+      var incomingMetaRows = Array.isArray(body.metaRows) ? body.metaRows.slice() : [];
+      var hasVerRow = false;
+      var hasUpdRow = false;
+      for (var mr = 0; mr < incomingMetaRows.length; mr++) {
+        if (incomingMetaRows[mr] && String(incomingMetaRows[mr][0]) === "version") {
+          incomingMetaRows[mr] = ["version", nextVer, updatedIso];
+          hasVerRow = true;
+        }
+        if (incomingMetaRows[mr] && String(incomingMetaRows[mr][0]) === "updatedAt") {
+          incomingMetaRows[mr] = ["updatedAt", updatedIso, updatedIso];
+          hasUpdRow = true;
+        }
+      }
+      if (!hasVerRow) incomingMetaRows.push(["version", nextVer, updatedIso]);
+      if (!hasUpdRow) incomingMetaRows.push(["updatedAt", updatedIso, updatedIso]);
+      upsertMetaWithPrefixCleanup_(
+        metaSheetPatch,
+        incomingMetaRows,
+        body.replaceMetaKeys || []
+      );
+
+      SpreadsheetApp.flush();
+
+      return jsonResponse_({
+        ok: true,
+        storageFormat: "split_v1",
+        version: nextVer,
+        masterRevision: nextMasterRevPatch,
+        updatedAt: updatedIso,
       });
     }
 
@@ -317,6 +1068,11 @@ function doPost(e) {
           .clearContent();
       }
 
+      // Bila 4 tab split sudah diaktifkan di spreadsheet produksi, cerminkan otomatis
+      if (ssWrite.getSheetByName(TAB_META)) {
+        writeStateObjectToSplitTabs_(ssWrite, parsedIncoming, updatedAtIso);
+      }
+
       SpreadsheetApp.flush();
 
       return jsonResponse_({
@@ -334,7 +1090,7 @@ function doPost(e) {
         error:
           "Action '" +
           action +
-          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 14.",
+          "' tidak dikenali. Pastikan Code.gs sudah di-deploy ulang ke versi Revisi 15 (T-05).",
       });
     }
 

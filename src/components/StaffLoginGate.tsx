@@ -21,6 +21,7 @@ import {
   lookupStaffByNik,
   normalizeNik,
 } from "@/lib/staffAuth";
+import { formatFriendlySyncError } from "@/lib/fetchWithRetry";
 
 interface StaffLoginGateProps {
   staffDirectory?: readonly StaffDirectoryEntry[];
@@ -56,11 +57,11 @@ export default function StaffLoginGate({
     if (isSubmitting) return;
 
     if (!normalizedNik) {
-      setErrorMessage("Masukkan NIK terlebih dahulu.");
+      setErrorMessage("NIK belum diisi. Ketik nomor NIK Anda lalu tekan Masuk.");
       return;
     }
     if (!password.trim()) {
-      setErrorMessage("Masukkan password akses toko.");
+      setErrorMessage("Password belum diisi. Ketik password akses toko lalu tekan Masuk.");
       return;
     }
 
@@ -88,7 +89,10 @@ export default function StaffLoginGate({
 
       if (!isJson) {
         setErrorMessage(
-          `Server autentikasi merespons error (HTTP ${res.status}). Coba lagi atau periksa log server.`
+          formatFriendlySyncError({
+            statusCode: res.status,
+            context: "auth",
+          })
         );
         return;
       }
@@ -102,28 +106,33 @@ export default function StaffLoginGate({
 
       if (!data) {
         setErrorMessage(
-          `Server autentikasi merespons error (HTTP ${res.status}). Coba lagi atau periksa log server.`
+          formatFriendlySyncError({
+            statusCode: res.status,
+            context: "auth",
+          })
         );
         return;
       }
 
       if (!res.ok || !data.ok || !data.user) {
         const baseError =
-          data.error || "Login gagal. Periksa NIK dan password akses Anda.";
-        const codeSuffix = data.code ? ` (Kode: ${data.code})` : "";
-        setErrorMessage(`${baseError}${codeSuffix}`);
+          data.error ||
+          "NIK atau password belum cocok. Periksa kembali lalu tekan Masuk.";
+        setErrorMessage(baseError);
         return;
       }
 
       onLoginSuccess(data.user);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        setErrorMessage("Server autentikasi terlalu lama merespons. Coba lagi.");
-      } else {
-        setErrorMessage(
-          "Tidak dapat terhubung ke server autentikasi. Coba lagi."
-        );
-      }
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      setErrorMessage(
+        formatFriendlySyncError({
+          statusCode: 0,
+          context: "auth",
+          isTimeout,
+          isNetwork: !isTimeout,
+        })
+      );
     } finally {
       clearTimeout(timeoutId);
       setIsSubmitting(false);
@@ -191,7 +200,7 @@ export default function StaffLoginGate({
           type="button"
           onClick={onToggleDarkMode}
           aria-label="Toggle Dark/Light Mode"
-          className="w-10 h-10 inline-flex items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 dark:bg-slate-900/70 dark:hover:bg-slate-800 text-white border border-white/25 dark:border-slate-700/80 backdrop-blur-md shadow-sm transition cursor-pointer"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 dark:bg-slate-900/70 dark:hover:bg-slate-800 text-white border border-white/25 dark:border-slate-700/80 backdrop-blur-md shadow-sm transition cursor-pointer"
         >
           {darkMode ? (
             <Sun className="w-4 h-4 text-amber-300" />
@@ -276,7 +285,7 @@ export default function StaffLoginGate({
                     type="button"
                     onClick={() => setNik("")}
                     aria-label="Hapus NIK"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -333,7 +342,7 @@ export default function StaffLoginGate({
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Sembunyikan password" : "Lihat password"}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 >
                   {showPassword ? (
                     <EyeOff className="w-4 h-4" />
