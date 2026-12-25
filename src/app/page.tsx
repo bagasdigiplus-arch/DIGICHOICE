@@ -1682,6 +1682,7 @@ export default function DigiChoiceHomePage() {
   // Fungsi tarik data Google Sheets mendukung Sync Cepat (Operasional) & Sync Penuh (Full Master)
   const syncFromGoogleSheets = useCallback(
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
+      if (!authUser) return;
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
@@ -1794,7 +1795,7 @@ export default function DigiChoiceHomePage() {
         }
         if (Array.isArray(sheetData.staffNames) && sheetData.staffNames.length > 0) {
           setStaffPresets(sheetData.staffNames);
-          void storeOpsApi.updateStaffPresets(sheetData.staffNames);
+          if (authUser.role === "SPV") void storeOpsApi.updateStaffPresets(sheetData.staffNames);
         }
         if (Array.isArray(sheetData.staffDirectory) && sheetData.staffDirectory.length > 0) {
           setStaffDirectory(
@@ -1822,7 +1823,7 @@ export default function DigiChoiceHomePage() {
         }
 
         if (Object.keys(masterUpdates).length > 0) {
-          persistMaster(masterUpdates, showFeedback);
+          persistMaster(masterUpdates, showFeedback && authUser.role === "SPV");
         }
 
         updateBatchState(
@@ -1952,6 +1953,7 @@ export default function DigiChoiceHomePage() {
     },
     [
       applyServerStoreOpsState,
+      authUser,
       persistMaster,
       updateBatchState,
     ]
@@ -1961,8 +1963,9 @@ export default function DigiChoiceHomePage() {
     syncFromGoogleSheetsRef.current = syncFromGoogleSheets;
   }, [syncFromGoogleSheets]);
 
-  // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
+  // Do not load store master data before a verified login.
   useEffect(() => {
+    if (!authUser) return;
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -2056,7 +2059,7 @@ export default function DigiChoiceHomePage() {
     return () => {
       cancelled = true;
     };
-  }, [syncFromGoogleSheets]);
+  }, [authUser, syncFromGoogleSheets]);
 
   // Derived BOD Lock & SOH Inventory Availability (Enforced simultaneously on all 5 store features)
   const isCartLocked = useMemo(
@@ -2521,6 +2524,10 @@ export default function DigiChoiceHomePage() {
     const targetBatch =
       batchStateRef.current.batches.find((b) => b.id === batchId) ||
       batchState.batches.find((b) => b.id === batchId);
+    if (targetBatch && (status === "Finish" || status === "finished_etp") && targetBatch.items.length === 0) {
+      setNotice({ type: "warn", text: "Keranjang masih kosong. Tambahkan item sebelum kirim ke ETP." });
+      return;
+    }
     if (targetBatch && isBatchInEtpQueue(targetBatch.status) && status === "Hold") {
       setPendingRevertFinishBatch({
         batchId: targetBatch.id,
@@ -2559,7 +2566,7 @@ export default function DigiChoiceHomePage() {
       );
       setNotice({
         type: "ok",
-        text: `Batch #${targetBatch.batchNumber} berhasil dikirim ke folder Siap Input ETP.`,
+        text: `Batch #${targetBatch.batchNumber} sedang dikirim ke ETP. Tunggu konfirmasi sinkronisasi.`,
       });
       return;
     }
@@ -2635,7 +2642,7 @@ export default function DigiChoiceHomePage() {
     if (completedBatchNumber !== null) {
       setNotice({
         type: "ok",
-        text: `Batch #${completedBatchNumber} selesai dan dipindahkan ke menu Sudah Diinput ETP.`,
+        text: `Batch #${completedBatchNumber} sedang disinkronkan. Tunggu konfirmasi ETP.`,
       });
     }
   };
@@ -3139,6 +3146,7 @@ export default function DigiChoiceHomePage() {
           hideInternalTabs={uiMode === "new"}
           hideUploadButtons={uiMode === "new"}
           onTogglePromo={(id) => {
+            if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
             void storeOpsApi.togglePromo(id).then((res) => {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
             });
@@ -3301,6 +3309,7 @@ export default function DigiChoiceHomePage() {
           onClearSoh={handleClearSoh}
           onSeedDefaultSoh={handleSeedDefaultSoh}
           onTogglePromo={(id) => {
+            if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
             void storeOpsApi.togglePromo(id).then((res) => {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
             });

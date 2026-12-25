@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { lookupStaffByNik, normalizeNik } from "@/lib/staffAuth";
 import {
+  assertProductionAuthConfigured,
   buildSessionSetCookieHeader,
+  isSameOriginHeaders,
   createSignedSessionToken,
   loadServerStaffDirectory,
   verifyStorePasscodeAsync,
@@ -44,6 +46,10 @@ export async function POST(req: Request) {
   let stage: LoginStage = "parse_body";
 
   try {
+    assertProductionAuthConfigured();
+    if (!isSameOriginHeaders({origin:req.headers.get("origin"),host:req.headers.get("host"),xForwardedHost:req.headers.get("x-forwarded-host")})) {
+      return NextResponse.json({ok:false, error:"Origin request tidak valid."},{status:403,headers:{"Cache-Control":"no-store"}});
+    }
     stage = "parse_body";
     const body = (await req.json().catch(() => null)) as {
       nik?: unknown;
@@ -78,46 +84,19 @@ export async function POST(req: Request) {
       );
     }
 
-    stage = "load_directory";
-    let directory = await loadServerStaffDirectory(false);
-    let lookup = lookupStaffByNik(normalizedNik, directory);
-
-    if (!lookup.found) {
-      directory = await loadServerStaffDirectory(true);
-      lookup = lookupStaffByNik(normalizedNik, directory);
-    }
-
-    if (!lookup.found) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: `NIK ${normalizedNik} tidak terdaftar sebagai Staff atau SPV toko.`,
-        },
-        { status: 401, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-
-    if (!lookup.active) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: `Akun ${lookup.entry.name} (${lookup.entry.nik}) berstatus non-aktif. Hubungi SPV toko.`,
-        },
-        { status: 403, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-
+    // Verify a bounded credential before looking up an identity. All invalid
+    // login combinations get the same message and status.
     stage = "verify_passcode";
     const passcodeValid = await verifyStorePasscodeAsync(password);
-    if (!passcodeValid) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Password tidak sesuai. Periksa kembali password akses Anda.",
-        },
-        { status: 401, headers: { "Cache-Control": "no-store" } }
-      );
-    }
+    const invalid = () => NextResponse.json(
+      { ok: false, error: "NIK atau password tidak sesuai. Hubungi SPV bila akses bermasalah." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+    if (!passcodeValid) return invalid();
+    stage = "load_directory";
+    const directory = await loadServerStaffDirectory(false);
+    const lookup = lookupStaffByNik(normalizedNik, directory);
+    if (!lookup.found || !lookup.active) return invalid();
 
     stage = "create_token";
     const now = new Date();

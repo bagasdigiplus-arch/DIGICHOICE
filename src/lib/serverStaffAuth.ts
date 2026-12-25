@@ -18,7 +18,7 @@ import {
 const DEFAULT_PASSCODE_SALT = "7abe5aa6cf272bccc9e62ac6ae73c441";
 const DEFAULT_PASSCODE_HASH =
   "566ddf7713000c77a1b34d08ff9e65fb546a046e9cd299f0577d457dd65d835f";
-const DEFAULT_SESSION_SIGNING_SECRET = "digichoice-store-session-signing-key-v1";
+const LOCAL_SESSION_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
 
 const SCRYPT_KEYLEN = 32;
 const SCRYPT_OPTIONS: crypto.ScryptOptions = {
@@ -37,6 +37,10 @@ export const SPV_ONLY_STORE_OPS_ACTIONS = new Set([
   "UPLOAD_SOH",
   "UPLOAD_PROMO",
   "SEED_DEFAULT_SOH",
+  "TOGGLE_PROMO",
+  "UPDATE_STAFF_PRESETS",
+  "NOTIFY_MASTER_UPDATE",
+  "SYNC_CLIENT_SNAPSHOT",
 ]);
 
 export function isSpvOnlyStoreOpsAction(action: unknown): boolean {
@@ -93,12 +97,19 @@ function safeTimingEqual(a: Buffer, b: Buffer): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+export function assertProductionAuthConfigured(): void {
+  if (process.env.NODE_ENV !== "production") return;
+  const secret = process.env.AUTH_SESSION_SECRET?.trim();
+  const password = process.env.STORE_STAFF_PASSCODE?.trim();
+  if (!secret || secret.length < 32 || !password || secret === password) {
+    throw createCodedAuthError("AUTH_CONFIG_MISSING",
+      "Production requires a separate AUTH_SESSION_SECRET (at least 32 characters) and STORE_STAFF_PASSCODE.");
+  }
+}
+
 function getAuthSigningSecret(): string {
-  return (
-    process.env.AUTH_SESSION_SECRET?.trim() ||
-    process.env.STORE_STAFF_PASSCODE?.trim() ||
-    DEFAULT_SESSION_SIGNING_SECRET
-  );
+  assertProductionAuthConfigured();
+  return process.env.AUTH_SESSION_SECRET?.trim() || LOCAL_SESSION_SIGNING_SECRET;
 }
 
 export function getStaffDirectoryFetchStatus() {
@@ -127,7 +138,8 @@ function verifyEnvPasscode(candidate: string, envPasscode: string): boolean {
 }
 
 export function verifyStorePasscode(submittedPassword: unknown): boolean {
-  if (typeof submittedPassword !== "string") return false;
+  assertProductionAuthConfigured();
+  if (typeof submittedPassword !== "string" || submittedPassword.length > 512) return false;
   const candidate = submittedPassword.trim();
   if (!candidate) return false;
 
@@ -157,7 +169,8 @@ export function verifyStorePasscode(submittedPassword: unknown): boolean {
 export async function verifyStorePasscodeAsync(
   submittedPassword: unknown
 ): Promise<boolean> {
-  if (typeof submittedPassword !== "string") return false;
+  assertProductionAuthConfigured();
+  if (typeof submittedPassword !== "string" || submittedPassword.length > 512) return false;
   const candidate = submittedPassword.trim();
   if (!candidate) return false;
 
@@ -428,7 +441,7 @@ export async function loadServerStaffDirectory(
       error: "URL tab Master Staff belum dikonfigurasi",
       fetchedAt: new Date().toISOString(),
     };
-    return [...DEFAULT_STAFF_DIRECTORY];
+    return process.env.NODE_ENV === "production" ? [] : [...DEFAULT_STAFF_DIRECTORY];
   }
 
   const controller = new AbortController();
@@ -445,13 +458,13 @@ export async function loadServerStaffDirectory(
         fetchedAt: new Date().toISOString(),
       };
       console.warn(`[staff-auth] Master Staff fetch HTTP ${res.status}`);
-      return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
+      return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
     }
     const text = await res.text();
     const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
     const rows = Array.isArray(parsed?.data) ? parsed.data : [];
     const liveEntries = parseStaffDirectoryRows(rows);
-    const merged = mergeStaffDirectory(liveEntries, DEFAULT_STAFF_DIRECTORY);
+    const merged = process.env.NODE_ENV === "production" ? mergeStaffDirectory(liveEntries, []) : mergeStaffDirectory(liveEntries, DEFAULT_STAFF_DIRECTORY);
     globalForAuth.__digiChoiceStaffCache = {
       fetchedAt: nowMs,
       directory: merged,
@@ -472,7 +485,7 @@ export async function loadServerStaffDirectory(
       fetchedAt: new Date().toISOString(),
     };
     console.warn("[staff-auth] Master Staff fetch failed:", err);
-    return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
+    return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
   } finally {
     clearTimeout(timeoutId);
   }
@@ -599,4 +612,20 @@ export function requireStaffSessionForRequest(
 
 export function resetServerAuthStateForTest(): void {
   delete globalForAuth.__digiChoiceStaffCache;
+}
+
+export async function requireCurrentStaffSessionForRequest(
+  req: Request, options?: Parameters<typeof requireStaffSessionForRequest>[1]
+): Promise<StaffAuthCheckResult> {
+  const auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined });
+  if (!auth.ok) return auth;
+  const directory = await loadServerStaffDirectory(false);
+  const current = directory.find((entry) => normalizeNik(entry.nik) === auth.user.nik);
+  if (!current || current.status !== "Active") return {
+    ok: false, statusCode: 401, code: "UNAUTHORIZED", error: "Sesi tidak aktif. Silakan login ulang."
+  };
+  if (options?.requiredRole && current.role !== options.requiredRole) return {
+    ok: false, statusCode: 403, code: "FORBIDDEN_ROLE", error: "Akses ditolak. Aksi ini memerlukan akun SPV."
+  };
+  return { ok: true, user: { ...auth.user, role: current.role, name: current.name } };
 }

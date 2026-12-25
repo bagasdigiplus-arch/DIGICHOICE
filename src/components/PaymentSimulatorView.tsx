@@ -1086,7 +1086,7 @@ export default function PaymentSimulatorView({
                   <button
                     type="button"
                     data-testid="simulator-finish-etp-top-btn"
-                    disabled={activeBatchCompletedEtp || (activeBatchSentToEtp && !activeBatchNeedsResync)}
+                    disabled={cart.length === 0 || activeBatchCompletedEtp || (activeBatchSentToEtp && !activeBatchNeedsResync)}
                     onClick={() => {
                       if (hasPendingManualCommitRef.current) {
                         flushManualTradeInDraft(currentBatchId);
@@ -1103,7 +1103,9 @@ export default function PaymentSimulatorView({
                   >
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>
-                      {activeBatchNeedsResync
+                      {cart.length === 0
+                        ? "Tambahkan item terlebih dahulu"
+                        : activeBatchNeedsResync
                         ? "Kirim Ulang ke ETP"
                         : activeBatchSentToEtp || activeBatchCompletedEtp
                         ? "Sudah Terkirim ke ETP"

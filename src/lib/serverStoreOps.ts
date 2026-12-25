@@ -21,6 +21,9 @@ import {
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 import { deduplicateActivePromos } from "./promoEngine";
 import {
+  getEtpChecklistKey,
+  getEtpChecklistProgress,
+  isBatchInEtpQueue,
   markBatchCompletedEtp,
   recordEtpCompletionInHistory,
   toggleEtpChecklistItem,
@@ -1685,6 +1688,13 @@ export type StoreOpsActionResult = {
   mutated: boolean;
 };
 
+function getHostedStorageBlocker(): string | null {
+  if (process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV !== "production") return null;
+  const cfg = getEffectiveAppsScriptSyncConfig();
+  if (!cfg?.secret) return "Penyimpanan toko belum terhubung dengan aman. Operasi dibatalkan agar data tidak hilang.";
+  return null;
+}
+
 export async function checkAndRunAutoEodServerAsync(): Promise<{
   ok: boolean;
   statusCode: number;
@@ -1696,6 +1706,10 @@ export async function checkAndRunAutoEodServerAsync(): Promise<{
   lastSyncError?: string;
   syncError?: string;
 }> {
+  const blocked = getHostedStorageBlocker();
+  if (blocked) return { ok: false, statusCode: 503, triggered: false,
+    storageBackend: "sync_error", serverNowIso: new Date().toISOString(), state: loadStoreOpsState(),
+    error: blocked, lastSyncError: blocked, syncError: blocked };
   const hydration = await ensureStoreOpsHydratedDetailedAsync();
   const cfg = getEffectiveAppsScriptSyncConfig();
   const serverNowIso = new Date().toISOString();
@@ -1775,6 +1789,10 @@ export async function executeStoreOpsActionAsync(
   body: Record<string, unknown>
 ): Promise<StoreOpsActionResult> {
   const action = String(body?.action || "");
+  const blocked = getHostedStorageBlocker();
+  if (blocked) return { ok: false, statusCode: 503, mutated: false,
+    storageBackend: "sync_error", serverNowIso: new Date().toISOString(), state: loadStoreOpsState(),
+    error: blocked, lastSyncError: blocked, syncError: blocked };
 
   const hydration = await ensureStoreOpsHydratedDetailedAsync({
     forceRemote: Boolean(getEffectiveAppsScriptSyncConfig()) && action !== "SYNC_CLIENT_SNAPSHOT",
@@ -2051,6 +2069,49 @@ function executeStoreOpsActionInternal(
     };
   }
 
+  const rejectBatch = (error: string): StoreOpsActionResult => ({
+    ok: false, statusCode: 409, error, state: currentAfterAutoEod,
+    storageBackend, serverNowIso, mutated: false,
+  });
+
+  // Check physical items against the same authoritative state used by CAS writes.
+  // Existing sold quantities are already deducted, so credit only this batch's
+  // previous sold quantity when validating edits, never another device's hold.
+  const stockError = (batch: CartBatch): string | null => {
+    const stock = new Map<string, number>();
+    for (const item of currentAfterAutoEod.sohItems) {
+      const key = normalizeSkuKey(item.sku);
+      stock.set(key, (stock.get(key) || 0) + Math.max(0, Number(item.onHandQty || 0)));
+    }
+    const existing = currentAfterAutoEod.batches.find((b) => b.id === batch.id);
+    const physical = (item: CartBatch["items"][number]) => item.category === "Device" || item.category === "Accessory";
+    if (existing && isBatchInEtpQueue(existing.status)) {
+      for (const item of existing.items.filter(physical)) {
+        const key = normalizeSkuKey(item.sku);
+        if (stock.has(key)) stock.set(key, stock.get(key)! + Number(item.qty));
+      }
+    }
+    for (const other of currentAfterAutoEod.batches) {
+      if (other.id === batch.id || other.status !== "Hold") continue;
+      for (const item of other.items.filter(physical)) {
+        const key = normalizeSkuKey(item.sku);
+        if (stock.has(key)) stock.set(key, stock.get(key)! - Number(item.qty));
+      }
+    }
+    const requested = new Map<string, number>();
+    for (const item of batch.items.filter(physical)) {
+      const sku = normalizeSkuKey(item.sku);
+      if (!sku || !Number.isSafeInteger(item.qty) || item.qty <= 0 || !stock.has(sku)) {
+        return "Stok SKU belum terverifikasi. Silakan sinkronkan SOH dan pilih item kembali.";
+      }
+      requested.set(sku, (requested.get(sku) || 0) + item.qty);
+    }
+    for (const [sku, qty] of Array.from(requested.entries())) {
+      if (qty > (stock.get(sku) || 0)) return "Stok tidak cukup atau sudah direservasi perangkat lain. Muat ulang keranjang.";
+    }
+    return null;
+  };
+
   if (action === "UPSERT_BATCH") {
     if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
       return {
@@ -2102,7 +2163,14 @@ function executeStoreOpsActionInternal(
       (b) => b.id === incoming.id
     );
     const nextBatches = [...currentAfterAutoEod.batches];
+    if ((existingIdx < 0 && incoming.status !== "Hold") ||
+        incoming.status === "etp_completed" ||
+        (existingIdx >= 0 && nextBatches[existingIdx].status === "etp_completed")) {
+      return rejectBatch("Status transaksi selesai tidak dapat dibuat atau diubah melalui edit keranjang.");
+    }
 
+    const inventoryBlock = stockError(incoming);
+    if (inventoryBlock) return rejectBatch(inventoryBlock);
     if (existingIdx >= 0) {
       const existing = nextBatches[existingIdx];
       const existingVer = Math.max(0, Number(existing.version || 0));
@@ -2234,6 +2302,20 @@ function executeStoreOpsActionInternal(
       };
     }
 
+    if (target.status === "etp_completed" && status !== "etp_completed") {
+      return rejectBatch("Transaksi yang sudah selesai tidak dapat dibuka ulang.");
+    }
+    if (status === "etp_completed" && target.status !== "etp_completed") {
+      return rejectBatch("Selesaikan transaksi melalui checklist ETP.");
+    }
+    if ((status === "finished_etp" || status === "Finish") && target.items.length === 0) {
+      return rejectBatch("Keranjang masih kosong. Tambahkan item sebelum kirim ke ETP.");
+    }
+
+    if (status === "finished_etp" || status === "Finish") {
+      const inventoryBlock = stockError(target);
+      if (inventoryBlock) return rejectBatch(inventoryBlock);
+    }
     if (target.status === status && !body?.createFollowUpHold) {
       return {
         statusCode: 200,
@@ -2408,6 +2490,9 @@ function executeStoreOpsActionInternal(
       };
     }
 
+    if (!isBatchInEtpQueue(target.status) || !target.items.some((item, idx) => getEtpChecklistKey(item, idx) === itemKey)) {
+      return rejectBatch("Checklist hanya berlaku untuk item yang ada dalam antrean ETP.");
+    }
     const toggled = toggleEtpChecklistItem(
       {
         batches: currentAfterAutoEod.batches,
@@ -2488,6 +2573,11 @@ function executeStoreOpsActionInternal(
         serverNowIso,
         mutated: false,
       };
+    }
+
+    if (!isBatchInEtpQueue(target.status) || target.etpNeedsResync ||
+        target.items.length === 0 || !getEtpChecklistProgress(target).allChecked) {
+      return rejectBatch("Pastikan semua item sudah dicentang dan perubahan keranjang sudah dikirim ke ETP.");
     }
 
     const now = new Date();

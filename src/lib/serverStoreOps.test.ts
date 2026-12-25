@@ -353,6 +353,21 @@ test("Apps Script setOpsState retries on VERSION_CONFLICT and preserves concurre
     assert.equal(remoteState.masterRevision, 2);
     const loadedLocal = await loadMasterBundleServerAsync();
     assert.ok(loadedLocal.bundle);
+    // A second serverless instance has a different local disk: remote revision
+    // exists, but the uploaded master bundle is not in shared storage.
+    const secondInstanceDir = fs.mkdtempSync(path.join(os.tmpdir(), "digichoice-second-instance-"));
+    try {
+      process.env.DIGICHOICE_DATA_DIR = secondInstanceDir;
+      resetServerStoreOpsForTest();
+      const second = await checkAndRunAutoEodServerAsync();
+      assert.equal(second.state.masterRevision,2);
+      assert.equal((await loadMasterBundleServerAsync()).bundle,null);
+    } finally {
+      process.env.DIGICHOICE_DATA_DIR = tmpDir;
+      resetServerStoreOpsForTest();
+      fs.rmSync(secondInstanceDir,{recursive:true,force:true});
+    }
+
   } finally {
     globalThis.fetch = origFetch;
     clearAppsScriptEnv();
@@ -975,6 +990,9 @@ test("Granular batch mutations isolate concurrent batches, keep COMPLETE_ETP ide
 
     executeStoreOpsAction({ action: "UPSERT_BATCH", batch: b1.batch });
     const afterB2 = executeStoreOpsAction({ action: "UPSERT_BATCH", batch: b2.batch });
+    const oversell = { ...b2.batch, items: [{ ...b1.batch.items[0], id:"OTHER", qty: 3 }] };
+    assert.equal(executeStoreOpsAction({ action:"UPSERT_BATCH", batch:oversell }).statusCode,409);
+
     assert.equal(afterB2.state.batches.length, 2);
 
     // Updating batch 2 must NOT erase or overwrite batch 1
@@ -987,11 +1005,16 @@ test("Granular batch mutations isolate concurrent batches, keep COMPLETE_ETP ide
     assert.equal(finished1.state.batches.length, 2);
     assert.equal(finished1.state.sohItems[0].onHandQty, 2);
 
+    assert.equal(executeStoreOpsAction({ action: "SET_BATCH_STATUS", batchId: b2.batch.id, status: "finished_etp" }).statusCode, 409);
+    assert.equal(executeStoreOpsAction({ action: "COMPLETE_ETP", batchId: b1.batch.id }).statusCode, 409);
+    assert.equal(executeStoreOpsAction({ action: "SET_BATCH_STATUS", batchId: b1.batch.id, status: "etp_completed" }).statusCode, 409);
+    assert.equal(executeStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId: b1.batch.id, itemKey: "unknown" }).statusCode, 409);
+
     // Toggle checklist item on batch 1
     const checked = executeStoreOpsAction({
       action: "TOGGLE_ETP_CHECK",
       batchId: b1.batch.id,
-      itemKey: "DEV-1::APP-17-PRO::0",
+      itemKey: "DEV-1",
     });
     assert.equal(checked.ok, true);
     assert.equal(

@@ -53,6 +53,7 @@ export interface StoreOpsSnapshotResult {
 
 // Track in-flight write mutations so HTTP polling cannot race writes.
 let activeMutationCount = 0;
+let mutationEpoch = 0;
 
 // Shared last known store-ops version across HTTP polls & mutations.
 let clientLastKnownVersion = 0;
@@ -88,6 +89,7 @@ function notifyUnauthorized(): void {
 }
 
 async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
+  mutationEpoch += 1;
   activeMutationCount += 1;
   try {
     return await fn();
@@ -426,12 +428,12 @@ export function subscribeStoreOpsRealtime(params: {
     if (activeMutationCount > 0) return;
 
     const mySeq = ++pollSeq;
-    const mutationSnapshot = activeMutationCount;
+    const mutationSnapshot = mutationEpoch;
     const queryVersion = Math.max(lastKnownVersion, clientLastKnownVersion);
 
     void fetchStoreOpsSnapshotDetailed(queryVersion).then((result) => {
       if (closed || mySeq !== pollSeq) return;
-      if (activeMutationCount > 0 || mutationSnapshot !== activeMutationCount) return;
+      if (activeMutationCount > 0 || mutationSnapshot !== mutationEpoch) return;
 
       if (result.ok && result.unchanged) {
         if (typeof result.version === "number" && result.version > 0) {
@@ -601,7 +603,7 @@ export function subscribeStoreOpsRealtime(params: {
   triggerImmediateSync();
   connect();
 
-  // HTTP polling fallback every 8s — paused while document is hidden, resumed immediately when visible
+  // HTTP polling fallback every 20s — paused while document is hidden, resumed immediately when visible
   const startPollingTimer = () => {
     if (closed || pollFallbackTimer || document.visibilityState === "hidden") return;
     pollFallbackTimer = setInterval(() => {
@@ -612,7 +614,7 @@ export function subscribeStoreOpsRealtime(params: {
       ) {
         performHttpSync();
       }
-    }, 8_000);
+    }, 20_000);
   };
 
   const stopPollingTimer = () => {
