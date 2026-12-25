@@ -666,6 +666,7 @@ export function subscribeStoreOpsRealtime(params: {
 }
 
 export const storeOpsApi = {
+  submitPosCart: (payload:Record<string,unknown>)=>postStoreOpsAction({...payload,action:"SUBMIT_POS_CART"}),
   startBod: (staffName: string) =>
     postStoreOpsAction({ action: "BOD_START", staffName }),
   runEod: (forced = true) =>

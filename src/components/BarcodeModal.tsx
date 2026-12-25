@@ -79,6 +79,7 @@ interface BarcodeModalProps {
   isOpen: boolean;
   onClose: () => void;
   mode?: "modal" | "page";
+  directCart?: boolean;
   devices: MasterDevice[];
   accessories: AccessoryItem[];
   qoalaTiers?: any[];
@@ -203,6 +204,7 @@ export default function BarcodeModal({
   isOpen,
   onClose,
   mode = "modal",
+  directCart = false,
   devices = [],
   accessories = [],
   qoalaTiers = [],
@@ -1234,7 +1236,7 @@ export default function BarcodeModal({
         {addedFeedback && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
             <CheckCircle2 className="w-4 h-4" />
-            <span>{addedFeedback} siap dimasukkan ke Keranjang Tujuan.</span>
+            <span>{addedFeedback} {directCart ? "— cek ringkasan keranjang customer." : "siap dimasukkan ke Keranjang Tujuan."}</span>
           </div>
         )}
 
@@ -1768,6 +1770,7 @@ export default function BarcodeModal({
                   </div>
                 </div>
 
+                {isDevice && (directCart || !activeQoalaOption) && <button type="button" disabled={isCartLocked} onClick={()=>emitAddableItems([{id:item.Device_ID||item.SAP_Article,sku:item.SAP_Article,name:item.Model_Varian,category:"Device",segmen:item.Segmen_Target,brand:"Apple",price:inspectedPricing.activePrice,qty:1}],item.Model_Varian,item)} className="min-h-[44px] rounded-xl bg-blue-600 px-4 py-2 text-white font-bold text-sm">+ Unit Saja</button>}
                 {/* Tombol Aksi Aksesoris (Non-Device: tanpa Essential Bundling) */}
                 {!isDevice && (
                   <div className="flex justify-end pt-1">
@@ -2125,6 +2128,7 @@ export default function BarcodeModal({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        {!directCart && (
                         <button
                           type="button"
                           data-testid="check-price-add-unit-btn"
@@ -2155,6 +2159,7 @@ export default function BarcodeModal({
                         >
                           {isCartLocked ? "Terkunci (BOD)" : "+ Unit Saja"}
                         </button>
+                        )}
 
                         <button
                           type="button"

@@ -39,7 +39,7 @@ export const QA_QOALA:QoalaTier[]=[{Tier_ID:"QA-QOALA",Kode_Tier:"KLAPLATINUM",N
 export function qaMaster():Record<string,unknown> {
   if(!isQaDemo()) return {};
   try { const saved=localStorage.getItem(MASTER_KEY); if(saved) return JSON.parse(saved); } catch {}
-  return {schemaVersion:MASTER_CACHE_SCHEMA_VERSION,devices:QA_DEVICES,accessories:QA_ACCESSORIES,qoalaTiers:QA_QOALA,masterVas:[],bankPromos:[{Bank_ID:"QA-BANK",Nama_Bank:"Bank Demo",Tenor_Tersedia:[3,6,12],Bunga_Pct:0,Min_Transaksi:0,Catatan_Promo:"Simulasi"}],bnplProviders:[],tradeInDevices:[],lobDevices:[],produkFokus:[]};
+  return {schemaVersion:MASTER_CACHE_SCHEMA_VERSION,devices:QA_DEVICES,accessories:QA_ACCESSORIES,qoalaTiers:QA_QOALA,masterVas:[{sku:"QA-PROVIDER-DEMO",articleMapemall:"QA-PROVIDER-DEMO",provider:"Provider Demo",kategoriVas:"Provider",namaLayananVas:"Paket Data Demo",tipeLayananKuota:"Contoh",durasiTenor:"1 bulan",kompatibilitasDevice:"Universal",hargaNormal:150000,hargaJualAktif:150000,nominalDiskon:0,keteranganPromoBr:"Data simulasi",statusLayanan:"Active",tierHargaVas:"Demo",benefitCakupan:"Contoh",rekomendasiBundling:"Opsional"}],bankPromos:[{Bank_ID:"QA-BANK",Nama_Bank:"Bank Demo",Tenor_Tersedia:[3,6,12],Bunga_Pct:0,Min_Transaksi:0,Catatan_Promo:"Simulasi"}],bnplProviders:[],tradeInDevices:[],lobDevices:[],produkFokus:[]};
 }
 export function qaState():SharedStoreOpsPayload {
   if(!isQaDemo()) throw new Error("QA route only");

@@ -18,6 +18,7 @@ import {
   normalizeStoredBatchState,
   setBatchStatus,
 } from "./batchCart";
+import { buildQuickPosBatch } from "./quickPos";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 import { deduplicateActivePromos } from "./promoEngine";
 import {
@@ -1819,6 +1820,11 @@ export async function executeStoreOpsActionAsync(
     };
   }
 
+  if (action === "SUBMIT_POS_CART" && (!cfg?.secret || getActiveStorageBackend()!=="apps_script" || !hydration.ok)) {
+    const error="Penyimpanan pusat belum terverifikasi. Transaksi tidak dikirim.";
+    return {ok:false,statusCode:503,state:hydration.state,storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};
+  }
+
   // SYNC_CLIENT_SNAPSHOT must only push to Apps Script when remote sheet is still empty (remoteVersion === 0)
   const initialRemoteVersion = hydration.remoteVersion;
 
@@ -2111,6 +2117,21 @@ function executeStoreOpsActionInternal(
     }
     return null;
   };
+
+  if (action === "SUBMIT_POS_CART") {
+    if (process.env.NEXT_PUBLIC_DIGICHOICE_POS_MOBILE !== "1") return rejectBatch("Mode POS belum aktif untuk data toko.");
+    if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) return rejectBatch("BOD belum aktif.");
+    const built = buildQuickPosBatch({state:currentAfterAutoEod,payload:body,master:loadMasterBundleServer(),today:getOperationalDateParts().dateKey,now:serverNowIso});
+    if ("error" in built) return rejectBatch(built.error);
+    if (built.existing) return {statusCode:200,ok:true,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    const batch=built.batch;
+    const inventoryBlock=stockError(batch);
+    if(inventoryBlock) return rejectBatch(inventoryBlock);
+    const nextBatches=[...currentAfterAutoEod.batches,batch];
+    const reconciled=reconcileSohWithBatchTransitions({prevBatches:currentAfterAutoEod.batches,nextBatches,sohItems:currentAfterAutoEod.sohItems,sohDeductionLogs:currentAfterAutoEod.sohDeductionLogs});
+    const updated=commitStoreOpsStateInternal({...currentAfterAutoEod,batches:nextBatches,nextBatchNumber:batch.batchNumber+1,sohItems:reconciled.sohItems,sohDeductionLogs:reconciled.sohDeductionLogs},options);
+    return {statusCode:200,ok:true,state:updated,storageBackend,serverNowIso,mutated:true};
+  }
 
   if (action === "UPSERT_BATCH") {
     if (isCartLockedByBod(currentAfterAutoEod.dailyOps)) {
@@ -3094,10 +3115,12 @@ export async function saveMasterBundleServerAsync(
     bundle && typeof bundle === "object"
       ? { schemaVersion: MASTER_CACHE_SCHEMA_VERSION, ...bundle }
       : null;
-  globalHolder.__digiChoiceMasterBundle = stamped;
-  saveMasterBundleToDisk(stamped);
-
-  return executeStoreOpsActionAsync({ action: "NOTIFY_MASTER_UPDATE" });
+  const result=await executeStoreOpsActionAsync({ action: "NOTIFY_MASTER_UPDATE" });
+  if(result.ok&&!result.syncError){
+    const versioned=stamped?{...stamped,posMasterRevision:Number(result.state.masterRevision||0)}:null;
+    globalHolder.__digiChoiceMasterBundle=versioned;saveMasterBundleToDisk(versioned);
+  }
+  return result;
 }
 
 export interface StoreOpsHealthStatus {
