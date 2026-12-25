@@ -709,14 +709,20 @@ function stagePrivateOperationalMigration() {
     if(!sourceSplit&&!legacyVersion)throw new Error("No authoritative operational state found.");
     if(sourceSplit&&[TAB_META,TAB_BATCHES,TAB_SOH,TAB_PROMOS].some(function(name){return !source.getSheetByName(name);}))throw new Error("Incomplete split storage; reconcile before migration.");
     function capture(workbook) {
+      // SpreadsheetApp can return cached data in the same invocation after a
+      // Sheets API batchUpdate. Use the same fresh API for both fingerprints.
+      var id=workbook.getId();
+      var info=Sheets.Spreadsheets.get(id,{fields:"sheets(properties(title))"});
+      var available=(info.sheets||[]).map(function(sheet){return sheet.properties.title;});
       var snapshot={};
       OPS_TABLES.forEach(function(name){
-        var sheet=workbook.getSheetByName(name);
-        if(sheet&&sheet.getLastRow()>0) {
-          // Preserve exact operational values, and NIK leading zeros as displayed.
-          var range=sheet.getDataRange();
-          snapshot[name]=name===STAFF_DIRECTORY_TAB?range.getDisplayValues():range.getValues().map(function(row){return row.map(function(v){return v instanceof Date?v.toISOString():v;});});
-        }
+        if(available.indexOf(name)===-1)return;
+        var result=Sheets.Spreadsheets.Values.get(id,"'"+name.replace(/'/g,"''")+"'",{valueRenderOption:name===STAFF_DIRECTORY_TAB?"FORMATTED_VALUE":"UNFORMATTED_VALUE"});
+        var rows=result.values||[];
+        if(!rows.length)return;
+        var cols=Math.max.apply(null,rows.map(function(row){return row.length;}));
+        if(!cols)return;
+        snapshot[name]=rows.map(function(row){var fixed=[];for(var c=0;c<cols;c++)fixed.push(c<row.length?row[c]:"");return fixed;});
       });
       return snapshot;
     }
