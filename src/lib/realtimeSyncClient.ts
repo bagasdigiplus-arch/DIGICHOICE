@@ -284,6 +284,7 @@ export async function postStoreOpsAction(
 }
 
 let masterBundleVersion:number|undefined;
+export function knownSharedMasterBundleVersion(){return masterBundleVersion;}
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
   if(isQaDemo())return qaMaster();
   try {

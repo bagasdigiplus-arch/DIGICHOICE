@@ -1,0 +1,13 @@
+# No live deployment created; owner may connect this branch as a preview.
+[build]
+  command = "bun run build"
+  publish = ".next"
+
+[context.production.environment]
+  DIGICHOICE_DEPLOYMENT_CONTEXT = "production"
+
+[context.deploy-preview.environment]
+  DIGICHOICE_DEPLOYMENT_CONTEXT = "preview"
+
+[context.branch-deploy.environment]
+  DIGICHOICE_DEPLOYMENT_CONTEXT = "preview"

@@ -28,7 +28,7 @@ import {
 import { getOperationalDateParts, getWibDatePartsFallback } from "./wibTime";
 import { POST as loginPostHandler } from "../app/api/auth/login/route";
 
-test("DEFAULT_STAFF_DIRECTORY contains all 12 Staff and 1 SPV from spreadsheet", () => {
+test("DEFAULT_STAFF_DIRECTORY contains 12 synthetic Staff and 1 synthetic SPV", () => {
   assert.equal(DEFAULT_STAFF_DIRECTORY.length, 13);
 
   const staffOnly = DEFAULT_STAFF_DIRECTORY.filter((s) => s.role === "STAFF");
@@ -36,25 +36,25 @@ test("DEFAULT_STAFF_DIRECTORY contains all 12 Staff and 1 SPV from spreadsheet",
   assert.equal(staffOnly.length, 12);
   assert.equal(spvOnly.length, 1);
 
-  const wijaya = lookupStaffByNik("22000134");
+  const wijaya = lookupStaffByNik("99999801");
   assert.equal(wijaya.found, true);
   if (wijaya.found) {
     assert.equal(wijaya.active, true);
-    assert.equal(wijaya.entry.name, "WIJAYA");
+    assert.equal(wijaya.entry.name, "QA STAFF 1");
     assert.equal(wijaya.entry.role, "STAFF");
   }
 
-  const bagas = lookupStaffByNik(" 26036846 ");
+  const bagas = lookupStaffByNik(" 99999810 ");
   assert.equal(bagas.found, true);
   if (bagas.found) {
-    assert.equal(bagas.entry.name, "BAGAS TEGAR SAPUTRA");
+    assert.equal(bagas.entry.name, "QA STAFF 10");
   }
 
-  const spv = lookupStaffByNik("22008157");
+  const spv = lookupStaffByNik("99999813");
   assert.equal(spv.found, true);
   if (spv.found) {
     assert.equal(spv.active, true);
-    assert.equal(spv.entry.name, "DWIMAS RAMADHAN");
+    assert.equal(spv.entry.name, "QA SUPERVISOR");
     assert.equal(spv.entry.role, "SPV");
   }
 
@@ -65,38 +65,38 @@ test("DEFAULT_STAFF_DIRECTORY contains all 12 Staff and 1 SPV from spreadsheet",
 test("parseStaffDirectoryRows parses Salesperson No., Name, Status, and SPV marker", () => {
   const rows = [
     ["No", "Salesperson No.", "Salesperson Name", "Status", ""],
-    ["1", "22000134", "WIJAYA", "Active", ""],
-    ["10", "26036846", "BAGAS TEGAR SAPUTRA", "Active", ""],
-    ["13", "22008157", "DWIMAS RAMADHAN", "Active", "SPV"],
-    ["14", "26999999", "STAFF RESIGN", "Inactive", ""],
+    ["1", "99999801", "QA STAFF 1", "Active", ""],
+    ["10", "99999810", "QA STAFF 10", "Active", ""],
+    ["13", "99999813", "QA SUPERVISOR", "Active", "SPV"],
+    ["14", "99999799", "STAFF RESIGN", "Inactive", ""],
   ];
 
   const parsed = parseStaffDirectoryRows(rows);
   assert.equal(parsed.length, 4);
   assert.deepEqual(parsed[0], {
-    nik: "22000134",
-    name: "WIJAYA",
+    nik: "99999801",
+    name: "QA STAFF 1",
     role: "STAFF",
     status: "Active",
   });
   assert.deepEqual(parsed[2], {
-    nik: "22008157",
-    name: "DWIMAS RAMADHAN",
+    nik: "99999813",
+    name: "QA SUPERVISOR",
     role: "SPV",
     status: "Active",
   });
   assert.deepEqual(parsed[3], {
-    nik: "26999999",
+    nik: "99999799",
     name: "STAFF RESIGN",
     role: "STAFF",
     status: "Inactive",
   });
 
   const merged = mergeStaffDirectory(
-    [{ nik: "22000134", name: "WIJAYA", role: "STAFF", status: "Inactive" }],
+    [{ nik: "99999801", name: "QA STAFF 1", role: "STAFF", status: "Inactive" }],
     DEFAULT_STAFF_DIRECTORY
   );
-  const deactivated = lookupStaffByNik("22000134", merged);
+  const deactivated = lookupStaffByNik("99999801", merged);
   assert.equal(deactivated.found, true);
   if (deactivated.found) {
     assert.equal(deactivated.active, false);
@@ -165,7 +165,7 @@ test("verifyStorePasscode and verifyStorePasscodeAsync check default scrypt hash
 });
 
 test("Portable Base64URL helpers and daily WIB session token round-trip properly", () => {
-  const sample = Buffer.from('{"nik":"26036846","check":"+/=ok"}', "utf8");
+  const sample = Buffer.from('{"nik":"99999810","check":"+/=ok"}', "utf8");
   const encoded = toBase64Url(sample);
   assert.equal(/[+/=]/.test(encoded), false);
   assert.equal(fromBase64Url(encoded).toString("utf8"), sample.toString("utf8"));
@@ -174,13 +174,13 @@ test("Portable Base64URL helpers and daily WIB session token round-trip properly
   const almostMidnightWib = new Date("2026-12-06T23:59:59+07:00");
   const pastMidnightWib = new Date("2026-12-07T00:00:00+07:00");
 
-  const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "22008157")!;
+  const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "99999813")!;
   const expiry = computeWibEndOfDayExpiry(morningWib);
   assert.equal(expiry.operationalDate, "2026-12-06");
   assert.equal(Number.isFinite(expiry.expiresAtMs), true);
 
   const { token, user } = createSignedSessionToken(spvEntry, morningWib);
-  assert.equal(user.nik, "22008157");
+  assert.equal(user.nik, "99999813");
   assert.equal(user.role, "SPV");
   assert.equal(user.operationalDate, "2026-12-06");
 
@@ -188,7 +188,7 @@ test("Portable Base64URL helpers and daily WIB session token round-trip properly
   assert.equal(isSessionValidForDate(user, almostMidnightWib), true);
   const verifiedSameDay = verifySignedSessionToken(token, almostMidnightWib);
   assert.equal(verifiedSameDay.valid, true);
-  assert.equal(verifiedSameDay.user?.name, "DWIMAS RAMADHAN");
+  assert.equal(verifiedSameDay.user?.name, "QA SUPERVISOR");
 
   // Automatically closes right after 23:59 WIB (00:00:00 next day)
   assert.equal(isSessionValidForDate(user, pastMidnightWib), false);
@@ -268,13 +268,13 @@ test("Session tokens remain valid across warm resets without AUTH_SESSION_SECRET
 
   try {
     const now = new Date("2026-12-06T10:00:00+07:00");
-    const staff = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "22000134")!;
+    const staff = DEFAULT_STAFF_DIRECTORY.find((s) => s.nik === "99999801")!;
     const { token } = createSignedSessionToken(staff, now);
 
     const verified = verifySignedSessionToken(token, new Date("2026-12-06T22:30:00+07:00"));
     assert.equal(verified.valid, true);
-    assert.equal(verified.user?.nik, "22000134");
-    assert.equal(verified.user?.name, "WIJAYA");
+    assert.equal(verified.user?.nik, "99999801");
+    assert.equal(verified.user?.name, "QA STAFF 1");
   } finally {
     if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
     else process.env.AUTH_SESSION_SECRET = origSecret;

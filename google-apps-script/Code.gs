@@ -568,7 +568,10 @@ function migrateLegacyStateToSplitTabs() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var actual = configuredOpsSpreadsheet_();
+    if (readSplitMeta_(actual)) return {ok:false,reason:"Split state already active. Migration blocked."};
+    var tx = beginAtomicOps_(actual);
+    var ss = tx.workbook;
     var legacySheet = ss.getSheetByName(SYNC_STATE_SHEET_NAME);
     if (!legacySheet) {
       var emptyResult = {
@@ -595,7 +598,7 @@ function migrateLegacyStateToSplitTabs() {
     stateObj.updatedAt = legacy.updatedAt || new Date().toISOString();
 
     var counts = writeStateObjectToSplitTabs_(ss, stateObj, stateObj.updatedAt);
-    SpreadsheetApp.flush();
+    tx.commit();
 
     var result = {
       ok: true,
@@ -610,8 +613,135 @@ function migrateLegacyStateToSplitTabs() {
   }
 }
 
+// Revisi 17: private operational workbook and atomic cross-tab writes.
+// Enable the Google Sheets advanced service (Sheets v4) before deploying.
+var OPS_WORKBOOK_KEY = 'DC_OPS_SPREADSHEET_ID';
+var CATALOG_WORKBOOK_KEY = 'DC_CATALOG_SPREADSHEET_ID';
+var STAFF_DIRECTORY_TAB = "Daftar Nama Sales Aktif";
+var OPS_TABLES = [TAB_META,TAB_BATCHES,TAB_SOH,TAB_PROMOS,SYNC_STATE_SHEET_NAME,STAFF_DIRECTORY_TAB];
+var CATALOG_TAB_IDS = {PRICE_LIST_APPLE_DEVICE:895393787, PRICE_LIST_ACCESSORIES:1965063687, MASTER_DEVICES:0, COMPARISON_MATRIX:1014601533, MASTER_ACCESSORIES:101, ESSENTIAL_BUNDLES:103, PROTEKSI_QOALA:102, PROMO_CC_BNPL:104, TRADEIN_LAKU6:105, SIMULASI_ETP_TESTER:106, MASTER_PROMO_ACC:107, MASTER_VAS:108, PRODUK_FOKUS:109, LEGACY_APPLE_DEVICES:1471052982};
+function getCatalogRows_(key) {
+  if(!Object.prototype.hasOwnProperty.call(CATALOG_TAB_IDS,key) && key!=="PRICE_LIST_QOALA") return {ok:false,code:"FORBIDDEN_TAB"};
+  var workbook=configuredCatalogSpreadsheet_();
+  var sheet=key==="PRICE_LIST_QOALA"?workbook.getSheetByName("PRICE LIST QOALA"):workbook.getSheets().filter(function(s){return s.getSheetId()===CATALOG_TAB_IDS[key];})[0];
+  return sheet ? {ok:true,rows:sheet.getDataRange().getDisplayValues()} : {ok:false,code:"TAB_NOT_FOUND"};
+}
+function configuredOpsSpreadsheet_() {
+  var properties = PropertiesService.getScriptProperties();
+  var id = String(properties.getProperty(OPS_WORKBOOK_KEY)||'').trim();
+  var catalogId = String(properties.getProperty(CATALOG_WORKBOOK_KEY)||'').trim();
+  if (!id || !catalogId || id === catalogId) throw new Error('Private operational workbook must be configured separately from catalog.');
+  if (!isPrivateMasterFile_(DriveApp.getFileById(id))) throw new Error('Operational workbook must be owner-private.');
+  return SpreadsheetApp.openById(id);
+}
+function configuredCatalogSpreadsheet_() {
+  var id=String(PropertiesService.getScriptProperties().getProperty(CATALOG_WORKBOOK_KEY)||'').trim();
+  if (!id) throw new Error('Catalog workbook is not configured.');
+  if (!isPrivateMasterFile_(DriveApp.getFileById(id))) throw new Error('Catalog workbook must be owner-private.');
+  return SpreadsheetApp.openById(id);
+}
+// A transaction presents the existing helpers with an in-memory Sheet interface.
+// No real spreadsheet cells are modified before one atomic Sheets batchUpdate.
+function beginAtomicOps_(ss) {
+  var states={}, usedIds={}, requests=[];
+  ss.getSheets().forEach(function(s){usedIds[s.getSheetId()]=true;});
+  function virtualSheet(name, actual) {
+    if (OPS_TABLES.indexOf(name)===-1) throw new Error('Unexpected operational tab.');
+    if (states[name]) return states[name].view;
+    var id, rowCount, colCount, rows=[];
+    if(actual) {
+      id=actual.getSheetId(); rowCount=actual.getMaxRows(); colCount=actual.getMaxColumns();
+      var lr=actual.getLastRow(), lc=actual.getLastColumn();
+      if(lr>0&&lc>0) rows=actual.getRange(1,1,lr,lc).getValues();
+    } else {
+      id=1; while(usedIds[id]) id++; usedIds[id]=true;
+      rowCount=1000; colCount=12;
+      requests.push({addSheet:{properties:{sheetId:id,title:name,hidden:true,gridProperties:{rowCount:rowCount,columnCount:colCount}}}});
+    }
+    var map={id:id,rows:rows,rowCount:rowCount,colCount:colCount};
+    function ensure(r,c) {
+      if(r>map.rowCount){requests.push({appendDimension:{sheetId:id,dimension:'ROWS',length:r-map.rowCount}});map.rowCount=r;}
+      if(c>map.colCount){requests.push({appendDimension:{sheetId:id,dimension:'COLUMNS',length:c-map.colCount}});map.colCount=c;}
+    }
+    function encode(v){
+      if(v===undefined||v===null||v==='')return {};
+      if(typeof v==='number') {if(!isFinite(v))throw new Error('Non-finite cell.');return {userEnteredValue:{numberValue:v}};}
+      if(typeof v==='boolean')return {userEnteredValue:{boolValue:v}};
+      if(v instanceof Date)v=v.toISOString();
+      if(typeof v!=='string')throw new Error('Unsupported cell type.');
+      if(v.length>50000)throw new Error('Cell exceeds 50,000 character limit.');
+      // Literal stringValue: never interpret imported text as a formula.
+      return {userEnteredValue:{stringValue:v}};
+    }
+    function get(r,c){return rows[r-1]&&rows[r-1][c-1]!==undefined?rows[r-1][c-1]:'';}
+    function range(r,c,n,m){
+      if(!Number.isSafeInteger(r)||!Number.isSafeInteger(c)||!Number.isSafeInteger(n)||!Number.isSafeInteger(m)||Math.min(r,c,n,m)<1)throw new Error('Invalid range.');
+      function write(vals){
+        if(vals.length!==n||vals.some(function(row){return !Array.isArray(row)||row.length!==m;}))throw new Error('Range shape mismatch.');
+        var encoded=vals.map(function(row){return {values:row.map(encode)};});
+        ensure(r+n-1,c+m-1);
+        requests.push({updateCells:{start:{sheetId:id,rowIndex:r-1,columnIndex:c-1},rows:encoded,fields:'userEnteredValue'}});
+        vals.forEach(function(row,i){if(!rows[r+i-1])rows[r+i-1]=[];row.forEach(function(v,j){rows[r+i-1][c+j-1]=v===null||v===undefined?'':v;});});
+      }
+      return {getValues:function(){var result=[];for(var i=0;i<n;i++){var row=[];for(var j=0;j<m;j++)row.push(get(r+i,c+j));result.push(row);}return result;},setValues:write,clearContent:function(){var values=[];for(var i=0;i<n;i++)values.push(new Array(m).fill(''));write(values);}};
+    }
+    map.view={getLastRow:function(){for(var i=rows.length-1;i>=0;i--)if(rows[i]&&rows[i].some(function(v){return v!==''&&v!==undefined&&v!==null;}))return i+1;return 0;},getRange:range,hideSheet:function(){},setFrozenRows:function(n){requests.push({updateSheetProperties:{properties:{sheetId:id,gridProperties:{frozenRowCount:n}},fields:'gridProperties.frozenRowCount'}});}};
+    states[name]=map;return map.view;
+  }
+  var workbook={getSheetByName:function(name){if(states[name])return states[name].view;var s=ss.getSheetByName(name);return s?virtualSheet(name,s):null;},insertSheet:function(name){if(states[name]||ss.getSheetByName(name))throw new Error('Sheet exists.');return virtualSheet(name,null);}};
+  return {workbook:workbook,commit:function(){if(!requests.length)return;var body={requests:requests};if(JSON.stringify(body).length>8000000)throw new Error('Atomic update too large; no partial write performed.');Sheets.Spreadsheets.batchUpdate(body,ss.getId());}};
+}
+
+// Editor-only rehearsal. Never changes live pointer, source rows, or sharing.
+// Source/target must be pinned independently in Script Properties by the owner.
+function stagePrivateOperationalMigration() {
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try {
+    var props=PropertiesService.getScriptProperties();
+    var sourceId=String(props.getProperty("DC_MIGRATION_SOURCE_ID")||"").trim();
+    var targetId=String(props.getProperty("DC_MIGRATION_STAGE_ID")||"").trim();
+    var currentId=String(props.getProperty(OPS_WORKBOOK_KEY)||"").trim();
+    if(!sourceId||!targetId||sourceId===targetId||targetId===currentId)throw new Error("Distinct source and inactive staging workbook required.");
+    if(!isPrivateMasterFile_(DriveApp.getFileById(targetId)))throw new Error("Staging workbook must be owner-private.");
+    var source=SpreadsheetApp.openById(sourceId), target=SpreadsheetApp.openById(targetId);
+    var sourceSplit=readSplitMeta_(source),legacySheet=source.getSheetByName(SYNC_STATE_SHEET_NAME);
+    var legacyVersion=legacySheet?readSyncStateMetaAndBody_(legacySheet,false).version:0;
+    if(!sourceSplit&&!legacyVersion)throw new Error("No authoritative operational state found.");
+    if(sourceSplit&&[TAB_META,TAB_BATCHES,TAB_SOH,TAB_PROMOS].some(function(name){return !source.getSheetByName(name);}))throw new Error("Incomplete split storage; reconcile before migration.");
+    function capture(workbook) {
+      var snapshot={};
+      OPS_TABLES.forEach(function(name){
+        var sheet=workbook.getSheetByName(name);
+        if(sheet&&sheet.getLastRow()>0) {
+          // Preserve exact operational values, and NIK leading zeros as displayed.
+          var range=sheet.getDataRange();
+          snapshot[name]=name===STAFF_DIRECTORY_TAB?range.getDisplayValues():range.getValues().map(function(row){return row.map(function(v){return v instanceof Date?v.toISOString():v;});});
+        }
+      });
+      return snapshot;
+    }
+    var before=capture(source);
+    if(!before[STAFF_DIRECTORY_TAB]||before[STAFF_DIRECTORY_TAB].length<2)throw new Error("Staff roster missing.");
+    var fingerprint=masterHash_(JSON.stringify(before));
+    var existing=capture(target);
+    var exact=masterHash_(JSON.stringify(existing))===fingerprint;
+    if(Object.keys(existing).length&&!exact)throw new Error("Staging contains divergent data. No overwrite allowed.");
+    if(!exact){
+      var tx=beginAtomicOps_(target);
+      Object.keys(before).forEach(function(name){
+        var sheet=tx.workbook.getSheetByName(name)||tx.workbook.insertSheet(name),rows=before[name];
+        sheet.getRange(1,1,rows.length,rows[0].length).setValues(rows);
+      });
+      tx.commit();
+    }
+    if(masterHash_(JSON.stringify(capture(target)))!==fingerprint||masterHash_(JSON.stringify(capture(source)))!==fingerprint)throw new Error("Source or staging changed: no migration pointer was activated.");
+    var counts={};Object.keys(before).forEach(function(name){counts[name]=before[name].length;});
+    return {ok:true,activeVersion:sourceSplit?sourceSplit.version:legacyVersion,storageFormat:sourceSplit?"split_v1":"legacy_blob",fingerprint:fingerprint,counts:counts,unchanged:exact,activated:false};
+  }finally{lock.releaseLock();}
+}
 function doGet() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = configuredCatalogSpreadsheet_();
+  var ops = configuredOpsSpreadsheet_();
   var availableTabs = ALLOWED_PRICE_LIST_TABS.filter(function (name) {
     return Boolean(ss.getSheetByName(name));
   });
@@ -619,17 +749,17 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-16-private-master",
-    storageFormat: readSplitMeta_(ss) ? "split_v1" : "legacy_blob",
+    version: "revisi-17-private-atomic",
+    storageFormat: readSplitMeta_(ops) ? "split_v1" : "legacy_blob",
     allowedTabs: ALLOWED_PRICE_LIST_TABS,
     availableTabs: availableTabs,
     hasSplitTabs: {
-      Store_Meta: Boolean(ss.getSheetByName(TAB_META)),
-      Active_Batches: Boolean(ss.getSheetByName(TAB_BATCHES)),
-      SOH_Items: Boolean(ss.getSheetByName(TAB_SOH)),
-      Active_Promos: Boolean(ss.getSheetByName(TAB_PROMOS)),
+      Store_Meta: Boolean(ops.getSheetByName(TAB_META)),
+      Active_Batches: Boolean(ops.getSheetByName(TAB_BATCHES)),
+      SOH_Items: Boolean(ops.getSheetByName(TAB_SOH)),
+      Active_Promos: Boolean(ops.getSheetByName(TAB_PROMOS)),
     },
-    hasLegacySyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
+    hasLegacySyncSheet: Boolean(ops.getSheetByName(SYNC_STATE_SHEET_NAME)),
     timestamp: new Date().toISOString(),
   });
 }
@@ -755,8 +885,18 @@ function doPost(e) {
     }
 
 
+    if (action === "getCatalogRows") return jsonResponse_(getCatalogRows_(String(body.key||"")));
+
+    if (action === "getStaffDirectory") {
+      lock.waitLock(20000); lockAcquired = true;
+      var roster = configuredOpsSpreadsheet_().getSheetByName(STAFF_DIRECTORY_TAB);
+      if (!roster || roster.getLastRow() < 2) return jsonResponse_({ok:false,code:"STAFF_DIRECTORY_MISSING"});
+      return jsonResponse_({ok:true, rows:roster.getDataRange().getDisplayValues()});
+    }
+
     if (action === "getOpsMeta") {
-      var ssMeta = SpreadsheetApp.getActiveSpreadsheet();
+      lock.waitLock(20000); lockAcquired = true;
+      var ssMeta = configuredOpsSpreadsheet_();
       var splitMeta = readSplitMeta_(ssMeta);
       if (splitMeta) {
         return jsonResponse_({
@@ -799,7 +939,8 @@ function doPost(e) {
 
     if (action === "getOpsState" || action === "getOpsTables") {
       var knownVersion = Number(body.knownVersion || 0);
-      var ssRead = SpreadsheetApp.getActiveSpreadsheet();
+      lock.waitLock(20000); lockAcquired = true;
+      var ssRead = configuredOpsSpreadsheet_();
       var splitMetaRead = readSplitMeta_(ssRead);
 
       if (splitMetaRead) {
@@ -885,13 +1026,15 @@ function doPost(e) {
     }
 
     if (action === "patchOpsState") {
-      var expectedVer = Number(body.expectedVersion || 0);
+      var expectedVer = body.expectedVersion === undefined ? NaN : Number(body.expectedVersion);
       lock.waitLock(20000);
       lockAcquired = true;
 
       var masterConflict = guardPrivateMasterForPos_(body);
       if (masterConflict) return jsonResponse_(masterConflict);
-      var ssPatch = SpreadsheetApp.getActiveSpreadsheet();
+      var actualPatch = configuredOpsSpreadsheet_();
+      var txPatch = beginAtomicOps_(actualPatch);
+      var ssPatch = txPatch.workbook;
       var currentSplitMeta = readSplitMeta_(ssPatch);
       var currentVersion = 0;
 
@@ -905,7 +1048,8 @@ function doPost(e) {
         }
       }
 
-      if (isFinite(expectedVer) && expectedVer >= 0 && currentVersion !== expectedVer) {
+      if (!Number.isSafeInteger(expectedVer) || expectedVer < 0) return jsonResponse_({ok:false,code:"INVALID_VERSION",error:"Expected version must be a nonnegative integer."});
+      if (currentVersion !== expectedVer) {
         if (currentSplitMeta) {
           var conflictSplit = readSplitTables_(ssPatch);
           return jsonResponse_({
@@ -936,6 +1080,7 @@ function doPost(e) {
         });
       }
 
+      if (!currentSplitMeta && currentVersion>0) return jsonResponse_({ok:false,code:"MIGRATION_REQUIRED",error:"Legacy state must be migrated before incremental writes."});
       var metaSheetPatch = getOrCreateStructuredSheet_(ssPatch, TAB_META, HEADER_META);
       var batchesSheetPatch = getOrCreateStructuredSheet_(
         ssPatch,
@@ -1002,7 +1147,7 @@ function doPost(e) {
         upsertRowsByKey_(promosSheetPatch, HEADER_PROMOS, body.upsertPromos, 0);
       }
 
-      // 4. Update Store_Meta (selalu terakhir sebagai commit marker atomic versi baru)
+      // 4. Store_Meta is committed atomically together with all operational tabs.
       var incomingMetaRows = Array.isArray(body.metaRows) ? body.metaRows.slice() : [];
       var hasVerRow = false;
       var hasUpdRow = false;
@@ -1024,7 +1169,7 @@ function doPost(e) {
         body.replaceMetaKeys || []
       );
 
-      SpreadsheetApp.flush();
+      txPatch.commit();
 
       return jsonResponse_({
         ok: true,
@@ -1036,7 +1181,7 @@ function doPost(e) {
     }
 
     if (action === "setOpsState") {
-      var expectedVersion = Number(body.expectedVersion || 0);
+      var expectedVersion = body.expectedVersion === undefined ? NaN : Number(body.expectedVersion);
       var rawStateJson =
         typeof body.stateJson === "string"
           ? body.stateJson
@@ -1068,15 +1213,15 @@ function doPost(e) {
 
       var masterConflictLegacy = guardPrivateMasterForPos_(body);
       if (masterConflictLegacy) return jsonResponse_(masterConflictLegacy);
-      var ssWrite = SpreadsheetApp.getActiveSpreadsheet();
+      var actualWrite = configuredOpsSpreadsheet_();
+      if (readSplitMeta_(actualWrite)) return jsonResponse_({ok:false,code:"LEGACY_WRITE_DISABLED",error:"Split state is authoritative. Legacy overwrite refused."});
+      var txWrite = beginAtomicOps_(actualWrite);
+      var ssWrite = txWrite.workbook;
       var writeSheet = getOrCreateSyncSheet_(ssWrite);
       var existing = readSyncStateMetaAndBody_(writeSheet, false);
 
-      if (
-        isFinite(expectedVersion) &&
-        expectedVersion >= 0 &&
-        existing.version !== expectedVersion
-      ) {
+      if (!Number.isSafeInteger(expectedVersion)||expectedVersion<0) return jsonResponse_({ok:false,code:"INVALID_VERSION",error:"Expected version must be a nonnegative integer."});
+      if (existing.version !== expectedVersion) {
         var latestConflict = readSyncStateMetaAndBody_(writeSheet, true);
         return jsonResponse_({
           ok: false,
@@ -1156,7 +1301,7 @@ function doPost(e) {
         writeStateObjectToSplitTabs_(ssWrite, parsedIncoming, updatedAtIso);
       }
 
-      SpreadsheetApp.flush();
+      txWrite.commit();
 
       return jsonResponse_({
         ok: true,
@@ -1177,6 +1322,7 @@ function doPost(e) {
       });
     }
 
+    if (String(PropertiesService.getScriptProperties().getProperty("DC_ALLOW_LEGACY_CATALOG_WRITE")||"") !== "1") return jsonResponse_({ok:false,code:"LEGACY_CATALOG_WRITE_DISABLED",error:"Use the atomic private master upload instead."});
     var sheetName = String(body.sheetName || "");
     if (ALLOWED_PRICE_LIST_TABS.indexOf(sheetName) === -1) {
       return jsonResponse_({
@@ -1254,7 +1400,7 @@ function doPost(e) {
     lock.waitLock(30000);
     lockAcquired = true;
 
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ss = configuredCatalogSpreadsheet_();
     var targetSheet = ss.getSheetByName(sheetName);
     if (!targetSheet) {
       return jsonResponse_({

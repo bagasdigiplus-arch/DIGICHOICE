@@ -430,7 +430,7 @@ export async function loadServerStaffDirectory(
   forceRefresh = false
 ): Promise<StaffDirectoryEntry[]> {
   // The isolated preview never reads or authenticates against real employee data.
-  if (process.env.VERCEL_ENV === "preview" &&
+  if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "preview" &&
       process.env.DIGICHOICE_PREVIEW_ISOLATED === "1" &&
       process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1") {
     globalForSecret.__digiChoiceStaffFetchStatus = {
@@ -444,8 +444,11 @@ export async function loadServerStaffDirectory(
     return cached.directory;
   }
 
+  const privateDirectory = process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production";
   const csvUrl = String(GOOGLE_SHEET_CSV_URLS.STAFF_SALES || "").trim();
-  if (!csvUrl) {
+  const endpoint = String(process.env.GOOGLE_APPS_SCRIPT_URL || "").trim();
+  const secret = String(process.env.GOOGLE_APPS_SCRIPT_SECRET || "").trim();
+  if (privateDirectory ? !endpoint || !secret : !csvUrl) {
     globalForSecret.__digiChoiceStaffFetchStatus = {
       source: "fallback",
       error: "URL tab Master Staff belum dikonfigurasi",
@@ -455,11 +458,17 @@ export async function loadServerStaffDirectory(
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2500);
+  const timeoutId = setTimeout(() => controller.abort(), privateDirectory ? 12000 : 2500);
   try {
-    const res = await fetch(csvUrl, {
+    if (privateDirectory) {
+      const url = new URL(endpoint);
+      if (url.protocol !== "https:" || url.hostname !== "script.google.com" || !url.pathname.endsWith("/exec"))
+        throw new Error("Private staff endpoint is invalid.");
+    }
+    const res = await fetch(privateDirectory ? endpoint : csvUrl, {
       cache: "no-store",
       signal: controller.signal,
+      ...(privateDirectory ? {method:"POST", headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"getStaffDirectory",secret})}:{}),
     });
     if (!res.ok) {
       globalForSecret.__digiChoiceStaffFetchStatus = {
@@ -470,9 +479,16 @@ export async function loadServerStaffDirectory(
       console.warn(`[staff-auth] Master Staff fetch HTTP ${res.status}`);
       return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
     }
-    const text = await res.text();
-    const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
-    const rows = Array.isArray(parsed?.data) ? parsed.data : [];
+    let rows: string[][];
+    if (privateDirectory) {
+      const directory = await res.json();
+      if (!directory?.ok || !Array.isArray(directory.rows) || !directory.rows.every((row:unknown)=>Array.isArray(row)&&row.every(cell=>typeof cell==="string"))) throw new Error("Private staff directory unavailable.");
+      rows=directory.rows;
+    } else {
+      const text = await res.text();
+      const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
+      rows = Array.isArray(parsed?.data) ? parsed.data : [];
+    }
     const liveEntries = parseStaffDirectoryRows(rows);
     const merged = process.env.NODE_ENV === "production" ? mergeStaffDirectory(liveEntries, []) : mergeStaffDirectory(liveEntries, DEFAULT_STAFF_DIRECTORY);
     globalForAuth.__digiChoiceStaffCache = {
@@ -494,7 +510,7 @@ export async function loadServerStaffDirectory(
           : "Network error saat memuat Master Staff",
       fetchedAt: new Date().toISOString(),
     };
-    console.warn("[staff-auth] Master Staff fetch failed:", err);
+    console.warn("[staff-auth] Master Staff fetch failed");
     return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
   } finally {
     clearTimeout(timeoutId);

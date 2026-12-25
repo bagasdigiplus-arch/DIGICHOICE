@@ -1712,7 +1712,7 @@ export type StoreOpsActionResult = {
 };
 
 function getHostedStorageBlocker(): string | null {
-  if (process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV !== "production") return null;
+  if (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT !== "production") return null;
   const cfg = getEffectiveAppsScriptSyncConfig();
   if (!cfg?.secret) return "Penyimpanan toko belum terhubung dengan aman. Operasi dibatalkan agar data tidak hilang.";
   return null;

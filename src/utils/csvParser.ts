@@ -1953,6 +1953,12 @@ export async function loadAllAscgSheetData(options?: {
         },
       };
     }
+    if(process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
+      const response=await fetch("/api/catalog?key="+encodeURIComponent(key),{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok||!payload.ok||!Array.isArray(payload.rows))return {rows:[],status:{key,tabName,status:"failed",rowCount:0,error:"Tab katalog privat tidak tersedia."}};
+      return {rows:payload.rows,status:{key,tabName,status:"ok",rowCount:payload.rows.length}};
+    }
     const candidates = getSheetCsvUrlCandidatesByKey(key, customOverrideUrl);
     return fetchSheetCsvRowsWithFallback(candidates, { key, tabName });
   };
@@ -2005,7 +2011,7 @@ export async function loadAllAscgSheetData(options?: {
     fetchTabByKey("PROMO_CC_BNPL", true, customBnplUrl || undefined),
     fetchTabByKey("TRADEIN_LAKU6", true),
     fetchTabByKey("LEGACY_APPLE_DEVICES", true),
-    fetchTabByKey("STAFF_SALES", true),
+    fetchTabByKey("STAFF_SALES", process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT !== "production"),
     fetchTabByKey("MASTER_PROMO_ACC", true),
     fetchTabByKey("MASTER_VAS", isFull),
     fetchTabByKey("PRODUK_FOKUS", true),

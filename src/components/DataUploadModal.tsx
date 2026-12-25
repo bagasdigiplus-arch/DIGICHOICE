@@ -111,7 +111,7 @@ interface DataUploadModalProps {
   onApplyBundle?: (
     bundle: ParsedWorkbookBundle,
     options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
-  ) => Promise<void> | void;
+  ) => Promise<void | boolean> | void | boolean;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
   onApplyMasterVas?: (updated: MasterVasItem[]) => void;
@@ -792,6 +792,20 @@ export default function DataUploadModal({
       setSyncVerification(null);
       setSyncProgress(null);
 
+      // Shared production master is authoritative. Do not clear the raw catalog
+      // in a series of partial chunk uploads before durable confirmation.
+      if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
+        try {
+          if (!onApplyBundle || (await onApplyBundle(pendingBundle)) !== true) {
+            setSyncErrorMsg("Master belum terkonfirmasi. Data lama di server tetap menjadi acuan; muat ulang sebelum mencoba lagi.");
+            return;
+          }
+          onClose();
+        } catch {
+          setSyncErrorMsg("Koneksi terputus sebelum konfirmasi. Muat ulang master bersama sebelum mengulang.");
+        } finally {setIsSyncingPriceListDb(false);}
+        return;
+      }
       const syncResult = await syncPriceListMatrixToMasterSheet({
         dataset: selectedType,
         sourceSheetName: firstSheetExtract.sourceSheetName,
@@ -864,7 +878,8 @@ export default function DataUploadModal({
     }
 
     if (onApplyBundle) {
-      onApplyBundle(pendingBundle);
+      const confirmed = await onApplyBundle(pendingBundle);
+      if(confirmed===false)return;
     } else {
       if (pendingBundle.devices && pendingBundle.devices.length > 0) {
         onApplyDevices(pendingBundle.devices);

@@ -1,10 +1,21 @@
+export function deploymentContext(env) {
+  const explicit = env.DIGICHOICE_DEPLOYMENT_CONTEXT || env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT;
+  const signals = [env.VERCEL_ENV,env.VERCEL_TARGET_ENV,
+      env.CONTEXT === 'production' ? 'production' : ['deploy-preview','branch-deploy'].includes(env.CONTEXT) ? 'preview' : ''].filter(v=>v==='production'||v==='preview');
+  if (new Set(signals).size>1) throw new Error('Hosting deployment signals conflict.');
+  const provider=signals[0];
+  if (explicit && provider && explicit !== provider) throw new Error('Deployment context conflicts with hosting provider.');
+  return explicit || provider || 'local';
+}
+
 export function productionDeploymentErrors(env) {
-  const production = env.VERCEL_ENV === 'production' || env.VERCEL_TARGET_ENV === 'production';
+  const context = deploymentContext(env);
+  const production = context === 'production';
   const qa = env.DIGICHOICE_PREVIEW_ISOLATED === '1' || env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === '1';
   const errors = [];
   if (production && qa) errors.push('Isolated QA configuration must never be used in Production.');
   if (!production && !qa) return [];
-  if (qa && (env.VERCEL_ENV !== 'preview' || env.DIGICHOICE_PREVIEW_ISOLATED !== '1' ||
+  if (qa && (context !== 'preview' || env.DIGICHOICE_PREVIEW_ISOLATED !== '1' ||
       env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED !== '1' || !env.NEXT_PUBLIC_SPREADSHEET_ID?.trim() ||
       env.NEXT_PUBLIC_SPREADSHEET_ID === '1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4')) {
     errors.push('Isolated QA requires a separate non-production spreadsheet and both preview flags.');
@@ -23,6 +34,8 @@ export function productionDeploymentErrors(env) {
   } catch {
     errors.push('GOOGLE_APPS_SCRIPT_URL is missing or invalid.');
   }
+  if (production && (!env.NEXT_PUBLIC_SPREADSHEET_ID?.trim() || env.NEXT_PUBLIC_SPREADSHEET_ID === '1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4')) errors.push('Production requires a separate catalog workbook; the original mixed workbook cannot be public.');
+  if (production && env.DIGICHOICE_SHARED_MASTER !== '1') errors.push('Production requires durable shared master.');
   if (env.NEXT_PUBLIC_DIGICHOICE_POS_MOBILE === '1' && env.DIGICHOICE_SHARED_MASTER !== '1') {
     errors.push('Mobile POS requires DIGICHOICE_SHARED_MASTER=1.');
   }

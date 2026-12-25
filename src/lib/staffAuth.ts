@@ -24,26 +24,13 @@ export const ISOLATED_QA_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] = [
   { nik: "99999902", name: "QA KASIR", role: "SPV", status: "Active" },
 ] as const;
 
-export const DEFAULT_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] = process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1" ? ISOLATED_QA_STAFF_DIRECTORY : [
-  { nik: "22000134", name: "WIJAYA", role: "STAFF", status: "Active" },
-  { nik: "22016004", name: "RUSLI SIREGAR", role: "STAFF", status: "Active" },
-  { nik: "23014336", name: "NADIVA AULIA AZZAHRA", role: "STAFF", status: "Active" },
-  { nik: "24009050", name: "ASRI ANNISA", role: "STAFF", status: "Active" },
-  { nik: "25011589", name: "RIFO ARVIAN ARIO", role: "STAFF", status: "Active" },
-  { nik: "25021585", name: "ANDHEA FITRI", role: "STAFF", status: "Active" },
-  { nik: "26027910", name: "APRILIA NUR RACHMAWATI", role: "STAFF", status: "Active" },
-  { nik: "26028075", name: "ASTRI RAMADHANY", role: "STAFF", status: "Active" },
-  { nik: "26031572", name: "MUHAMMAD HAYKAL MUFLIH", role: "STAFF", status: "Active" },
-  { nik: "26036846", name: "BAGAS TEGAR SAPUTRA", role: "STAFF", status: "Active" },
-  {
-    nik: "26036994",
-    name: "MUHAMMAD FARABI RAHARJA HAKIM",
-    role: "STAFF",
-    status: "Active",
-  },
-  { nik: "26039259", name: "SEKAR AYU PRAMUDITHA", role: "STAFF", status: "Active" },
-  { nik: "22008157", name: "DWIMAS RAMADHAN", role: "SPV", status: "Active" },
-] as const;
+// Never embed real employee IDs in the browser bundle or public repository.
+export const DEFAULT_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] =
+  process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production" ? [] :
+  process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1" ? ISOLATED_QA_STAFF_DIRECTORY :
+  [...Array.from({length:12},(_,i):StaffDirectoryEntry=>({nik:String(99999801+i),name:"QA STAFF "+(i+1),role:"STAFF",status:"Active"})),
+   {nik:"99999813",name:"QA SUPERVISOR",role:"SPV",status:"Active"}];
+
 
 export function normalizeNik(raw: unknown): string {
   return String(raw ?? "")

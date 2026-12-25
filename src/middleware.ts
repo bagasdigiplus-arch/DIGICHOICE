@@ -4,7 +4,7 @@ export function middleware(req: NextRequest) {
     process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1" &&
     Boolean(process.env.NEXT_PUBLIC_SPREADSHEET_ID) &&
     process.env.NEXT_PUBLIC_SPREADSHEET_ID !== "1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4";
-  const demo = process.env.VERCEL_ENV === "preview" && !isolatedQa;
+  const demo = process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "preview" && !isolatedQa;
   const path = req.nextUrl.pathname;
   if (path === "/qa-demo") {
     if (!demo) return new NextResponse("Not found", {status:404});

@@ -597,6 +597,36 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
   }
 });
 
+// Advanced Sheets API adapter for legacy tests; atomic rollback is exercised separately.
+function installAtomicTestSpreadsheet(
+  sandbox: Record<string, unknown>,
+  spreadsheet: {getSheetByName(name:string):any;insertSheet(name:string):any},
+  names: () => string[]
+) {
+  const ids = new Map<string,number>();
+  const allocate = (name:string) => {if(!ids.has(name))ids.set(name,ids.size+1);return ids.get(name)!;};
+  const decorate = (sheet:any,name:string) => sheet && Object.assign(sheet,{
+    getSheetId:()=>allocate(name),getMaxRows:()=>1000,getMaxColumns:()=>30,
+    getLastRow:sheet.getLastRow||(()=>100),getLastColumn:()=>12
+  });
+  const actual={getId:()=>"ops-test",getSheets:()=>names().map(n=>decorate(spreadsheet.getSheetByName(n),n)),
+    getSheetByName:(n:string)=>decorate(spreadsheet.getSheetByName(n),n)};
+  sandbox.SpreadsheetApp={openById:(id:string)=>{assert.equal(id,"ops-test");return actual;},flush:()=>{}};
+  sandbox.PropertiesService={getScriptProperties:()=>({getProperty:(name:string)=>({SYNC_SECRET:"qa-unit-secret",DC_OPS_SPREADSHEET_ID:"ops-test",DC_CATALOG_SPREADSHEET_ID:"catalog-test"} as Record<string,string>)[name]||""})};
+  const owner={getEmail:()=>"owner@example.test"};
+  sandbox.DriveApp={Access:{PRIVATE:"private"},getFileById:()=>({getOwner:()=>owner,getSharingAccess:()=>"private",getEditors:()=>[],getViewers:()=>[]})};
+  sandbox.Sheets={Spreadsheets:{batchUpdate:(body:any,id:string)=>{
+    assert.equal(id,"ops-test");
+    for(const req of body.requests){
+      if(req.addSheet){const p=req.addSheet.properties;ids.set(p.title,p.sheetId);spreadsheet.insertSheet(p.title);}
+      if(req.updateCells){const {start,rows}=req.updateCells;const name=Array.from(ids).find(([,v])=>v===start.sheetId)?.[0];assert(name);
+        const cells=rows.map((row:any)=>row.values.map((cell:any)=>cell.userEnteredValue?.stringValue??cell.userEnteredValue?.numberValue??cell.userEnteredValue?.boolValue??""));
+        spreadsheet.getSheetByName(name).getRange(start.rowIndex+1,start.columnIndex+1,cells.length,cells[0].length).setValues(cells);
+      }
+    }
+  }}};
+}
+
 test("google-apps-script/Code.gs setOpsState rejects SOH wipe without sohExplicitlyCleared", () => {
   const code = fs.readFileSync(
     path.join(process.cwd(), "google-apps-script", "Code.gs"),
@@ -686,6 +716,7 @@ test("google-apps-script/Code.gs setOpsState rejects SOH wipe without sohExplici
     isFinite,
   };
 
+  installAtomicTestSpreadsheet(sandbox,mockSpreadsheet,()=>createdSyncSheet?["__DC_SYNC_STATE__"]:[]);
   vm.runInNewContext(code, sandbox);
   const rawPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
   const doPost = (e: { postData: { contents: string } }) => rawPost({
@@ -1445,6 +1476,7 @@ test("T-05 Code.gs Revisi 15 supports dual-read fallback, 1-click migration, bat
     isFinite,
   };
 
+  installAtomicTestSpreadsheet(sandbox,mockSpreadsheet,()=>Array.from(sheetStore.keys()));
   vm.runInNewContext(code, sandbox);
   const rawPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
   const doPost = (e: { postData: { contents: string } }) => rawPost({

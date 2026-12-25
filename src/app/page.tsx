@@ -201,6 +201,7 @@ import {
   applySohAndPromoUploadsSequentially,
   fetchStoreOpsSnapshotDetailed,
   fetchSyncedMasterBundle,
+  knownSharedMasterBundleVersion,
   publishSyncedMasterBundle,
   setRealtimeUnauthorizedHandler,
   storeOpsApi,
@@ -1350,7 +1351,7 @@ export default function DigiChoiceHomePage() {
   );
 
   const persistMaster = useCallback(
-    (
+    async (
       next: {
         devices?: MasterDevice[];
         accessories?: AccessoryItem[];
@@ -1370,16 +1371,9 @@ export default function DigiChoiceHomePage() {
         ...next,
         schemaVersion: MASTER_CACHE_SCHEMA_VERSION,
       };
-      latestMasterRef.current = merged;
-      void saveMasterBundleIdb(merged);
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-      } catch {
-        // IndexedDB holds full large master bundle when localStorage exceeds 5MB quota
-      }
       if (publishToServer) {
-        void publishSyncedMasterBundle(merged).then((res) => {
-          if (res.ok && res.state) {
+        const res = await publishSyncedMasterBundle(merged);
+          if (res.ok && res.state && !res.syncError) {
             lastMasterRevisionRef.current = Math.max(
               lastMasterRevisionRef.current,
               Number(res.state.masterRevision || 0)
@@ -1404,9 +1398,13 @@ export default function DigiChoiceHomePage() {
               type: "error",
               text: `Sinkronisasi Master Database ke server gagal: ${errMsg}`,
             });
+            return false;
           }
-        });
       }
+      latestMasterRef.current = merged;
+      void saveMasterBundleIdb(merged);
+      try {window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));} catch {}
+      return true;
     },
     [applyServerStoreOpsState]
   );
@@ -1733,6 +1731,25 @@ export default function DigiChoiceHomePage() {
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
       try {
+        if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
+          const remote = await fetchSyncedMasterBundle();
+          if (remote) {
+            const parsed=normalizeMasterBundle(remote);
+            setDevices(parsed.devices);setAccessories(parsed.accessories);setMasterVas(parsed.masterVas);
+            setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);setBankPromos(parsed.bankPromos);
+            setBnplProviders(parsed.bnplProviders);setTradeInDevices(parsed.tradeInDevices);
+            setLobDevices(parsed.lobDevices);setProdukFokus(parsed.produkFokus);
+            if(parsed.ccBnplTable)setCcBnplTable(parsed.ccBnplTable);
+            await persistMaster(parsed,false);
+            if(showFeedback)setNotice({type:"ok",text:"Master bersama terbaru berhasil dimuat."});
+            return;
+          }
+          if (knownSharedMasterBundleVersion() !== 0 || !showFeedback || authUser.role !== "SPV") {
+            if(showFeedback)setNotice({type:"warn",text:"Master bersama belum siap. Hubungi SPV; data lama tidak diganti."});
+            return;
+          }
+          // Only a confirmed empty server may be seeded by an explicit SPV full sync.
+        }
         let backendLinks: Partial<BackendAppLinksConfig> | null = null;
         try {
           const res = await fetch("/api/app-links", { cache: "no-store" });
@@ -1853,7 +1870,7 @@ export default function DigiChoiceHomePage() {
         if (!manualOverrideLocked && isFullSync) {
           resolvedQoala = [];
           try {
-            const liveTiers = await fetchLiveQoalaTiers();
+            const liveTiers = process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production" ? [] : await fetchLiveQoalaTiers();
             if (Array.isArray(liveTiers) && liveTiers.length > 0) {
               resolvedQoala = liveTiers;
             }
@@ -1869,7 +1886,8 @@ export default function DigiChoiceHomePage() {
         }
 
         if (Object.keys(masterUpdates).length > 0) {
-          persistMaster(masterUpdates, showFeedback && authUser.role === "SPV");
+          const saved=await persistMaster(masterUpdates, showFeedback && authUser.role === "SPV");
+          if(!saved) return;
         }
 
         updateBatchState(
@@ -4257,7 +4275,7 @@ export default function DigiChoiceHomePage() {
               latestMasterRef.current.devices
             );
             if (normalized.length > 0) {
-              setDevices(normalized);
+
               nextPersist.devices = normalized;
               summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Devices`);
             }
@@ -4268,7 +4286,7 @@ export default function DigiChoiceHomePage() {
               latestMasterRef.current.accessories
             );
             if (normalized.length > 0) {
-              setAccessories(normalized);
+
               nextPersist.accessories = normalized;
               summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Accessories`);
             }
@@ -4283,7 +4301,7 @@ export default function DigiChoiceHomePage() {
               SRP_24_Bln:
                 q.SRP_24_Bln ?? Math.round((asNumber(q.Premi_24_Bln) || 0) * 1.25),
             }));
-            setQoalaTiers(enriched);
+
             nextPersist.qoalaTiers = enriched;
             summaryParts.push(
               `${enriched.length.toLocaleString("id-ID")} Tier Qoala (${(
@@ -4294,7 +4312,7 @@ export default function DigiChoiceHomePage() {
           if (bundle.masterVas && bundle.masterVas.length > 0) {
             const normalized = normalizeMasterVasRows(bundle.masterVas);
             if (normalized.length > 0) {
-              setMasterVas(normalized);
+
               nextPersist.masterVas = normalized;
               summaryParts.push(`${normalized.length.toLocaleString("id-ID")} Master VAS`);
             }
@@ -4302,7 +4320,7 @@ export default function DigiChoiceHomePage() {
           if (bundle.bankPromos && bundle.bankPromos.length > 0) {
             const normalized = normalizeBankPromoRows(bundle.bankPromos) as BankPromo[];
             if (normalized.length > 0) {
-              setBankPromos(normalized);
+
               nextPersist.bankPromos = normalized;
               summaryParts.push(`${normalized.length} Promo Bank`);
             }
@@ -4310,7 +4328,7 @@ export default function DigiChoiceHomePage() {
           if (bundle.bnpl && bundle.bnpl.length > 0) {
             const normalized = normalizeBnplRows(bundle.bnpl) as BnplProvider[];
             if (normalized.length > 0) {
-              setBnplProviders(normalized);
+
               nextPersist.bnplProviders = normalized;
               summaryParts.push(`${normalized.length} BNPL`);
             }
@@ -4318,7 +4336,7 @@ export default function DigiChoiceHomePage() {
           if (bundle.tradeIn && bundle.tradeIn.length > 0) {
             const normalized = normalizeTradeInRows(bundle.tradeIn) as TradeInDevice[];
             if (normalized.length > 0) {
-              setTradeInDevices(normalized);
+
               nextPersist.tradeInDevices = normalized;
               summaryParts.push(`${normalized.length} Trade-In`);
             }
@@ -4329,7 +4347,7 @@ export default function DigiChoiceHomePage() {
               type: "warn",
               text: "Tidak ada baris valid dari file upload. Data sebelumnya dipertahankan.",
             });
-            return;
+            return false;
           }
 
           // Strictly sequential SOH -> Promo uploads; wait for server confirmation before showing green notice
@@ -4367,7 +4385,7 @@ export default function DigiChoiceHomePage() {
                 type: "error",
                 text: `Upload ${stepLabel} gagal tersimpan di server: ${errMsg} Data lama dipertahankan.`,
               });
-              return;
+              return false;
             }
 
             if (seqRes.sohCount !== undefined) {
@@ -4390,7 +4408,15 @@ export default function DigiChoiceHomePage() {
           }
 
           if (Object.keys(nextPersist).length > 0) {
-            persistMaster(nextPersist, true);
+            const saved = await persistMaster(nextPersist, true);
+            if (!saved) return false;
+            if(nextPersist.devices)setDevices(nextPersist.devices);
+            if(nextPersist.accessories)setAccessories(nextPersist.accessories);
+            if(nextPersist.masterVas)setMasterVas(nextPersist.masterVas);
+            if(nextPersist.qoalaTiers)setQoalaTiers(nextPersist.qoalaTiers);
+            if(nextPersist.bankPromos)setBankPromos(nextPersist.bankPromos);
+            if(nextPersist.bnplProviders)setBnplProviders(nextPersist.bnplProviders);
+            if(nextPersist.tradeInDevices)setTradeInDevices(nextPersist.tradeInDevices);
             try {
               if (options?.fromMasterDbReplace) {
                 window.localStorage.removeItem(MANUAL_OVERRIDE_KEY);
@@ -4416,6 +4442,7 @@ export default function DigiChoiceHomePage() {
               ? `Tab "${options.targetSheetName || "Master Database"}" berhasil di-replace & terkonfirmasi di server (${summaryParts.join(", ")}).`
               : `Pembaruan Excel/CSV terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`,
           });
+          return true;
         }}
         onApplyDevices={(updated) => {
           const normalized = mapUploadedDevices(updated, latestMasterRef.current.devices);
