@@ -729,7 +729,7 @@ function doPost(e) {
       });
     }
 
-    // Validasi optional shared secret bila dikonfigurasi pada Script Properties (SYNC_SECRET)
+    // All POST actions require a configured shared secret: fail closed.
     var expectedSecret = "";
     try {
       expectedSecret =
@@ -737,7 +737,7 @@ function doPost(e) {
     } catch (propErr) {
       expectedSecret = "";
     }
-    if (expectedSecret && String(body.secret || "") !== expectedSecret) {
+    if (!expectedSecret || String(body.secret || "") !== expectedSecret) {
       return jsonResponse_({
         ok: false,
         code: "UNAUTHORIZED",

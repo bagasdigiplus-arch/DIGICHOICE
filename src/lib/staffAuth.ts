@@ -19,7 +19,12 @@ export interface StaffSessionUser {
   expiresAt: string;
 }
 
-export const DEFAULT_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] = [
+export const ISOLATED_QA_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] = [
+  { nik: "99999901", name: "QA SALES", role: "STAFF", status: "Active" },
+  { nik: "99999902", name: "QA KASIR", role: "SPV", status: "Active" },
+] as const;
+
+export const DEFAULT_STAFF_DIRECTORY: readonly StaffDirectoryEntry[] = process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1" ? ISOLATED_QA_STAFF_DIRECTORY : [
   { nik: "22000134", name: "WIJAYA", role: "STAFF", status: "Active" },
   { nik: "22016004", name: "RUSLI SIREGAR", role: "STAFF", status: "Active" },
   { nik: "23014336", name: "NADIVA AULIA AZZAHRA", role: "STAFF", status: "Active" },

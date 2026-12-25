@@ -669,7 +669,7 @@ test("google-apps-script/Code.gs setOpsState rejects SOH wipe without sohExplici
       }),
     },
     PropertiesService: {
-      getScriptProperties: () => ({ getProperty: () => "" }),
+      getScriptProperties: () => ({ getProperty: (name: string) => name === "SYNC_SECRET" ? "qa-unit-secret" : "" }),
     },
     ContentService: {
       MimeType: { JSON: "JSON" },
@@ -687,7 +687,11 @@ test("google-apps-script/Code.gs setOpsState rejects SOH wipe without sohExplici
   };
 
   vm.runInNewContext(code, sandbox);
-  const doPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+  const rawPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+  const doPost = (e: { postData: { contents: string } }) => rawPost({
+    postData: { contents: JSON.stringify({...JSON.parse(e.postData.contents),secret:"qa-unit-secret"}) },
+  });
+  assert.equal(JSON.parse(rawPost({postData:{contents:JSON.stringify({action:"getOpsState"})}})).code,"UNAUTHORIZED");
 
   // 1. Seed initial state with 1 SOH item
   const seedOut = JSON.parse(
@@ -1417,7 +1421,7 @@ test("T-05 Code.gs Revisi 15 supports dual-read fallback, 1-click migration, bat
       }),
     },
     PropertiesService: {
-      getScriptProperties: () => ({ getProperty: () => "" }),
+      getScriptProperties: () => ({ getProperty: (name: string) => name === "SYNC_SECRET" ? "qa-unit-secret" : "" }),
     },
     ContentService: {
       MimeType: { JSON: "JSON" },
@@ -1436,7 +1440,11 @@ test("T-05 Code.gs Revisi 15 supports dual-read fallback, 1-click migration, bat
   };
 
   vm.runInNewContext(code, sandbox);
-  const doPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+  const rawPost = sandbox.doPost as (e: { postData: { contents: string } }) => string;
+  const doPost = (e: { postData: { contents: string } }) => rawPost({
+    postData: { contents: JSON.stringify({...JSON.parse(e.postData.contents),secret:"qa-unit-secret"}) },
+  });
+  assert.equal(JSON.parse(rawPost({postData:{contents:JSON.stringify({action:"getOpsState"})}})).code,"UNAUTHORIZED");
   const migrateLegacyStateToSplitTabs = sandbox.migrateLegacyStateToSplitTabs as () => {
     ok: boolean;
     migratedVersion: number;

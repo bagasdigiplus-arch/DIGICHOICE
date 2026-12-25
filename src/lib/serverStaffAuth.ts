@@ -3,6 +3,7 @@ import Papa from "papaparse";
 import { GOOGLE_SHEET_CSV_URLS } from "@/config/sheets";
 import {
   DEFAULT_STAFF_DIRECTORY,
+  ISOLATED_QA_STAFF_DIRECTORY,
   StaffDirectoryEntry,
   StaffRole,
   StaffSessionUser,
@@ -428,6 +429,15 @@ export function buildClearSessionCookieHeader(req: Request): string {
 export async function loadServerStaffDirectory(
   forceRefresh = false
 ): Promise<StaffDirectoryEntry[]> {
+  // The isolated preview never reads or authenticates against real employee data.
+  if (process.env.VERCEL_ENV === "preview" &&
+      process.env.DIGICHOICE_PREVIEW_ISOLATED === "1" &&
+      process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === "1") {
+    globalForSecret.__digiChoiceStaffFetchStatus = {
+      source: "fallback", error: null, fetchedAt: new Date().toISOString(),
+    };
+    return [...ISOLATED_QA_STAFF_DIRECTORY];
+  }
   const cached = globalForAuth.__digiChoiceStaffCache;
   const nowMs = Date.now();
   if (!forceRefresh && cached && nowMs - cached.fetchedAt < 120_000) {

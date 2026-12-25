@@ -1,6 +1,14 @@
 export function productionDeploymentErrors(env) {
-  if (env.VERCEL_ENV !== 'production' && env.VERCEL_TARGET_ENV !== 'production') return [];
+  const production = env.VERCEL_ENV === 'production' || env.VERCEL_TARGET_ENV === 'production';
+  const qa = env.DIGICHOICE_PREVIEW_ISOLATED === '1' || env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED === '1';
   const errors = [];
+  if (production && qa) errors.push('Isolated QA configuration must never be used in Production.');
+  if (!production && !qa) return [];
+  if (qa && (env.VERCEL_ENV !== 'preview' || env.DIGICHOICE_PREVIEW_ISOLATED !== '1' ||
+      env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED !== '1' || !env.NEXT_PUBLIC_SPREADSHEET_ID?.trim() ||
+      env.NEXT_PUBLIC_SPREADSHEET_ID === '1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4')) {
+    errors.push('Isolated QA requires a separate non-production spreadsheet and both preview flags.');
+  }
   const passcode = env.STORE_STAFF_PASSCODE?.trim();
   const session = env.AUTH_SESSION_SECRET?.trim();
   if (!passcode) errors.push('STORE_STAFF_PASSCODE is missing.');

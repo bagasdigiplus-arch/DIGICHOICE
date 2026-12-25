@@ -24,3 +24,10 @@ test('mobile cannot release without shared master; paired flags pass preflight',
   assert.equal(productionDeploymentErrors({...good,NEXT_PUBLIC_DIGICHOICE_POS_MOBILE:'1'}).length,1);
   assert.deepEqual(productionDeploymentErrors({...good,NEXT_PUBLIC_DIGICHOICE_POS_MOBILE:'1',DIGICHOICE_SHARED_MASTER:'1'}),[]);
 });
+
+test('QA flags are rejected in production and require a distinct explicit sheet', () => {
+  const qa = {...good,VERCEL_ENV:'preview',DIGICHOICE_PREVIEW_ISOLATED:'1',NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED:'1',NEXT_PUBLIC_SPREADSHEET_ID:'simulated-only'};
+  assert.deepEqual(productionDeploymentErrors(qa),[]);
+  assert(productionDeploymentErrors({...qa,VERCEL_ENV:'production'}).length>0);
+  assert(productionDeploymentErrors({...qa,NEXT_PUBLIC_SPREADSHEET_ID:'1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4'}).length>0);
+});
