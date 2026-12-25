@@ -77,6 +77,7 @@ export function qaApply(payload:Record<string,unknown>) {
     if(payload.createFollowUpHold&&!cart.batches.some(b=>b.status==="Hold"))cart=createBatch(cart,{staffName:QA_STAFF[0]}).state;
   }else if(a==="TOGGLE_ETP_CHECK"){
     if(!target||!isBatchInEtpQueue(target.status)||!target.items.some((i,n)=>getEtpChecklistKey(i,n)===payload.itemKey))return fail("Checklist demo tidak valid.");
+    if(typeof payload.checked==="boolean"&&Boolean(target.etpCheckedItemIds?.includes(String(payload.itemKey)))===payload.checked)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
     cart=toggleEtpChecklistItem(cart,id,String(payload.itemKey),now);
   }else if(a==="COMPLETE_ETP"){
     if(target?.status==="etp_completed")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};

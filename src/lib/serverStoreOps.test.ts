@@ -1019,12 +1019,18 @@ test("Granular batch mutations isolate concurrent batches, keep COMPLETE_ETP ide
       action: "TOGGLE_ETP_CHECK",
       batchId: b1.batch.id,
       itemKey: "DEV-1",
+      checked: true,
     });
     assert.equal(checked.ok, true);
     assert.equal(
       checked.state.batches.find((b) => b.id === b1.batch.id)?.etpCheckedItemIds?.length,
       1
     );
+
+    const duplicateCheck=executeStoreOpsAction({action:"TOGGLE_ETP_CHECK",batchId:b1.batch.id,itemKey:"DEV-1",checked:true});
+    assert.equal(duplicateCheck.ok,true);
+    assert.equal(duplicateCheck.mutated,false);
+    assert.equal(duplicateCheck.state.batches.find(b=>b.id===b1.batch.id)?.etpCheckedItemIds?.length,1);
 
     // Repeated COMPLETE_ETP must be idempotent (no duplicate SOH deduction or history)
     const done1 = executeStoreOpsAction({

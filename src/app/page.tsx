@@ -48,10 +48,7 @@ import {
   getCompletedEtpBatches,
   getReadyEtpBatches,
   isBatchInEtpQueue,
-  markBatchCompletedEtp,
-  recordEtpCompletionInHistory,
   resolveInitialUiMode,
-  toggleEtpChecklistItem,
 } from "@/lib/uiShell";
 import { getVasEffectivePricing } from "@/lib/vasProvider";
 
@@ -1120,6 +1117,9 @@ export default function DigiChoiceHomePage() {
   const batchSyncGuardRef = useRef<BatchSyncGuardState>(INITIAL_BATCH_SYNC_GUARD_STATE);
   const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyBatchIdsRef = useRef<Set<string>>(new Set());
+  const etpRequestRef = useRef(false);
+  const [etpBusy, setEtpBusy] = useState(false);
+  const [etpError, setEtpError] = useState("");
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -2729,53 +2729,38 @@ export default function DigiChoiceHomePage() {
     });
   };
 
-  const handleToggleEtpItemCheck = (batchId: string, itemKey: string) => {
-    updateBatchState(
-      (prev) => toggleEtpChecklistItem(prev, batchId, itemKey),
-      true,
-      0,
-      () => storeOpsApi.toggleEtpCheck(batchId, itemKey)
-    );
+  // Do not write optimistic checklist or completion to local cache. A cashier
+  // must see only the server-confirmed state; serialise rapid taps.
+  const runConfirmedEtpAction = async (batchId:string, itemKey?:string):Promise<boolean> => {
+    if (etpRequestRef.current || guardCartLock()) return false;
+    const batch=batchStateRef.current.batches.find(b=>b.id===batchId);
+    if(!batch)return false;
+    const desired=itemKey ? !Boolean(batch.etpCheckedItemIds?.includes(itemKey)) : undefined;
+    etpRequestRef.current=true; setEtpBusy(true); setEtpError("");
+    try {
+      const res=itemKey
+        ? await storeOpsApi.toggleEtpCheck(batchId,itemKey,Boolean(desired))
+        : await storeOpsApi.completeEtp(batchId);
+      if(!res.ok || !res.state || res.syncError || (!demoMode && res.storageBackend!=="apps_script")){
+        throw new Error(res.error || res.syncError || "Server belum mengonfirmasi perubahan. Muat ulang dan coba lagi.");
+      }
+      const confirmed=res.state.batches.find(b=>b.id===batchId);
+      const valid=Boolean(confirmed && (itemKey
+        ? Boolean(confirmed.etpCheckedItemIds?.includes(itemKey))===desired
+        : confirmed.status==="etp_completed"));
+      if(!valid)throw new Error("Status belum sesuai di server. Periksa lagi sebelum melanjutkan.");
+      applyServerStoreOpsState(res.state,{allowEmptyBatches:true});
+      setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
+      if(!itemKey)setNotice({type:"ok",text:`Batch #${batch.batchNumber} sudah terkonfirmasi selesai di server.`});
+      return true;
+    } catch(err) {
+      const message=err instanceof Error?err.message:"Server belum mengonfirmasi perubahan.";
+      setEtpError(message);setNotice({type:"error",text:message});
+      return false;
+    } finally { etpRequestRef.current=false;setEtpBusy(false); }
   };
-
-  const handleCompleteEtpBatch = (batchId: string) => {
-    if (guardCartLock()) return;
-    const now = new Date();
-    const nowIso = now.toISOString();
-    let completedBatchNumber: number | null = null;
-    updateBatchState(
-      (prev) => {
-        const result = markBatchCompletedEtp(prev, batchId, nowIso);
-        if (result.completedBatch) {
-          completedBatchNumber = result.completedBatch.batchNumber;
-          const nextHistory = recordEtpCompletionInHistory(
-            activityHistoryRef.current,
-            result.completedBatch,
-            now
-          );
-          activityHistoryRef.current = nextHistory;
-          setActivityHistory(nextHistory);
-          persistStoreOpsLocalCache(
-            buildLocalSnapshotPayload({
-              batches: result.state.batches,
-              nextBatchNumber: result.state.nextBatchNumber,
-              activityHistory: nextHistory,
-            })
-          );
-        }
-        return result.state;
-      },
-      true,
-      0,
-      () => storeOpsApi.completeEtp(batchId)
-    );
-    if (completedBatchNumber !== null) {
-      setNotice({
-        type: "ok",
-        text: `Batch #${completedBatchNumber} sedang disinkronkan. Tunggu konfirmasi ETP.`,
-      });
-    }
-  };
+  const handleToggleEtpItemCheck = (batchId:string,itemKey:string) => runConfirmedEtpAction(batchId,itemKey);
+  const handleCompleteEtpBatch = (batchId:string) => runConfirmedEtpAction(batchId);
 
   const handleToggleBatchPromoDisabled = (batchId: string, disabled: boolean) => {
     handleUpdateBatchMeta(batchId, { paymentConfig: { promoDisabled: disabled } });
@@ -3589,7 +3574,7 @@ export default function DigiChoiceHomePage() {
       {posMode ? <>
         <MobilePosPreview demo={demoMode} devices={comparisonDevices} accessories={sohAvailableAccessories} vas={masterVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(batchState.batches)} completed={getCompletedEtpBatches(batchState.batches)}
-          onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch}
+          onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpError={etpError}
           stock={(item)=>{const x=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchState.batches,pendingItems:quickItems,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});return x.tracked?x.availableQty:null;}}
           items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
           onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>

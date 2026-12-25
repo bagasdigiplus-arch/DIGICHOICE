@@ -2555,6 +2555,11 @@ function executeStoreOpsActionInternal(
     if (!isBatchInEtpQueue(target.status) || !target.items.some((item, idx) => getEtpChecklistKey(item, idx) === itemKey)) {
       return rejectBatch("Checklist hanya berlaku untuk item yang ada dalam antrean ETP.");
     }
+    // Explicit desired state makes a lost-response retry idempotent.
+    if (typeof body.checked === "boolean" &&
+        Boolean(target.etpCheckedItemIds?.includes(itemKey)) === body.checked) {
+      return {statusCode:200, ok:true, state:currentAfterAutoEod, storageBackend, serverNowIso, mutated:false};
+    }
     const toggled = toggleEtpChecklistItem(
       {
         batches: currentAfterAutoEod.batches,

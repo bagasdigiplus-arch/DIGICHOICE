@@ -691,8 +691,8 @@ export const storeOpsApi = {
         ? { followUpStaffName: options.followUpStaffName }
         : {}),
     }),
-  toggleEtpCheck: (batchId: string, itemKey: string) =>
-    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey }),
+  toggleEtpCheck: (batchId: string, itemKey: string, checked: boolean) =>
+    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey, checked }),
   completeEtp: (batchId: string) =>
     postStoreOpsAction({ action: "COMPLETE_ETP", batchId }),
   deleteBatch: (batchId: string) =>
