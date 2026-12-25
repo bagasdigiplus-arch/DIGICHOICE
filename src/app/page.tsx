@@ -1378,7 +1378,6 @@ export default function DigiChoiceHomePage() {
         // IndexedDB holds full large master bundle when localStorage exceeds 5MB quota
       }
       if (publishToServer) {
-        lastMasterRevisionRef.current += 1;
         void publishSyncedMasterBundle(merged).then((res) => {
           if (res.ok && res.state) {
             lastMasterRevisionRef.current = Math.max(
@@ -1594,9 +1593,6 @@ export default function DigiChoiceHomePage() {
         }
         const incomingRevision = Number(serverState.masterRevision || 0);
         const shouldPullBundle = incomingRevision > lastMasterRevisionRef.current;
-        if (shouldPullBundle) {
-          lastMasterRevisionRef.current = incomingRevision;
-        }
         applyServerStoreOpsState(serverState, { fromRemoteSync: true });
 
         if (shouldPullBundle) {
@@ -1613,6 +1609,8 @@ export default function DigiChoiceHomePage() {
               }
               return;
             }
+            if(incomingRevision<lastMasterRevisionRef.current)return;
+            lastMasterRevisionRef.current=Math.max(lastMasterRevisionRef.current,incomingRevision);
             const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
             const appliedPatch: Parameters<typeof persistMaster>[0] = {};

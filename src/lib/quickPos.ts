@@ -21,7 +21,7 @@ export function buildQuickPosBatch(params:{state:SharedStoreOpsPayload;payload:R
   if(existing.staffName.toLowerCase()!==staff.toLowerCase()||existing.memberMapPhone!==phone.normalized||signature(existing.items)!==signature(raw))return {error:"ID transaksi sudah dipakai untuk keranjang berbeda."};
   return {batch:existing,existing:true};
  }
- if(!master||Number(master.posMasterRevision)!==Number(state.masterRevision||0))return {error:"Master harga bersama belum terverifikasi. Jangan kirim transaksi; hubungi admin."};
+ if(!master||!Number.isSafeInteger(master.sharedMasterVersion)||Number(master.sharedMasterVersion)<1)return {error:"Master harga bersama belum terverifikasi. Jangan kirim transaksi; hubungi admin."};
  const bundle=normalizeMasterBundle(master);
  const catalog=new Map<string,CartItem>(),ambiguous=new Set<string>();
  function add(item:CartItem){const k=key(item);if(!item.sku||!Number.isSafeInteger(item.price)||item.price<=0)return;if(catalog.has(k)&&catalog.get(k)!.price!==item.price)ambiguous.add(k);else catalog.set(k,item);}

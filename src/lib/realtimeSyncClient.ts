@@ -23,6 +23,7 @@ export type SyncActionResponse = {
   unchanged?: boolean;
   version?: number;
   masterRevision?: number;
+  masterBundleVersion?:number;
   updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
@@ -282,6 +283,7 @@ export async function postStoreOpsAction(
   });
 }
 
+let masterBundleVersion:number|undefined;
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
   if(isQaDemo())return qaMaster();
   try {
@@ -304,6 +306,7 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
     const data = await res.json();
+    if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion))masterBundleVersion=data.masterBundleVersion;
     return data?.ok && data.bundle ? data.bundle : null;
   } catch {
     return null;
@@ -322,7 +325,7 @@ export async function publishSyncedMasterBundle(
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-          body: JSON.stringify({ bundle }),
+          body: JSON.stringify({ bundle,expectedMasterBundleVersion:masterBundleVersion }),
         },
         {
           timeoutMs: STORE_OPS_TIMEOUT_MS,
@@ -342,6 +345,7 @@ export async function publishSyncedMasterBundle(
         };
       }
       const data = (await res.json()) as SyncActionResponse;
+      if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion))masterBundleVersion=data.masterBundleVersion;
       if (data?.state?.version) {
         setClientLastKnownVersion(data.state.version);
       }

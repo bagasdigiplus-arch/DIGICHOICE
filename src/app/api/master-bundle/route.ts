@@ -27,6 +27,7 @@ export async function GET(req: Request) {
       {
         ok: result.ok,
         bundle: result.bundle,
+        masterBundleVersion: result.masterBundleVersion,
         storageBackend: result.storageBackend,
         serverNowIso: result.serverNowIso,
         ...(result.error ? { error: result.error } : {}),
@@ -62,13 +63,15 @@ export async function POST(req: Request) {
 
     const body = (await req.json().catch(() => ({}))) as {
       bundle?: Record<string, unknown> | null;
+      expectedMasterBundleVersion?:number;
     };
-    const result = await saveMasterBundleServerAsync(body?.bundle || null);
+    const result = await saveMasterBundleServerAsync(body?.bundle || null,body.expectedMasterBundleVersion);
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {
         ok: result.ok,
         state: result.state,
+        masterBundleVersion: result.masterBundleVersion,
         storageBackend: result.storageBackend,
         serverNowIso: result.serverNowIso,
         ...(result.error ? { error: result.error } : {}),
