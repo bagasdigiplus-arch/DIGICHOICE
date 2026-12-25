@@ -17,3 +17,6 @@ A POS request reads the **latest private master** on each new CAS attempt, check
 5. Once owner has approved and production master backup verified, owner can update **existing** Apps Script deployment to Revisi 16 as New version; unchanged URL, existing SYNC_SECRET, no spreadsheet clear. Delay any feature flag enable until production health and isolated test results are confirmed; seed shared master from authorized full production master with SPV, verify checksum/readback. Then build production with both flags and approve once. Preserve old deployment for rollback.
 
 No Apps Script production redeployment, creation of real snapshots, master import, or Vercel production promotion was performed in this draft.
+
+## Production build safety gate
+The build now validates Vercel Production configuration before compiling. Missing staff passcode, missing/short/equal session secret, or missing/invalid Apps Script backend configuration block the deployment instead of serving a broken login. It also rejects Mobile POS enabled without shared master. The guard never logs secret values. Preview without production credentials remains available for isolated simulation. Passing the guard is necessary, not proof of backend migration or successful live login.
