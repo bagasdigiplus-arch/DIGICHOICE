@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -11,14 +11,11 @@ import {
   Loader2,
   Moon,
   Sun,
-  UserCheck,
   X,
 } from "lucide-react";
 import {
-  DEFAULT_STAFF_DIRECTORY,
   StaffDirectoryEntry,
   StaffSessionUser,
-  lookupStaffByNik,
   normalizeNik,
 } from "@/lib/staffAuth";
 import { formatFriendlySyncError } from "@/lib/fetchWithRetry";
@@ -33,7 +30,6 @@ interface StaffLoginGateProps {
 }
 
 export default function StaffLoginGate({
-  staffDirectory = DEFAULT_STAFF_DIRECTORY,
   darkMode,
   onToggleDarkMode,
   expiredNotice = false,
@@ -46,11 +42,7 @@ export default function StaffLoginGate({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const normalizedNik = useMemo(() => normalizeNik(nik), [nik]);
-  const nikLookup = useMemo(() => {
-    if (normalizedNik.length < 4) return null;
-    return lookupStaffByNik(normalizedNik, staffDirectory);
-  }, [normalizedNik, staffDirectory]);
+  const normalizedNik = normalizeNik(nik);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,25 +284,6 @@ export default function StaffLoginGate({
                 )}
               </div>
 
-              {/* Live NIK recognition feedback */}
-              {nikLookup?.found && (
-                <div className="text-xs pt-0.5">
-                  {nikLookup.active ? (
-                    <p className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {nikLookup.entry.name} ·{" "}
-                        {nikLookup.entry.role === "SPV" ? "SPV" : "Staff Sales"}
-                      </span>
-                    </p>
-                  ) : (
-                    <p className="flex items-center gap-1.5 font-medium text-rose-600 dark:text-rose-400">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{nikLookup.entry.name} · Status Non-Aktif</span>
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Password Field */}

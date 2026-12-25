@@ -80,6 +80,20 @@ export type { UploadDatasetType, UploadUpdateMode, ParsedWorkbookBundle };
 
 type UploadModalTab = "STANDARD" | "AI_PROMO";
 type SyncHubMode = UploadDatasetType | "SHEET_BANK_BNPL";
+const VAS_UPLOAD_MODES = ["MASTER_VAS", "QOALA", "PROMO_VAS"] as const;
+const isVasUploadMode = (mode: SyncHubMode) =>
+  mode === "MASTER_VAS" || mode === "QOALA" || mode === "PROMO_VAS";
+const UPLOAD_CATEGORIES: Array<{ mode: SyncHubMode; label: string; detail: string }> = [
+  { mode: "ALL_SHEETS", label: "Deteksi otomatis", detail: "Excel asli / workbook lengkap" },
+  { mode: "DEVICES", label: "Pricelist Device", detail: "Harga unit Apple" },
+  { mode: "ACCESSORIES", label: "Pricelist Accessories", detail: "Harga aksesoris" },
+  { mode: "MASTER_VAS", label: "VAS & Qoala", detail: "Provider, proteksi dan promo VAS" },
+  { mode: "SOH", label: "Stock On Hand", detail: "File ekspor ETP" },
+  { mode: "PROMO", label: "Promo Device & ACC", detail: "Cashback, PWP & bundling" },
+  { mode: "SHEET_BANK_BNPL", label: "Bank & BNPL", detail: "Sync spreadsheet" },
+  { mode: "BNPL", label: "Upload BNPL", detail: "PayLater & tenor" },
+  { mode: "TRADE_IN", label: "Trade-In", detail: "Estimasi Laku6" },
+];
 
 interface DataUploadModalProps {
   isOpen: boolean;
@@ -220,7 +234,7 @@ export default function DataUploadModal({
   const isSpv = userRole === "SPV";
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
 
-  // State Tab 1: Sync Master Data / Template Standar
+  // State Tab 1: Upload langsung
   const [selectedMode, setSelectedMode] = useState<SyncHubMode>(initialDataset);
   const selectedType: UploadDatasetType =
     selectedMode === "SHEET_BANK_BNPL" ? "PROMO_CC" : selectedMode;
@@ -1306,10 +1320,10 @@ export default function DataUploadModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold truncate">
-                Excel &amp; CSV Master Data Sync Hub
+                Pusat Upload Data
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-300 truncate">
-                Upload file Master Data, SOH, Pricelist, dan Template Promo hasil konversi Gemini
+                Baca file Excel asli · cek hasil · simpan
               </p>
             </div>
           </div>
@@ -1353,10 +1367,10 @@ export default function DataUploadModal({
               />
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold truncate">
-                  Sync Master Data / Template Standar
+                  Upload langsung
                 </div>
                 <div className="text-[10px] text-slate-500 truncate">
-                  Master Device, Accessories, SOH, &amp; Template Standar Promo
+                  Excel / CSV, tanpa konversi manual
                 </div>
               </div>
             </button>
@@ -1385,14 +1399,14 @@ export default function DataUploadModal({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="text-xs font-bold truncate">
-                    AI Promo Converter (Excel Mentah)
+                    Bantuan konversi promo
                   </span>
                   <span className="shrink-0 whitespace-nowrap rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-700">
                     Gemini Skill
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-500 truncate">
-                  Buka Gemini Skill + salin prompt &rarr; unduh template .xlsx
+                  Opsional jika format promo belum dikenali
                 </div>
               </div>
             </button>
@@ -1427,16 +1441,16 @@ export default function DataUploadModal({
           {modalTab === "STANDARD" ? (
             <>
               {/* Panduan Prosedur Update & Clear Data */}
-              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
-                <div className="flex items-start gap-2 text-xs text-blue-900">
+              <details className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700">Opsi lanjutan · panduan dan Clear Data (SPV)</summary>
+                <div className="flex items-start gap-2 text-xs text-blue-900 mt-2">
                   <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-bold">
                       Prosedur Pembaruan Data (SOH, Promo Berjalan &amp; Master Pricelist):
                     </p>
                     <p className="text-[11px] leading-relaxed text-blue-800">
-                      • Gunakan <strong>Ganti Total Modul (Replace)</strong> atau tekan tombol{" "}
-                      <strong>Clear Data</strong> di bawah sebelum mengunggah file SOH / Promo terbaru agar data lama yang sudah habis atau berakhir tidak menumpuk.
+                      • Upload file terbaru dan cek hasilnya sebelum menyimpan. <strong>Replace</strong> mengganti daftar modul; tidak perlu Clear Data sebelum upload biasa.
                       <br />• Gunakan <strong>Gabung &amp; Update SKU (Merge)</strong> jika hanya memperbarui sebagian harga atau menambah SKU baru.
                     </p>
                   </div>
@@ -1529,69 +1543,58 @@ export default function DataUploadModal({
                     )}
                   </div>
                 )}
-              </div>
+              </details>
 
               {/* Dataset & Sync Mode Selector */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  1. Pilih Mode Sinkronisasi Excel / CSV
+                  1. Pilih jenis data
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {(
-                    [
-                      ...(Object.keys(DATASET_META) as UploadDatasetType[]).filter(
-                        (k) => k !== "PROMO_CC"
-                      ),
-                      "SHEET_BANK_BNPL",
-                    ] as SyncHubMode[]
-                  ).map((key) => {
-                    const active = selectedMode === key;
-                    const modeLabel =
-                      key === "ALL_SHEETS"
-                        ? "FULL WORKBOOK / AUTO-DETECT (Semua Tab & CSV)"
-                        : key === "SOH"
-                        ? "SOH"
-                        : key === "PROMO"
-                        ? "PROMO DEVICE & ACC"
-                        : key === "PROMO_VAS"
-                        ? "PROMO VAS"
-                        : key === "DEVICES"
-                        ? "PL DEVICE"
-                        : key === "ACCESSORIES"
-                        ? "PL ACCESSORIES"
-                        : key === "QOALA"
-                        ? "PL QOALA"
-                        : key === "MASTER_VAS"
-                        ? "PL VAS"
-                        : key === "SHEET_BANK_BNPL"
-                        ? "Sheet Bank & BNPL"
-                        : key.replace("_", " ");
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {UPLOAD_CATEGORIES.map(({ mode, label, detail }) => {
+                    const active = mode === "MASTER_VAS"
+                      ? isVasUploadMode(selectedMode)
+                      : mode === "SHEET_BANK_BNPL"
+                        ? selectedMode === mode || selectedMode === "PROMO_CC"
+                        : selectedMode === mode;
                     return (
                       <button
-                        key={key}
+                        key={mode}
                         type="button"
-                        data-testid={`sync-mode-btn-${key}`}
-                        onClick={() => handleSelectMode(key)}
-                        className={`px-3 py-2 rounded-xl border text-left transition text-xs font-semibold flex items-center gap-2 ${
-                          active
-                            ? key === "SHEET_BANK_BNPL"
-                              ? "bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm"
-                              : "bg-blue-50 border-blue-600 text-blue-700 shadow-sm"
-                            : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                        } ${key === "ALL_SHEETS" ? "col-span-2 sm:col-span-5" : ""}`}
+                        aria-pressed={active}
+                        data-testid={mode === "MASTER_VAS" ? "sync-mode-btn-VAS_GROUP" : `sync-mode-btn-${mode}`}
+                        disabled={isSyncingPriceListDb}
+                        onClick={() => handleSelectMode(mode === "MASTER_VAS" && isVasUploadMode(selectedMode) ? selectedMode : mode)}
+                        className={`min-h-[60px] px-3 py-2.5 rounded-xl border text-left transition flex items-start gap-2.5 ${active ? "bg-blue-50 border-blue-600 text-blue-800 ring-1 ring-blue-600/20" : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"}`}
                       >
-                        {key === "ALL_SHEETS" ? (
-                          <Sparkles className="w-4 h-4 shrink-0 text-blue-600" />
-                        ) : key === "SHEET_BANK_BNPL" ? (
-                          <Link2 className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
-                        ) : (
-                          <Layers className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span className="leading-tight text-[11px]">{modeLabel}</span>
+                        {mode === "ALL_SHEETS" ? <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-blue-600" /> :
+                         mode === "SHEET_BANK_BNPL" ? <Link2 className="w-4 h-4 mt-0.5 shrink-0 text-indigo-600" /> :
+                         <Layers className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" />}
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold leading-snug">{label}</span>
+                          <span className="block text-[11px] font-normal text-slate-500 leading-snug mt-0.5">{detail}</span>
+                        </span>
                       </button>
                     );
                   })}
                 </div>
+                {isVasUploadMode(selectedMode) && (
+                  <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3" data-testid="vas-upload-group">
+                    <p className="text-sm font-bold text-slate-900">VAS &amp; Qoala</p>
+                    <p className="text-xs text-slate-600 mt-1 mb-2">Satu menu untuk layanan tambahan. Pilih jenis file agar harga provider, tier proteksi, dan promo masuk ke data yang tepat.</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {VAS_UPLOAD_MODES.map((mode) => (
+                        <button type="button" key={mode} data-testid={`sync-mode-btn-${mode}`}
+                          aria-pressed={selectedMode === mode}
+                          disabled={isSyncingPriceListDb}
+                          onClick={() => handleSelectMode(mode)}
+                          className={`min-h-[44px] rounded-lg px-3 py-2 border text-left text-xs font-semibold ${selectedMode === mode ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-200 text-slate-700 hover:border-blue-400"}`}>
+                          {mode === "MASTER_VAS" ? "Pricelist Provider / VAS" : mode === "QOALA" ? "Pricelist Proteksi Qoala" : "Promo VAS & Qoala"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {selectedMode === "SHEET_BANK_BNPL" ? (
@@ -1749,7 +1752,7 @@ export default function DataUploadModal({
                         </span>
                       </div>
                       <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                        Sistem hanya membaca <strong>lembar pertama</strong> file Anda ({priceListTargetSpec.expectedColsHint}), mengganti isi daftar lama secara otomatis, lalu menyimpan seluruh baris terbaru dengan aman tanpa mengubah tab lain.
+                        File asli dibaca dari <strong>lembar pertama</strong> ({priceListTargetSpec.expectedColsHint}). Periksa preview sebelum menyimpan untuk mengganti daftar modul ini; tab lain tidak diubah.
                       </p>
                     </div>
                   ) : (
@@ -1883,13 +1886,13 @@ export default function DataUploadModal({
                         {fileName
                           ? fileName
                           : selectedType === "PROMO"
-                          ? "Seret & lepas atau pilih file Promo (.xlsx, .xls, .csv) hasil Gemini"
+                          ? "Seret & lepas atau pilih file Promo (.xlsx, .xls, .csv)"
                           : "Seret & lepas atau klik untuk memilih file Excel / CSV"}
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
                         {selectedType === "PROMO"
                           ? "Otomatis membaca sheet Promo Berjalan (mengabaikan Ringkasan Sumber) dengan 9 kolom standar."
-                          : "Mendukung workbook penuh Google Sheets, SOH, Master Devices/Accessories, maupun Template Promo hasil Gemini (.xlsx)"}
+                          : "Upload file asli .xlsx, .xls, atau .csv. Cek hasil pembacaan sebelum menyimpan."}
                       </p>
                     </div>
                   </div>
@@ -2339,7 +2342,7 @@ export default function DataUploadModal({
                     <p className="text-[11px] leading-relaxed text-violet-900">
                       Konversi file Excel/CSV promo mentah menjadi file template standar DigiChoice (.xlsx) menggunakan skill{" "}
                       <strong>digichoice-promo-converter</strong>, lalu unggah file hasilnya melalui tab{" "}
-                      <strong>Sync Master Data / Template Standar</strong>.
+                      <strong>Upload langsung</strong>.
                     </p>
                   </div>
                 </div>
@@ -2448,7 +2451,7 @@ export default function DataUploadModal({
                       3
                     </span>
                     <span>
-                      Kembali ke modal ini, buka tab <strong>Sync Master Data / Template Standar</strong>, lalu unggah file{" "}
+                      Kembali ke modal ini, buka tab <strong>Upload langsung</strong>, lalu unggah file{" "}
                       <strong>.xlsx</strong> hasil olahan tersebut sama seperti mengunggah SOH atau Pricelist.
                     </span>
                   </li>

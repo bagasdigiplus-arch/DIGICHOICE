@@ -67,9 +67,9 @@ function isSameOriginIfPresent(req: Request): boolean {
 }
 
 export async function GET(req: Request) {
-  const { requireStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
+  const { requireCurrentStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
   const { loadStoreOpsState } = await import("@/lib/serverStoreOps");
-  const auth = requireStaffSessionForRequest(req, {
+  const auth = await requireCurrentStaffSessionForRequest(req, {
     dailyOps: loadStoreOpsState().dailyOps,
     checkOrigin: false,
   });
@@ -101,9 +101,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const { requireStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
+    const { requireCurrentStaffSessionForRequest } = await import("@/lib/serverStaffAuth");
     const { loadStoreOpsState } = await import("@/lib/serverStoreOps");
-    const auth = requireStaffSessionForRequest(req, {
+    const auth = await requireCurrentStaffSessionForRequest(req, {
       dailyOps: loadStoreOpsState().dailyOps,
       requiredRole: "SPV",
       checkOrigin: false,

@@ -20,6 +20,8 @@ import {
   isSameOriginHeaders,
   isSpvOnlyStoreOpsAction,
   verifyStaffSessionFromCookieHeader,
+  requireCurrentStaffSessionForRequest,
+  resetServerAuthStateForTest,
   verifyStorePasscode,
   verifyStorePasscodeAsync,
 } from "./serverStaffAuth";
@@ -281,99 +283,44 @@ test("Session tokens remain valid across warm resets without AUTH_SESSION_SECRET
   }
 });
 
-test("POST /api/auth/login succeeds in production with deterministic fallback and respects env overrides", async () => {
-  const origNodeEnv = process.env.NODE_ENV;
-  const origSecret = process.env.AUTH_SESSION_SECRET;
-  const origPass = process.env.STORE_STAFF_PASSCODE;
-  delete process.env.AUTH_SESSION_SECRET;
-  delete process.env.STORE_STAFF_PASSCODE;
-  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-
+test("production login requires explicit configuration and an active live directory", async () => {
+  const env = process.env as Record<string,string|undefined>;
+  const saved = { NODE_ENV: env.NODE_ENV, AUTH_SESSION_SECRET: env.AUTH_SESSION_SECRET, STORE_STAFF_PASSCODE: env.STORE_STAFF_PASSCODE };
+  const originalFetch = globalThis.fetch;
+  const fixture = "No,NIK,Nama,Status,Role\n1,99999901,QA STAFF,Active,STAFF";
+  const login = (nik: string, password: string) => loginPostHandler(new Request("https://example.test/api/auth/login", {
+    method: "POST", headers: { "Content-Type": "application/json", host:"example.test", origin:"https://example.test" },
+    body: JSON.stringify({ nik, password }),
+  }));
   try {
-    const fallbackReq = new Request("https://digichoice.vercel.app/api/auth/login", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        host: "digichoice.vercel.app",
-        "x-forwarded-proto": "https",
-        origin: "https://digichoice.vercel.app",
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({ nik: "26036846", password: "m238" }),
-    });
-
-    const fallbackRes = await loginPostHandler(fallbackReq);
-    assert.equal(fallbackRes.status, 200);
-    const fallbackBody = (await fallbackRes.json()) as {
-      ok?: boolean;
-      authenticated?: boolean;
-      code?: string;
-      user?: { nik?: string; name?: string };
-    };
-    assert.equal(fallbackBody.ok, true);
-    assert.equal(fallbackBody.authenticated, true);
-    assert.equal(fallbackBody.user?.nik, "26036846");
-    assert.notEqual(fallbackBody.code, "AUTH_CONFIG_MISSING");
-
-    const fallbackCookie = fallbackRes.headers.get("set-cookie") || "";
-    assert.equal(fallbackCookie.includes(`${AUTH_COOKIE_NAME}=`), true);
-    assert.equal(fallbackCookie.includes("HttpOnly"), true);
-    assert.equal(fallbackCookie.includes("SameSite=Lax"), true);
-    assert.equal(fallbackCookie.includes("Secure"), true);
-    assert.equal(fallbackCookie.includes("Max-Age=NaN"), false);
-
-    process.env.STORE_STAFF_PASSCODE = "prod-test-pass";
-    process.env.AUTH_SESSION_SECRET = "prod-test-secret";
-
-    const rejectedFallbackReq = new Request("https://digichoice.vercel.app/api/auth/login", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        host: "digichoice.vercel.app",
-        "x-forwarded-proto": "https",
-        origin: "https://digichoice.vercel.app",
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({ nik: "26036846", password: "m238" }),
-    });
-    const rejectedFallbackRes = await loginPostHandler(rejectedFallbackReq);
-    assert.equal(rejectedFallbackRes.status, 401);
-
-    const req = new Request("https://digichoice.vercel.app/api/auth/login", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        host: "digichoice.vercel.app",
-        "x-forwarded-proto": "https",
-        origin: "https://digichoice.vercel.app",
-        "sec-fetch-site": "same-origin",
-      },
-      body: JSON.stringify({ nik: "26036846", password: "prod-test-pass" }),
-    });
-
-    const res = await loginPostHandler(req);
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as {
-      ok?: boolean;
-      authenticated?: boolean;
-      user?: { nik?: string; name?: string };
-    };
-    assert.equal(body.ok, true);
-    assert.equal(body.authenticated, true);
-    assert.equal(body.user?.nik, "26036846");
-
-    const setCookie = res.headers.get("set-cookie") || "";
-    assert.equal(setCookie.includes(`${AUTH_COOKIE_NAME}=`), true);
-    assert.equal(setCookie.includes("HttpOnly"), true);
-    assert.equal(setCookie.includes("SameSite=Lax"), true);
-    assert.equal(setCookie.includes("Secure"), true);
-    assert.equal(setCookie.includes("Max-Age=NaN"), false);
+    env.NODE_ENV = "production";
+    delete env.AUTH_SESSION_SECRET;
+    delete env.STORE_STAFF_PASSCODE;
+    assert.equal((await login("99999901","fixture-pass")).status, 500);
+    env.AUTH_SESSION_SECRET = "test-only-not-real-secret-at-least-32-characters";
+    env.STORE_STAFF_PASSCODE = "fixture-pass";
+    resetServerAuthStateForTest();
+    globalThis.fetch = async () => new Response(fixture);
+    const wrong = await login("99999901","wrong");
+    const unknown = await login("99999902","fixture-pass");
+    assert.equal(wrong.status,401);
+    assert.equal(unknown.status,401);
+    assert.deepEqual(await wrong.json(),await unknown.json());
+    const valid = await login("99999901","fixture-pass");
+    assert.equal(valid.status,200);
+    const cookie = valid.headers.get("set-cookie") || "";
+    assert.match(cookie,/HttpOnly/);
+    assert.match(cookie,/Secure/);
+    const req = new Request("https://example.test/api/store-ops",{headers:{cookie:cookie.split(";")[0]}});
+    assert.equal((await requireCurrentStaffSessionForRequest(req)).ok,true);
+    resetServerAuthStateForTest();
+    globalThis.fetch = async () => new Response(fixture.replace("Active,STAFF","Inactive,STAFF"));
+    const revoked = await requireCurrentStaffSessionForRequest(req);
+    assert.equal(revoked.ok,false);
   } finally {
-    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
-    if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
-    else process.env.AUTH_SESSION_SECRET = origSecret;
-    if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;
-    else process.env.STORE_STAFF_PASSCODE = origPass;
+    globalThis.fetch = originalFetch;
+    resetServerAuthStateForTest();
+    for(const [k,v] of Object.entries(saved)) { if(v===undefined) delete env[k];else env[k]=v; }
   }
 });
 
@@ -419,32 +366,20 @@ test("isSessionInvalidatedByEod expires sessions issued before EOD on the same o
   assert.equal(isSessionInvalidatedByEod(postEodSession, todayEod, now), false);
 });
 
-test("Production mode uses deterministic fallback without STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET", async () => {
-  const origNodeEnv = process.env.NODE_ENV;
-  const origPass = process.env.STORE_STAFF_PASSCODE;
-  const origSecret = process.env.AUTH_SESSION_SECRET;
-  delete process.env.STORE_STAFF_PASSCODE;
-  delete process.env.AUTH_SESSION_SECRET;
-  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-
+test("production refuses missing or weak session signing configuration", async () => {
+  const env = process.env as Record<string,string|undefined>;
+  const saved = { NODE_ENV:env.NODE_ENV, AUTH_SESSION_SECRET:env.AUTH_SESSION_SECRET, STORE_STAFF_PASSCODE:env.STORE_STAFF_PASSCODE };
   try {
-    assert.equal(verifyStorePasscode("m238"), true);
-    assert.equal(verifyStorePasscode("wrong"), false);
-    assert.equal(await verifyStorePasscodeAsync("m238"), true);
-    assert.equal(await verifyStorePasscodeAsync("wrong"), false);
-
-    const now = new Date("2026-12-06T10:00:00+07:00");
-    const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.role === "SPV")!;
-    const { token } = createSignedSessionToken(spvEntry, now);
-    const verified = verifySignedSessionToken(token, new Date("2026-12-06T20:00:00+07:00"));
-    assert.equal(verified.valid, true);
-    assert.equal(verified.user?.nik, spvEntry.nik);
+    env.NODE_ENV = "production";
+    delete env.AUTH_SESSION_SECRET;
+    delete env.STORE_STAFF_PASSCODE;
+    assert.throws(() => verifyStorePasscode("fixture-pass"), {code:"AUTH_CONFIG_MISSING"});
+    await assert.rejects(verifyStorePasscodeAsync("fixture-pass"), {code:"AUTH_CONFIG_MISSING"});
+    env.STORE_STAFF_PASSCODE = "fixture-pass";
+    env.AUTH_SESSION_SECRET = "weak";
+    assert.throws(() => verifyStorePasscode("fixture-pass"), {code:"AUTH_CONFIG_MISSING"});
   } finally {
-    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
-    if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;
-    else process.env.STORE_STAFF_PASSCODE = origPass;
-    if (origSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
-    else process.env.AUTH_SESSION_SECRET = origSecret;
+    for(const [k,v] of Object.entries(saved)) { if(v===undefined) delete env[k];else env[k]=v; }
   }
 });
 

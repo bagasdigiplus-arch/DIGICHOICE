@@ -1,3 +1,4 @@
+import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
 import {
   STORE_OPS_MAX_RETRIES,
   STORE_OPS_TIMEOUT_MS,
@@ -22,6 +23,7 @@ export type SyncActionResponse = {
   unchanged?: boolean;
   version?: number;
   masterRevision?: number;
+  masterBundleVersion?:number;
   updatedAt?: string;
   state?: SharedStoreOpsPayload;
   error?: string;
@@ -53,6 +55,7 @@ export interface StoreOpsSnapshotResult {
 
 // Track in-flight write mutations so HTTP polling cannot race writes.
 let activeMutationCount = 0;
+let mutationEpoch = 0;
 
 // Shared last known store-ops version across HTTP polls & mutations.
 let clientLastKnownVersion = 0;
@@ -88,6 +91,7 @@ function notifyUnauthorized(): void {
 }
 
 async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
+  mutationEpoch += 1;
   activeMutationCount += 1;
   try {
     return await fn();
@@ -99,6 +103,7 @@ async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
 export async function fetchStoreOpsSnapshotDetailed(
   knownVersion?: number
 ): Promise<StoreOpsSnapshotResult> {
+  if(isQaDemo())return {ok:true,statusCode:200,state:qaState(),storageBackend:"memory",serverNowIso:new Date().toISOString()};
   try {
     const queryVersion =
       typeof knownVersion === "number" && Number.isInteger(knownVersion) && knownVersion > 0
@@ -207,6 +212,7 @@ export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | n
 export async function postStoreOpsAction(
   payload: Record<string, unknown>
 ): Promise<SyncActionResponse> {
+  if(isQaDemo())return qaApply(payload);
   return runTrackedMutation(async () => {
     try {
       const res = await fetchWithTimeoutRetry(
@@ -277,7 +283,9 @@ export async function postStoreOpsAction(
   });
 }
 
+let masterBundleVersion:number|undefined;
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
+  if(isQaDemo())return qaMaster();
   try {
     const res = await fetchWithTimeoutRetry(
       "/api/master-bundle",
@@ -298,6 +306,7 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
     const data = await res.json();
+    if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion))masterBundleVersion=data.masterBundleVersion;
     return data?.ok && data.bundle ? data.bundle : null;
   } catch {
     return null;
@@ -307,6 +316,7 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
 export async function publishSyncedMasterBundle(
   bundle: Record<string, unknown>
 ): Promise<SyncActionResponse> {
+  if(isQaDemo())return qaPublishMaster(bundle);
   return runTrackedMutation(async () => {
     try {
       const res = await fetchWithTimeoutRetry(
@@ -315,7 +325,7 @@ export async function publishSyncedMasterBundle(
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-          body: JSON.stringify({ bundle }),
+          body: JSON.stringify({ bundle,expectedMasterBundleVersion:masterBundleVersion }),
         },
         {
           timeoutMs: STORE_OPS_TIMEOUT_MS,
@@ -335,6 +345,7 @@ export async function publishSyncedMasterBundle(
         };
       }
       const data = (await res.json()) as SyncActionResponse;
+      if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion))masterBundleVersion=data.masterBundleVersion;
       if (data?.state?.version) {
         setClientLastKnownVersion(data.state.version);
       }
@@ -380,6 +391,7 @@ export function subscribeStoreOpsRealtime(params: {
   onUnauthorized?: () => void;
 }): () => void {
   if (typeof window === "undefined") return () => {};
+  if (isQaDemo()) return subscribeQa(params);
   unauthorizedNotified = false;
 
   let ws: WebSocket | null = null;
@@ -426,12 +438,12 @@ export function subscribeStoreOpsRealtime(params: {
     if (activeMutationCount > 0) return;
 
     const mySeq = ++pollSeq;
-    const mutationSnapshot = activeMutationCount;
+    const mutationSnapshot = mutationEpoch;
     const queryVersion = Math.max(lastKnownVersion, clientLastKnownVersion);
 
     void fetchStoreOpsSnapshotDetailed(queryVersion).then((result) => {
       if (closed || mySeq !== pollSeq) return;
-      if (activeMutationCount > 0 || mutationSnapshot !== activeMutationCount) return;
+      if (activeMutationCount > 0 || mutationSnapshot !== mutationEpoch) return;
 
       if (result.ok && result.unchanged) {
         if (typeof result.version === "number" && result.version > 0) {
@@ -601,7 +613,7 @@ export function subscribeStoreOpsRealtime(params: {
   triggerImmediateSync();
   connect();
 
-  // HTTP polling fallback every 8s — paused while document is hidden, resumed immediately when visible
+  // HTTP polling fallback every 20s — paused while document is hidden, resumed immediately when visible
   const startPollingTimer = () => {
     if (closed || pollFallbackTimer || document.visibilityState === "hidden") return;
     pollFallbackTimer = setInterval(() => {
@@ -612,7 +624,7 @@ export function subscribeStoreOpsRealtime(params: {
       ) {
         performHttpSync();
       }
-    }, 8_000);
+    }, 20_000);
   };
 
   const stopPollingTimer = () => {
@@ -658,6 +670,7 @@ export function subscribeStoreOpsRealtime(params: {
 }
 
 export const storeOpsApi = {
+  submitPosCart: (payload:Record<string,unknown>)=>postStoreOpsAction({...payload,action:"SUBMIT_POS_CART"}),
   startBod: (staffName: string) =>
     postStoreOpsAction({ action: "BOD_START", staffName }),
   runEod: (forced = true) =>
@@ -678,8 +691,8 @@ export const storeOpsApi = {
         ? { followUpStaffName: options.followUpStaffName }
         : {}),
     }),
-  toggleEtpCheck: (batchId: string, itemKey: string) =>
-    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey }),
+  toggleEtpCheck: (batchId: string, itemKey: string, checked: boolean) =>
+    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey, checked }),
   completeEtp: (batchId: string) =>
     postStoreOpsAction({ action: "COMPLETE_ETP", batchId }),
   deleteBatch: (batchId: string) =>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireStaffSessionForRequest } from "@/lib/serverStaffAuth";
+import { requireCurrentStaffSessionForRequest } from "@/lib/serverStaffAuth";
 import {
   getStoreOpsHealthAsync,
   loadStoreOpsState,
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const auth = requireStaffSessionForRequest(req, {
+  const auth = await requireCurrentStaffSessionForRequest(req, {
     dailyOps: loadStoreOpsState().dailyOps,
     requiredRole: "SPV",
     checkOrigin: false,

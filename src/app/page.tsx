@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
+import {qaUser,QA_STAFF,qaMaster} from "@/lib/qaDemo";
 import {
   Layers,
   ShieldCheck,
@@ -29,6 +31,8 @@ import {
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
+import QuickCartStrip from "@/components/QuickCartStrip";
+import MobilePosPreview from "@/components/MobilePosPreview";
 import NewSidebarShell from "@/components/NewSidebarShell";
 import StaffLoginGate from "@/components/StaffLoginGate";
 import {
@@ -44,10 +48,7 @@ import {
   getCompletedEtpBatches,
   getReadyEtpBatches,
   isBatchInEtpQueue,
-  markBatchCompletedEtp,
-  recordEtpCompletionInHistory,
   resolveInitialUiMode,
-  toggleEtpChecklistItem,
 } from "@/lib/uiShell";
 import { getVasEffectivePricing } from "@/lib/vasProvider";
 
@@ -159,6 +160,7 @@ import { formatDeviceDisplayName } from "@/lib/barcodeDropdownFormat";
 import type { ParsedWorkbookBundle } from "@/lib/uploadParser";
 import {
   AddableCartItem,
+  validateMemberMapPhone,
   EMPTY_BATCH_CART_STATE,
   STAFF_PRESETS,
   addItemsToBatch,
@@ -651,7 +653,22 @@ function mapUploadedAccessories(
 }
 
 export default function DigiChoiceHomePage() {
+  const demoMode = usePathname() === "/qa-demo";
+  const posAvailable=demoMode||process.env.NEXT_PUBLIC_DIGICHOICE_POS_MOBILE==="1";
   const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
+  const [mobilePos,setMobilePos]=useState(false);
+  const [posCamera,setPosCamera]=useState(false);
+  useEffect(()=>{
+    if(!posAvailable)return;
+    let chosen:string|null=null;
+    try{chosen=localStorage.getItem("digichoice-pos-mobile-layout-v1")}catch{}
+    setMobilePos(chosen==="pos"||(chosen!=="classic"&&window.matchMedia("(max-width: 767px)").matches));
+  },[posAvailable]);
+  const switchMobileLayout=(next:boolean)=>{
+    setMobilePos(next);setPosCamera(false);
+    try{localStorage.setItem("digichoice-pos-mobile-layout-v1",next?"pos":"classic")}catch{}
+    if(next&&!(["READY_ETP","COMPLETED_ETP"].includes(activeTab)))setActiveTab("CHECK_PRICE");
+  };
   const [accessoriesSubTab, setAccessoriesSubTab] = useState<AccessoriesSubTab>("all");
   const [pricelistSubMenu, setPricelistSubMenu] = useState<PricelistSubMenu>("SOH");
   const [sohSubTab, setSohSubTab] = useState<SohSubTab>("STOCK");
@@ -662,6 +679,7 @@ export default function DigiChoiceHomePage() {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [isBatchDrawerOpen, setIsBatchDrawerOpen] = useState<boolean>(false);
   const [customerMode, setCustomerMode] = useState<boolean>(false);
+  const posMode=posAvailable&&mobilePos&&!customerMode;
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
@@ -671,6 +689,17 @@ export default function DigiChoiceHomePage() {
     open: boolean;
     items: AddableCartItem[];
   }>({ open: false, items: [] });
+  const [quickItems,setQuickItems]=useState<AddableCartItem[]>([]);
+  const quickItemsRef=useRef<AddableCartItem[]>([]);
+  const [quickOpen,setQuickOpen]=useState(false);
+  const [quickStaff,setQuickStaff]=useState("");
+  const [quickMember,setQuickMember]=useState("");
+  const [quickBusy,setQuickBusy]=useState(false);
+  const quickBusyRef=useRef(false);
+  const [quickPending,setQuickPending]=useState(false);
+  const quickIdRef=useRef("");
+  const [quickError,setQuickError]=useState("");
+  const [quickReceipt,setQuickReceipt]=useState("");
   const [pendingRevertFinishBatch, setPendingRevertFinishBatch] = useState<{
     batchId: string;
     batchNumber: number;
@@ -791,6 +820,19 @@ export default function DigiChoiceHomePage() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
   const [authExpiredNotice, setAuthExpiredNotice] = useState<boolean>(false);
+  const pendingPosKey = "digichoice-pos-pending-intent-v1";
+  useEffect(()=>{
+    if(demoMode||!posAvailable||!authUser)return;
+    try{
+      const raw=sessionStorage.getItem(pendingPosKey);
+      if(!raw)return;
+      const saved=JSON.parse(raw);
+      if(saved.nik!==authUser.nik||saved.operationalDate!==getOperationalDateParts().dateKey){sessionStorage.removeItem(pendingPosKey);return;}
+      if(!saved.id||!Array.isArray(saved.items)||!saved.items.length)return;
+      quickIdRef.current=saved.id;quickItemsRef.current=saved.items;setQuickItems(saved.items);setQuickStaff(saved.staffName);setQuickMember(saved.memberMapPhone);setQuickPending(true);setQuickError("Ada transaksi yang belum dikonfirmasi. Cek & kirim ulang transaksi yang sama.");
+    }catch{}
+  },[demoMode,posAvailable,authUser?.nik]);
+
   const [staffDirectory, setStaffDirectory] = useState<StaffDirectoryEntry[]>([
     ...DEFAULT_STAFF_DIRECTORY,
   ]);
@@ -819,6 +861,7 @@ export default function DigiChoiceHomePage() {
   }, []);
 
   useEffect(() => {
+    if (demoMode) {setAuthChecked(true);return;}
     let active = true;
     const cachedSession = readCachedStaffSession();
     if (cachedSession) {
@@ -868,7 +911,7 @@ export default function DigiChoiceHomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [demoMode]);
 
 
   useEffect(() => {
@@ -883,15 +926,16 @@ export default function DigiChoiceHomePage() {
   }, [pendingRevertFinishBatch]);
 
   const handleLogout = useCallback(async () => {
+    if(quickIdRef.current&&!demoMode){setQuickError("Selesaikan transaksi tertunda sebelum keluar.");return;}
     saveCachedStaffSession(null);
     try {
-      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      if (!demoMode) await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
     } catch {
       // ignore network error during client signout
     }
     setAuthUser(null);
     setAuthExpiredNotice(false);
-  }, []);
+  }, [demoMode]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1073,6 +1117,9 @@ export default function DigiChoiceHomePage() {
   const batchSyncGuardRef = useRef<BatchSyncGuardState>(INITIAL_BATCH_SYNC_GUARD_STATE);
   const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyBatchIdsRef = useRef<Set<string>>(new Set());
+  const etpRequestRef = useRef(false);
+  const [etpBusy, setEtpBusy] = useState(false);
+  const [etpError, setEtpError] = useState("");
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -1331,7 +1378,6 @@ export default function DigiChoiceHomePage() {
         // IndexedDB holds full large master bundle when localStorage exceeds 5MB quota
       }
       if (publishToServer) {
-        lastMasterRevisionRef.current += 1;
         void publishSyncedMasterBundle(merged).then((res) => {
           if (res.ok && res.state) {
             lastMasterRevisionRef.current = Math.max(
@@ -1503,7 +1549,7 @@ export default function DigiChoiceHomePage() {
   // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback + localStorage cache)
   useEffect(() => {
     try {
-      const cachedRaw = window.localStorage.getItem(STORE_OPS_LOCAL_KEY);
+      const cachedRaw = demoMode ? null : window.localStorage.getItem(STORE_OPS_LOCAL_KEY);
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw) as SharedStoreOpsPayload;
         if (cached && typeof cached === "object") {
@@ -1547,9 +1593,6 @@ export default function DigiChoiceHomePage() {
         }
         const incomingRevision = Number(serverState.masterRevision || 0);
         const shouldPullBundle = incomingRevision > lastMasterRevisionRef.current;
-        if (shouldPullBundle) {
-          lastMasterRevisionRef.current = incomingRevision;
-        }
         applyServerStoreOpsState(serverState, { fromRemoteSync: true });
 
         if (shouldPullBundle) {
@@ -1566,6 +1609,8 @@ export default function DigiChoiceHomePage() {
               }
               return;
             }
+            if(incomingRevision<lastMasterRevisionRef.current)return;
+            lastMasterRevisionRef.current=Math.max(lastMasterRevisionRef.current,incomingRevision);
             const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
             const appliedPatch: Parameters<typeof persistMaster>[0] = {};
@@ -1668,7 +1713,7 @@ export default function DigiChoiceHomePage() {
       unsubscribe();
       clearInterval(timer);
     };
-  }, [applyServerStoreOpsState, authUser, persistMaster, updateBatchState]);
+  }, [applyServerStoreOpsState, authUser, demoMode, persistMaster, updateBatchState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1682,6 +1727,8 @@ export default function DigiChoiceHomePage() {
   // Fungsi tarik data Google Sheets mendukung Sync Cepat (Operasional) & Sync Penuh (Full Master)
   const syncFromGoogleSheets = useCallback(
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
+      if (!authUser) return;
+      if (demoMode) {setNotice({type:"ok",text:"Data simulasi tersedia. Sinkronisasi Google Sheets asli dinonaktifkan."});return;}
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
@@ -1794,7 +1841,7 @@ export default function DigiChoiceHomePage() {
         }
         if (Array.isArray(sheetData.staffNames) && sheetData.staffNames.length > 0) {
           setStaffPresets(sheetData.staffNames);
-          void storeOpsApi.updateStaffPresets(sheetData.staffNames);
+          if (authUser.role === "SPV") void storeOpsApi.updateStaffPresets(sheetData.staffNames);
         }
         if (Array.isArray(sheetData.staffDirectory) && sheetData.staffDirectory.length > 0) {
           setStaffDirectory(
@@ -1822,7 +1869,7 @@ export default function DigiChoiceHomePage() {
         }
 
         if (Object.keys(masterUpdates).length > 0) {
-          persistMaster(masterUpdates, showFeedback);
+          persistMaster(masterUpdates, showFeedback && authUser.role === "SPV");
         }
 
         updateBatchState(
@@ -1952,6 +1999,8 @@ export default function DigiChoiceHomePage() {
     },
     [
       applyServerStoreOpsState,
+      authUser,
+      demoMode,
       persistMaster,
       updateBatchState,
     ]
@@ -1961,8 +2010,10 @@ export default function DigiChoiceHomePage() {
     syncFromGoogleSheetsRef.current = syncFromGoogleSheets;
   }, [syncFromGoogleSheets]);
 
-  // Load dari IndexedDB/localStorage jika pernah upload manual, jika tidak tarik langsung seluruh Google Sheets
+  // Do not load store master data before a verified login.
   useEffect(() => {
+    if (!authUser) return;
+    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -2056,7 +2107,7 @@ export default function DigiChoiceHomePage() {
     return () => {
       cancelled = true;
     };
-  }, [syncFromGoogleSheets]);
+  }, [authUser, demoMode, syncFromGoogleSheets]);
 
   // Derived BOD Lock & SOH Inventory Availability (Enforced simultaneously on all 5 store features)
   const isCartLocked = useMemo(
@@ -2346,10 +2397,92 @@ export default function DigiChoiceHomePage() {
     return alts;
   }, []);
 
+  // Fast consultation draft: preserve current product screens, no per-item modal.
+  const useQuickDraft = posAvailable && !customerMode && activeTab !== "SIMULATOR" && (demoMode||posMode||quickItems.length>0);
+  const addQuickItems = (raw: AddableCartItem[]) => {
+    if (guardCartLock() || quickBusyRef.current || quickIdRef.current) return;
+    const next=quickItemsRef.current.map(i=>({...i}));
+    const warnings:string[]=[];
+    for(const item of raw){
+      const qty=Math.max(1,Math.floor(Number(item.qty||1)));
+      if(!item.sku || !Number.isFinite(item.price) || item.price<=0){warnings.push("Harga atau artikel belum valid. Cek pricelist.");continue;}
+      const check=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchStateRef.current.batches,pendingItems:next,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});
+      const physical=item.category==="Device"||item.category==="Accessory";
+      if(physical&&(!check.tracked||check.availableQty<qty)){warnings.push("Stok "+item.name+" tidak mencukupi.");continue;}
+      const key=normalizeSkuKey(item.sku);const found=next.find(i=>normalizeSkuKey(i.sku)===key&&i.category===item.category);
+      if(found) found.qty=Number(found.qty||1)+qty;
+      else next.push({...item,qty});
+    }
+    quickItemsRef.current=next;setQuickItems(next);setQuickReceipt("");setQuickError(warnings.join(" "));
+  };
+  const changeQuickQty=(sku:string,delta:number)=>{
+    if(quickBusyRef.current||quickIdRef.current)return;
+    const item=quickItemsRef.current.find(i=>i.sku===sku);if(!item)return;
+    if(delta>0){addQuickItems([{...item,qty:1}]);return;}
+    const next=quickItemsRef.current.map(i=>i.sku===sku?{...i,qty:Number(i.qty||1)-1}:i).filter(i=>Number(i.qty||0)>0);
+    quickItemsRef.current=next;setQuickItems(next);setQuickError("");
+  };
+  const commitQuickDraft=async (send:boolean)=>{
+    if(!posAvailable||customerMode||quickBusyRef.current||guardCartLock()||!quickItemsRef.current.length)return;
+    const phone=validateMemberMapPhone(quickMember);if(!phone.valid){setQuickError(phone.message||"Nomor MAP tidak valid.");return;}
+    quickBusyRef.current=true;setQuickBusy(true);setQuickError("");
+    try{
+      if(!quickIdRef.current)quickIdRef.current="FAST-"+crypto.randomUUID();
+      const id=quickIdRef.current;const before=batchStateRef.current;
+      if(!demoMode){
+        if(syncStatusRef.current.storageBackend!=="apps_script"||syncStatusRef.current.lastSyncError){
+          setQuickPending(true);setQuickError("Sinkronisasi pusat belum siap. ID transaksi dipertahankan sampai hasil bisa dicek.");return;
+        }
+        const operationalDate=getOperationalDateParts().dateKey;
+        const intent={id,nik:authUser?.nik,staffName:quickStaff||authUser?.name||"",memberMapPhone:phone.normalized,items:quickItemsRef.current.map(i=>({...i,qty:Number(i.qty||1)})),operationalDate,send};
+        try{
+          const previous=sessionStorage.getItem(pendingPosKey);
+          if(previous){const old=JSON.parse(previous);if(old.id===id&&old.send!==send){setQuickPending(true);setQuickError("Selesaikan pengiriman sebelumnya dengan pilihan yang sama.");return;}}
+          sessionStorage.setItem(pendingPosKey,JSON.stringify(intent));
+        }catch{setQuickError("Penyimpanan sesi tidak tersedia. Transaksi belum dikirim.");return;}
+        const result=await storeOpsApi.submitPosCart({...intent,requestId:id});
+        const saved=result.state?.batches.find(b=>b.id===id);
+        if(!result.ok||result.syncError||result.storageBackend!=="apps_script"||!saved||(send&&!isBatchInEtpQueue(saved.status)&&saved.status!=="etp_completed")){
+          if(result.statusCode===409&&result.storageBackend==="apps_script"&&result.state&&!saved){quickIdRef.current="";setQuickPending(false);try{sessionStorage.removeItem(pendingPosKey)}catch{}}else setQuickPending(true);
+          setQuickError(result.error||"Penyimpanan pusat belum mengonfirmasi. Coba kirim ulang.");return;
+        }
+        applyServerStoreOpsState(result.state!);try{sessionStorage.removeItem(pendingPosKey)}catch{}quickIdRef.current="";setQuickPending(false);quickItemsRef.current=[];setQuickItems([]);setQuickMember("");setQuickOpen(false);
+        if(send)setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);
+        else{updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");setQuickReceipt("");}
+        return;
+      }
+      let saved=before.batches.find(b=>b.id===id);
+      if(!saved){
+        const created=createBatch(before,{staffName:quickStaff||authUser?.name||"Staf",memberMapPhone:phone.normalized,items:quickItemsRef.current.map(i=>({...i,qty:Number(i.qty||1)})),status:"Hold"});
+        const batch={...created.batch,id,...(send?{paymentConfig:{...created.batch.paymentConfig!,paymentMethod:"FULL" as const}}:{})};
+        const hold=await storeOpsApi.upsertBatch(batch,created.state.nextBatchNumber);
+        saved=hold.state?.batches.find(b=>b.id===id);
+        if(!hold.ok||hold.syncError||!saved){
+          if(hold.statusCode===409&&!saved){quickIdRef.current="";setQuickPending(false);}else setQuickPending(true);
+          setQuickError(hold.error||"Keranjang belum dikonfirmasi. Coba lagi.");return;
+        }
+        applyServerStoreOpsState(hold.state!);
+      }
+      if(send && !isBatchInEtpQueue(saved.status) && saved.status!=="etp_completed"){
+        const fin=await storeOpsApi.setBatchStatus(id,"finished_etp");
+        const queued=fin.state?.batches.find(b=>b.id===id);
+        if(!fin.ok||fin.syncError||!queued||!isBatchInEtpQueue(queued.status)){
+          setQuickPending(true);setQuickError(fin.error||"Keranjang tersimpan, pengiriman belum dikonfirmasi. Coba kirim ulang.");return;
+        }
+        applyServerStoreOpsState(fin.state!);saved=queued;
+      }
+      quickIdRef.current="";setQuickPending(false);quickItemsRef.current=[];setQuickItems([]);setQuickMember("");setQuickOpen(false);
+      if(send){setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);}
+      else{updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");setQuickReceipt("");}
+    }catch{setQuickPending(true);setQuickError("Koneksi belum dikonfirmasi. Coba kirim ulang transaksi yang sama.");}
+    finally{quickBusyRef.current=false;setQuickBusy(false);}
+  };
+
   // Batch & Cart Actions (All additions route through TargetCartModal)
   const openTargetCartModal = (rawItems: AddableCartItem[]) => {
     if (guardCartLock()) return;
     if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+    if(useQuickDraft){addQuickItems(rawItems);return;}
 
     const validatedItems: AddableCartItem[] = [];
     const accumulatedPending: AddableCartItem[] = [];
@@ -2521,6 +2654,10 @@ export default function DigiChoiceHomePage() {
     const targetBatch =
       batchStateRef.current.batches.find((b) => b.id === batchId) ||
       batchState.batches.find((b) => b.id === batchId);
+    if (targetBatch && (status === "Finish" || status === "finished_etp") && targetBatch.items.length === 0) {
+      setNotice({ type: "warn", text: "Keranjang masih kosong. Tambahkan item sebelum kirim ke ETP." });
+      return;
+    }
     if (targetBatch && isBatchInEtpQueue(targetBatch.status) && status === "Hold") {
       setPendingRevertFinishBatch({
         batchId: targetBatch.id,
@@ -2559,7 +2696,7 @@ export default function DigiChoiceHomePage() {
       );
       setNotice({
         type: "ok",
-        text: `Batch #${targetBatch.batchNumber} berhasil dikirim ke folder Siap Input ETP.`,
+        text: `Batch #${targetBatch.batchNumber} sedang dikirim ke ETP. Tunggu konfirmasi sinkronisasi.`,
       });
       return;
     }
@@ -2592,53 +2729,38 @@ export default function DigiChoiceHomePage() {
     });
   };
 
-  const handleToggleEtpItemCheck = (batchId: string, itemKey: string) => {
-    updateBatchState(
-      (prev) => toggleEtpChecklistItem(prev, batchId, itemKey),
-      true,
-      0,
-      () => storeOpsApi.toggleEtpCheck(batchId, itemKey)
-    );
+  // Do not write optimistic checklist or completion to local cache. A cashier
+  // must see only the server-confirmed state; serialise rapid taps.
+  const runConfirmedEtpAction = async (batchId:string, itemKey?:string):Promise<boolean> => {
+    if (etpRequestRef.current || guardCartLock()) return false;
+    const batch=batchStateRef.current.batches.find(b=>b.id===batchId);
+    if(!batch)return false;
+    const desired=itemKey ? !Boolean(batch.etpCheckedItemIds?.includes(itemKey)) : undefined;
+    etpRequestRef.current=true; setEtpBusy(true); setEtpError("");
+    try {
+      const res=itemKey
+        ? await storeOpsApi.toggleEtpCheck(batchId,itemKey,Boolean(desired))
+        : await storeOpsApi.completeEtp(batchId);
+      if(!res.ok || !res.state || res.syncError || (!demoMode && res.storageBackend!=="apps_script")){
+        throw new Error(res.error || res.syncError || "Server belum mengonfirmasi perubahan. Muat ulang dan coba lagi.");
+      }
+      const confirmed=res.state.batches.find(b=>b.id===batchId);
+      const valid=Boolean(confirmed && (itemKey
+        ? Boolean(confirmed.etpCheckedItemIds?.includes(itemKey))===desired
+        : confirmed.status==="etp_completed"));
+      if(!valid)throw new Error("Status belum sesuai di server. Periksa lagi sebelum melanjutkan.");
+      applyServerStoreOpsState(res.state,{allowEmptyBatches:true});
+      setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
+      if(!itemKey)setNotice({type:"ok",text:`Batch #${batch.batchNumber} sudah terkonfirmasi selesai di server.`});
+      return true;
+    } catch(err) {
+      const message=err instanceof Error?err.message:"Server belum mengonfirmasi perubahan.";
+      setEtpError(message);setNotice({type:"error",text:message});
+      return false;
+    } finally { etpRequestRef.current=false;setEtpBusy(false); }
   };
-
-  const handleCompleteEtpBatch = (batchId: string) => {
-    if (guardCartLock()) return;
-    const now = new Date();
-    const nowIso = now.toISOString();
-    let completedBatchNumber: number | null = null;
-    updateBatchState(
-      (prev) => {
-        const result = markBatchCompletedEtp(prev, batchId, nowIso);
-        if (result.completedBatch) {
-          completedBatchNumber = result.completedBatch.batchNumber;
-          const nextHistory = recordEtpCompletionInHistory(
-            activityHistoryRef.current,
-            result.completedBatch,
-            now
-          );
-          activityHistoryRef.current = nextHistory;
-          setActivityHistory(nextHistory);
-          persistStoreOpsLocalCache(
-            buildLocalSnapshotPayload({
-              batches: result.state.batches,
-              nextBatchNumber: result.state.nextBatchNumber,
-              activityHistory: nextHistory,
-            })
-          );
-        }
-        return result.state;
-      },
-      true,
-      0,
-      () => storeOpsApi.completeEtp(batchId)
-    );
-    if (completedBatchNumber !== null) {
-      setNotice({
-        type: "ok",
-        text: `Batch #${completedBatchNumber} selesai dan dipindahkan ke menu Sudah Diinput ETP.`,
-      });
-    }
-  };
+  const handleToggleEtpItemCheck = (batchId:string,itemKey:string) => runConfirmedEtpAction(batchId,itemKey);
+  const handleCompleteEtpBatch = (batchId:string) => runConfirmedEtpAction(batchId);
 
   const handleToggleBatchPromoDisabled = (batchId: string, disabled: boolean) => {
     handleUpdateBatchMeta(batchId, { paymentConfig: { promoDisabled: disabled } });
@@ -2840,6 +2962,7 @@ export default function DigiChoiceHomePage() {
     );
   }
 
+  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Gunakan akun demo tanpa NIK atau password asli. Produk, stok, harga, dan transaksi di sini hanyalah simulasi.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());setActiveTab("CHECK_PRICE");}}>Masuk Demo</button></section></main>);
   if (!authUser) {
     return (
       <StaffLoginGate
@@ -2974,7 +3097,7 @@ export default function DigiChoiceHomePage() {
       {!customerMode &&
         storeOpsHydrated &&
         !showStaleBanner &&
-        (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
+        !demoMode && (syncStatus.storageBackend === "memory" || syncStatus.storageBackend === "disk") && (
           <div
             data-testid="temp-storage-banner"
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 px-3 py-2 text-xs font-medium"
@@ -3035,9 +3158,16 @@ export default function DigiChoiceHomePage() {
 
   const sharedMainViews = (
     <>
-      {activeTab === "CHECK_PRICE" && (
+      {posAvailable && !customerMode && !posMode && ((demoMode&&["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab))||quickItems.length>0) && (
+        <QuickCartStrip items={quickItems} staff={quickStaff||authUser.name} staffName={authUser.name} staffOptions={staffPresets}
+          member={quickMember} isOpen={quickOpen} busy={quickBusy} pending={quickPending} receipt={quickReceipt} error={quickError}
+          onOpen={setQuickOpen} onStaff={setQuickStaff} onMember={setQuickMember} onQty={changeQuickQty}
+          onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} />
+      )}
+      {activeTab === "CHECK_PRICE" && !posMode && (
         <BarcodeModal
           mode="page"
+          directCart={useQuickDraft}
           isOpen={true}
           onClose={() => {}}
           devices={sohAvailableDevices}
@@ -3139,6 +3269,7 @@ export default function DigiChoiceHomePage() {
           hideInternalTabs={uiMode === "new"}
           hideUploadButtons={uiMode === "new"}
           onTogglePromo={(id) => {
+            if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
             void storeOpsApi.togglePromo(id).then((res) => {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
             });
@@ -3301,6 +3432,7 @@ export default function DigiChoiceHomePage() {
           onClearSoh={handleClearSoh}
           onSeedDefaultSoh={handleSeedDefaultSoh}
           onTogglePromo={(id) => {
+            if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
             void storeOpsApi.togglePromo(id).then((res) => {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
             });
@@ -3438,8 +3570,18 @@ export default function DigiChoiceHomePage() {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {uiMode === "new" ? (
+      {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
+      {posMode ? <>
+        <MobilePosPreview demo={demoMode} devices={comparisonDevices} accessories={sohAvailableAccessories} vas={masterVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
+          tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(batchState.batches)} completed={getCompletedEtpBatches(batchState.batches)}
+          onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpError={etpError}
+          stock={(item)=>{const x=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchState.batches,pendingItems:quickItems,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});return x.tracked?x.availableQty:null;}}
+          items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
+          onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
+        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={masterVas} activePromos={activePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addQuickItems(items);setPosCamera(false)}}/>}
+      </> : uiMode === "new" ? (
         <NewSidebarShell
+          layoutToggle={posAvailable&&!customerMode?<button type="button" data-testid="layout-pos" title="POS Mobile" aria-label="Ganti ke POS Mobile" onClick={()=>switchMobileLayout(true)} className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200"><LayoutPanelLeft size={20}/></button>:null}
           activeTab={activeTab}
           onSelectTab={(tab) => setActiveTab(tab)}
           accessoriesSubTab={accessoriesSubTab}
@@ -3462,7 +3604,7 @@ export default function DigiChoiceHomePage() {
           onToggleDarkMode={handleToggleDarkMode}
           authUser={authUser}
           onLogout={handleLogout}
-          activeBatchItemCount={activeBatchItemCount}
+          activeBatchItemCount={posAvailable && !customerMode && quickItems.length ? quickItems.reduce((s,i)=>s+Number(i.qty||1),0):activeBatchItemCount}
           activeBatchNumber={activeBatch?.batchNumber ?? null}
           readyEtpCount={readyEtpCount}
           completedEtpCount={completedEtpCount}
@@ -3470,6 +3612,9 @@ export default function DigiChoiceHomePage() {
           onOpenBatchDrawer={() => {
             if (customerMode) {
               setActiveTab("SIMULATOR");
+            } else if(posAvailable && (quickItems.length || (demoMode&&activeTab==="CHECK_PRICE"))){
+              setQuickOpen(true);if(!["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab))setActiveTab("CHECK_PRICE");
+              window.setTimeout(()=>document.getElementById("quick-cart")?.scrollIntoView({behavior:"smooth",block:"start"}),60);
             } else {
               setIsBatchDrawerOpen(true);
             }
@@ -3911,6 +4056,7 @@ export default function DigiChoiceHomePage() {
                 Riwayat
               </button>
             )}
+            {posAvailable&&!customerMode&&<button type="button" data-testid="layout-pos" title="POS Mobile" aria-label="Ganti ke POS Mobile" onClick={()=>switchMobileLayout(true)} className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200"><LayoutPanelLeft size={20}/></button>}
           </div>
         </div>
       </header>

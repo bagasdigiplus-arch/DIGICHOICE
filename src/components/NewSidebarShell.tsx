@@ -73,6 +73,7 @@ interface NewSidebarShellProps {
   onQuickSyncSheets: () => void;
   onOpenUploadModal: () => void;
   banners?: React.ReactNode;
+  layoutToggle?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -139,6 +140,7 @@ export default function NewSidebarShell({
   onQuickSyncSheets,
   onOpenUploadModal,
   banners,
+  layoutToggle,
   children,
 }: NewSidebarShellProps) {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => ({
@@ -1000,6 +1002,7 @@ export default function NewSidebarShell({
                 <span className="tabular-nums">{activeBatchItemCount} item</span>
               </button>
             )}
+            {layoutToggle}
           </div>
         </header>
 

@@ -619,7 +619,7 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-15-t05",
+    version: "revisi-16-private-master",
     storageFormat: readSplitMeta_(ss) ? "split_v1" : "legacy_blob",
     allowedTabs: ALLOWED_PRICE_LIST_TABS,
     availableTabs: availableTabs,
@@ -632,6 +632,77 @@ function doGet() {
     hasLegacySyncSheet: Boolean(ss.getSheetByName(SYNC_STATE_SHEET_NAME)),
     timestamp: new Date().toISOString(),
   });
+}
+
+// Revisi 16: immutable private Drive master snapshots. Only pointer metadata
+// lives in Script Properties. Do not store this bundle in publicly shared tabs.
+var MASTER_POINTER_PROPERTY = "DC_PRIVATE_MASTER_POINTER_V1";
+function masterHash_(json) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, json, Utilities.Charset.UTF_8)
+    .map(function(b) { return ("0" + ((b + 256) % 256).toString(16)).slice(-2); }).join("");
+}
+function masterPointer_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(MASTER_POINTER_PROPERTY);
+  if (!raw) return null;
+  var p = JSON.parse(raw);
+  if (!p || !p.fileId || !p.sha || !Number.isSafeInteger(p.version) || p.version < 1)
+    throw new Error("Pointer master tidak valid; tidak boleh direset otomatis.");
+  return p;
+}
+function isPrivateMasterFile_(file) {
+  var owner = file.getOwner();
+  if (!owner || !owner.getEmail()) return false;
+  var email = owner.getEmail();
+  return file.getSharingAccess() === DriveApp.Access.PRIVATE &&
+    file.getEditors().every(function(user){return user.getEmail()===email;}) &&
+    file.getViewers().every(function(user){return user.getEmail()===email;});
+}
+function readPrivateMaster_(pointer) {
+  var file = DriveApp.getFileById(pointer.fileId);
+  if (!isPrivateMasterFile_(file)) {
+    throw new Error("File master tidak privat. Operasi dibatalkan.");
+  }
+  var raw = file.getBlob().getDataAsString("UTF-8");
+  if (masterHash_(raw) !== pointer.sha) throw new Error("Checksum master tidak cocok. Versi tidak digunakan.");
+  return raw;
+}
+function getPrivateMasterResponse_() {
+  var p = masterPointer_();
+  return p ? {ok:true,masterBundleVersion:p.version,masterBundleJson:readPrivateMaster_(p),masterBundleSha:p.sha}
+    : {ok:true,empty:true,masterBundleVersion:0};
+}
+function publishPrivateMaster_(body) {
+  var raw = typeof body.masterBundleJson === "string" ? body.masterBundleJson : "";
+  if (!raw || raw.length > 6000000) return {ok:false,code:"INVALID_MASTER",error:"Ukuran master tidak valid."};
+  var bundle = JSON.parse(raw);
+  if (!bundle || !Array.isArray(bundle.devices) || !bundle.devices.length ||
+      !Array.isArray(bundle.accessories) || !bundle.accessories.length)
+    return {ok:false,code:"INVALID_MASTER",error:"Master device dan accessories wajib berisi data."};
+  var p=masterPointer_(), current=p?p.version:0;
+  var sha=masterHash_(raw);
+  if(p&&p.sha===sha) {readPrivateMaster_(p);return {ok:true,masterBundleVersion:current,masterBundleSha:sha,unchanged:true};}
+  if (!Number.isSafeInteger(body.expectedMasterBundleVersion) || current !== body.expectedMasterBundleVersion)
+    return {ok:false,code:"MASTER_VERSION_CONFLICT",error:"Master telah diperbarui perangkat lain. Muat ulang sebelum upload.",masterBundleVersion:current};
+  var next = current+1;
+  // Creating a new file, never mutating or deleting the currently committed file.
+  var staged = DriveApp.createFile("DIGICHOICE_MASTER_PRIVATE_"+next+"_"+Utilities.getUuid()+".json",raw,MimeType.PLAIN_TEXT);
+  if (!isPrivateMasterFile_(staged))
+    throw new Error("File staging tidak privat; master aktif dipertahankan.");
+  var stagedRaw=staged.getBlob().getDataAsString("UTF-8");
+  if(masterHash_(stagedRaw)!==sha)throw new Error("Verifikasi file staging gagal; master aktif dipertahankan.");
+  var pointer={version:next,fileId:staged.getId(),sha:sha,updatedAt:new Date().toISOString(),previous:p?{version:p.version,fileId:p.fileId,sha:p.sha}:null};
+  PropertiesService.getScriptProperties().setProperty(MASTER_POINTER_PROPERTY,JSON.stringify(pointer));
+  var confirmed=masterPointer_();
+  if(!confirmed||confirmed.version!==next||confirmed.sha!==sha)throw new Error("Pointer master belum terkonfirmasi.");
+  return {ok:true,masterBundleVersion:next,masterBundleSha:sha};
+}
+function guardPrivateMasterForPos_(body) {
+  if (String(body.actionReason || "") !== "SUBMIT_POS_CART") return null;
+  var pointer = masterPointer_();
+  if (!pointer || !Number.isSafeInteger(body.expectedMasterBundleVersion) ||
+      pointer.version !== body.expectedMasterBundleVersion)
+    return {ok:false,code:"MASTER_VERSION_CONFLICT",error:"Master harga berubah; transaksi belum ditulis."};
+  return null;
 }
 
 function doPost(e) {
@@ -658,7 +729,7 @@ function doPost(e) {
       });
     }
 
-    // Validasi optional shared secret bila dikonfigurasi pada Script Properties (SYNC_SECRET)
+    // All POST actions require a configured shared secret: fail closed.
     var expectedSecret = "";
     try {
       expectedSecret =
@@ -666,7 +737,7 @@ function doPost(e) {
     } catch (propErr) {
       expectedSecret = "";
     }
-    if (expectedSecret && String(body.secret || "") !== expectedSecret) {
+    if (!expectedSecret || String(body.secret || "") !== expectedSecret) {
       return jsonResponse_({
         ok: false,
         code: "UNAUTHORIZED",
@@ -675,6 +746,14 @@ function doPost(e) {
     }
 
     var action = String(body.action || "").trim();
+
+    if (String(body.actionReason||"")==="SUBMIT_POS_CART"&&!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
+    if (action === "getMasterBundle" || action === "publishMasterBundle") {
+      if (!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
+      lock.waitLock(20000); lockAcquired = true;
+      return jsonResponse_(action === "getMasterBundle" ? getPrivateMasterResponse_() : publishPrivateMaster_(body));
+    }
+
 
     if (action === "getOpsMeta") {
       var ssMeta = SpreadsheetApp.getActiveSpreadsheet();
@@ -810,6 +889,8 @@ function doPost(e) {
       lock.waitLock(20000);
       lockAcquired = true;
 
+      var masterConflict = guardPrivateMasterForPos_(body);
+      if (masterConflict) return jsonResponse_(masterConflict);
       var ssPatch = SpreadsheetApp.getActiveSpreadsheet();
       var currentSplitMeta = readSplitMeta_(ssPatch);
       var currentVersion = 0;
@@ -985,6 +1066,8 @@ function doPost(e) {
       lock.waitLock(20000);
       lockAcquired = true;
 
+      var masterConflictLegacy = guardPrivateMasterForPos_(body);
+      if (masterConflictLegacy) return jsonResponse_(masterConflictLegacy);
       var ssWrite = SpreadsheetApp.getActiveSpreadsheet();
       var writeSheet = getOrCreateSyncSheet_(ssWrite);
       var existing = readSyncStateMetaAndBody_(writeSheet, false);
