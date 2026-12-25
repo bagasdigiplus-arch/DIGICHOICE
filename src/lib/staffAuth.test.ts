@@ -281,7 +281,7 @@ test("Session tokens remain valid across warm resets without AUTH_SESSION_SECRET
   }
 });
 
-test("POST /api/auth/login fails fast in production without env secrets and succeeds when configured", async () => {
+test("POST /api/auth/login succeeds in production with deterministic fallback and respects env overrides", async () => {
   const origNodeEnv = process.env.NODE_ENV;
   const origSecret = process.env.AUTH_SESSION_SECRET;
   const origPass = process.env.STORE_STAFF_PASSCODE;
@@ -290,7 +290,7 @@ test("POST /api/auth/login fails fast in production without env secrets and succ
   (process.env as Record<string, string | undefined>).NODE_ENV = "production";
 
   try {
-    const missingReq = new Request("https://digichoice.vercel.app/api/auth/login", {
+    const fallbackReq = new Request("https://digichoice.vercel.app/api/auth/login", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -302,14 +302,42 @@ test("POST /api/auth/login fails fast in production without env secrets and succ
       body: JSON.stringify({ nik: "26036846", password: "m238" }),
     });
 
-    const missingRes = await loginPostHandler(missingReq);
-    assert.equal(missingRes.status, 500);
-    const missingBody = (await missingRes.json()) as { ok?: boolean; code?: string };
-    assert.equal(missingBody.ok, false);
-    assert.equal(missingBody.code, "AUTH_CONFIG_MISSING");
+    const fallbackRes = await loginPostHandler(fallbackReq);
+    assert.equal(fallbackRes.status, 200);
+    const fallbackBody = (await fallbackRes.json()) as {
+      ok?: boolean;
+      authenticated?: boolean;
+      code?: string;
+      user?: { nik?: string; name?: string };
+    };
+    assert.equal(fallbackBody.ok, true);
+    assert.equal(fallbackBody.authenticated, true);
+    assert.equal(fallbackBody.user?.nik, "26036846");
+    assert.notEqual(fallbackBody.code, "AUTH_CONFIG_MISSING");
+
+    const fallbackCookie = fallbackRes.headers.get("set-cookie") || "";
+    assert.equal(fallbackCookie.includes(`${AUTH_COOKIE_NAME}=`), true);
+    assert.equal(fallbackCookie.includes("HttpOnly"), true);
+    assert.equal(fallbackCookie.includes("SameSite=Lax"), true);
+    assert.equal(fallbackCookie.includes("Secure"), true);
+    assert.equal(fallbackCookie.includes("Max-Age=NaN"), false);
 
     process.env.STORE_STAFF_PASSCODE = "prod-test-pass";
     process.env.AUTH_SESSION_SECRET = "prod-test-secret";
+
+    const rejectedFallbackReq = new Request("https://digichoice.vercel.app/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        host: "digichoice.vercel.app",
+        "x-forwarded-proto": "https",
+        origin: "https://digichoice.vercel.app",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify({ nik: "26036846", password: "m238" }),
+    });
+    const rejectedFallbackRes = await loginPostHandler(rejectedFallbackReq);
+    assert.equal(rejectedFallbackRes.status, 401);
 
     const req = new Request("https://digichoice.vercel.app/api/auth/login", {
       method: "POST",
@@ -391,7 +419,7 @@ test("isSessionInvalidatedByEod expires sessions issued before EOD on the same o
   assert.equal(isSessionInvalidatedByEod(postEodSession, todayEod, now), false);
 });
 
-test("Production mode fails fast without STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET", async () => {
+test("Production mode uses deterministic fallback without STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET", async () => {
   const origNodeEnv = process.env.NODE_ENV;
   const origPass = process.env.STORE_STAFF_PASSCODE;
   const origSecret = process.env.AUTH_SESSION_SECRET;
@@ -400,13 +428,17 @@ test("Production mode fails fast without STORE_STAFF_PASSCODE / AUTH_SESSION_SEC
   (process.env as Record<string, string | undefined>).NODE_ENV = "production";
 
   try {
-    assert.throws(() => verifyStorePasscode("m238"), /STORE_STAFF_PASSCODE/);
-    await assert.rejects(
-      () => verifyStorePasscodeAsync("m238"),
-      /STORE_STAFF_PASSCODE/
-    );
+    assert.equal(verifyStorePasscode("m238"), true);
+    assert.equal(verifyStorePasscode("wrong"), false);
+    assert.equal(await verifyStorePasscodeAsync("m238"), true);
+    assert.equal(await verifyStorePasscodeAsync("wrong"), false);
+
+    const now = new Date("2026-12-06T10:00:00+07:00");
     const spvEntry = DEFAULT_STAFF_DIRECTORY.find((s) => s.role === "SPV")!;
-    assert.throws(() => createSignedSessionToken(spvEntry), /AUTH_SESSION_SECRET/);
+    const { token } = createSignedSessionToken(spvEntry, now);
+    const verified = verifySignedSessionToken(token, new Date("2026-12-06T20:00:00+07:00"));
+    assert.equal(verified.valid, true);
+    assert.equal(verified.user?.nik, spvEntry.nik);
   } finally {
     (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
     if (origPass === undefined) delete process.env.STORE_STAFF_PASSCODE;

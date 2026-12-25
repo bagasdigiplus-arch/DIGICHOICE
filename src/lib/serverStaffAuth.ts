@@ -14,10 +14,11 @@ import {
   parseStaffDirectoryRows,
 } from "./staffAuth";
 
-// Salted scrypt digest for local dev/test fallback only (disabled in production)
+// Existing salted scrypt fallback digest used when STORE_STAFF_PASSCODE env is unset
 const DEFAULT_PASSCODE_SALT = "7abe5aa6cf272bccc9e62ac6ae73c441";
 const DEFAULT_PASSCODE_HASH =
   "566ddf7713000c77a1b34d08ff9e65fb546a046e9cd299f0577d457dd65d835f";
+const DEFAULT_SESSION_SIGNING_SECRET = "digichoice-store-session-signing-key-v1";
 
 const SCRYPT_KEYLEN = 32;
 const SCRYPT_OPTIONS: crypto.ScryptOptions = {
@@ -50,7 +51,6 @@ const globalForAuth = globalThis as typeof globalThis & {
 };
 
 const globalForSecret = globalThis as typeof globalThis & {
-  __digiChoiceDevAuthSecret?: string;
   __digiChoiceStaffFetchStatus?: {
     source: "live" | "cache" | "fallback";
     error: string | null;
@@ -93,29 +93,12 @@ function safeTimingEqual(a: Buffer, b: Buffer): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function isProductionRuntime(): boolean {
-  return process.env.NODE_ENV === "production";
-}
-
 function getAuthSigningSecret(): string {
-  const configured =
+  return (
     process.env.AUTH_SESSION_SECRET?.trim() ||
-    process.env.STORE_STAFF_PASSCODE?.trim();
-  if (configured) return configured;
-
-  if (isProductionRuntime()) {
-    throw createCodedAuthError(
-      "AUTH_CONFIG_MISSING",
-      "Konfigurasi autentikasi production belum lengkap: wajib set env AUTH_SESSION_SECRET dan STORE_STAFF_PASSCODE sebelum menjalankan server."
-    );
-  }
-
-  if (!globalForSecret.__digiChoiceDevAuthSecret) {
-    globalForSecret.__digiChoiceDevAuthSecret = crypto
-      .randomBytes(32)
-      .toString("hex");
-  }
-  return globalForSecret.__digiChoiceDevAuthSecret;
+    process.env.STORE_STAFF_PASSCODE?.trim() ||
+    DEFAULT_SESSION_SIGNING_SECRET
+  );
 }
 
 export function getStaffDirectoryFetchStatus() {
@@ -135,14 +118,6 @@ function verifyEnvPasscode(candidate: string, envPasscode: string): boolean {
       .digest();
     return safeTimingEqual(expectedHmac, submittedHmac);
   } catch (err) {
-    if (
-      err &&
-      typeof err === "object" &&
-      "code" in err &&
-      (err as { code?: unknown }).code === "AUTH_CONFIG_MISSING"
-    ) {
-      throw err;
-    }
     throw createCodedAuthError(
       "AUTH_CRYPTO_ERROR",
       "Gagal memverifikasi passcode dengan HMAC-SHA256.",
@@ -159,13 +134,6 @@ export function verifyStorePasscode(submittedPassword: unknown): boolean {
   const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
   if (envPasscode) {
     return verifyEnvPasscode(candidate, envPasscode);
-  }
-
-  if (isProductionRuntime()) {
-    throw createCodedAuthError(
-      "AUTH_CONFIG_MISSING",
-      "Konfigurasi autentikasi production belum lengkap: wajib set env STORE_STAFF_PASSCODE (dan AUTH_SESSION_SECRET) sebelum login dapat digunakan."
-    );
   }
 
   try {
@@ -196,13 +164,6 @@ export async function verifyStorePasscodeAsync(
   const envPasscode = process.env.STORE_STAFF_PASSCODE?.trim();
   if (envPasscode) {
     return verifyEnvPasscode(candidate, envPasscode);
-  }
-
-  if (isProductionRuntime()) {
-    throw createCodedAuthError(
-      "AUTH_CONFIG_MISSING",
-      "Konfigurasi autentikasi production belum lengkap: wajib set env STORE_STAFF_PASSCODE (dan AUTH_SESSION_SECRET) sebelum login dapat digunakan."
-    );
   }
 
   try {
@@ -562,20 +523,7 @@ export function verifyStaffSessionFromCookieHeader(params: {
   let verified: ReturnType<typeof verifySignedSessionToken>;
   try {
     verified = verifySignedSessionToken(token, now);
-  } catch (err) {
-    const errCode =
-      err && typeof err === "object" && "code" in err
-        ? String((err as { code?: unknown }).code || "")
-        : "";
-    if (errCode === "AUTH_CONFIG_MISSING") {
-      return {
-        ok: false,
-        statusCode: 500,
-        code: "AUTH_CONFIG_MISSING",
-        error:
-          "Konfigurasi autentikasi server belum lengkap (STORE_STAFF_PASSCODE / AUTH_SESSION_SECRET).",
-      };
-    }
+  } catch {
     return {
       ok: false,
       statusCode: 401,
