@@ -618,8 +618,9 @@ function migrateLegacyStateToSplitTabs() {
 var OPS_WORKBOOK_KEY = 'DC_OPS_SPREADSHEET_ID';
 var CATALOG_WORKBOOK_KEY = 'DC_CATALOG_SPREADSHEET_ID';
 var STAFF_DIRECTORY_TAB = "Daftar Nama Sales Aktif";
+var LEGACY_STAFF_DIRECTORY_TAB = "9. Master Staff";
 var OPS_TABLES = [TAB_META,TAB_BATCHES,TAB_SOH,TAB_PROMOS,SYNC_STATE_SHEET_NAME,STAFF_DIRECTORY_TAB];
-var CATALOG_TAB_IDS = {PRICE_LIST_APPLE_DEVICE:895393787, PRICE_LIST_ACCESSORIES:1965063687, MASTER_DEVICES:0, COMPARISON_MATRIX:1014601533, MASTER_ACCESSORIES:101, ESSENTIAL_BUNDLES:103, PROTEKSI_QOALA:102, PROMO_CC_BNPL:104, TRADEIN_LAKU6:105, SIMULASI_ETP_TESTER:106, MASTER_PROMO_ACC:107, MASTER_VAS:108, PRODUK_FOKUS:109, LEGACY_APPLE_DEVICES:1471052982};
+var CATALOG_TAB_IDS = {PRICE_LIST_APPLE_DEVICE:895393787, PRICE_LIST_ACCESSORIES:1965063687, MASTER_DEVICES:0, COMPARISON_MATRIX:1014601533, MASTER_ACCESSORIES:101, ESSENTIAL_BUNDLES:103, PROTEKSI_QOALA:102, PROMO_CC_BNPL:104, TRADEIN_LAKU6:105, SIMULASI_ETP_TESTER:106, MASTER_PROMO_ACC:1196773156, MASTER_VAS:1216494634, PRODUK_FOKUS:934648130, LEGACY_APPLE_DEVICES:1471052982};
 function getCatalogRows_(key) {
   if(!Object.prototype.hasOwnProperty.call(CATALOG_TAB_IDS,key) && key!=="PRICE_LIST_QOALA") return {ok:false,code:"FORBIDDEN_TAB"};
   var workbook=configuredCatalogSpreadsheet_();
@@ -716,8 +717,10 @@ function stagePrivateOperationalMigration() {
       var available=(info.sheets||[]).map(function(sheet){return sheet.properties.title;});
       var snapshot={};
       OPS_TABLES.forEach(function(name){
-        if(available.indexOf(name)===-1)return;
-        var result=Sheets.Spreadsheets.Values.get(id,"'"+name.replace(/'/g,"''")+"'",{valueRenderOption:name===STAFF_DIRECTORY_TAB?"FORMATTED_VALUE":"UNFORMATTED_VALUE"});
+        var sourceName=name;
+        if(name===STAFF_DIRECTORY_TAB && available.indexOf(name)===-1 && available.indexOf(LEGACY_STAFF_DIRECTORY_TAB)!==-1)sourceName=LEGACY_STAFF_DIRECTORY_TAB;
+        if(available.indexOf(sourceName)===-1)return;
+        var result=Sheets.Spreadsheets.Values.get(id,"'"+sourceName.replace(/'/g,"''")+"'",{valueRenderOption:name===STAFF_DIRECTORY_TAB?"FORMATTED_VALUE":"UNFORMATTED_VALUE"});
         var rows=result.values||[];
         if(!rows.length)return;
         var cols=Math.max.apply(null,rows.map(function(row){return row.length;}));

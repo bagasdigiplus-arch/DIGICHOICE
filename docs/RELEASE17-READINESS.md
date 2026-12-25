@@ -16,6 +16,16 @@
   validated private master bundle, not partial raw-tab replacement.
 - Framework pinned to the maintained Next 15 security patch, React 19.
 
+## Source snapshot inspection (25 Dec 2026)
+The original Master Database currently has 19 tabs, authoritative legacy blob
+version 268, master revision 43, 9 chunks. The owner-private backup has matching
+tab names and the same version/revision/chunk count. No source data edited.
+Its roster is named "9. Master Staff" (gid 1602587998); migration copies it into
+the canonical private roster tab. Verified actual catalog GIDs, including
+Master Promo Acc, Master VAS and Produk Best Seller.
+Immediate owner-private copies are only a snapshot, not a cutover: recheck the
+current original version under a maintenance lock before switching production.
+
 ## Cutover gate (do not run against active operational data during store hours)
 1. Bagas confirms the free commercial-eligible hosting account separate from
    Dwimas's almost-exhausted M238 quota, and retains control of deployment.
