@@ -1,0 +1,105 @@
+/**
+ * Browser-only sample data for the preview route. Never calls a server,
+ * Google Sheet, or production integration. No staff/customer records.
+ */
+import type { MasterDevice, AccessoryItem, QoalaTier, SharedStoreOpsPayload, CartBatch } from "@/types/ascg";
+import { computeWibEndOfDayExpiry, type StaffSessionUser } from "./staffAuth";
+import { createBatch, deleteBatch, setBatchStatus } from "./batchCart";
+import { getEtpChecklistProgress, getEtpChecklistKey, isBatchInEtpQueue, markBatchCompletedEtp, recordEtpCompletionInHistory, toggleEtpChecklistItem } from "./uiShell";
+import { executeBod, INITIAL_DAILY_OPS, reconcileSohWithBatchTransitions, normalizeSkuKey } from "./storeOperations";
+import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
+
+const KEY = "digichoice-qa-preview-state-v1";
+const MASTER_KEY = "digichoice-qa-preview-master-v1";
+export const QA_STAFF = ["QA SALES","QA KASIR"];
+export const isQaDemo = () => typeof window !== "undefined" && window.location.pathname === "/qa-demo";
+export function qaUser(): StaffSessionUser {
+  const now = new Date();
+  const expiry = computeWibEndOfDayExpiry(now);
+  return {nik:"99999901",name:QA_STAFF[0],role:"STAFF",issuedAt:now.toISOString(),expiresAt:expiry.expiresAtIso,operationalDate:expiry.operationalDate};
+}
+const makeDevice = (sku:string, model:string, family:string, category:MasterDevice["Kategori"], storage:string,color:string,price:number):MasterDevice => ({
+  Device_ID:sku,SAP_Article:sku,Barcode_EAN:sku,Kategori:category,Seri_Keluarga:family,Model_Varian:model,Segmen_Target:"Pro/Flagship",Storage:storage,Warna:color,
+  MSRP_Normal:price+500000,Harga_SRP_Promo:price,Nominal_Diskon:500000,Status_SKU:"Active",Casing_Compatibility_Tier:family,
+  Layar_Refresh_Rate:"Spesifikasi demo",Chipset_AI:"Contoh",Kamera_Utama:"Contoh",Baterai_Port:"USB-C",Material:"Contoh",Remarks:"DATA SIMULASI"
+});
+export const QA_DEVICES:MasterDevice[] = [
+  makeDevice("QA-IP18PM-BLK","iPhone 18 Pro Max 256GB Black","iPhone 18 Pro Max","iPhone","256GB","Black",29499000),
+  makeDevice("QA-IP18PM-BUR","iPhone 18 Pro Max 256GB Burgundy","iPhone 18 Pro Max","iPhone","256GB","Burgundy",30499000),
+  makeDevice("QA-IP18PRO-GLA","iPhone 18 Pro 256GB Glacier","iPhone 18 Pro","iPhone","256GB","Glacier",24999000),
+  makeDevice("QA-IPAD-BLU","iPad Air 11 128GB Blue","iPad Air","iPad","128GB","Blue",10999000),
+  makeDevice("QA-MAC-AIR","MacBook Air 13 256GB Silver","MacBook Air","MacBook","256GB","Silver",15999000),
+];
+const makeAcc = (sku:string,name:string,category:AccessoryItem["Kategori_Aksesoris"],price:number):AccessoryItem=>({
+  Acc_ID:sku,SAP_Article:sku,Barcode_EAN:sku,Kategori_Aksesoris:category,LOB_Target:"Universal",Tier_Casing:"Universal",Merek:"QA Demo",Nama_Produk:name,
+  Label_Best_Seller:"Regular",Tag_Value_Utama:[],Kompatibilitas_Segmen:"Universal",Harga_Normal:price,Harga_Promo:price,Material_Proteksi:"Demo",Status_SKU:"Active"
+});
+export const QA_ACCESSORIES=[makeAcc("QA-ACC-USB","USB-C 20W Adapter (Demo)","Adapter & Kabel",499000),makeAcc("QA-ACC-CASE","Clear Case (Demo)","Casing",399000),makeAcc("QA-ACC-GLASS","Screen Protector (Demo)","Screen Protector",299000)];
+export const QA_QOALA:QoalaTier[]=[{Tier_ID:"QA-QOALA",Kode_Tier:"KLAPLATINUM",Nama_Paket:"Proteksi Demo",Min_Harga:0,Max_Harga:50000000,Premi_12_Bln:1499000,Premi_18_Bln:1999000,Premi_24_Bln:2645000,SKU_12_Bln:"QA-VAS12",SKU_18_Bln:"QA-VAS18",SKU_24_Bln:"QA-VAS24",Deductible:"Simulasi",Cakupan:"Contoh bukan penawaran aktual"}];
+export function qaMaster():Record<string,unknown> {
+  if(!isQaDemo()) return {};
+  try { const saved=localStorage.getItem(MASTER_KEY); if(saved) return JSON.parse(saved); } catch {}
+  return {schemaVersion:MASTER_CACHE_SCHEMA_VERSION,devices:QA_DEVICES,accessories:QA_ACCESSORIES,qoalaTiers:QA_QOALA,masterVas:[],bankPromos:[{Bank_ID:"QA-BANK",Nama_Bank:"Bank Demo",Tenor_Tersedia:[3,6,12],Bunga_Pct:0,Min_Transaksi:0,Catatan_Promo:"Simulasi"}],bnplProviders:[],tradeInDevices:[],lobDevices:[],produkFokus:[]};
+}
+export function qaState():SharedStoreOpsPayload {
+  if(!isQaDemo()) throw new Error("QA route only");
+  try { const saved=localStorage.getItem(KEY); if(saved) return JSON.parse(saved); } catch {}
+  const initial = createBatch({batches:[],nextBatchNumber:1,activeBatchId:null},{staffName:QA_STAFF[0]});
+  const state:SharedStoreOpsPayload={version:1,revisionEpoch:"qa-preview",batches:initial.state.batches,nextBatchNumber:2,
+    dailyOps:executeBod(INITIAL_DAILY_OPS,QA_STAFF[0]),activityHistory:[],sohDeductionLogs:[],activePromos:[],staffPresets:QA_STAFF,masterRevision:0,updatedAt:new Date().toISOString(),
+    sohItems:[...QA_DEVICES.map((d,i)=>({sku:d.SAP_Article,productName:d.Model_Varian,category:d.Kategori,itemType:"Device" as const,brand:"Apple",lob:d.Kategori,onHandQty:i===2?0:3,unitPrice:d.Harga_SRP_Promo,barcode:d.Barcode_EAN})),...QA_ACCESSORIES.map(a=>({sku:a.SAP_Article,productName:a.Nama_Produk,category:a.Kategori_Aksesoris,itemType:"Accessory" as const,brand:a.Merek,onHandQty:5,unitPrice:a.Harga_Promo,barcode:a.Barcode_EAN}))]};
+  try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
+  return state;
+}
+export function qaApply(payload:Record<string,unknown>) {
+  let s=qaState(); const previous=s.batches; const now=new Date().toISOString();
+  const fail=(error:string)=>({ok:false,statusCode:409,error,storageBackend:"memory" as const,serverNowIso:now,state:s});
+  let cart={batches:s.batches,nextBatchNumber:s.nextBatchNumber,activeBatchId:String(payload.batchId||"")||null};
+  const id=String(payload.batchId||""); const target=s.batches.find(b=>b.id===id);
+  const a=String(payload.action||"");
+  if(a==="UPSERT_BATCH"){
+    const batch=payload.batch as CartBatch;
+    if(!batch?.id||!Array.isArray(batch.items))return fail("Batch demo tidak valid.");
+    if(batch.status==="etp_completed")return fail("Gunakan checklist ETP.");
+    for(const item of batch.items.filter(i=>i.category==="Device"||i.category==="Accessory")){
+      const key=normalizeSkuKey(item.sku);const stock=s.sohItems.find(x=>normalizeSkuKey(x.sku)===key)?.onHandQty||0;
+      const other=s.batches.filter(b=>b.id!==batch.id&&b.status==="Hold").flatMap(b=>b.items).filter(i=>normalizeSkuKey(i.sku)===key).reduce((sum,i)=>sum+i.qty,0);
+      const requested=batch.items.filter(i=>normalizeSkuKey(i.sku)===key).reduce((sum,i)=>sum+i.qty,0);
+      const existing=s.batches.find(b=>b.id===batch.id);const credit=existing&&isBatchInEtpQueue(existing.status)?existing.items.filter(i=>normalizeSkuKey(i.sku)===key).reduce((sum,i)=>sum+i.qty,0):0;
+      if(requested>stock-other+credit)return fail("Stok demo tidak cukup.");
+    }
+    cart={...cart,batches:previous.some(b=>b.id===batch.id)?previous.map(b=>b.id===batch.id?{...batch,version:(b.version||0)+1,updatedAt:now}:b):[...previous,{...batch,version:1,updatedAt:now}],nextBatchNumber:Math.max(cart.nextBatchNumber,Number(payload.nextBatchNumber||1))};
+  }else if(a==="SET_BATCH_STATUS"){
+    const status=payload.status as CartBatch["status"];
+    if(!target||!["Hold","Finish","finished_etp"].includes(status)||target.status==="etp_completed")return fail("Status demo tidak valid.");
+    if(status!=="Hold"&&!target.items.length)return fail("Keranjang masih kosong.");
+    cart=setBatchStatus(cart,id,status,now);
+    if(payload.createFollowUpHold&&!cart.batches.some(b=>b.status==="Hold"))cart=createBatch(cart,{staffName:QA_STAFF[0]}).state;
+  }else if(a==="TOGGLE_ETP_CHECK"){
+    if(!target||!isBatchInEtpQueue(target.status)||!target.items.some((i,n)=>getEtpChecklistKey(i,n)===payload.itemKey))return fail("Checklist demo tidak valid.");
+    cart=toggleEtpChecklistItem(cart,id,String(payload.itemKey),now);
+  }else if(a==="COMPLETE_ETP"){
+    if(target?.status==="etp_completed")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+    if(!target||!isBatchInEtpQueue(target.status)||!target.items.length||!getEtpChecklistProgress(target).allChecked||target.etpNeedsResync)return fail("Lengkapi checklist ETP dahulu.");
+    const result=markBatchCompletedEtp(cart,id,now);cart=result.state;
+    if(result.completedBatch)s={...s,activityHistory:recordEtpCompletionInHistory(s.activityHistory,result.completedBatch,new Date(now))};
+  }else if(a==="DELETE_BATCH"){ if(target?.status==="etp_completed")return fail("Transaksi demo selesai tidak dapat dihapus.");cart=deleteBatch(cart,id); }
+  else if(a==="BOD_START")s={...s,dailyOps:executeBod(s.dailyOps,QA_STAFF[0])};
+  else if(a==="NOTIFY_MASTER_UPDATE")s={...s,masterRevision:(s.masterRevision||0)+1};
+  else if(a==="SYNC_CLIENT_SNAPSHOT"||a==="UPDATE_STAFF_PRESETS")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+  else return fail("Aksi operasional toko tidak tersedia pada demo.");
+  const reconciled=reconcileSohWithBatchTransitions({prevBatches:previous,nextBatches:cart.batches,sohItems:s.sohItems,sohDeductionLogs:s.sohDeductionLogs});
+  s={...s,...reconciled,batches:cart.batches,nextBatchNumber:cart.nextBatchNumber,version:s.version+1,updatedAt:now};
+  try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}
+  return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+}
+export function qaPublishMaster(bundle:Record<string,unknown>){
+  if(!isQaDemo())throw new Error("QA route only");
+  try{localStorage.setItem(MASTER_KEY,JSON.stringify(bundle))}catch{}
+  return qaApply({action:"NOTIFY_MASTER_UPDATE"});
+}
+export function subscribeQa(params:{onState:(state:SharedStoreOpsPayload,meta:{connected:boolean,storageBackend:"memory",lastSyncError:null,lastSyncedAt:string})=>void}) {
+  const send=()=>params.onState(qaState(),{connected:true,storageBackend:"memory",lastSyncError:null,lastSyncedAt:new Date().toISOString()});
+  const listener=(e:StorageEvent)=>{if(e.key===KEY)send()};
+  window.addEventListener("storage",listener);send();return()=>window.removeEventListener("storage",listener);
+}

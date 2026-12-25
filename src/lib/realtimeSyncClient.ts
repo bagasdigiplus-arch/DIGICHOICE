@@ -1,3 +1,4 @@
+import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
 import {
   STORE_OPS_MAX_RETRIES,
   STORE_OPS_TIMEOUT_MS,
@@ -101,6 +102,7 @@ async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
 export async function fetchStoreOpsSnapshotDetailed(
   knownVersion?: number
 ): Promise<StoreOpsSnapshotResult> {
+  if(isQaDemo())return {ok:true,statusCode:200,state:qaState(),storageBackend:"memory",serverNowIso:new Date().toISOString()};
   try {
     const queryVersion =
       typeof knownVersion === "number" && Number.isInteger(knownVersion) && knownVersion > 0
@@ -209,6 +211,7 @@ export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | n
 export async function postStoreOpsAction(
   payload: Record<string, unknown>
 ): Promise<SyncActionResponse> {
+  if(isQaDemo())return qaApply(payload);
   return runTrackedMutation(async () => {
     try {
       const res = await fetchWithTimeoutRetry(
@@ -280,6 +283,7 @@ export async function postStoreOpsAction(
 }
 
 export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
+  if(isQaDemo())return qaMaster();
   try {
     const res = await fetchWithTimeoutRetry(
       "/api/master-bundle",
@@ -309,6 +313,7 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
 export async function publishSyncedMasterBundle(
   bundle: Record<string, unknown>
 ): Promise<SyncActionResponse> {
+  if(isQaDemo())return qaPublishMaster(bundle);
   return runTrackedMutation(async () => {
     try {
       const res = await fetchWithTimeoutRetry(
@@ -382,6 +387,7 @@ export function subscribeStoreOpsRealtime(params: {
   onUnauthorized?: () => void;
 }): () => void {
   if (typeof window === "undefined") return () => {};
+  if (isQaDemo()) return subscribeQa(params);
   unauthorizedNotified = false;
 
   let ws: WebSocket | null = null;

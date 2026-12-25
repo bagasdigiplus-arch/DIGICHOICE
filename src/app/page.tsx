@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
+import {qaUser,QA_STAFF,qaMaster} from "@/lib/qaDemo";
 import {
   Layers,
   ShieldCheck,
@@ -651,6 +653,7 @@ function mapUploadedAccessories(
 }
 
 export default function DigiChoiceHomePage() {
+  const demoMode = usePathname() === "/qa-demo";
   const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
   const [accessoriesSubTab, setAccessoriesSubTab] = useState<AccessoriesSubTab>("all");
   const [pricelistSubMenu, setPricelistSubMenu] = useState<PricelistSubMenu>("SOH");
@@ -819,6 +822,7 @@ export default function DigiChoiceHomePage() {
   }, []);
 
   useEffect(() => {
+    if (demoMode) {setAuthChecked(true);return;}
     let active = true;
     const cachedSession = readCachedStaffSession();
     if (cachedSession) {
@@ -868,7 +872,7 @@ export default function DigiChoiceHomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [demoMode]);
 
 
   useEffect(() => {
@@ -885,13 +889,13 @@ export default function DigiChoiceHomePage() {
   const handleLogout = useCallback(async () => {
     saveCachedStaffSession(null);
     try {
-      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      if (!demoMode) await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
     } catch {
       // ignore network error during client signout
     }
     setAuthUser(null);
     setAuthExpiredNotice(false);
-  }, []);
+  }, [demoMode]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1503,7 +1507,7 @@ export default function DigiChoiceHomePage() {
   // Real-Time Store Ops Subscription (/ws/sync + HTTP snapshot fallback + localStorage cache)
   useEffect(() => {
     try {
-      const cachedRaw = window.localStorage.getItem(STORE_OPS_LOCAL_KEY);
+      const cachedRaw = demoMode ? null : window.localStorage.getItem(STORE_OPS_LOCAL_KEY);
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw) as SharedStoreOpsPayload;
         if (cached && typeof cached === "object") {
@@ -1668,7 +1672,7 @@ export default function DigiChoiceHomePage() {
       unsubscribe();
       clearInterval(timer);
     };
-  }, [applyServerStoreOpsState, authUser, persistMaster, updateBatchState]);
+  }, [applyServerStoreOpsState, authUser, demoMode, persistMaster, updateBatchState]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1683,6 +1687,7 @@ export default function DigiChoiceHomePage() {
   const syncFromGoogleSheets = useCallback(
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
       if (!authUser) return;
+      if (demoMode) {setNotice({type:"ok",text:"Data simulasi tersedia. Sinkronisasi Google Sheets asli dinonaktifkan."});return;}
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
@@ -1954,6 +1959,7 @@ export default function DigiChoiceHomePage() {
     [
       applyServerStoreOpsState,
       authUser,
+      demoMode,
       persistMaster,
       updateBatchState,
     ]
@@ -1966,6 +1972,7 @@ export default function DigiChoiceHomePage() {
   // Do not load store master data before a verified login.
   useEffect(() => {
     if (!authUser) return;
+    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -2059,7 +2066,7 @@ export default function DigiChoiceHomePage() {
     return () => {
       cancelled = true;
     };
-  }, [authUser, syncFromGoogleSheets]);
+  }, [authUser, demoMode, syncFromGoogleSheets]);
 
   // Derived BOD Lock & SOH Inventory Availability (Enforced simultaneously on all 5 store features)
   const isCartLocked = useMemo(
@@ -2847,6 +2854,7 @@ export default function DigiChoiceHomePage() {
     );
   }
 
+  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Gunakan akun demo tanpa NIK atau password asli. Produk, stok, harga, dan transaksi di sini hanyalah simulasi.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());setActiveTab("CHECK_PRICE");}}>Masuk Demo</button></section></main>);
   if (!authUser) {
     return (
       <StaffLoginGate
@@ -3447,6 +3455,7 @@ export default function DigiChoiceHomePage() {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+      {demoMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
       {uiMode === "new" ? (
         <NewSidebarShell
           activeTab={activeTab}
