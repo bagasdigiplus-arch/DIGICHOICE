@@ -85,7 +85,7 @@ export default function SettingsView({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <LayoutPanelLeft className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Tampilan Komplet (Sidebar)
+                Sales Workspace (Sidebar)
               </span>
               {uiMode === "new" && (
                 <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -110,7 +110,7 @@ export default function SettingsView({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <LayoutTemplate className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                Tampilan Komplet (Klasik)
+                Sales Workspace (Klasik)
               </span>
               {uiMode === "legacy" && (
                 <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />

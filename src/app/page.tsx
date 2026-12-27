@@ -3752,7 +3752,7 @@ export default function DigiChoiceHomePage() {
                   DIGI CHOICE
                 </span>
                 <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
-                  Tampilan Komplet
+                  Sales Workspace
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block truncate">
@@ -3976,7 +3976,7 @@ export default function DigiChoiceHomePage() {
                       >
                         <span className="inline-flex items-center gap-2">
                           <LayoutPanelLeft className="w-4 h-4" />
-                          <span>Beralih ke Tampilan Komplet (Sidebar)</span>
+                          <span>Beralih ke Sales Workspace (Sidebar)</span>
                         </span>
                       </button>
 
