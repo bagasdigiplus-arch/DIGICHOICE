@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_STAFF_DIRECTORY,
   canUploadMaster,
+  staffRoleLabel,
   type StaffRole,
   computeWibEndOfDayExpiry,
   isSessionInvalidatedByEod,
@@ -477,6 +478,48 @@ test("current roster overrides old session role and inactive accounts cannot upl
    globalThis.fetch=(async()=>new Response(JSON.stringify({ok:true,rows:[["No","Salesperson No.","Salesperson Name","","Status"],["1","99990001","QA USER",label,status]]}),{status:200})) as typeof fetch;
    const result=await requireCurrentStaffSessionForRequest(new Request("https://qa.example/api/shared-upload",{method:"POST",headers:{cookie}}),{requireUploadAccess:true});
    assert.equal(result.ok,allowed);
+  }
+ }finally{globalThis.fetch=original;for(const k of ["NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET","NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED"]){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
+});
+
+test("production roster layout: side-panel login labels do not overwrite the real staff header",()=>{
+ const sourceRoles=["Store Trainer","Sales Staff","Cashier","Sales Staff","Sales Staff","Sales Staff","Sales Staff","Sales Staff","Sales Staff","MT","Sales Staff","Cashier","Supervisor"];
+ const notes=["LOGIN","NIK STAFF","PASSWORD"];
+ // Layout and role labels match the current private master roster; IDs/names are synthetic.
+ const rows=[["No","Salesperson No.","Salesperson Name","","Status","","",""],...sourceRoles.map((role,i)=>[String(i+1),String(99991000+i),"QA EMPLOYEE "+i,role,"Active","",notes[i]||"",i===2?"REDACTED":""])];
+ rows.push(["","","","","","","NIK STAFF","12345678"]);
+ const directory=parseStaffDirectoryRows(rows);
+ assert.equal(directory.length,13);
+ assert.deepEqual(directory.map(e=>e.role),["STORE_TRAINER","STAFF","CASHIER","STAFF","STAFF","STAFF","STAFF","STAFF","STAFF","MT","STAFF","CASHIER","SPV"]);
+ assert.equal(directory.filter(e=>canUploadMaster(e.role)&&e.status==="Active").length,5);
+ assert.equal(directory.filter(e=>e.role==="STAFF").length,8);
+ assert.equal(staffRoleLabel("STORE_TRAINER"),"Store Trainer");assert.equal(staffRoleLabel("CASHIER"),"Kasir");
+});
+test("active status and positions must come from their assigned columns, not unrelated notes",()=>{
+ const rows=[["No","Salesperson No.","Salesperson Name","Jabatan","Status","",""],
+ ["1","99991201","QA FIRST","Sales Staff","Active","","SPV"],
+ ["2","99991202","QA SECOND","Cashier","Inactive","","Active"],
+ ["3","99991203","QA THIRD","MT","","","Active"],
+ ["4","99991204","QA FOURTH","Cashier","Active","","Off"]];
+ const d=parseStaffDirectoryRows(rows);
+ assert.deepEqual(d.map(r=>[r.role,r.status]),[["STAFF","Active"],["CASHIER","Inactive"],["MT","Inactive"],["CASHIER","Active"]]);
+});
+test("server authorization re-resolves all staff positions from a full roster with login notes",async()=>{
+ const original=globalThis.fetch;const env={...process.env};
+ process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT="production";
+ process.env.GOOGLE_APPS_SCRIPT_URL="https://script.google.com/macros/s/qa/exec";process.env.GOOGLE_APPS_SCRIPT_SECRET="QA-only";delete process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED;
+ const labels=["Store Trainer","Sales Staff","Cashier","MT","Cashier","Supervisor"];
+ const rows=[["No","Salesperson No.","Salesperson Name","","Status","","",""],...labels.map((role,i)=>[String(i+1),String(99992000+i),"QA USER "+i,role,"Active","",["LOGIN","NIK STAFF","PASSWORD"][i]||"",""])];
+ globalThis.fetch=(async()=>new Response(JSON.stringify({ok:true,rows}),{status:200})) as typeof fetch;
+ try{
+  resetServerAuthStateForTest();
+  for(const [i,role] of ["STORE_TRAINER","STAFF","CASHIER","MT","CASHIER","SPV"].entries()){
+   // Existing cookies may still contain STAFF, so server must use current roster.
+   const cookie=AUTH_COOKIE_NAME+"="+createSignedSessionToken({nik:String(99992000+i),name:"QA USER "+i,role:"STAFF"}).token;
+   const request=new Request("https://qa.example/api/shared-upload",{method:"POST",headers:{cookie}});
+   const result=await requireCurrentStaffSessionForRequest(request,{requireUploadAccess:true});
+   assert.equal(result.ok,role!=="STAFF");
+   if(result.ok)assert.equal(result.user.role,role);
   }
  }finally{globalThis.fetch=original;for(const k of ["NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET","NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED"]){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
 });

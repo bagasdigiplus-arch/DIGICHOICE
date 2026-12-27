@@ -8,6 +8,9 @@ export function isStaffRole(value: unknown): value is StaffRole {
 export function canUploadMaster(role: unknown): boolean {
   return role === "SPV" || role === "MT" || role === "STORE_TRAINER" || role === "CASHIER";
 }
+export function staffRoleLabel(role: StaffRole): string {
+  return { SPV: "SPV", MT: "MT", STORE_TRAINER: "Store Trainer", CASHIER: "Kasir", STAFF: "Sales Staff" }[role];
+}
 export function parseStaffRole(value: unknown): StaffRole {
   const role = String(value ?? "").trim().toUpperCase().replace(/[\s_-]+/g, " ");
   if (["SPV","SUPERVISOR","STORE SUPERVISOR","STORE MANAGER","STORE LEADER"].includes(role)) return "SPV";
@@ -101,10 +104,15 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
         (c.includes("salesperson") && c.includes("no"))
     );
 
-    if (detectedNameIdx >= 0 || detectedNikIdx >= 0) {
-      if (detectedNameIdx >= 0) nameColIdx = detectedNameIdx;
-      if (detectedNikIdx >= 0) nikColIdx = detectedNikIdx;
-      statusColIdx = lower.findIndex((c) => c === "status" || c.includes("status"));
+    const detectedStatusIdx = lower.findIndex(c => c === "status" || c === "status staff" || c === "employee status");
+    // The real worksheet has login notes beside staff rows (e.g. G3 "NIK STAFF").
+    // Never treat a single label in an unrelated column as a roster header.
+    // Once the full header is found, its column mapping is immutable.
+    if (nikColIdx < 0 && detectedNameIdx >= 0 && detectedNikIdx >= 0 && detectedStatusIdx >= 0 &&
+        new Set([detectedNameIdx, detectedNikIdx, detectedStatusIdx]).size === 3) {
+      nameColIdx = detectedNameIdx;
+      nikColIdx = detectedNikIdx;
+      statusColIdx = detectedStatusIdx;
       roleColIdx = lower.findIndex(
         (c) => c === "role" || c === "jabatan" || c === "posisi" || c === "position"
       );
@@ -127,7 +135,7 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
 
     // Resolve NIK from detected column or fallback 6+ digit ID column (ignoring small row numbers like "1".."99")
     let rawNik = nikColIdx >= 0 ? cells[nikColIdx] || "" : "";
-    if (!rawNik) {
+    if (!rawNik && nikColIdx < 0) {
       rawNik =
         cells.find((cell) => /^\d{6,16}$/.test(cell.replace(/\s+/g, ""))) || "";
     }
@@ -136,7 +144,7 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
 
     // Resolve Name
     let rawName = nameColIdx >= 0 ? cells[nameColIdx] || "" : "";
-    if (!rawName) {
+    if (!rawName && nameColIdx < 0) {
       rawName =
         cells.find(
           (cell) =>
@@ -151,8 +159,9 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
 
     // Resolve Status
     const statusCell = statusColIdx >= 0 ? cells[statusColIdx] || "" : "";
-    const isInactive =
-      INACTIVE_RE.test(statusCell) || cells.some((cell) => INACTIVE_RE.test(cell));
+    const isInactive = statusColIdx >= 0
+      ? !/^(active|aktif)$/i.test(statusCell)
+      : cells.some((cell) => INACTIVE_RE.test(cell));
     const status: StaffStatus = isInactive ? "Inactive" : "Active";
 
     // Resolve Role (checks role column or trailing marker column such as "SPV")

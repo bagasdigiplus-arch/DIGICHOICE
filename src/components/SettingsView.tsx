@@ -14,7 +14,7 @@ import {
   Upload,
   Zap,
 } from "lucide-react";
-import type { StaffSessionUser } from "@/lib/staffAuth";
+import { staffRoleLabel, type StaffSessionUser } from "@/lib/staffAuth";
 import type { UiMode } from "@/lib/uiShell";
 import type { SheetSyncMode, SheetTabSyncStatus } from "@/utils/csvParser";
 
@@ -265,7 +265,7 @@ export default function SettingsView({
             {authUser.name}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {authUser.role} · NIK {authUser.nik}
+            {staffRoleLabel(authUser.role)} · NIK {authUser.nik}
           </div>
         </div>
         <button
