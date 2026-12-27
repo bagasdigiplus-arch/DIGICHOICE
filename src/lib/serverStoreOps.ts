@@ -1,3 +1,4 @@
+import {encodeMasterWire,MASTER_WIRE_LIMIT} from "./masterWire";
 import {normalizeCatalogQuarantine,assertQuarantineTransition,blockedSaleItem,activeQuarantine} from "./catalogQuarantine";
 import {promoUploadFingerprint} from "./sharedUploadHash";
 import crypto from "node:crypto";
@@ -3192,6 +3193,7 @@ export async function saveMasterBundleServerAsync(
     try{normalized=normalizeMasterBundle(bundle);const prior=await readSharedMasterSnapshot(cfg);if(prior.version!==expectedMasterBundleVersion)return reject("Master berubah; cek ulang upload.",409);assertQuarantineTransition(normalizeCatalogQuarantine(prior.bundle?.catalogQuarantine),normalized.catalogQuarantine,options?.allowQuarantineResolution===true);if(prior.bundle?.catalogQuarantine&&prior.quarantineGuardVersion!==1)throw Error("Backend karantina belum terverifikasi.");}catch(err){return reject(err instanceof Error?err.message:"Manifest karantina belum terverifikasi.",409);}
     if(!normalized.devices.length||!normalized.accessories.length)return reject("Master tidak lengkap; versi lama dipertahankan.",409);
     const raw=JSON.stringify({schemaVersion:MASTER_CACHE_SCHEMA_VERSION,...normalized});
+    if(raw.length>6_000_000||Buffer.byteLength(JSON.stringify(encodeMasterWire(normalized)),"utf8")>MASTER_WIRE_LIMIT-100_000)return reject("Master melebihi kapasitas sinkronisasi; versi lama dipertahankan.",409);
     const sha=crypto.createHash("sha256").update(raw,"utf8").digest("hex");
     try{
       const written=await postAppsScriptAction(cfg,{action:"publishMasterBundle",expectedMasterBundleVersion,masterBundleJson:raw,...(options?.allowQuarantineResolution===true?{allowQuarantineResolution:true}:{})},APPS_SCRIPT_WRITE_TIMEOUT_MS);

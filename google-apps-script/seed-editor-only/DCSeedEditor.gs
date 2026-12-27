@@ -33,9 +33,10 @@ function dcSeedCatalogInspect_() {
   if(!parsed.ok){var rejected={ok:false,code:'CATALOG_VALIDATION_FAILED',issues:parsed.issues,counts:parsed.counts,sourceSha:sourceSha};if(parsed.quarantineSummary)rejected.quarantineSummary=parsed.quarantineSummary;return rejected;}
 
   var raw=JSON.stringify(parsed.bundle),sha=masterHash_(raw);
-  // Leave headroom for Vercel request limits; this is editor-only direct write but consumers still need to read.
-  if(Utilities.newBlob(raw,'application/json').getBytes().length>4000000)return{ok:false,code:'BUNDLE_TOO_LARGE',counts:parsed.counts,sourceSha:sourceSha};
-  var ready={ok:true,counts:parsed.counts,sourceSha:sourceSha,bundleSha:sha,raw:raw,version:0};if(parsed.quarantineSummary)ready.quarantineSummary=parsed.quarantineSummary;return ready;
+  // Private Drive retains the exact JSON; browser requests use lossless column encoding.
+  var rawBytes=Utilities.newBlob(raw,"application/json").getBytes().length,wireBytes=Utilities.newBlob(JSON.stringify(dcSeedMasterWire_(parsed.bundle)),"application/json").getBytes().length;
+  if(raw.length>6000000||wireBytes>3900000)return{ok:false,code:"BUNDLE_TOO_LARGE",counts:parsed.counts,sourceSha:sourceSha,rawBytes:rawBytes,wireBytes:wireBytes};
+  var ready={ok:true,counts:parsed.counts,sourceSha:sourceSha,bundleSha:sha,raw:raw,version:0,rawBytes:rawBytes,wireBytes:wireBytes};if(parsed.quarantineSummary)ready.quarantineSummary=parsed.quarantineSummary;return ready;
 }
 function dcSeedCatalogPreview() {
   var lock=LockService.getScriptLock();lock.waitLock(30000);
@@ -58,4 +59,20 @@ function dcSeedCatalogCommit() {
     var result={ok:true,masterBundleVersion:1,counts:latest.counts,sourceSha:latest.sourceSha,bundleSha:latest.bundleSha,opsMutated:false};if(latest.quarantineSummary)result.quarantineSummary=latest.quarantineSummary;Logger.log(JSON.stringify(result));return result;
   }catch(err){var failed={ok:false,code:'MASTER_COMMIT_NOT_VERIFIED'};Logger.log(JSON.stringify(failed));return failed;}
   finally{lock.releaseLock();}
+}
+
+// Same lossless JSON table shape as src/lib/masterWire.ts, without browser APIs.
+function dcSeedMasterWire_(bundle){
+  var fields={},tables={};
+  function unsafe(k){return k==="__proto__"||k==="constructor"||k==="prototype";}
+  Object.keys(bundle).forEach(function(k){
+    if(unsafe(k))throw Error("Invalid master field");
+    var v=bundle[k];
+    if(Array.isArray(v)&&v.length&&v.every(function(r){return r&&typeof r==="object"&&!Array.isArray(r); })){
+      var columns=[],ids=new Map(),rows=[];
+      v.forEach(function(row){var keys=Object.keys(row).filter(function(key){return row[key]!==undefined;});if(keys.some(unsafe))throw Error("Invalid master column");var sig=JSON.stringify(keys),id=ids.get(sig);if(id===undefined){id=columns.length;ids.set(sig,id);columns.push(keys);}rows.push([id].concat(keys.map(function(key){return row[key];})));});
+      tables[k]={columns:columns,rows:rows};
+    } else fields[k]=v;
+  });
+  return {version:1,fields:fields,tables:tables};
 }

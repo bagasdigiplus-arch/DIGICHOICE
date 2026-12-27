@@ -1,3 +1,4 @@
+import {encodeMasterWire,decodeMasterWire,MASTER_WIRE_LIMIT} from "@/lib/masterWire";
 import { NextResponse } from "next/server";
 import { requireCurrentStaffSessionForRequest } from "@/lib/serverStaffAuth";
 import {
@@ -25,10 +26,13 @@ export async function GET(req: Request) {
     const result = await loadMasterBundleServerAsync();
     const known=Number(new URL(req.url).searchParams.get("knownVersion")||0);
     if(result.ok&&Number.isSafeInteger(known)&&known>0&&known===result.masterBundleVersion)return NextResponse.json({ok:true,unchanged:true,masterBundleVersion:known,storageBackend:result.storageBackend,serverNowIso:result.serverNowIso},{status:200,headers:{"Cache-Control":"no-store"}});
+    const useWire=new URL(req.url).searchParams.get("wire")==="1";
+    const bundleWire=useWire&&result.bundle?encodeMasterWire(result.bundle):undefined;
+    if(bundleWire&&Buffer.byteLength(JSON.stringify(bundleWire),"utf8")>MASTER_WIRE_LIMIT)return NextResponse.json({ok:false,error:"Master terlalu besar; versi sebelumnya dipertahankan."},{status:503,headers:{"Cache-Control":"no-store"}});
     return NextResponse.json(
       {
         ok: result.ok,
-        bundle: result.bundle,
+        ...(bundleWire?{bundleWire}:{bundle: result.bundle}),
         masterBundleVersion: result.masterBundleVersion,
         storageBackend: result.storageBackend,
         serverNowIso: result.serverNowIso,
@@ -65,9 +69,12 @@ export async function POST(req: Request) {
 
     const body = (await req.json().catch(() => ({}))) as {
       bundle?: Record<string, unknown> | null;
+      bundleWire?: unknown;
       expectedMasterBundleVersion?:number;
     };
-    const result = await saveMasterBundleServerAsync(body?.bundle || null,body.expectedMasterBundleVersion);
+    let bundle=body?.bundle||null;
+    if(body?.bundleWire!==undefined){try{if(Buffer.byteLength(JSON.stringify(body.bundleWire),"utf8")>MASTER_WIRE_LIMIT)throw Error("Master terlalu besar.");bundle=decodeMasterWire(body.bundleWire);}catch{return NextResponse.json({ok:false,error:"Format atau ukuran master tidak valid."},{status:400,headers:{"Cache-Control":"no-store"}});}}
+    const result = await saveMasterBundleServerAsync(bundle,body.expectedMasterBundleVersion);
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {

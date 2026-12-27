@@ -1,3 +1,4 @@
+import {encodeMasterWire,decodeMasterWire} from "./masterWire";
 import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
 import {
   STORE_OPS_MAX_RETRIES,
@@ -289,7 +290,7 @@ export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Rec
   if(isQaDemo())return qaMaster();
   try {
     const res = await fetchWithTimeoutRetry(
-      "/api/master-bundle",
+      "/api/master-bundle?wire=1"+(Number.isSafeInteger(knownVersion)&&Number(knownVersion)>0?"&knownVersion="+knownVersion:""),
       {
         cache: "no-store",
         headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
@@ -307,8 +308,10 @@ export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Rec
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
     const data = await res.json();
-    if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion)){if(masterBundleVersion!==undefined&&data.masterBundleVersion<masterBundleVersion)return null;masterBundleVersion=data.masterBundleVersion;}
-    return data?.ok && data.bundle ? data.bundle : null;
+    if(!data?.ok)return null;
+    const bundle=data.bundleWire?decodeMasterWire(data.bundleWire):data.bundle||null;
+    if(Number.isSafeInteger(data.masterBundleVersion)){if(masterBundleVersion!==undefined&&data.masterBundleVersion<masterBundleVersion)return null;if(bundle||data.unchanged===true)masterBundleVersion=data.masterBundleVersion;}
+    return bundle;
   } catch {
     return null;
   }
@@ -326,7 +329,7 @@ export async function publishSyncedMasterBundle(
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-          body: JSON.stringify({ bundle,expectedMasterBundleVersion:masterBundleVersion }),
+          body: JSON.stringify({ bundleWire:encodeMasterWire(bundle),expectedMasterBundleVersion:masterBundleVersion }),
         },
         {
           timeoutMs: STORE_OPS_TIMEOUT_MS,
