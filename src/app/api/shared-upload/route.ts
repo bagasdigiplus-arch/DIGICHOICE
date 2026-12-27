@@ -5,6 +5,8 @@ import {requireCurrentStaffSessionForRequest} from '@/lib/serverStaffAuth';
 import {ensureStoreOpsHydratedDetailedAsync,executeStoreOpsActionAsync,loadMasterBundleServerAsync,loadStoreOpsState,saveMasterBundleServerAsync} from '@/lib/serverStoreOps';
 import {planSharedUpload,UPLOAD_MODES,type SharedUploadMode} from '@/lib/sharedUploadPlan';
 import {sharedUploadPlanDigest,promoUploadFingerprint} from '@/lib/sharedUploadHash';
+import {isRawMode,looksLikeRawFirstSheet} from '@/lib/rawPricelist';
+import {handleRawCatalogUpload} from '@/lib/serverRawCatalog';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export async function POST(req:Request){
@@ -17,6 +19,8 @@ export async function POST(req:Request){
   const form=await req.formData(),file=form.get('file'),mode=String(form.get('mode')||'') as SharedUploadMode,action=form.get('action'),token=String(form.get('token')||''),releaseQuarantine=form.get('releaseQuarantine')==='1',partial=form.get('partial')==='1',ackHeld=form.get('ackHeld')==='1';
   if(releaseQuarantine && auth.user.role!=='SPV')return reply({ok:false,error:'Aktivasi ulang SKU karantina khusus SPV.'},403);
   if(!UPLOAD_MODES.includes(mode)||!(file instanceof File)||file.size<1||file.size>4_000_000||!['preview','commit'].includes(String(action)))return reply({ok:false,error:'File atau mode upload tidak valid (maksimal 4 MB).'},400);
+  if(isRawMode(mode)){const result=await handleRawCatalogUpload({mode,file,action:action as "preview"|"commit",token,ackHeld,releaseQuarantine});return reply(result.body,result.status);}
+  if(mode==="ALL_SHEETS"&&looksLikeRawFirstSheet(await file.arrayBuffer()))return reply({ok:false,error:"File ini RAW pricelist. Pilih Apple Device, Accessories, atau VAS (RAW) agar sheet pertama mengganti tab Google Sheets."},400);
   const master=await loadMasterBundleServerAsync();if(!master.ok||master.storageBackend!=='apps_script'||!master.bundle||!master.masterBundleVersion)return reply({ok:false,error:'Master bersama belum terverifikasi atau belum diinisialisasi. Data lama dipertahankan.'},503);
   // Promo and catalog require authoritative ops read so this hub cannot publish on an isolated local cache.
   const ops=await ensureStoreOpsHydratedDetailedAsync({forceRemote:true});

@@ -1,0 +1,23 @@
+# DIGICHOICE RAW pricelist → formula Master → website (Revisi 19)
+ 
+The three raw upload modes now use only workbook sheet index 0. They preserve source row/column offsets, write evaluated cell values literally (not imported formulas), and reject wrong headers. Other workbook tabs are ignored. The existing Master formula anchor references row 6 and fixed RAW columns.
+
+| Upload | RAW tab (same sheet ID) | Website source (recalculated Master tab) |
+|---|---|---|
+| Apple Device | PRICE LIST APPLE DEVICE (895393787) | 1. Master Devices (0) |
+| Accessories | PRICE LIST ACCESSORIES (1965063687) | 3. Master Accessories (101) |
+| VAS | PRICELIST VAS (1480781695) | 12. Master VAS (1216494634) |
+
+The compact official VAS export (12 columns, no Article Mapemall or Category field) is aligned to the existing 14-column schema by inserting blank C/E slots; no product or price is invented. Accessories accepts the official CRO header in column E. If a source SKU is ambiguous or pricing invalid, the raw file is retained in full; that SKU is held out of website publication. The prior quarantine manifest is preserved. Incomplete Qoala tiers cannot synthesize a missing tenor. Other catalog sections and operational sheets are not edited.
+
+## Release order (hold production until authorized)
+1. Verify the existing Apps Script production deployment is Revisi 18; keep its URL, script identity, secret, owner, access and operational workbook properties. Do not use the old bound Revisi 13 script.
+2. In the same project, use reviewed repository `google-apps-script/Code.gs` Revisi 19. The Sheets advanced v4 service must remain enabled. Add one explicit Script Property `DC_RAW_CATALOG_SPREADSHEET_ID` pointing to the exact owner-authorized Master Database RAW source (not the separate private ops workbook). The website defaults to the existing original Master Database ID; an isolated preview must use an explicitly separate `DIGICHOICE_RAW_CATALOG_ID` and isolated preview flags. Do not change sharing or broaden permissions. The existing private catalog/ops/master pointer is not migrated.
+3. Publish as a **new version of the existing deployment** only after production approval. Check the unauthenticated GET health is `revisi-19-raw-catalog`; all write/read actions stay secret protected. Confirm status via role-checked website RAW preview without writing. If target ID or backend capability is missing, the website rejects the upload, never falls back silently to the old snapshot-only path.
+4. Deploy the approved website revision. Use the Bagas MT preview for UI tests; only actual signed-in SPV, MT, Store Trainer or Kasir may upload in production. The production website's first real RAW upload is explicitly confirmed by the operator; do not use an older file or a fake transaction.
+5. A private backup contains old entered values, including formulas in the RAW sheet. A single Sheets batch replaces the exact content and clears old tail while preserving existing tab IDs, formatting and all other tabs. The journal makes a lost response resumable using the same file. The server only publishes when the recalculated Master's exact SKU and prices match expected valid RAW values. Deterministic validation failure restores RAW if the exact preconditions still match. If outcome is uncertain, do not upload a different file or edit the Google Sheet while the same-file transaction is pending. No production data was modified by this development.
+
+## QA evidence
+- Tests exercise first-sheet selection, malformed/wrong category, VAS short format, ACC CRO, stale/duplicate rows, actual calculated Master normalization, atomic raw tail replacement, backup/rollback, no unrelated tab modifications, stale hashes and duplicate retry.
+- User's previously supplied genuine Dec 3 Apple Device, Dec 8 Accessories and Dec 4 VAS files were parsed privately from sheet index 0: 1,257 / 4,248 / 446 raw rows; 1,119 / 4,210 / 302 valid SKU rows and 6 / 33 / 139 held (before existing quarantine checks). Other sheets ignored. These files are QA examples only; not authoritative new upload.
+- In a new private QA spreadsheet, native copies of the three original Master formula tabs recalculated when real source rows were changed twice. Each calculated 3/3 matching SKUs and prices, with zero formula errors; obsolete tail was cleared using one Sheets API batch. The initial manually re-entered formula copy in QA produced errors, so native tab copying was used to verify actual formulas without changing production anchors. Apps Script confirmed initial test readback; the actual new Revisi 19 endpoint still requires deployment and explicit configuration verification.

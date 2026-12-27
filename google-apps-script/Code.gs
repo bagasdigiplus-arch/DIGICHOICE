@@ -753,7 +753,7 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-18-quarantine"
+    version: "revisi-19-raw-catalog"
   });
 }
 
@@ -807,7 +807,8 @@ function quarantineManifestPreserved_(oldRaw,next,allowResolution){
   var seen={};for(var j=0;j<nr.length;j++){var resolution=nr[j],key=String(resolution.catalog||"")+":"+String(resolution.sku||"").toUpperCase();if(seen[key]||!p.entries.some(function(e){return String(e.catalog)+":"+String(e.sku).toUpperCase()===key;})||!/^[a-f0-9]{64}$/i.test(String(resolution.sourceSha256||"")))return false;seen[key]=true;}
   return true;
 }
-function publishPrivateMaster_(body) {
+function publishPrivateMaster_(body,rawFinalizing) {
+  if(rawPending_()&&rawFinalizing!==true)return {ok:false,code:"RAW_TRANSACTION_PENDING",error:"Transaksi RAW masih diproses; Master lama dipertahankan."};
   var raw = typeof body.masterBundleJson === "string" ? body.masterBundleJson : "";
   if (!raw || raw.length > 6000000) return {ok:false,code:"INVALID_MASTER",error:"Ukuran master tidak valid."};
   var bundle = JSON.parse(raw);
@@ -888,6 +889,10 @@ function doPost(e) {
     var action = String(body.action || "").trim();
 
     if (String(body.actionReason||"")==="SUBMIT_POS_CART"&&!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
+    if (["rawCatalogStatus","rawCatalogBegin","rawCatalogFinalize","rawCatalogRollback"].indexOf(action)!==-1) {
+      lock.waitLock(30000);lockAcquired=true;
+      return jsonResponse_(action==="rawCatalogStatus"?rawStatus_(body):action==="rawCatalogBegin"?rawBegin_(body):action==="rawCatalogFinalize"?rawFinalize_(body):rawRollback_(body));
+    }
     if (action === "getMasterBundle" || action === "publishMasterBundle") {
       if (!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
       lock.waitLock(20000); lockAcquired = true;
@@ -1457,4 +1462,136 @@ function doPost(e) {
       }
     }
   }
+}
+
+// RAW pricelist transaction, revision 19. Only the three pinned source tabs
+// may be overwritten. The separate ops workbook is never a RAW destination.
+// Journal preserves old entered values (including formulas), locks competing
+// catalog publishers, and resumes an interrupted request by the same token.
+var RAW_CATALOG_PENDING="DC_RAW_CATALOG_PENDING_V1";
+var RAW_CATALOG_RECEIPT="DC_RAW_CATALOG_RECEIPT_V1";
+var RAW_CATALOG_SPEC={
+  DEVICES:{raw:"PRICE LIST APPLE DEVICE",rawId:895393787,derived:"1. Master Devices",derivedId:0,cols:21},
+  ACCESSORIES:{raw:"PRICE LIST ACCESSORIES",rawId:1965063687,derived:"3. Master Accessories",derivedId:101,cols:16},
+  MASTER_VAS:{raw:"PRICELIST VAS",rawId:1480781695,derived:"12. Master VAS",derivedId:1216494634,cols:16}
+};
+function rawProps_(){return PropertiesService.getScriptProperties();}
+function rawPending_(){var v=rawProps_().getProperty(RAW_CATALOG_PENDING);return v?JSON.parse(v):null;}
+function rawScope_(body){
+  var mode=String(body.mode||""),spec=RAW_CATALOG_SPEC[mode],props=rawProps_();
+  if(!Object.prototype.hasOwnProperty.call(RAW_CATALOG_SPEC,mode))throw Error("Mode RAW tidak diizinkan.");
+  var id=String(props.getProperty("DC_RAW_CATALOG_SPREADSHEET_ID")||props.getProperty(CATALOG_WORKBOOK_KEY)||"").trim();
+  if(!id||id!==String(body.expectedCatalogId||"")||id===String(props.getProperty(OPS_WORKBOOK_KEY)||""))throw Error("Workbook RAW belum dipastikan sama dengan Master Database tujuan. Konfigurasi DC_RAW_CATALOG_SPREADSHEET_ID diperlukan.");
+  var ss=SpreadsheetApp.openById(id),raw=ss.getSheetByName(spec.raw),derived=ss.getSheetByName(spec.derived);
+  if(!raw||!derived||raw.getSheetId()!==spec.rawId||derived.getSheetId()!==spec.derivedId)throw Error("Identitas tab RAW atau Master tidak cocok. Data lama tetap.");
+  return {mode:mode,spec:spec,id:id,ss:ss,raw:raw,derived:derived};
+}
+function rawCol_(n){var s="";while(n>0){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26);}return s;}
+function rawCompact_(matrix){
+  var cells=matrix.map(function(row){var a=row.slice();while(a.length&&a[a.length-1]===null)a.pop();return a;});
+  while(cells.length&&cells[cells.length-1].length===0)cells.pop();
+  var cols=cells.reduce(function(max,row){return Math.max(max,row.length);},0);
+  return {rows:cells.length,cols:cols,cells:cells,sha:masterHash_(JSON.stringify(cells))};
+}
+function rawEntered_(scope,rowsHint,colsHint){
+  var rows=Math.max(1,scope.raw.getLastRow(),rowsHint||0),cols=Math.max(1,scope.raw.getLastColumn(),colsHint||0);
+  if(rows>10000||cols>50||rows*cols>250000)throw Error("Rentang RAW terlalu besar untuk transaksi aman.");
+  var a1="'"+scope.spec.raw.replace(/'/g,"''")+"'!A1:"+rawCol_(cols)+rows;
+  var data=Sheets.Spreadsheets.get(scope.id,{ranges:[a1],fields:"sheets(data(rowData(values(userEnteredValue))) )".replace(/\s/g,"")});
+  var rowData=(data.sheets&&data.sheets[0]&&data.sheets[0].data&&data.sheets[0].data[0]&&data.sheets[0].data[0].rowData)||[];
+  return rawCompact_(rowData.map(function(row){return (row.values||[]).map(function(cell){return cell&&cell.userEnteredValue||null;});}));
+}
+function rawNew_(values,mode){
+  if(!Array.isArray(values)||values.length<6||values.length>10000||!Array.isArray(values[0])||values[0].length<7||values[0].length>50||values.length*values[0].length>250000)throw Error("Matriks RAW tidak valid.");
+  var width=values[0].length;function head(v){return String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");}
+  var h=values[4].map(head);
+  var valid=mode==="DEVICES"?h[0]==="infinitearticle"&&h[1]==="saparticle"&&h[2]==="sapdescription"&&h[3]==="category"&&h[5]==="normalprice"&&h[6]==="promotionprice":
+    h[0]==="brand"&&h[1]==="saparticle"&&h[2]==="articlemapemall"&&h[3]==="sapdescription"&&(h[4]==="category"||mode==="ACCESSORIES"&&h[4]==="cro")&&h[5]==="referencesrp"&&h[6]==="currentsrpcash"&&h[7]==="repricingcash";
+  if(!valid)throw Error("Header baris 5 tidak cocok dengan formula Master.");
+  var matrix=values.map(function(row){if(!Array.isArray(row)||row.length!==width)throw Error("Lebar baris RAW berbeda.");return row.map(function(v){
+    if(v==="")return null;if(typeof v==="number"&&isFinite(v))return {numberValue:v};
+    if(typeof v==="boolean")return {boolValue:v};
+    if(typeof v==="string"&&v.length<=50000)return {stringValue:v};
+    throw Error("Sel RAW tidak valid.");
+  });});
+  return rawCompact_(matrix);
+}
+function rawWrite_(scope,before,after){
+  var rows=Math.max(before.rows,after.rows),cols=Math.max(before.cols,after.cols);
+  if(!rows||!cols)throw Error("RAW kosong tidak boleh diterapkan.");
+  var requests=[],raw=scope.raw;
+  if(rows>raw.getMaxRows())requests.push({appendDimension:{sheetId:scope.spec.rawId,dimension:"ROWS",length:rows-raw.getMaxRows()}});
+  if(cols>raw.getMaxColumns())requests.push({appendDimension:{sheetId:scope.spec.rawId,dimension:"COLUMNS",length:cols-raw.getMaxColumns()}});
+  // One atomic Sheets API update: omitted cells in range clear obsolete tail.
+  // Only userEnteredValue changes, preserving tab identity, formatting, formulas
+  // on other tabs, column widths, validations and freeze settings.
+  requests.push({updateCells:{range:{sheetId:scope.spec.rawId,startRowIndex:0,endRowIndex:rows,startColumnIndex:0,endColumnIndex:cols},rows:after.cells.map(function(row){return {values:row.map(function(v){return v?{userEnteredValue:v}:{};})};}),fields:"userEnteredValue"}});
+  if(JSON.stringify(requests).length>8000000)throw Error("Transaksi RAW melebihi batas aman.");
+  if(rawEntered_(scope,before.rows,before.cols).sha!==before.sha)throw Error("RAW berubah sebelum penulisan; tidak ditimpa.");
+  Sheets.Spreadsheets.batchUpdate({requests:requests},scope.id);
+  var observed=rawEntered_(scope,rows,cols);
+  if(observed.sha!==after.sha)throw Error("Readback RAW belum cocok.");
+}
+function rawDerived_(scope){
+  var rows=scope.derived.getMaxRows();
+  if(rows>10000)throw Error("Tab Master turunan melebihi batas aman.");
+  var a1="'"+scope.spec.derived.replace(/'/g,"''")+"'!A1:"+rawCol_(scope.spec.cols)+rows;
+  var values=Sheets.Spreadsheets.Values.get(scope.id,a1,{valueRenderOption:"UNFORMATTED_VALUE"}).values||[];
+  return {rows:values,sha:masterHash_(JSON.stringify(values))};
+}
+function rawStatus_(body){
+  var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_(),current=rawEntered_(scope);
+  if(!p)throw Error("Master website belum diinisialisasi.");
+  if(pending&&(pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==String(body.fileSha||"")))return {ok:false,code:"RAW_TRANSACTION_PENDING",error:"Unggahan RAW sebelumnya belum dikonfirmasi. Pilih file dan kategori yang sama untuk melanjutkan."};
+  return {ok:true,rawCatalogProtocol:1,rawSha:pending?pending.oldSha:current.sha,masterBundleVersion:pending?pending.masterVersion:p.version,targetSheet:scope.spec.raw,derivedSheet:scope.spec.derived,oldRows:current.rows,pending:!!pending,token:pending?pending.token:null};
+}
+function rawBegin_(body){
+  var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_(),next=rawNew_(body.values,scope.mode),token=String(body.token||""),fileSha=String(body.fileSha||"");
+  if(!/^[a-f0-9]{64}$/i.test(token)||!/^[a-f0-9]{64}$/i.test(fileSha))throw Error("Identitas file RAW tidak valid.");
+  var current=rawEntered_(scope);
+  if(pending){
+    if(pending.token!==token||pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==fileSha||pending.newSha!==next.sha)throw Error("RAW tertunda berbeda. Tidak ada data yang ditimpa.");
+    if(pending.bundleSha&&p&&p.sha===pending.bundleSha&&p.version>=pending.masterVersion&&current.sha===pending.newSha){rawProps_().setProperty(RAW_CATALOG_RECEIPT,JSON.stringify({token:token,fileSha:fileSha,version:p.version,sha:p.sha}));rawProps_().deleteProperty(RAW_CATALOG_PENDING);return {ok:true,alreadyCommitted:true,masterBundleVersion:p.version};}
+    if(!p||p.version!==pending.masterVersion)throw Error("Master website berubah; periksa transaksi RAW tertunda.");
+  }else{
+    if(!p||p.version!==Number(body.expectedMasterBundleVersion)||current.sha!==body.expectedRawSha)throw Error("Master/RAW berubah sejak preview. Cek ulang.");
+    // Backup exact entered values privately before any RAW write.
+    var snapshot=JSON.stringify(current),backup=DriveApp.createFile("DIGICHOICE_RAW_BACKUP_"+scope.mode+"_"+Utilities.getUuid()+".json",snapshot,MimeType.PLAIN_TEXT);
+    if(!isPrivateMasterFile_(backup)||masterHash_(backup.getBlob().getDataAsString("UTF-8"))!==masterHash_(snapshot))throw Error("Backup RAW privat belum terverifikasi.");
+    pending={token:token,fileSha:fileSha,catalogId:scope.id,mode:scope.mode,oldSha:current.sha,newSha:next.sha,masterVersion:p.version,backupId:backup.getId(),oldRows:current.rows,oldCols:current.cols,newRows:next.rows,newCols:next.cols};
+    rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));
+  }
+  if(current.sha===pending.oldSha&&current.sha!==next.sha)rawWrite_(scope,current,next);
+  else if(current.sha!==next.sha)throw Error("RAW berubah di luar transaksi. Tidak ada penggantian otomatis.");
+  SpreadsheetApp.flush();
+  // The next phase validates calculated values from this exact master tab.
+  var derived=rawDerived_(scope);
+  return {ok:true,token:token,rawSha:next.sha,derivedSha:derived.sha,derivedRows:derived.rows,masterBundleVersion:pending.masterVersion};
+}
+function rawFinalize_(body){
+  var scope=rawScope_(body),pending=rawPending_(),p=masterPointer_(),token=String(body.token||"");
+  if(!pending||pending.token!==token||pending.mode!==scope.mode||pending.catalogId!==scope.id)throw Error("Transaksi RAW tidak cocok.");
+  if(rawEntered_(scope,pending.newRows,pending.newCols).sha!==pending.newSha||rawDerived_(scope).sha!==body.derivedSha)throw Error("RAW atau formula Master berubah sejak pembacaan. Ulangi verifikasi file yang sama.");
+  var sha=masterHash_(String(body.masterBundleJson||""));
+  if(pending.bundleSha&&pending.bundleSha!==sha)throw Error("Snapshot Master berbeda dari transaksi sebelumnya.");
+  pending.bundleSha=sha;rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));
+  if(!p||p.version!==pending.masterVersion){
+    if(!p||p.sha!==sha)throw Error("Versi Master website berubah. Jangan timpa data.");
+  }
+  var result=p&&p.sha===sha?{ok:true,masterBundleVersion:p.version,masterBundleSha:p.sha,unchanged:true}:publishPrivateMaster_({masterBundleJson:body.masterBundleJson,expectedMasterBundleVersion:pending.masterVersion},true);
+  if(!result.ok||result.masterBundleSha!==sha)return result;
+  var confirmed=masterPointer_();if(!confirmed||confirmed.sha!==sha)throw Error("Snapshot Master belum terkonfirmasi.");
+  rawProps_().setProperty(RAW_CATALOG_RECEIPT,JSON.stringify({token:token,fileSha:pending.fileSha,version:confirmed.version,sha:sha}));
+  rawProps_().deleteProperty(RAW_CATALOG_PENDING);
+  return result;
+}
+function rawRollback_(body){
+  var scope=rawScope_(body),pending=rawPending_(),p=masterPointer_();
+  if(!pending||pending.token!==body.token||pending.catalogId!==scope.id||pending.mode!==scope.mode||!p||p.version!==pending.masterVersion)throw Error("Rollback otomatis tidak aman.");
+  var current=rawEntered_(scope,pending.newRows,pending.newCols);
+  if(current.sha!==pending.oldSha&&current.sha!==pending.newSha)throw Error("RAW diedit di luar transaksi; tidak ditimpa.");
+  var file=DriveApp.getFileById(pending.backupId);if(!isPrivateMasterFile_(file))throw Error("Backup tidak privat.");
+  var backup=JSON.parse(file.getBlob().getDataAsString("UTF-8"));if(backup.sha!==pending.oldSha||masterHash_(JSON.stringify(backup.cells))!==pending.oldSha)throw Error("Checksum backup tidak cocok.");
+  if(current.sha!==pending.oldSha)rawWrite_(scope,current,backup);
+  rawProps_().deleteProperty(RAW_CATALOG_PENDING);return {ok:true,rolledBack:true};
 }
