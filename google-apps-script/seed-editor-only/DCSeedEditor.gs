@@ -9,7 +9,7 @@ function dcSeedCatalogInspect_() {
   configuredOpsSpreadsheet_();configuredCatalogSpreadsheet_();
   if(masterPointer_())return {ok:false,code:'MASTER_ALREADY_EXISTS'};
   var keys=DCSeedParser.requiredKeys, rows={};
-  for(var i=0;i<keys.length;i++){var result=getCatalogRows_(keys[i]);if(!result.ok||!Array.isArray(result.rows))return{ok:false,code:'CATALOG_TAB_UNAVAILABLE',counts:{read:i,total:keys.length}};rows[keys[i]]=result.rows;}
+  for(var i=0;i<keys.length;i++){var result;if(keys[i]==="PRICELIST_VAS"){var book=configuredCatalogSpreadsheet_(),sheet=book.getSheetByName("PRICELIST VAS");result=sheet&&sheet.getSheetId()===1480781695?{ok:true,rows:sheet.getDataRange().getDisplayValues()}:{ok:false};}else result=getCatalogRows_(keys[i]);if(!result.ok||!Array.isArray(result.rows))return{ok:false,code:'CATALOG_TAB_UNAVAILABLE',counts:{read:i,total:keys.length}};rows[keys[i]]=result.rows;}
   var sourceSha=masterHash_(JSON.stringify(rows));
   var parsed=DCSeedParser.prepareSeed(rows);if(!parsed.ok)return{ok:false,code:'CATALOG_VALIDATION_FAILED',issues:parsed.issues,counts:parsed.counts,sourceSha:sourceSha};
   var raw=JSON.stringify(parsed.bundle),sha=masterHash_(raw);
