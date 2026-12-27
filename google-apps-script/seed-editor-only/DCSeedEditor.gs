@@ -1,6 +1,6 @@
 // EDITOR ONLY. Requires compiled DCSeedParser.gs from exact Revisi17 source.
 // Never add functions to doPost or expose a public endpoint. Preview prints aggregate metadata only.
-function dcSeedCatalogInspect_() {
+function dcSeedReadPinnedCatalog_() {
   var props=PropertiesService.getScriptProperties();
   var ops=String(props.getProperty('DC_OPS_SPREADSHEET_ID')||'').trim();
   var catalog=String(props.getProperty('DC_CATALOG_SPREADSHEET_ID')||'').trim();
@@ -12,6 +12,11 @@ function dcSeedCatalogInspect_() {
   for(var i=0;i<keys.length;i++){var result;if(keys[i]==="PRICELIST_VAS"){var book=configuredCatalogSpreadsheet_(),sheet=book.getSheetByName("PRICELIST VAS");result=sheet&&sheet.getSheetId()===1480781695?{ok:true,rows:sheet.getDataRange().getDisplayValues()}:{ok:false};}else result=getCatalogRows_(keys[i]);if(!result.ok||!Array.isArray(result.rows))return{ok:false,code:'CATALOG_TAB_UNAVAILABLE',counts:{read:i,total:keys.length}};rows[keys[i]]=result.rows;}
   var sourceSha=masterHash_(JSON.stringify(rows));
 
+  return {ok:true,rows:rows,sourceSha:sourceSha};
+}
+function dcSeedCatalogInspect_() {
+  var loaded=dcSeedReadPinnedCatalog_();if(!loaded.ok)return loaded;
+  var props=PropertiesService.getScriptProperties(),rows=loaded.rows,sourceSha=loaded.sourceSha;
   var mode=String(props.getProperty('DC_SEED_QUARANTINE_ENABLED')||'').trim(),parsed;
   if(mode&&mode!=='0'&&mode!=='1')return{ok:false,code:'QUARANTINE_MODE_INVALID'};
   if(mode==='1'){
