@@ -14,3 +14,28 @@ test("POS cart uses canonical prices and monotonic number, creates one queued ba
 test("same request replays existing transaction without master or duplicate",()=>{const x=build();assert.ok("batch"in x);const y=build({...base,batches:[x.batch],nextBatchNumber:2},{},null);assert.ok("batch"in y);assert.equal(y.existing,true);const altered=build({...base,batches:[x.batch]},{items:[{...item,qty:2}]});assert.ok("error"in altered);});
 test("rejects stale master, changed price, wrong staff, bad quantity, prior day",()=>{assert.ok("error"in build(base,{},null));assert.ok("error"in build(base,{}, {...master,sharedMasterVersion:0}));assert.ok("error"in build(base,{items:[{...item,price:1}]}));assert.ok("error"in build(base,{staffName:"Unknown"}));assert.ok("error"in build(base,{items:[{...item,qty:-1}]}));assert.ok("error"in build(base,{operationalDate:"2026-12-24"}));});
 test("rejects duplicated SKU rows and mismatched protection",()=>{assert.ok("error"in build(base,{items:[item,item]}));const q=QA_QOALA[0];const protect:CartItem={id:q.Tier_ID,sku:q.SKU_24_Bln,name:q.Nama_Paket,category:"Qoala",brand:"Qoala",price:q.Premi_24_Bln,qty:1};assert.ok("error"in build(base,{items:[protect]}));assert.ok("batch"in build(base,{items:[item,protect]}));});
+
+test("POS payment simulation is retained at cashier and replay does not overwrite it",()=>{
+ const paymentConfig={paymentMethod:"CC_0",tenor:6,voucherAmount:500000,mapclubPoints:100000,splitDpCash:1000000,tradeInManualPrice:2000000};
+ const built=build(base,{paymentConfig});
+ assert.ok("batch" in built);
+ assert.equal(built.batch.paymentConfig?.paymentMethod,"CC_0");
+ assert.equal(built.batch.paymentConfig?.tenor,6);
+ assert.equal(built.batch.paymentConfig?.voucherAmount,500000);
+ assert.equal(built.batch.paymentConfig?.splitDpCash,1000000);
+ const state={...base,batches:[built.batch]};
+ const replay=build(state,{paymentConfig},null);assert.ok("batch"in replay);assert.equal(replay.existing,true);
+ assert.ok("error"in build(state,{paymentConfig:{...paymentConfig,tenor:12}},null));
+ assert.equal(built.batch.items[0].price,item.price);
+});
+test("POS payment rejects invalid fields and stale programs instead of silently changing estimate",()=>{
+ for (const paymentConfig of [{paymentMethod:"UNKNOWN"},{paymentMethod:"CC_0",tenor:5},{voucherAmount:-1},{splitDpCash:"500"},{selectedBankId:"DELETED"},{selectedTradeInId:"DELETED"},{paymentMethod:"BNPL",selectedBnplProgramId:"MISSING"}]) {
+   assert.ok("error"in build(base,{paymentConfig}));
+ }
+});
+test("POS preserves a valid BNPL program for cashier without repricing the SKU",()=>{
+ const provider={BNPL_ID:"P-6",Nama_Provider:"QA Provider",Tenor_Tersedia:[6],Bunga_Bulanan_Pct:1,Biaya_Admin:25000,Min_DP_Pct:0};
+ const m={...master,bnplProviders:[provider]};
+ const result=build(base,{paymentConfig:{paymentMethod:"BNPL",tenor:6,selectedBnplId:"P-6",selectedBnplProgramId:"P-6"}},m);
+ assert.ok("batch"in result);assert.equal(result.batch.paymentConfig?.selectedBnplProgramId,"P-6");assert.equal(result.batch.items[0].price,item.price);
+});

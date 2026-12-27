@@ -94,6 +94,10 @@ interface PaymentSimulatorViewProps {
   sohQtyBySku?: Map<string, number>;
   customerMode?: boolean;
   hasBottomNav?: boolean;
+  posCompact?: boolean;
+  posBusy?: boolean;
+  posPending?: boolean;
+  posError?: string;
   onSelectBatch: (batchId: string) => void;
   onOpenNewBatchModal: () => void;
   onDeleteBatch: (batchId: string) => void;
@@ -115,6 +119,11 @@ interface PaymentSimulatorViewProps {
   onAddManualItem: (name: string, sku: string, price: number) => void;
   onOpenBarcodeModal: () => void;
   onOpenReadyEtp?: () => void;
+}
+
+function PosOptional({compact,title,children}:{compact:boolean;title:string;children:React.ReactNode}){
+ if(!compact)return <>{children}</>;
+ return <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer p-3 text-sm font-bold text-slate-800">{title}</summary><div className="p-2 pt-0">{children}</div></details>;
 }
 
 const formatIDR = (val: number) =>
@@ -142,6 +151,10 @@ export default function PaymentSimulatorView({
   sohQtyBySku,
   customerMode = false,
   hasBottomNav = true,
+  posCompact = false,
+  posBusy = false,
+  posPending = false,
+  posError = "",
   onSelectBatch,
   onOpenNewBatchModal,
   onDeleteBatch,
@@ -727,7 +740,7 @@ export default function PaymentSimulatorView({
       </section>
 
       {/* PANEL ANTREAN BATCH MULTI-STAF */}
-      {!customerMode && (
+      {!posCompact && !customerMode && (
       <section
         aria-label="Antrean Batch Keranjang Multi-Staf"
         className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3"
@@ -941,9 +954,9 @@ export default function PaymentSimulatorView({
       </section>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start">
+      <div className={posCompact?"grid grid-cols-1 gap-3":"grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start"}>
         {/* ZONA 1: KERANJANG KONSULTASI */}
-        <div className="xl:col-span-5 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
+        {!posCompact&&<div className="xl:col-span-5 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
@@ -1655,10 +1668,11 @@ export default function PaymentSimulatorView({
             </div>
           </details>
           )}
-        </div>
+        </div>}
 
         {/* ZONA 2: TRADE-IN LAKU6, PROMO & SKEMA CICILAN */}
-        <div className="xl:col-span-4 space-y-3 sm:space-y-4">
+        <div inert={posCompact&&(posBusy||posPending||isCartLocked)} className={posCompact?"flex min-w-0 flex-col gap-3":"xl:col-span-4 space-y-3 sm:space-y-4"}>
+          <PosOptional compact={posCompact} title="Trade-In Laku6 (opsional)">
           <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1880,7 +1894,7 @@ export default function PaymentSimulatorView({
                       if (manualTradeInTimerRef.current) {
                         clearTimeout(manualTradeInTimerRef.current);
                       }
-                      manualTradeInTimerRef.current = setTimeout(() => {
+                      if(posCompact){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
                         flushManualTradeInDraft(currentBatchId);
                       }, 160);
                       requestAnimationFrame(() => {
@@ -1906,7 +1920,7 @@ export default function PaymentSimulatorView({
                     if (manualTradeInTimerRef.current) {
                       clearTimeout(manualTradeInTimerRef.current);
                     }
-                    manualTradeInTimerRef.current = setTimeout(() => {
+                    if(posCompact){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
                       flushManualTradeInDraft(currentBatchId);
                     }, 160);
                     requestAnimationFrame(() => {
@@ -1966,8 +1980,9 @@ export default function PaymentSimulatorView({
                 <span className="font-mono">-{formatIDR(tradeInValue)}</span>
               </div>
             )}
-          </div>
+          </div></PosOptional>
 
+          <PosOptional compact={posCompact} title="Promo Bank, Nominal Promo & MAPCLUB (opsional)">
           <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
             <div className="flex items-center gap-2">
               <Banknote className="w-4 h-4 text-blue-500" />
@@ -2039,13 +2054,13 @@ export default function PaymentSimulatorView({
                 />
               </div>
             </div>
-          </div>
+          </div></PosOptional>
 
-          <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3">
+          <div className={`${posCompact?"order-first ":""}bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3`}>
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-indigo-500" />
               <h3 className="text-xs sm:text-sm font-extrabold">
-                2C. Skema Cicilan &amp; Split DP
+                {posCompact?"Pilih metode pembayaran":"2C. Skema Cicilan & Split DP"}
               </h3>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -2070,6 +2085,7 @@ export default function PaymentSimulatorView({
                 </button>
               ))}
             </div>
+            {posCompact&&cfg.paymentMethod==="BNPL"&&!selectedBnpl&&<p role="status" className="text-xs text-amber-700">Program BNPL belum tersedia. Pilih metode pembayaran lainnya.</p>}
             {cfg.paymentMethod === "BNPL" && bnplResolution.groups.length > 0 && (
               <div className="space-y-3" data-testid="bnpl-cascade-container">
                 {/* TINGKAT 1: DROPDOWN PROVIDER BNPL */}
@@ -2394,16 +2410,16 @@ export default function PaymentSimulatorView({
         {/* ZONA 3: LAYAR KASIR MINI-ETP */}
         <div
           id="etp-cashier-panel"
-          className="xl:col-span-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4"
+          className={`${posCompact?"":"xl:col-span-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto "}bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <Calculator className="w-5 h-5 text-blue-400" />
               <h3 className="text-sm font-extrabold uppercase">
-                {customerMode ? "3. Ringkasan Pembayaran" : "3. Layar Kasir ETP"}
+                {posCompact?"Ringkasan sebelum kirim":customerMode ? "3. Ringkasan Pembayaran" : "3. Layar Kasir ETP"}
               </h3>
             </div>
-            {!customerMode && activeBatch && (
+            {!posCompact && !customerMode && activeBatch && (
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                   isBatchInEtpQueue(activeBatch.status)
@@ -2416,7 +2432,7 @@ export default function PaymentSimulatorView({
             )}
           </div>
 
-          {!customerMode && activeBatch && (
+          {!posCompact && !customerMode && activeBatch && (
             <div className="p-2.5 rounded-xl bg-white/5 border border-slate-800 text-xs space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-400">Batch / Staf:</span>
@@ -2586,7 +2602,7 @@ export default function PaymentSimulatorView({
                 <span>Promo Berjalan Aktif ({promoEval.matches.length})</span>
                 <div className="flex items-center gap-2 shrink-0">
                   <span>-{formatIDR(promoDiscount)}</span>
-                  <button
+                  {!posCompact&&<button
                     type="button"
                     data-testid="etp-hapus-promo-btn"
                     onClick={() => updatePaymentCfg({ promoDisabled: true })}
@@ -2595,7 +2611,7 @@ export default function PaymentSimulatorView({
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>Hapus Promo</span>
-                  </button>
+                  </button>}
                 </div>
               </div>
               <div className="space-y-0.5 text-[10px] text-emerald-100">
@@ -2610,7 +2626,7 @@ export default function PaymentSimulatorView({
                 ))}
               </div>
             </div>
-          ) : cfg.promoDisabled && rawPromoEval.matches.length > 0 ? (
+          ) : !posCompact && cfg.promoDisabled && rawPromoEval.matches.length > 0 ? (
             <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2 text-[11px]">
               <span className="text-slate-300 truncate">
                 Promo Berjalan dihapus untuk transaksi ini.
@@ -2716,7 +2732,7 @@ export default function PaymentSimulatorView({
           </div>
 
           <div className="space-y-2">
-            {!customerMode && activeBatch && (
+            {!posCompact && !customerMode && activeBatch && (
               <>
                 {activeBatchSentToEtp && (
                   <div
@@ -2802,8 +2818,20 @@ export default function PaymentSimulatorView({
         </div>
       </div>
 
+      {posCompact&&activeBatch&&<div data-testid="pos-simulation-footer" className="sticky bottom-0 z-20 rounded-xl border border-slate-200 bg-white p-3 shadow-xl space-y-2">
+        <div className="flex items-baseline justify-between gap-2"><span className="text-xs font-semibold text-slate-600">Total net estimasi</span><strong className="text-lg font-extrabold tabular-nums text-slate-900">{formatIDR(netPayable)}</strong></div>
+        {!!posError&&<p role="alert" className="rounded-lg bg-red-50 px-2 py-1 text-xs text-red-800">{posError}</p>}
+        <button type="button" disabled={posBusy||isCartLocked||cart.length===0||(cfg.paymentMethod==="BNPL"&&!selectedBnpl&&!posPending)}
+          onClick={()=>{
+            if(hasPendingManualCommitRef.current)flushManualTradeInDraft(currentBatchId);
+            if(!posPending)updatePaymentCfg({tenor:cfg.paymentMethod==="FULL"?cfg.tenor:effectiveTenor,...(cfg.paymentMethod==="BNPL"?{selectedBnplId:selectedBnplProgramId,selectedBnplProgramId}:{})});
+            onSetBatchStatus(activeBatch.id,"finished_etp");
+          }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-extrabold text-white disabled:opacity-50">
+          <ClipboardCheck className="h-4 w-4"/>{posBusy?"Menunggu konfirmasi…":posPending?"Coba kirim ulang transaksi":"Kirim ke kasir"}
+        </button>
+      </div>}
       {/* Tablet & Mobile Sticky Summary + Aksi Cepat Kasir ETP */}
-      <div
+      {!posCompact&&<div
         data-testid="mobile-etp-sticky-bar"
         className={`xl:hidden sticky ${
           hasBottomNav
@@ -2892,7 +2920,7 @@ export default function PaymentSimulatorView({
             )
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

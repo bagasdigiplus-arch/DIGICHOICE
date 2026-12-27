@@ -300,9 +300,7 @@ export default function NewSidebarShell({
               className="w-full h-full object-contain"
             />
           </div>
-          <span className="font-bold tracking-tight text-[15px] text-slate-900 dark:text-white whitespace-nowrap truncate">
-            DigiChoice
-          </span>
+          <span className="min-w-0"><span className="block font-bold tracking-tight text-[15px] text-slate-900 dark:text-white whitespace-nowrap truncate">DigiChoice</span>{!customerMode&&<span className="block text-[10px] text-slate-500 truncate">Tampilan Komplet</span>}</span>
         </button>
 
         {isMobile ? (
@@ -949,9 +947,7 @@ export default function NewSidebarShell({
               </button>
             )}
 
-            <h1 className="text-[15px] sm:text-base font-bold tracking-tight text-slate-900 dark:text-white truncate whitespace-nowrap">
-              {activeTitle}
-            </h1>
+            <div className="min-w-0">{!customerMode&&<div className="text-[9px] text-slate-500 leading-tight truncate">Tampilan Komplet</div>}<h1 className="text-[15px] sm:text-base font-bold tracking-tight text-slate-900 dark:text-white truncate whitespace-nowrap">{activeTitle}</h1></div>
           </div>
 
           {/* Right compact contextual controls */}
