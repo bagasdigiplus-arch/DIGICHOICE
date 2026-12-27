@@ -208,7 +208,7 @@ export default function StaffLoginGate({
           <div className="text-center space-y-2.5">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-white p-2 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-md shadow-blue-900/15">
               <img
-                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                src="/assets/digichoice-logo-256.png"
                 alt="Logo DigiChoice"
                 className="w-full h-full object-contain"
               />

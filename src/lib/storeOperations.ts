@@ -712,6 +712,38 @@ export function augmentAccessoriesFromSoh(
   return extras.length > 0 ? [...filtered, ...extras] : filtered;
 }
 
+/**
+ * Read-only picker index: same first matching SOH row and draft deductions as
+ * cart validation, without rebuilding effective inventory for every product.
+ * Missing SOH is deliberately unavailable in the picker.
+ */
+export function buildPickerStockLookup(
+  effective: EffectiveSohItem[],
+  pendingItems: Array<{ sku: string; qty?: number }>,
+): (sku: string, altSkus?: string[]) => number {
+  const byCode = new Map<string, number>();
+  const pending = pendingItems.map(item => ({
+    codes: getSkuLookupCandidates(item.sku),
+    qty: Math.max(1, Number(item.qty || 1)),
+  }));
+  const available = effective.map((entry, index) => {
+    const codes = new Set([entry.sku, entry.barcode, entry.upc, entry.serialNumber].flatMap(getSkuLookupCandidates));
+    for (const code of codes) if (!byCode.has(code)) byCode.set(code, index);
+    const pendingQty = pending.reduce((sum, item) => sum + (item.codes.some(code => codes.has(code)) ? item.qty : 0), 0);
+    return Math.max(0, entry.availableQty - pendingQty);
+  });
+  return (sku, altSkus = []) => {
+    const normalized = normalizeSkuKey(sku);
+    if (!normalized || normalized === "MANUAL") return 0;
+    let first = Infinity;
+    for (const code of [sku, ...altSkus].flatMap(getSkuLookupCandidates)) {
+      const index = byCode.get(code);
+      if (index !== undefined && index < first) first = index;
+    }
+    return Number.isFinite(first) ? available[first] : 0;
+  };
+}
+
 export function getRemainingSohAvailabilityForCartAction(params: {
   sku: string;
   altSkus?: string[];

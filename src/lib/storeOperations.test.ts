@@ -6,6 +6,7 @@ import {
   augmentDevicesFromSoh,
   buildSeedSohItems,
   computeEffectiveSohList,
+  buildPickerStockLookup,
   executeBod,
   executeEodArchiveAndReset,
   filterAccessoriesBySoh,
@@ -465,4 +466,24 @@ test("getRemainingSohAvailabilityForCartAction enforces SOH stock caps across ba
   });
   assert.equal(qoalaAvail.tracked, false);
   assert.equal(qoalaAvail.availableQty, Number.POSITIVE_INFINITY);
+});
+
+test("POS picker index hides missing, zero, reserved and pending stock, with barcode aliases", () => {
+  const sohItems: SohItem[] = [
+    {sku:"APPABC1PA/A",barcode:"012345678",productName:"Device A",category:"iPhone",itemType:"Device",brand:"Apple",onHandQty:2,unitPrice:100},
+    {sku:"ACC-1",barcode:"998877",productName:"Accessory A",category:"Case",itemType:"Accessory",brand:"Brand",onHandQty:2,unitPrice:10},
+    {sku:"ZERO",productName:"Zero",category:"Case",itemType:"Accessory",brand:"Brand",onHandQty:0,unitPrice:10},
+  ];
+  const b=createBatch(EMPTY_BATCH_CART_STATE,{staffName:"QA"});
+  const hold=addItemsToBatch(b.state,b.batch.id,[{id:"1",sku:"APPABC1PA/A",name:"Device A",category:"Device",price:100,qty:1}]);
+  const pendingItems=[{sku:"998877",qty:2}];
+  const lookup=buildPickerStockLookup(computeEffectiveSohList(sohItems,hold.batches),pendingItems);
+  for(const [sku,alts,qty] of [
+    ["ABC1PA/A",[],1],["DEVICE-ALIAS",["012345678"],1],["ACC-1",[],0],["ZERO",[],0],["MISSING",[],0],
+  ] as const){
+    assert.equal(lookup(sku,[...alts]),qty);
+    assert.equal(lookup(sku,[...alts]),getRemainingSohAvailabilityForCartAction({sku,altSkus:[...alts],category:"Device",sohItems,batches:hold.batches,pendingItems}).availableQty);
+  }
+  assert.equal(buildPickerStockLookup([],[])("APPABC1PA/A"),0);
+  assert.equal(buildPickerStockLookup(computeEffectiveSohList(sohItems,hold.batches),[{sku:"ABC1PA/A",qty:1}])("APPABC1PA/A"),0);
 });

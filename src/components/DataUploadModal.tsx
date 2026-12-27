@@ -323,7 +323,6 @@ export default function DataUploadModal({
       cancelActiveParse(true);
       return;
     }
-    let active = true;
     if (initialDataset) {
       setSelectedMode(initialDataset);
       setUpdateMode(
@@ -360,6 +359,12 @@ export default function DataUploadModal({
       }
     }
 
+  }, [isOpen, initialDataset, cancelActiveParse]);
+
+  const legacyUploadOpen = isOpen && canUpload && !isSharedUploadMode(selectedMode);
+  React.useEffect(() => {
+    if (!legacyUploadOpen) return;
+    let active = true;
     fetch("/api/app-links", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((payload: { ok?: boolean; links?: BackendAppLinksConfig } | null) => {
@@ -370,16 +375,17 @@ export default function DataUploadModal({
         // retain safe defaults
       });
 
-    void fetchMasterPricelistSyncStatus().then((status) => {
-      if (active && status) {
-        setAppsScriptStatus(status);
-      }
-    });
-
     return () => {
       active = false;
     };
-  }, [isOpen, initialDataset, cancelActiveParse]);
+  }, [legacyUploadOpen]);
+
+  React.useEffect(() => {
+    if (!legacyUploadOpen || !isPriceListReplaceDataset(selectedType)) return;
+    let active = true;
+    void fetchMasterPricelistSyncStatus().then(status=>{if(active&&status)setAppsScriptStatus(status);});
+    return ()=>{active=false;};
+  }, [legacyUploadOpen,selectedType]);
 
   React.useEffect(() => {
     return () => {
