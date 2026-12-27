@@ -112,6 +112,8 @@ import {
   StaffDirectoryEntry,
   StaffSessionUser,
   isSessionInvalidatedByEod,
+  isStaffRole,
+  canUploadMaster,
   isSessionValidForDate,
   mergeStaffDirectory,
   msUntilWibExpiry,
@@ -252,7 +254,7 @@ function readCachedStaffSession(): StaffSessionUser | null {
       !parsed ||
       !parsed.nik ||
       !parsed.name ||
-      (parsed.role !== "STAFF" && parsed.role !== "SPV") ||
+      !isStaffRole(parsed.role) ||
       !parsed.operationalDate ||
       !parsed.expiresAt
     ) {
@@ -2336,7 +2338,7 @@ export default function DigiChoiceHomePage() {
       });
       return;
     }
-    void storeOpsApi.uploadSoh(seeded).then((res) => {
+    void storeOpsApi.seedDefaultSoh(seeded).then((res) => {
       if (res.ok && res.state && res.state.sohItems.length === seeded.length) {
         applyServerStoreOpsState(res.state);
         setNotice({
@@ -4271,6 +4273,7 @@ export default function DigiChoiceHomePage() {
           bundle: ParsedWorkbookBundle,
           options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
         ) => {
+          if (!canUploadMaster(authUser.role)) {setNotice({type:"warn",text:"Upload hanya untuk SPV, MT, Store Trainer, dan Kasir."});return false;}
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];
 

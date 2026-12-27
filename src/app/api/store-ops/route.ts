@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
-  isSpvOnlyStoreOpsAction,
+  canExecuteStoreOpsAction,
+  MASTER_UPLOAD_STORE_OPS_ACTIONS,
   requireCurrentStaffSessionForRequest,
 } from "@/lib/serverStaffAuth";
 import {
@@ -11,7 +12,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 export async function GET(req: Request) {
   try {
@@ -103,12 +104,12 @@ export async function POST(req: Request) {
     }
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    if (isSpvOnlyStoreOpsAction(body?.action) && auth.user.role !== "SPV") {
+    if (!canExecuteStoreOpsAction(auth.user.role, body?.action)) {
       return NextResponse.json(
         {
           ok: false,
           code: "FORBIDDEN_ROLE",
-          error: "Aksi ini hanya dapat dilakukan oleh akun SPV.",
+          error: MASTER_UPLOAD_STORE_OPS_ACTIONS.has(String(body?.action || "").trim().toUpperCase()) ? "Upload hanya untuk SPV, MT, Store Trainer, dan Kasir." : "Aksi ini hanya dapat dilakukan oleh akun SPV.",
         },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );

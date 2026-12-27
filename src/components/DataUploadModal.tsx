@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback } from "react";
+import {canUploadMaster,type StaffRole} from "@/lib/staffAuth";
 import SharedUploadHub,{isSharedUploadMode} from "./SharedUploadHub";
 import * as XLSX from "xlsx";
 import {
@@ -126,7 +127,7 @@ interface DataUploadModalProps {
   isSyncingSheets?: boolean;
   sheetSyncStatuses?: Array<{ key: string; tabName: string; status: string; rowCount: number }>;
   onResetAllToDefault: () => void;
-  userRole?: "STAFF" | "SPV";
+  userRole?: StaffRole;
 }
 
 const DATASET_META: Record<
@@ -233,6 +234,7 @@ export default function DataUploadModal({
   userRole = "STAFF",
 }: DataUploadModalProps) {
   const isSpv = userRole === "SPV";
+  const canUpload = canUploadMaster(userRole);
   const [modalTab, setModalTab] = useState<UploadModalTab>("STANDARD");
 
   // State Tab 1: Upload langsung
@@ -433,7 +435,8 @@ export default function DataUploadModal({
   }, [filteredPromoRows, safePromoPage]);
 
   if (!isOpen) return null;
-  if(isSpv&&isSharedUploadMode(selectedMode))return <SharedUploadHub initialMode={selectedMode} onClose={handleRequestClose} onOther={m=>setSelectedMode(m)} onCommitted={async()=>{await onSyncSheets?.("full");}}/>;
+  if(!canUpload)return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><section role="dialog" className="rounded-2xl bg-white p-5 max-w-sm"><h2 className="font-bold">Akses upload terbatas</h2><p className="my-3 text-sm">Upload hanya untuk SPV, MT, Store Trainer, dan Kasir.</p><button type="button" onClick={onClose} className="rounded-lg bg-blue-600 p-3 text-white w-full">Tutup</button></section></div>;
+  if(canUpload&&isSharedUploadMode(selectedMode))return <SharedUploadHub allowQuarantineRelease={isSpv} initialMode={selectedMode} onClose={handleRequestClose} onOther={m=>setSelectedMode(m)} onCommitted={async()=>{await onSyncSheets?.("full");}}/>;
 
   const existingDataPayload = {
     devices,
@@ -773,7 +776,7 @@ export default function DataUploadModal({
   };
 
   const handleApply = async () => {
-    if (isSharedUploadMode(selectedMode)) return;
+    if (!canUpload || isSharedUploadMode(selectedMode)) return;
     if (!pendingBundle) return;
 
     if (isPriceListReplaceDataset(selectedType)) {
@@ -2513,7 +2516,7 @@ export default function DataUploadModal({
             </button>
           ) : (
             <span className="text-[11px] font-semibold text-slate-400 text-center sm:text-left">
-              Mode Staff · aksi hapus/reset khusus SPV
+              Akses upload · aksi hapus/reset khusus SPV
             </span>
           )}
 
@@ -2530,11 +2533,11 @@ export default function DataUploadModal({
               <button
                 type="button"
                 data-testid="upload-apply-btn"
-                disabled={!canApplyActiveTab || (isPriceListMode && !isSpv)}
+                disabled={!canApplyActiveTab || !canUpload}
                 onClick={() => void handleApply()}
                 title={
-                  isPriceListMode && !isSpv
-                    ? "Pembaruan daftar pusat hanya tersedia untuk akun SPV"
+                  !canUpload
+                    ? "Pembaruan daftar pusat memerlukan akses upload"
                     : undefined
                 }
                 className="min-h-[44px] sm:min-h-0 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 disabled:bg-slate-300 text-white text-xs font-bold hover:bg-blue-700 transition"
@@ -2548,7 +2551,7 @@ export default function DataUploadModal({
                   {isSyncingPriceListDb
                     ? "Mengirim ke Daftar Pusat..."
                     : isPriceListMode
-                    ? isSpv
+                    ? canUpload
                       ? "Perbarui Daftar Pusat"
                       : "Khusus SPV"
                     : "Terapkan"}

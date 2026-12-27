@@ -9,6 +9,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function GET(req: Request) {
   try {
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
   try {
     const auth = await requireCurrentStaffSessionForRequest(req, {
       dailyOps: loadStoreOpsState().dailyOps,
-      requiredRole: "SPV",
+      requireUploadAccess: true,
     });
     if (!auth.ok) {
       return NextResponse.json(
@@ -74,7 +75,7 @@ export async function POST(req: Request) {
     };
     let bundle=body?.bundle||null;
     if(body?.bundleWire!==undefined){try{if(Buffer.byteLength(JSON.stringify(body.bundleWire),"utf8")>MASTER_WIRE_LIMIT)throw Error("Master terlalu besar.");bundle=decodeMasterWire(body.bundleWire);}catch{return NextResponse.json({ok:false,error:"Format atau ukuran master tidak valid."},{status:400,headers:{"Cache-Control":"no-store"}});}}
-    const result = await saveMasterBundleServerAsync(bundle,body.expectedMasterBundleVersion);
+    const result = await saveMasterBundleServerAsync(bundle,body.expectedMasterBundleVersion,{uploadOnly:auth.user.role!=="SPV"});
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {

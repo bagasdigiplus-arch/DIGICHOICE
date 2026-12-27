@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_STAFF_DIRECTORY,
+  canUploadMaster,
+  type StaffRole,
   computeWibEndOfDayExpiry,
   isSessionInvalidatedByEod,
   isSessionValidForDate,
@@ -19,6 +21,7 @@ import {
   verifySignedSessionToken,
   isSameOriginHeaders,
   isSpvOnlyStoreOpsAction,
+  canExecuteStoreOpsAction,
   verifyStaffSessionFromCookieHeader,
   requireCurrentStaffSessionForRequest,
   resetServerAuthStateForTest,
@@ -425,8 +428,8 @@ test("verifyStaffSessionFromCookieHeader enforces auth, EOD invalidation, SPV ro
   assert.equal(isSpvOnlyStoreOpsAction("CLEAR_SOH"), true);
   assert.equal(isSpvOnlyStoreOpsAction("CLEAR_PROMO"), true);
   assert.equal(isSpvOnlyStoreOpsAction("EOD_RUN"), true);
-  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_SOH"), true);
-  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_PROMO"), true);
+  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_SOH"), false);
+  assert.equal(isSpvOnlyStoreOpsAction("UPLOAD_PROMO"), false);
   assert.equal(isSpvOnlyStoreOpsAction("UPSERT_BATCH"), false);
 
   assert.equal(
@@ -439,3 +442,41 @@ test("verifyStaffSessionFromCookieHeader enforces auth, EOD invalidation, SPV ro
   );
 });
 
+
+test("actual Master Staff layout distinguishes four upload roles from Sales Staff, preserves status and rejects unrelated role markers",()=>{
+ const roles=["Supervisor","MT","Store Trainer","Cashier","Sales Staff","UNKNOWN"];
+ const rows=[["No","Salesperson No.","Salesperson Name","","Status"],...roles.map((role,i)=>[String(i+1),String(99990000+i),"QA PERSON "+i,role,"Active","SPV"])];
+ rows.push(["7","99990006","QA INACTIVE","Cashier","Inactive"]);
+ const entries=parseStaffDirectoryRows(rows);
+ assert.deepEqual(entries.map(r=>r.role),["SPV","MT","STORE_TRAINER","CASHIER","STAFF","STAFF","CASHIER"]);
+ assert.deepEqual(entries.slice(0,6).map(r=>canUploadMaster(r.role)),[true,true,true,true,false,false]);
+ assert.equal(entries[6].status,"Inactive");
+ const downgraded=mergeStaffDirectory([{...entries[0],role:"STAFF"}],[entries[0]]);
+ assert.equal(downgraded[0].role,"STAFF");
+});
+test("signed sessions and authorization are distinct for upload, clear, EOD and sale",()=>{
+ for(const role of ["SPV","MT","STORE_TRAINER","CASHIER","STAFF"] as StaffRole[]){
+  const current=new Date(), entry={nik:"99990001",name:"QA USER",role};
+  const {token}=createSignedSessionToken(entry,current);
+  assert.equal(verifySignedSessionToken(token,current).user?.role,role);
+  const auth=verifyStaffSessionFromCookieHeader({cookieHeader:AUTH_COOKIE_NAME+"="+token,requireUploadAccess:true,now:current});
+  assert.equal(auth.ok,role!=="STAFF");
+  for(const action of ["UPLOAD_SOH","UPLOAD_PROMO"])assert.equal(canExecuteStoreOpsAction(role,action),role!=="STAFF");
+  for(const action of ["CLEAR_SOH","CLEAR_PROMO","EOD_RUN","SEED_DEFAULT_SOH","SYNC_CLIENT_SNAPSHOT","UPDATE_STAFF_PRESETS","TOGGLE_PROMO"])assert.equal(canExecuteStoreOpsAction(role,action),role==="SPV");
+  assert.equal(canExecuteStoreOpsAction(role,"UPSERT_BATCH"),true);
+ }
+});
+
+test("current roster overrides old session role and inactive accounts cannot upload",async()=>{
+ const original=globalThis.fetch; const env={...process.env};const endpoint="https://script.google.com/macros/s/qa/exec";
+ process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT="production";process.env.GOOGLE_APPS_SCRIPT_URL=endpoint;process.env.GOOGLE_APPS_SCRIPT_SECRET="QA-only";delete process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED;
+ const cookie=AUTH_COOKIE_NAME+"="+createSignedSessionToken({nik:"99990001",name:"QA USER",role:"STAFF"}).token;
+ try{
+  for(const [label,status,allowed] of [["Store Trainer","Active",true],["Cashier","Active",true],["Sales Staff","Active",false],["MT","Inactive",false]] as const){
+   resetServerAuthStateForTest();
+   globalThis.fetch=(async()=>new Response(JSON.stringify({ok:true,rows:[["No","Salesperson No.","Salesperson Name","","Status"],["1","99990001","QA USER",label,status]]}),{status:200})) as typeof fetch;
+   const result=await requireCurrentStaffSessionForRequest(new Request("https://qa.example/api/shared-upload",{method:"POST",headers:{cookie}}),{requireUploadAccess:true});
+   assert.equal(result.ok,allowed);
+  }
+ }finally{globalThis.fetch=original;for(const k of ["NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET","NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED"]){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
+});

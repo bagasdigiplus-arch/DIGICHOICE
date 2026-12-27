@@ -5,16 +5,17 @@ import {requireCurrentStaffSessionForRequest} from '@/lib/serverStaffAuth';
 import {ensureStoreOpsHydratedDetailedAsync,executeStoreOpsActionAsync,loadMasterBundleServerAsync,loadStoreOpsState,saveMasterBundleServerAsync} from '@/lib/serverStoreOps';
 import {planSharedUpload,UPLOAD_MODES,type SharedUploadMode} from '@/lib/sharedUploadPlan';
 import {sharedUploadPlanDigest,promoUploadFingerprint} from '@/lib/sharedUploadHash';
-export const runtime='nodejs';export const dynamic='force-dynamic';
+export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export async function POST(req:Request){
- const auth=await requireCurrentStaffSessionForRequest(req,{dailyOps:loadStoreOpsState().dailyOps,requiredRole:'SPV'});
+ const auth=await requireCurrentStaffSessionForRequest(req,{dailyOps:loadStoreOpsState().dailyOps,requireUploadAccess:true});
  if(!auth.ok)return reply({ok:false,error:auth.error},auth.statusCode);
  if(process.env.DIGICHOICE_SHARED_MASTER!=='1')return reply({ok:false,error:'Master bersama belum siap. Tidak ada data yang ditulis.'},503);
  // Preview must be separately isolated; public demo is browser-only and cannot access shared stores.
  if(process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT==='preview'&&(process.env.DIGICHOICE_PREVIEW_ISOLATED!=='1'||process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED!=='1'||!process.env.NEXT_PUBLIC_SPREADSHEET_ID||process.env.NEXT_PUBLIC_SPREADSHEET_ID==='1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4'))return reply({ok:false,error:'Gunakan preview simulasi; data toko tidak diakses.'},403);
  try{
   const form=await req.formData(),file=form.get('file'),mode=String(form.get('mode')||'') as SharedUploadMode,action=form.get('action'),token=String(form.get('token')||''),releaseQuarantine=form.get('releaseQuarantine')==='1',partial=form.get('partial')==='1',ackHeld=form.get('ackHeld')==='1';
+  if(releaseQuarantine && auth.user.role!=='SPV')return reply({ok:false,error:'Aktivasi ulang SKU karantina khusus SPV.'},403);
   if(!UPLOAD_MODES.includes(mode)||!(file instanceof File)||file.size<1||file.size>4_000_000||!['preview','commit'].includes(String(action)))return reply({ok:false,error:'File atau mode upload tidak valid (maksimal 4 MB).'},400);
   const master=await loadMasterBundleServerAsync();if(!master.ok||master.storageBackend!=='apps_script'||!master.bundle||!master.masterBundleVersion)return reply({ok:false,error:'Master bersama belum terverifikasi atau belum diinisialisasi. Data lama dipertahankan.'},503);
   // Promo and catalog require authoritative ops read so this hub cannot publish on an isolated local cache.

@@ -2822,6 +2822,11 @@ function executeStoreOpsActionInternal(
     const incomingSoh = Array.isArray(body?.sohItems)
       ? (body.sohItems as SohItem[])
       : [];
+    const keys = new Set<string>();
+    if (!incomingSoh.length || incomingSoh.some(item => {
+      if (!item || typeof item.sku !== "string" || !item.sku.trim() || !["Device","Accessory"].includes(item.itemType) || typeof item.productName !== "string" || !item.productName.trim() || !Number.isSafeInteger(item.onHandQty) || item.onHandQty < 0) return true;
+      const key=normalizeSkuKey(item.sku);if(!key||keys.has(key))return true;keys.add(key);return false;
+    })) return {ok:false,statusCode:400,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false,error:"SOH kosong, duplikat SKU, atau jumlah tidak valid. Data sebelumnya tetap aman."};
     const updated = commitStoreOpsStateInternal(
       {
         ...currentAfterAutoEod,
@@ -3180,7 +3185,7 @@ export async function loadMasterBundleServerAsync(): Promise<{
 export async function saveMasterBundleServerAsync(
   bundle: Record<string, unknown> | null,
   expectedMasterBundleVersion?:number,
-  options?:{allowQuarantineResolution?:boolean}
+  options?:{allowQuarantineResolution?:boolean;uploadOnly?:boolean}
 ): Promise<StoreOpsActionResult & {masterBundleVersion?:number}> {
   if(sharedMasterEnabled()){
     const cfg=getEffectiveAppsScriptSyncConfig();
@@ -3188,7 +3193,7 @@ export async function saveMasterBundleServerAsync(
     if(!cfg?.secret)return reject("Penyimpanan Master bersama belum dikonfigurasi.");
     if(!Number.isSafeInteger(expectedMasterBundleVersion)||Number(expectedMasterBundleVersion)<0)return reject("Muat ulang Master bersama sebelum upload.",409);
     let normalized:ReturnType<typeof normalizeMasterBundle>;
-    try{normalized=normalizeMasterBundle(bundle);const prior=await readSharedMasterSnapshot(cfg);if(prior.version!==expectedMasterBundleVersion)return reject("Master berubah; cek ulang upload.",409);assertQuarantineTransition(normalizeCatalogQuarantine(prior.bundle?.catalogQuarantine),normalized.catalogQuarantine,options?.allowQuarantineResolution===true);if(prior.bundle?.catalogQuarantine&&prior.quarantineGuardVersion!==1)throw Error("Backend karantina belum terverifikasi.");}catch(err){return reject(err instanceof Error?err.message:"Manifest karantina belum terverifikasi.",409);}
+    try{normalized=normalizeMasterBundle(bundle);const prior=await readSharedMasterSnapshot(cfg);if(prior.version!==expectedMasterBundleVersion)return reject("Master berubah; cek ulang upload.",409);assertQuarantineTransition(normalizeCatalogQuarantine(prior.bundle?.catalogQuarantine),normalized.catalogQuarantine,options?.allowQuarantineResolution===true);if(options?.uploadOnly){if(!prior.bundle||prior.version<1)return reject("Inisialisasi Master hanya untuk SPV.",403);const before=normalizeMasterBundle(prior.bundle);const uploadSections=new Set(["bankPromos","bnplProviders","tradeInDevices","ccBnplTable"]);for(const key of Object.keys(before) as (keyof typeof before)[]){if(!uploadSections.has(key)&&JSON.stringify(before[key])!==JSON.stringify(normalized[key]))return reject("Gunakan Pusat Upload Data untuk perubahan katalog; reset atau perubahan lainnya khusus SPV.",403);if(uploadSections.has(key)&&Array.isArray(before[key])&&(before[key] as unknown[]).length>0&&Array.isArray(normalized[key])&&(normalized[key] as unknown[]).length===0)return reject("Unggahan kosong tidak dapat menghapus data lama.",400);}}if(prior.bundle?.catalogQuarantine&&prior.quarantineGuardVersion!==1)throw Error("Backend karantina belum terverifikasi.");}catch(err){return reject(err instanceof Error?err.message:"Manifest karantina belum terverifikasi.",409);}
     if(!normalized.devices.length||!normalized.accessories.length)return reject("Master tidak lengkap; versi lama dipertahankan.",409);
     const raw=JSON.stringify({schemaVersion:MASTER_CACHE_SCHEMA_VERSION,...normalized});
     if(raw.length>6_000_000||Buffer.byteLength(JSON.stringify(encodeMasterWire(normalized)),"utf8")>MASTER_WIRE_LIMIT-100_000)return reject("Master melebihi kapasitas sinkronisasi; versi lama dipertahankan.",409);
@@ -3203,6 +3208,7 @@ export async function saveMasterBundleServerAsync(
       return {...result,masterBundleVersion:confirmed.version};
     }catch(err){return reject(err instanceof Error?err.message:"Master bersama belum terkonfirmasi.");}
   }
+  if(options?.uploadOnly)return {ok:false,statusCode:503,state:loadStoreOpsState(),storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error:"Master bersama belum terverifikasi.",mutated:false};
   // Never store large master-bundle.json (~1.5 MB) inside a Google Sheets cell.
   // Persist locally in memory/disk and bump masterRevision via Apps Script setOpsState.
   const stamped =

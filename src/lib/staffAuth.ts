@@ -1,6 +1,21 @@
 import { getOperationalDateParts } from "./wibTime";
 
-export type StaffRole = "STAFF" | "SPV";
+export const STAFF_ROLES = ["STAFF", "SPV", "MT", "STORE_TRAINER", "CASHIER"] as const;
+export type StaffRole = typeof STAFF_ROLES[number];
+export function isStaffRole(value: unknown): value is StaffRole {
+  return STAFF_ROLES.includes(value as StaffRole);
+}
+export function canUploadMaster(role: unknown): boolean {
+  return role === "SPV" || role === "MT" || role === "STORE_TRAINER" || role === "CASHIER";
+}
+export function parseStaffRole(value: unknown): StaffRole {
+  const role = String(value ?? "").trim().toUpperCase().replace(/[\s_-]+/g, " ");
+  if (["SPV","SUPERVISOR","STORE SUPERVISOR","STORE MANAGER","STORE LEADER"].includes(role)) return "SPV";
+  if (["MT","MANAGEMENT TRAINEE","MANAGEMENT TRAINING"].includes(role)) return "MT";
+  if (["ST","STORE TRAINER"].includes(role)) return "STORE_TRAINER";
+  if (["CASHIER","KASIR"].includes(role)) return "CASHIER";
+  return "STAFF";
+}
 export type StaffStatus = "Active" | "Inactive";
 
 export interface StaffDirectoryEntry {
@@ -45,7 +60,6 @@ export function isValidNikFormat(nik: string): boolean {
 }
 
 const INACTIVE_RE = /^(inactive|non[\s-]?aktif|resign|off|disabled)$/i;
-const SPV_RE = /\b(spv|supervisor|store[\s_-]*manager|store[\s_-]*leader)\b/i;
 
 export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[] {
   if (!Array.isArray(rows) || rows.length === 0) return [];
@@ -94,6 +108,13 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
       roleColIdx = lower.findIndex(
         (c) => c === "role" || c === "jabatan" || c === "posisi" || c === "position"
       );
+      // Actual Master Staff: name in C, blank role header in D, status in E.
+      // Legacy roster: status in D, role marker immediately after it.
+      if (roleColIdx < 0 && nameColIdx >= 0 && statusColIdx >= 0) {
+        const candidate = statusColIdx === nameColIdx + 2 ? nameColIdx + 1 :
+          statusColIdx === nameColIdx + 1 ? statusColIdx + 1 : -1;
+        if (candidate >= 0 && !lower[candidate]) roleColIdx = candidate;
+      }
       continue;
     }
 
@@ -136,10 +157,8 @@ export function parseStaffDirectoryRows(rows: string[][]): StaffDirectoryEntry[]
 
     // Resolve Role (checks role column or trailing marker column such as "SPV")
     const roleCell = roleColIdx >= 0 ? cells[roleColIdx] || "" : "";
-    const isSpv =
-      SPV_RE.test(roleCell) ||
-      cells.some((cell, idx) => idx !== nameColIdx && SPV_RE.test(cell));
-    const role: StaffRole = isSpv ? "SPV" : "STAFF";
+    // Only the roster's designated position column can grant access.
+    const role: StaffRole = parseStaffRole(roleCell);
 
     if (!seenNik.has(nik)) {
       seenNik.add(nik);
@@ -174,7 +193,7 @@ export function mergeStaffDirectory(
     byNik.set(nik, {
       nik,
       name: item.name.trim().toUpperCase() || existing?.name || nik,
-      role: item.role === "SPV" || existing?.role === "SPV" ? "SPV" : "STAFF",
+      role: item.role,
       status: item.status,
     });
   }

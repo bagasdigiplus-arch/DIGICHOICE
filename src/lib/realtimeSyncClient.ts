@@ -1,3 +1,4 @@
+import {normalizeSkuKey} from "./storeOperations";
 import {getOperationalDateParts} from "./wibTime";
 import {encodeMasterWire,decodeMasterWire} from "./masterWire";
 import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
@@ -218,16 +219,19 @@ export async function postStoreOpsAction(
   if(isQaDemo())return qaApply(payload);
   return runTrackedMutation(async () => {
     try {
+      const body = JSON.stringify(payload);
+      const upload = payload.action === "UPLOAD_SOH" || payload.action === "UPLOAD_PROMO";
+      if(upload && new TextEncoder().encode(body).length>4_000_000)return {ok:false,statusCode:413,error:"Data upload melebihi kapasitas aman server (4 MB setelah diproses); data lama tidak diubah."};
       const res = await fetchWithTimeoutRetry(
         "/api/store-ops",
         {
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-          body: JSON.stringify(payload),
+          body,
         },
         {
-          timeoutMs: STORE_OPS_MUTATION_TIMEOUT_MS,
+          timeoutMs: upload ? 175_000 : STORE_OPS_MUTATION_TIMEOUT_MS,
           maxRetries: STORE_OPS_MAX_RETRIES,
         }
       );
@@ -334,7 +338,7 @@ export async function publishSyncedMasterBundle(
           body: JSON.stringify({ bundleWire:encodeMasterWire(bundle),expectedMasterBundleVersion:masterBundleVersion }),
         },
         {
-          timeoutMs: STORE_OPS_MUTATION_TIMEOUT_MS,
+          timeoutMs: 285_000,
           maxRetries: STORE_OPS_MAX_RETRIES,
         }
       );
@@ -694,6 +698,32 @@ export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<S
    return result;
  });
 }
+
+// A timeout can mean the upload already committed. Never send another write;
+// only recover if the authoritative server returns the exact stock fingerprint.
+export function sohStockMatches(expected:SohItem[],actual:SohItem[]|undefined):boolean {
+  if(!expected.length||!actual||expected.length!==actual.length)return false;
+  const signature=(items:SohItem[])=>items.map(i=>[
+    normalizeSkuKey(i.sku),i.productName,i.itemType,i.category,i.onHandQty,
+    i.brand||"",i.lob||"",i.unitPrice||0,i.barcode||"",i.upc||"",i.serialNumber||"",
+    [...(i.locations||[])].sort()
+  ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+  return JSON.stringify(signature(expected))===JSON.stringify(signature(actual));
+}
+export async function uploadSohWithConfirmation(sohItems:SohItem[]):Promise<SyncActionResponse>{
+  return runTrackedMutation(async()=>{
+    const r=await postStoreOpsAction({action:"UPLOAD_SOH",sohItems});
+    if(r.ok&&!r.syncError&&sohStockMatches(sohItems,r.state?.sohItems))return r;
+    if(r.statusCode===0||Number(r.statusCode)>=500||r.ok){
+      const verified=await fetchStoreOpsSnapshotDetailed();
+      if(verified.ok&&verified.storageBackend==="apps_script"&&sohStockMatches(sohItems,verified.state?.sohItems))return {...verified,ok:true};
+      const error="Status upload SOH belum terkonfirmasi. Muat ulang data pusat dan cek stok sebelum mengulangi.";
+      return {...r,ok:false,error,syncError:error,lastSyncError:error};
+    }
+    return r;
+  });
+}
+
 export const storeOpsApi = {
   submitPosCart: (payload:Record<string,unknown>)=>postStoreOpsAction({...payload,action:"SUBMIT_POS_CART"}),
   startBod: (staffName: string) => confirmBodAfterPossibleTimeout(staffName),
@@ -723,8 +753,7 @@ export const storeOpsApi = {
     postStoreOpsAction({ action: "DELETE_BATCH", batchId }),
   seedDefaultSoh: (sohItems: SohItem[]) =>
     postStoreOpsAction({ action: "SEED_DEFAULT_SOH", sohItems }),
-  uploadSoh: (sohItems: SohItem[]) =>
-    postStoreOpsAction({ action: "UPLOAD_SOH", sohItems }),
+  uploadSoh: uploadSohWithConfirmation,
   clearSoh: () => postStoreOpsAction({ action: "CLEAR_SOH" }),
   uploadPromo: (activePromos: ActivePromoRule[]) =>
     postStoreOpsAction({ action: "UPLOAD_PROMO", activePromos }),
