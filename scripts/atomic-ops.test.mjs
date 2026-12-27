@@ -34,3 +34,12 @@ test('lost response after commit rejects stale retry without double deduction',(
 test('private target, configured distinct from catalog, is mandatory',()=>{for(const mutate of [f=>f.setPublic(),f=>f.props.delete('DC_OPS_SPREADSHEET_ID'),f=>f.props.set('DC_OPS_SPREADSHEET_ID','catalog')]){const f=fixture();const before=f.snapshot();mutate(f);assert.equal(f.patch().ok,false);assert.equal(f.counts().calls,0);assert.deepEqual(f.snapshot(),before);}});
 test('legacy writes and migration cannot overwrite active split state',()=>{const f=fixture();const before=f.snapshot();assert.equal(f.call('setOpsState',{expectedVersion:1,state:{version:1}}).code,'LEGACY_WRITE_DISABLED');assert.equal(f.ctx.migrateLegacyStateToSplitTabs().ok,false);assert.deepEqual(f.snapshot(),before);assert.equal(f.counts().calls,0);});
 test('unknown or stale version never writes',()=>{const f=fixture();assert.equal(f.call('patchOpsState').code,'INVALID_VERSION');assert.equal(f.call('patchOpsState',{expectedVersion:0}).code,'VERSION_CONFLICT');assert.equal(f.counts().calls,0);});
+
+test('public GET is status only and every POST action requires configured secret',()=>{
+ const f=fixture();f.props.delete('DC_CATALOG_SPREADSHEET_ID');f.props.delete('DC_OPS_SPREADSHEET_ID');
+ const health=JSON.parse(f.ctx.doGet());assert.deepEqual(Object.keys(health).sort(),['ok','service','version']);assert.equal(health.ok,true);
+ for(const action of ['getMasterBundle','getOpsMeta','getOpsState','patchOpsState','setMasterBundle','readPriceList','getPriceList']) {
+  for(const secret of [undefined,'wrong','']) {assert.equal(f.call(action,{secret}).code,'UNAUTHORIZED');}
+ }
+ f.props.delete('SYNC_SECRET');assert.equal(f.call('getMasterBundle').code,'UNAUTHORIZED');assert.equal(f.counts().calls,0);
+});

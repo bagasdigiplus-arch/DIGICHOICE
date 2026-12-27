@@ -12,3 +12,18 @@ export const fixture=()=>({
  TRADEIN_LAKU6:[['TradeIn ID','Brand Tipe Lama','Brand','Estimasi Harga Grade A','Estimasi Harga Grade B','Estimasi Harga Grade C'],['TI-QA-256','QA phone','QA','7800000','6825000','5725000']],
  LEGACY_APPLE_DEVICES:[['QA synthetic legacy']],PRODUK_FOKUS:[['Produk Best Seller'],['QA-DEVICE']],
 });
+
+/** Generated QA records only, no operational source. Existing verified SKUs remain. */
+export function addQuarantineCases(x:ReturnType<typeof fixture>){
+ x.PRICE_LIST_ACCESSORIES.push(['QA','QA-ACC-BLOCK','','QA conflict','Case','500000','450000','400000'],['QA','QA-ACC-BLOCK ','','QA conflict','Case','600000','450000','450000']);
+ x.MASTER_ACCESSORIES.push(['QA-ACC-BLOCK','','QA','Case','QA conflict','','','500000','400000']);
+ x.MASTER_VAS.push(['QA-OLD-VAS','','QA','Provider','QA old plan','','','','100000','90000']);
+ x.PRICELIST_VAS.push(['QA','QA-NEW-VAS','','QA new plan','Others','100000','90000','90000\n80000']);
+ x.MASTER_VAS.push(['QA-NEW-VAS','','QA','Provider','QA new plan','','','','100000','90000']);
+ return x;
+}
+export const quarantineManifest=(sourceSha256:string)=>({version:1,sourceSha256,entries:[
+ {catalog:'accessory',sku:'QA-ACC-BLOCK',reason:'SOURCE_CONFLICT',sourceRefs:['PRICE_LIST_ACCESSORIES!B3','PRICE_LIST_ACCESSORIES!B4','MASTER_ACCESSORIES!A3']},
+ {catalog:'vas',sku:'QA-OLD-VAS',reason:'RETIRED',sourceRefs:['MASTER_VAS!A3']},
+ {catalog:'vas',sku:'QA-NEW-VAS',reason:'CONDITIONAL_UNSUPPORTED',sourceRefs:['MASTER_VAS!A4','PRICELIST_VAS!B3']},
+]});

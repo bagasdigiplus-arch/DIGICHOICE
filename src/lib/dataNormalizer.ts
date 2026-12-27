@@ -1,3 +1,4 @@
+import {normalizeCatalogQuarantine,type CatalogQuarantine} from "./catalogQuarantine";
 import { QOALA_SEED, QoalaTierItem } from '@/data/seedData';
 import type {
   AccessoryItem,
@@ -719,6 +720,7 @@ export function normalizeLobDeviceRows(rawRows: unknown): LobDevice[] {
 }
 
 export function normalizeMasterBundle(raw: unknown): {
+  catalogQuarantine?:CatalogQuarantine;
   devices: MasterDevice[];
   accessories: AccessoryItem[];
   masterVas: MasterVasItem[];
@@ -743,7 +745,9 @@ export function normalizeMasterBundle(raw: unknown): {
     ? obj.produkFokus.map((x) => String(x ?? '').trim()).filter(Boolean)
     : [];
 
+  const catalogQuarantine=normalizeCatalogQuarantine(obj.catalogQuarantine);
   return {
+    ...(catalogQuarantine?{catalogQuarantine}:{}),
     devices: normalizeDeviceRows(obj.devices),
     accessories: normalizeAccessoryRows(obj.accessories),
     masterVas: normalizeMasterVasRows(obj.masterVas),

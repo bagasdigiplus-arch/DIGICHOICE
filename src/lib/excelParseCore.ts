@@ -1,3 +1,4 @@
+import {assertSharedWorkbookBounds,assertSpreadsheetContainer,SharedWorkbookLimitError,SHARED_UPLOAD_MAX_ROWS,SHARED_UPLOAD_MAX_CELLS} from "./spreadsheetUploadLimits";
 import * as XLSX from "xlsx";
 import Papa from "papaparse";
 import type {
@@ -321,13 +322,15 @@ export function readWorkbookSheetsFromBuffer(
   fileName: string,
   buffer: ArrayBuffer,
   targetType: UploadDatasetType,
-  onProgress?: (progress: ExcelParseProgress) => void
+  onProgress?: (progress: ExcelParseProgress) => void,
+  strictSharedLimits=false
 ): {
   sheets: ParsedSheetData[];
   firstExtract: FirstSheetMatrixExtraction | null;
 } {
   const ext = fileName.split(".").pop()?.toLowerCase();
   const isStrictPriceList = isPriceListReplaceDataset(targetType);
+  if(strictSharedLimits)assertSpreadsheetContainer(buffer,fileName);
 
   onProgress?.({
     stage: "READING_SHEET",
@@ -348,6 +351,7 @@ export function readWorkbookSheetsFromBuffer(
       delimiter: text.includes("\t") ? "\t" : undefined,
     });
     const rawMatrix = parsed.data || [];
+    if(strictSharedLimits&&(rawMatrix.length>SHARED_UPLOAD_MAX_ROWS||rawMatrix.some(r=>r.length>300)||rawMatrix.reduce((n,r)=>n+r.length,0)>SHARED_UPLOAD_MAX_CELLS))throw new SharedWorkbookLimitError("CSV melebihi batas baris/kolom/sel.");
     const normalized = normalizeRawSheetMatrix(rawMatrix);
     const firstExtract: FirstSheetMatrixExtraction = {
       sourceSheetName: fileName,
@@ -380,6 +384,7 @@ export function readWorkbookSheetsFromBuffer(
 
   try {
     const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+    if(strictSharedLimits)assertSharedWorkbookBounds(workbook,XLSX.utils.decode_range);
     onProgress?.({
       stage: "READING_SHEET",
       percent: 24,
@@ -425,7 +430,8 @@ export function readWorkbookSheetsFromBuffer(
     if (parsedSheets.some((s) => s.rows.length > 0 || s.rawMatrix.length > 0)) {
       return { sheets: parsedSheets, firstExtract };
     }
-  } catch {
+  } catch (err) {
+    if(strictSharedLimits&&(err instanceof SharedWorkbookLimitError||ext==="xlsx"))throw err;
     if (isStrictPriceList) {
       return parseDelimitedFallback();
     }

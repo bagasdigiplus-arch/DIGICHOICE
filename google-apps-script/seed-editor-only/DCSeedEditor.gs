@@ -11,11 +11,26 @@ function dcSeedCatalogInspect_() {
   var keys=DCSeedParser.requiredKeys, rows={};
   for(var i=0;i<keys.length;i++){var result;if(keys[i]==="PRICELIST_VAS"){var book=configuredCatalogSpreadsheet_(),sheet=book.getSheetByName("PRICELIST VAS");result=sheet&&sheet.getSheetId()===1480781695?{ok:true,rows:sheet.getDataRange().getDisplayValues()}:{ok:false};}else result=getCatalogRows_(keys[i]);if(!result.ok||!Array.isArray(result.rows))return{ok:false,code:'CATALOG_TAB_UNAVAILABLE',counts:{read:i,total:keys.length}};rows[keys[i]]=result.rows;}
   var sourceSha=masterHash_(JSON.stringify(rows));
-  var parsed=DCSeedParser.prepareSeed(rows);if(!parsed.ok)return{ok:false,code:'CATALOG_VALIDATION_FAILED',issues:parsed.issues,counts:parsed.counts,sourceSha:sourceSha};
+
+  var mode=String(props.getProperty('DC_SEED_QUARANTINE_ENABLED')||'').trim(),parsed;
+  if(mode&&mode!=='0'&&mode!=='1')return{ok:false,code:'QUARANTINE_MODE_INVALID'};
+  if(mode==='1'){
+    var count=Number(props.getProperty('DC_SEED_QUARANTINE_MANIFEST_PARTS')),parts=[];
+    if(!Number.isInteger(count)||count<1||count>32)return{ok:false,code:'QUARANTINE_MANIFEST_PARTS_INVALID'};
+    for(var part=1;part<=count;part++){
+      var piece=props.getProperty('DC_SEED_QUARANTINE_MANIFEST_'+part);
+      if(!piece||Utilities.newBlob(piece,'text/plain').getBytes().length>8000)return{ok:false,code:'QUARANTINE_MANIFEST_PARTS_INVALID'};
+      parts.push(piece);
+    }
+    var manifest;try{manifest=JSON.parse(parts.join(''));}catch(err){return{ok:false,code:'QUARANTINE_MANIFEST_INVALID'};}
+    parsed=DCSeedParser.prepareQuarantinedSeed(rows,manifest,sourceSha,masterHash_);
+  }else parsed=DCSeedParser.prepareSeed(rows);
+  if(!parsed.ok){var rejected={ok:false,code:'CATALOG_VALIDATION_FAILED',issues:parsed.issues,counts:parsed.counts,sourceSha:sourceSha};if(parsed.quarantineSummary)rejected.quarantineSummary=parsed.quarantineSummary;return rejected;}
+
   var raw=JSON.stringify(parsed.bundle),sha=masterHash_(raw);
   // Leave headroom for Vercel request limits; this is editor-only direct write but consumers still need to read.
   if(Utilities.newBlob(raw,'application/json').getBytes().length>4000000)return{ok:false,code:'BUNDLE_TOO_LARGE',counts:parsed.counts,sourceSha:sourceSha};
-  return {ok:true,counts:parsed.counts,sourceSha:sourceSha,bundleSha:sha,raw:raw,version:0};
+  var ready={ok:true,counts:parsed.counts,sourceSha:sourceSha,bundleSha:sha,raw:raw,version:0};if(parsed.quarantineSummary)ready.quarantineSummary=parsed.quarantineSummary;return ready;
 }
 function dcSeedCatalogPreview() {
   var lock=LockService.getScriptLock();lock.waitLock(30000);
@@ -28,14 +43,14 @@ function dcSeedCatalogCommit() {
   try{
     var props=PropertiesService.getScriptProperties(),p=dcSeedCatalogInspect_();
     if(!p.ok){delete p.raw;Logger.log(JSON.stringify(p));return p;}
-    if(p.sourceSha!==props.getProperty('DC_SEED_EXPECTED_SOURCE_SHA')||p.bundleSha!==props.getProperty('DC_SEED_EXPECTED_BUNDLE_SHA'))return {ok:false,code:'EXPLICIT_REVIEW_HASH_REQUIRED'};
+    if(p.sourceSha!==props.getProperty('DC_SEED_EXPECTED_SOURCE_SHA')||p.bundleSha!==props.getProperty('DC_SEED_EXPECTED_BUNDLE_SHA')||(p.quarantineSummary&&p.quarantineSummary.manifestSha256!==props.getProperty('DC_SEED_EXPECTED_QUARANTINE_MANIFEST_SHA')))return {ok:false,code:'EXPLICIT_REVIEW_HASH_REQUIRED'};
     // New independent read. No pointer update unless every source row and output are identical again.
     var latest=dcSeedCatalogInspect_();if(!latest.ok||latest.sourceSha!==p.sourceSha||latest.bundleSha!==p.bundleSha||masterPointer_())return {ok:false,code:'SOURCE_OR_MASTER_CHANGED'};
     // The existing private Drive publisher stages a new private artifact, reads it back, then CAS-publishes the pointer.
     // Does NOT call patchOpsState, NOTIFY_MASTER_UPDATE, UPLOAD_PROMO, or update operational/version tables.
     var saved=publishPrivateMaster_({expectedMasterBundleVersion:0,masterBundleJson:latest.raw});
     var checked=getPrivateMasterResponse_();if(!saved.ok||!checked.ok||checked.masterBundleVersion!==1||checked.masterBundleSha!==latest.bundleSha)return {ok:false,code:'MASTER_COMMIT_NOT_VERIFIED'};
-    var result={ok:true,masterBundleVersion:1,counts:latest.counts,sourceSha:latest.sourceSha,bundleSha:latest.bundleSha,opsMutated:false};Logger.log(JSON.stringify(result));return result;
+    var result={ok:true,masterBundleVersion:1,counts:latest.counts,sourceSha:latest.sourceSha,bundleSha:latest.bundleSha,opsMutated:false};if(latest.quarantineSummary)result.quarantineSummary=latest.quarantineSummary;Logger.log(JSON.stringify(result));return result;
   }catch(err){var failed={ok:false,code:'MASTER_COMMIT_NOT_VERIFIED'};Logger.log(JSON.stringify(failed));return failed;}
   finally{lock.releaseLock();}
 }

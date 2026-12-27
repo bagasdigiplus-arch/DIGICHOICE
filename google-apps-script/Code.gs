@@ -749,27 +749,11 @@ function stagePrivateOperationalMigration() {
   }finally{lock.releaseLock();}
 }
 function doGet() {
-  var ss = configuredCatalogSpreadsheet_();
-  var ops = configuredOpsSpreadsheet_();
-  var availableTabs = ALLOWED_PRICE_LIST_TABS.filter(function (name) {
-    return Boolean(ss.getSheetByName(name));
-  });
-
+  // Unauthenticated health check deliberately does not read private workbooks.
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-17-private-atomic",
-    storageFormat: readSplitMeta_(ops) ? "split_v1" : "legacy_blob",
-    allowedTabs: ALLOWED_PRICE_LIST_TABS,
-    availableTabs: availableTabs,
-    hasSplitTabs: {
-      Store_Meta: Boolean(ops.getSheetByName(TAB_META)),
-      Active_Batches: Boolean(ops.getSheetByName(TAB_BATCHES)),
-      SOH_Items: Boolean(ops.getSheetByName(TAB_SOH)),
-      Active_Promos: Boolean(ops.getSheetByName(TAB_PROMOS)),
-    },
-    hasLegacySyncSheet: Boolean(ops.getSheetByName(SYNC_STATE_SHEET_NAME)),
-    timestamp: new Date().toISOString(),
+    version: "revisi-18-quarantine"
   });
 }
 
@@ -807,8 +791,21 @@ function readPrivateMaster_(pointer) {
 }
 function getPrivateMasterResponse_() {
   var p = masterPointer_();
-  return p ? {ok:true,masterBundleVersion:p.version,masterBundleJson:readPrivateMaster_(p),masterBundleSha:p.sha}
-    : {ok:true,empty:true,masterBundleVersion:0};
+  return p ? {ok:true,quarantineGuardVersion:1,masterBundleVersion:p.version,masterBundleJson:readPrivateMaster_(p),masterBundleSha:p.sha}
+    : {ok:true,quarantineGuardVersion:1,empty:true,masterBundleVersion:0};
+}
+function quarantineManifestPreserved_(oldRaw,next,allowResolution){
+  if(!oldRaw)return true;
+  var prev=JSON.parse(oldRaw).catalogQuarantine,after=next.catalogQuarantine;
+  if(!prev&&!after)return true;if(!prev||!after)return false;
+  var p=JSON.parse(JSON.stringify(prev)),n=JSON.parse(JSON.stringify(after)),pr=p.resolved||[],nr=n.resolved||[];delete p.resolved;delete n.resolved;
+  function sig(q){return JSON.stringify([q.version,q.sourceSha256,q.manifestSha256,(q.entries||[]).map(function(e){return [e.catalog,e.sku,e.reason];}),q.counts&&q.counts.vas,q.counts&&q.counts.accessory]);}
+  function resolvedSig(e){return JSON.stringify([e.catalog,e.sku,e.sourceSha256,e.resolvedAt,e.resolvedBy]);}
+  if(sig(p)!==sig(n)||!Array.isArray(pr)||!Array.isArray(nr)||nr.length<pr.length)return false;
+  for(var i=0;i<pr.length;i++)if(resolvedSig(pr[i])!==resolvedSig(nr[i]))return false;
+  if(nr.length>pr.length&&!allowResolution)return false;
+  var seen={};for(var j=0;j<nr.length;j++){var resolution=nr[j],key=String(resolution.catalog||"")+":"+String(resolution.sku||"").toUpperCase();if(seen[key]||!p.entries.some(function(e){return String(e.catalog)+":"+String(e.sku).toUpperCase()===key;})||!/^[a-f0-9]{64}$/i.test(String(resolution.sourceSha256||"")))return false;seen[key]=true;}
+  return true;
 }
 function publishPrivateMaster_(body) {
   var raw = typeof body.masterBundleJson === "string" ? body.masterBundleJson : "";
@@ -822,6 +819,7 @@ function publishPrivateMaster_(body) {
   if(p&&p.sha===sha) {readPrivateMaster_(p);return {ok:true,masterBundleVersion:current,masterBundleSha:sha,unchanged:true};}
   if (!Number.isSafeInteger(body.expectedMasterBundleVersion) || current !== body.expectedMasterBundleVersion)
     return {ok:false,code:"MASTER_VERSION_CONFLICT",error:"Master telah diperbarui perangkat lain. Muat ulang sebelum upload.",masterBundleVersion:current};
+  if(p&&!quarantineManifestPreserved_(readPrivateMaster_(p),bundle,body.allowQuarantineResolution===true))return {ok:false,code:"QUARANTINE_MANIFEST_CONFLICT",error:"Manifest karantina tidak boleh dihapus/diubah tanpa resolusi terverifikasi."};
   var next = current+1;
   // Creating a new file, never mutating or deleting the currently committed file.
   var staged = DriveApp.createFile("DIGICHOICE_MASTER_PRIVATE_"+next+"_"+Utilities.getUuid()+".json",raw,MimeType.PLAIN_TEXT);
@@ -836,8 +834,11 @@ function publishPrivateMaster_(body) {
   return {ok:true,masterBundleVersion:next,masterBundleSha:sha};
 }
 function guardPrivateMasterForPos_(body) {
-  if (String(body.actionReason || "") !== "SUBMIT_POS_CART") return null;
+  var actionReason=String(body.actionReason||"");
+  if(actionReason!=="SUBMIT_POS_CART"&&actionReason!=="UPSERT_BATCH"&&actionReason!=="SET_BATCH_STATUS")return null;
   var pointer = masterPointer_();
+  // Older catalogs without quarantine remain compatible. A quarantined catalog requires the server's verified pointer for every edit/queue transition (including reverting to Hold).
+  if(actionReason!=="SUBMIT_POS_CART"&&body.expectedMasterBundleVersion===undefined){if(!pointer)return null;var master=JSON.parse(readPrivateMaster_(pointer));if(!master.catalogQuarantine)return null;return {ok:false,code:"MASTER_VERSION_CONFLICT",error:"Manifest karantina perlu verifikasi server."};}
   if (!pointer || !Number.isSafeInteger(body.expectedMasterBundleVersion) ||
       pointer.version !== body.expectedMasterBundleVersion)
     return {ok:false,code:"MASTER_VERSION_CONFLICT",error:"Master harga berubah; transaksi belum ditulis."};

@@ -1,3 +1,6 @@
+import {SHARED_UPLOAD_MAX_SHEETS,SHARED_UPLOAD_MAX_ROWS} from "./spreadsheetUploadLimits";
+import type {StandardPromoTemplateRow} from "./promoImportConverter";
+import {blockedCatalogSku,activeQuarantine,type QuarantineEntry} from "./catalogQuarantine";
 import type { ActivePromoRule, MasterDevice, AccessoryItem, MasterVasItem } from '@/types/ascg';
 import type { LiveQoalaTier } from './qoalaSheetSync';
 import { normalizeMasterBundle } from './dataNormalizer';
@@ -8,7 +11,7 @@ import {deduplicateActivePromos} from './promoEngine';
 export const UPLOAD_MODES=['ALL_SHEETS','DEVICES','ACCESSORIES','MASTER_VAS','QOALA','PROMO','PROMO_VAS'] as const;
 export type SharedUploadMode=typeof UPLOAD_MODES[number];
 export type UploadChange={section:string;sku:string;name:string;before:string;after:string};
-export type UploadPlan={kind:'catalog'|'promo';master:Record<string,unknown>;promos:ActivePromoRule[];changes:UploadChange[];sections:string[];unchanged:number;warnings:string[]};
+export type UploadPlan={kind:'catalog'|'promo';master:Record<string,unknown>;promos:ActivePromoRule[];changes:UploadChange[];sections:string[];unchanged:number;warnings:string[];releaseEntries?:QuarantineEntry[]};
 const text=(v:unknown)=>String(v??'').trim();
 const key=(v:unknown)=>text(v).toUpperCase();
 const header=(v:unknown)=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -74,11 +77,11 @@ function exactQoalaMatch(tiers:LiveQoalaTier[],sku:string){
  const official=key(sku).match(/^(KLA[A-Z]+)\s*\((12|18|24)-(\d+)\)$/);if(!official)return [];
  return tiers.flatMap((q,idx)=>q.Kode_Tier===official[1]&&q.Max_Harga===Number(official[3])*1000000?[{idx,d:Number(official[2]) as 12|18|24,exact:true}]:[]);
 }
-function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<string,unknown>,promos:ActivePromoRule[]):UploadPlan{
+function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<string,unknown>,promos:ActivePromoRule[],releaseQuarantine=false):UploadPlan{
  // Shared master was already verified. Preserve every untouched section and existing metadata.
  const master=structuredClone(base),normalized=normalizeMasterBundle(master),devices=structuredClone(normalized.devices),accessories=structuredClone(normalized.accessories),vas=structuredClone(normalized.masterVas),qoala=structuredClone(normalized.qoalaTiers) as LiveQoalaTier[];
  if(['devices','accessories','masterVas'].some(k=>Array.isArray(master[k])&&(master[k] as unknown[]).length!==normalized[k as 'devices'|'accessories'|'masterVas'].length))throw Error('Master berisi baris tidak valid; upload ditahan agar tidak ada SKU lama yang hilang.');
- const changes:UploadChange[]=[],sections=new Set<string>(),seen=new Map<string,string>(),qPrices=new Map<string,string>(),warnings:string[]=[];let unchanged=0,valid=0;
+ const changes:UploadChange[]=[],sections=new Set<string>(),seen=new Map<string,string>(),qPrices=new Map<string,string>(),warnings:string[]=[],releaseEntries:QuarantineEntry[]=[];let unchanged=0,valid=0;
  const recordChange=(section:string,id:string,name:string,before:unknown,after:unknown,displayBefore:string,displayAfter:string)=>{valid++;sections.add(section);if(JSON.stringify(before)===JSON.stringify(after)){unchanged++;return;}changes.push({section,sku:id,name,before:displayBefore,after:displayAfter});};
  for(let sh of sheets){if(isPromoAuditSheetName(sh.name))continue;
   const originalRows=strictPriceRows(sh),matrixRows=exactQoalaRows(sh);if(originalRows)sh={...sh,rows:originalRows};
@@ -91,7 +94,7 @@ function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<
    if(section&&section!==mode&&!(mode==='MASTER_VAS'&&section==='QOALA')&&!(mode==='QOALA'&&section==='MASTER_VAS'))continue;
    section=mode;
   }
-  if(!section&&mode==='ALL_SHEETS'&&priceHeader){const first=sh.rows.map(r=>{try{return text(value(r,skuFields,'SKU'));}catch{return '';}}).find(Boolean)||'';const hits=[devices.some(x=>key(x.SAP_Article)===key(first))?'DEVICES':'',accessories.some(x=>key(x.SAP_Article)===key(first))?'ACCESSORIES':'',vas.some(x=>key(x.sku)===key(first))?'MASTER_VAS':''].filter(Boolean);if(hits.length===1)section=hits[0];else throw Error(`Sheet ${sh.name}: kategori belum pasti. Pilih kategori upload yang tepat.`);}
+  if(!section&&mode==='ALL_SHEETS'&&priceHeader){const first=sh.rows.map(r=>{try{return text(value(r,skuFields,'SKU'));}catch{return '';}}).find(Boolean)||'';const held=blockedCatalogSku(normalized.catalogQuarantine,first);const hits=[devices.some(x=>key(x.SAP_Article)===key(first))?'DEVICES':'',(held?.catalog==='accessory'||accessories.some(x=>key(x.SAP_Article)===key(first)))?'ACCESSORIES':'',(held?.catalog==='vas'||vas.some(x=>key(x.sku)===key(first)))?'MASTER_VAS':''].filter(Boolean);if(hits.length===1)section=hits[0];else throw Error(`Sheet ${sh.name}: kategori belum pasti. Pilih kategori upload yang tepat.`);}
   if(!section||!['DEVICES','ACCESSORIES','MASTER_VAS','QOALA'].includes(section)){if(sh.rows.length&&priceHeader)throw Error(`Sheet ${sh.name}: kategori tidak didukung.`);continue;}
   if(section==='QOALA'&&matrixRows)sh={...sh,rows:matrixRows};
   if(!originalRows&&!matrixRows&&section!=='QOALA'&&section!=='MASTER_VAS')throw Error(`${sh.name}: header SKU, nama produk dan harga tidak terverifikasi.`);
@@ -101,7 +104,7 @@ function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<
    const tierCode=text(value(r,['Kode_Tier','Kode Tier','QOALA Description'],label));
    if(!sku&&(section==='QOALA'||section==='MASTER_VAS')&&tierCode){
     const qidx=qoala.findIndex(q=>key(q.Kode_Tier)===key(tierCode));if(qidx<0||qoala.filter(q=>key(q.Kode_Tier)===key(tierCode)).length!==1)throw Error(`${label}: kode tier proteksi tidak terpetakan eksak.`);const range=text(value(r,['Range_Harga','Harga Unit Gadget'],label));if(range){const parts=range.split(/\s*[-–—]\s*/);if(parts.length!==2||money(parts[0],label)!==qoala[qidx].Min_Harga||money(parts[1],label)!==qoala[qidx].Max_Harga)throw Error(`${label}: rentang harga tier berubah; belum boleh mengganti pemetaan proteksi.`);}
-    for(const d of [12,18,24] as const){const prem=money(value(r,[`Premi_${d}_Bln`,`${d} Months`,`${d} Bulan`],label),label),srp=money(value(r,[`SRP_${d}_Bln`,`SRP ${d} Bulan`],label),label);if(prem===undefined&&srp===undefined)continue;const prior=qoala[qidx],qsku=prior[`SKU_${d}_Bln`],declared=text(value(r,[`SKU_${d}_Bln`],label));if(!qsku||declared&&key(declared)!==key(qsku))throw Error(`${label}: SKU tenor berbeda.`);const signature=`QOALA:${key(qsku)}`;if(seen.has(signature))throw Error(`${label}: SKU Qoala ganda.`);seen.set(signature,label);let vi=exactIndex(vas,qsku,x=>x.sku,label);const officialMatches=vas.map((x,i)=>({x,i})).filter(({x})=>exactQoalaMatch(qoala,x.sku).some(q=>q.idx===qidx&&q.d===d&&q.exact));if(vi<0&&officialMatches.length===1)vi=officialMatches[0].i;else if(officialMatches.length>1)throw Error(`${label}: pemetaan SKU VAS Qoala ambigu.`);const v=vas[vi],active=prem??prior[`Premi_${d}_Bln`],normal=srp??prior[`SRP_${d}_Bln`]??v?.hargaNormal;if(!active||srp!==undefined&&active>srp||v&&(!normal||active>normal))throw Error(`${label}: harga premi/SRP tenor belum lengkap atau bertentangan dengan VAS.`);const qPrice=`${normal??''}:${active}`;if(qPrices.has(`${qidx}:${d}`)&&qPrices.get(`${qidx}:${d}`)!==qPrice)throw Error(`${label}: harga Qoala bertentangan antar sheet.`);qPrices.set(`${qidx}:${d}`,qPrice);const next={...prior,[`Premi_${d}_Bln`]:active,...(normal!==undefined?{[`SRP_${d}_Bln`]:normal}:{})};qoala[qidx]=next;recordChange('Proteksi Qoala',qsku,prior.Nama_Paket,prior,next,`Rp${prior[`SRP_${d}_Bln`]??'—'} / Rp${prior[`Premi_${d}_Bln`]}`,`Rp${normal??'—'} / Rp${active}`);if(v&&normal!==undefined){const updated={...v,hargaNormal:normal,hargaJualAktif:active,nominalDiskon:Math.max(0,normal-active)};vas[vi]=updated;recordChange('VAS',qsku,v.namaLayananVas,v,updated,qtyPrice({normal:v.hargaNormal,active:v.hargaJualAktif}),qtyPrice({normal,active}));}}
+    for(const d of [12,18,24] as const){const prem=money(value(r,[`Premi_${d}_Bln`,`${d} Months`,`${d} Bulan`],label),label),srp=money(value(r,[`SRP_${d}_Bln`,`SRP ${d} Bulan`],label),label);if(prem===undefined&&srp===undefined)continue;const prior=qoala[qidx],qsku=prior[`SKU_${d}_Bln`],declared=text(value(r,[`SKU_${d}_Bln`],label));const held=blockedCatalogSku(normalized.catalogQuarantine,qsku,`${prior.Kode_Tier} (${d}-${prior.Max_Harga/1000000})`);if(held){if(releaseQuarantine)throw Error(`${label}: aktivasi ulang Qoala wajib memakai pricelist SAP dengan SKU persis.`);warnings.push(`${held.sku}: tetap karantina.`);continue;}if(!qsku||declared&&key(declared)!==key(qsku))throw Error(`${label}: SKU tenor berbeda.`);const signature=`QOALA:${key(qsku)}`;if(seen.has(signature))throw Error(`${label}: SKU Qoala ganda.`);seen.set(signature,label);let vi=exactIndex(vas,qsku,x=>x.sku,label);const officialMatches=vas.map((x,i)=>({x,i})).filter(({x})=>exactQoalaMatch(qoala,x.sku).some(q=>q.idx===qidx&&q.d===d&&q.exact));if(vi<0&&officialMatches.length===1)vi=officialMatches[0].i;else if(officialMatches.length>1)throw Error(`${label}: pemetaan SKU VAS Qoala ambigu.`);const v=vas[vi],active=prem??prior[`Premi_${d}_Bln`],normal=srp??prior[`SRP_${d}_Bln`]??v?.hargaNormal;if(!active||srp!==undefined&&active>srp||v&&(!normal||active>normal))throw Error(`${label}: harga premi/SRP tenor belum lengkap atau bertentangan dengan VAS.`);const qPrice=`${normal??''}:${active}`;if(qPrices.has(`${qidx}:${d}`)&&qPrices.get(`${qidx}:${d}`)!==qPrice)throw Error(`${label}: harga Qoala bertentangan antar sheet.`);qPrices.set(`${qidx}:${d}`,qPrice);const next={...prior,[`Premi_${d}_Bln`]:active,...(normal!==undefined?{[`SRP_${d}_Bln`]:normal}:{})};qoala[qidx]=next;recordChange('Proteksi Qoala',qsku,prior.Nama_Paket,prior,next,`Rp${prior[`SRP_${d}_Bln`]??'—'} / Rp${prior[`Premi_${d}_Bln`]}`,`Rp${normal??'—'} / Rp${active}`);if(v&&normal!==undefined){const updated={...v,hargaNormal:normal,hargaJualAktif:active,nominalDiskon:Math.max(0,normal-active)};vas[vi]=updated;recordChange('VAS',qsku,v.namaLayananVas,v,updated,qtyPrice({normal:v.hargaNormal,active:v.hargaJualAktif}),qtyPrice({normal,active}));}}
     continue;
    }
    if(!sku){if(Object.keys(r).some(k=>[...normalFields,...activeFields].map(header).includes(header(k))&&text(r[k])!==''))throw Error(`${label}: ada harga tanpa SKU eksak.`);continue;}
@@ -111,6 +114,20 @@ function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<
     throw Error(`${label}: SKU tidak valid (${sku}).`);
    }
    if(/\s/.test(sku)&&!text(value(r,normalFields,label))&&!text(value(r,activeFields,label)))continue;
+   const held=blockedCatalogSku(normalized.catalogQuarantine,sku);
+   if(held){
+    if(!releaseQuarantine){warnings.push(`${held.sku}: tetap karantina (${held.reason}).`);continue;}
+    if(key(held.sku)!==key(sku)||(held.catalog==='accessory'?section!=='ACCESSORIES':!['MASTER_VAS','QOALA'].includes(section)))throw Error(`${label}: aktivasi ulang harus memakai SKU dan kategori yang persis.`);
+    const status=text(value(r,['Status SKU','Status_SKU','Status Layanan','Status_Layanan','Status'],label));
+    if(/non[-\s]?aktif|inactive|discontinued|habis|draft|off|closed/i.test(status)||(held.reason==='RETIRED'&&!/^(active|aktif)$/i.test(status)))throw Error(`${label}: status aktif terbaru harus eksplisit untuk SKU yang dihentikan.`);
+    if(!Object.keys(r).some(k=>header(k)==='saparticle')||!Object.keys(r).some(k=>header(k)==='referencesrp')||!Object.keys(r).some(k=>['currentsrpcash','repricingcash'].includes(header(k))))throw Error(`${label}: aktivasi ulang memerlukan pricelist SAP resmi lengkap.`);
+    const verification=prices(r,label,undefined,section==='ACCESSORIES'?'ACCESSORIES':'MASTER_VAS');
+    if(held.catalog==='vas'&&/\bbundl(?:e|ing)\b|\bpwp\b|wajib\s+device/i.test(`${name} ${verification.remarks}`))throw Error(`${label}: ketentuan bundling/device belum terverifikasi; SKU tetap dikarantina.`);
+    const conditional=/weekday|weekend|jusami|berlaku|periode|promo|s\.d\.?|sampai|until|expired|\d{1,2}[/-]\d{1,2}(?:[/-]20\d{2})?/i.test(verification.remarks);
+    if(!verification.permanent&&(verification.active!==verification.normal||conditional))throw Error(`${label}: aktivasi ulang hanya untuk harga reguler jelas atau repricing permanen eksplisit; harga promo/berakhir harus tetap dikarantina.`);
+    if(releaseEntries.some(x=>x.catalog===held.catalog&&key(x.sku)===key(held.sku)))throw Error(`${label}: aktivasi SKU ganda.`);
+    releaseEntries.push(held);changes.push({section:'Aktivasi ulang',sku:held.sku,name:name||held.sku,before:`Karantina • ${held.reason}`,after:'Aktif setelah konfirmasi SPV'});
+   }
    const exact=key(sku),signature=`${section}:${exact}`;if(seen.has(signature))throw Error(`${label}: SKU ganda (${sku}); koreksi file sebelum simpan.`);seen.set(signature,label);
    const currentDev=exactIndex(devices,sku,x=>x.SAP_Article,label),currentAcc=exactIndex(accessories,sku,x=>x.SAP_Article,label),currentVas=exactIndex(vas,sku,x=>x.sku,label);
    const qMatches=exactQoalaMatch(qoala,sku);
@@ -127,7 +144,7 @@ function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<
     const old=accessories[currentAcc],p=prices(r,label,old?{normal:old.Harga_Normal,active:old.Harga_Promo}:undefined,'ACCESSORIES'),brand=text(value(r,['Brand / Merek','Brand','Merek'],label));
     const fresh=old?{...old}:parseAccessoryObjects([{...r,...Object.fromEntries(skuFields.map(k=>[k,sku.replace(/ /g,'')])),'Nama Produk Lengkap':name,'Harga Normal (SRP)':p.normal,'Harga Jual Aktif':p.active}],[],'replace').list[0];
     if(!fresh||(!old&&(!name||!brand))||normalizeSkuKey(fresh.SAP_Article)!==normalizeSkuKey(sku))throw Error(`${label}: SKU baru butuh nama dan brand aksesoris yang jelas.`);
-    const next:AccessoryItem={...fresh,Harga_Normal:p.normal,Harga_Promo:p.active,Nominal_Diskon:p.diskon,...(p.permanent?{Keterangan_Promo:p.remarks}:{})};if(p.permanent)warnings.push(`${sku}: repricing permanen terverifikasi; Reference SRP historis dipertahankan, diskon Rp0.`);if(!old){next.Acc_ID=sku;next.SAP_Article=sku;if(next.Barcode_EAN===sku.replace(/ /g,''))next.Barcode_EAN=sku;accessories.push(next);addIndex(accessories,accessories.length-1,x=>x.SAP_Article);}else accessories[currentAcc]=next;
+    const next:AccessoryItem={...fresh,Harga_Normal:p.normal,Harga_Promo:p.active,Nominal_Diskon:p.diskon,...(p.permanent?{Keterangan_Promo:p.remarks}:{}),...(held?{Status_SKU:"Active"}:{})};if(p.permanent)warnings.push(`${sku}: repricing permanen terverifikasi; Reference SRP historis dipertahankan, diskon Rp0.`);if(!old){next.Acc_ID=sku;next.SAP_Article=sku;if(next.Barcode_EAN===sku.replace(/ /g,''))next.Barcode_EAN=sku;accessories.push(next);addIndex(accessories,accessories.length-1,x=>x.SAP_Article);}else accessories[currentAcc]=next;
     recordChange('Aksesoris',sku,next.Nama_Produk,old,next,old?qtyPrice({normal:old.Harga_Normal,active:old.Harga_Promo}):'SKU baru',qtyPrice(p));
    }else{
     if(currentDev>=0||currentAcc>=0)throw Error(`${label}: SKU berada di kategori lain.`);
@@ -137,38 +154,52 @@ function planCatalog(sheets:ParsedSheetData[],mode:SharedUploadMode,base:Record<
      const p=prices(r,label,{normal:oldNormal??old?.hargaNormal??0,active:oldActive},'MASTER_VAS');
      const qPrice=`${p.normal}:${p.active}`;if(qPrices.has(`${q.idx}:${q.d}`)&&qPrices.get(`${q.idx}:${q.d}`)!==qPrice)throw Error(`${label}: harga Qoala bertentangan antar sheet.`);qPrices.set(`${q.idx}:${q.d}`,qPrice);const next={...prior,[`Premi_${q.d}_Bln`]:p.active,[`SRP_${q.d}_Bln`]:p.normal};qoala[q.idx]=next;
      recordChange('Proteksi Qoala',sku,prior.Nama_Paket,prior,next,`Rp${oldNormal??'—'} / Rp${oldActive}`,qtyPrice(p));
-     if(old){const v={...old,hargaNormal:p.normal,hargaJualAktif:p.active,nominalDiskon:p.diskon};vas[currentVas]=v;recordChange('VAS',sku,old.namaLayananVas,old,v,qtyPrice({normal:old.hargaNormal,active:old.hargaJualAktif}),qtyPrice(p));}
+     if(old){const v={...old,hargaNormal:p.normal,hargaJualAktif:p.active,nominalDiskon:p.diskon,...(held?{statusLayanan:'Active'}:{})};vas[currentVas]=v;recordChange('VAS',sku,old.namaLayananVas,old,v,qtyPrice({normal:old.hargaNormal,active:old.hargaJualAktif}),qtyPrice(p));}else if(held){const fresh=parseMasterVasObjects([{...r,'SKU / Article Code':sku,'Nama Layanan VAS':name,'Harga Normal (SRP)':p.normal,'Harga Jual Aktif':p.active}],[],'replace').list[0];if(!fresh||key(fresh.sku)!==exact||!name)throw Error(`${label}: artikel proteksi belum lengkap.`);const v={...fresh,hargaNormal:p.normal,hargaJualAktif:p.active,nominalDiskon:p.diskon,statusLayanan:'Active'};vas.push(v);addIndex(vas,vas.length-1,x=>x.sku);recordChange('VAS',sku,v.namaLayananVas,undefined,v,'SKU baru',qtyPrice(p));}
      continue;
     }
     const p=prices(r,label,old?{normal:old.hargaNormal,active:old.hargaJualAktif}:undefined,'MASTER_VAS'),provider=text(value(r,['Provider / Brand','Provider_Brand','Provider','Brand'],label));
     if(!old&&(!Object.keys(r).some(k=>header(k)==='saparticle')||!Object.keys(r).some(k=>header(k)==='referencesrp')||!Object.keys(r).some(k=>['currentsrpcash','repricingcash'].includes(header(k)))))throw Error(`${label}: SKU VAS baru hanya diterima dari pricelist SAP resmi (Reference SRP dan harga aktual).`);
+    if(!old&&(!text(value(r,['Kategori VAS','Kategori_VAS'],label))||!text(value(r,['Durasi / Tenor Kontrak','Durasi_Tenor_Kontrak','Durasi','Tenor'],label))||!text(value(r,['Kompatibilitas Device','Kompatibilitas_Device','Kompatibilitas'],label))||/\bbundl(?:e|ing)\b|\bpwp\b|wajib\s+device/i.test(`${name} ${p.remarks}`)))throw Error(`${label}: SKU VAS baru memerlukan kategori, durasi, kompatibilitas resmi dan bukan bundling tanpa rule.`);
     const fresh=old?{...old}:parseMasterVasObjects([{...r,'SKU / Article Code':sku,'Nama Layanan VAS':name,'Harga Normal (SRP)':p.normal,'Harga Jual Aktif':p.active}],[],'replace').list[0];
     if(!fresh||(!old&&(!name||!provider))||key(fresh.sku)!==exact||(!old&&(/QOALA/i.test(provider)||/^KLA/i.test(sku))))throw Error(`${label}: SKU VAS baru memerlukan provider dan nama; Qoala harus sudah terpetakan.`);
-    const next:MasterVasItem={...fresh,hargaNormal:p.normal,hargaJualAktif:p.active,nominalDiskon:p.diskon,...(p.permanent?{keteranganPromoBr:p.remarks}:{})};if(p.permanent)warnings.push(`${sku}: repricing permanen terverifikasi; Reference SRP historis dipertahankan, diskon Rp0.`);if(old)vas[currentVas]=next;else{vas.push(next);addIndex(vas,vas.length-1,x=>x.sku);}
+    const next:MasterVasItem={...fresh,hargaNormal:p.normal,hargaJualAktif:p.active,nominalDiskon:p.diskon,...(p.permanent?{keteranganPromoBr:p.remarks}:{}),...(held?{statusLayanan:"Active"}:{})};if(p.permanent)warnings.push(`${sku}: repricing permanen terverifikasi; Reference SRP historis dipertahankan, diskon Rp0.`);if(old)vas[currentVas]=next;else{vas.push(next);addIndex(vas,vas.length-1,x=>x.sku);}
     recordChange('VAS provider & proteksi',sku,next.namaLayananVas,old,next,old?qtyPrice({normal:old.hargaNormal,active:old.hargaJualAktif}):'SKU baru',qtyPrice(p));
    }
   }
  }
  if(!valid)throw Error('Tidak ada SKU dengan harga valid dari kategori ini. Data lama tidak berubah.');
  if(sections.has('Device'))master.devices=devices;if(sections.has('Aksesoris'))master.accessories=accessories;if(sections.has('VAS')||sections.has('VAS provider & proteksi'))master.masterVas=vas;if(sections.has('Proteksi Qoala'))master.qoalaTiers=qoala;
- return{kind:'catalog',master,promos,changes,sections:[...sections],unchanged,warnings};
+ return{kind:'catalog',master,promos,changes,sections:[...sections],unchanged,warnings,...(releaseEntries.length?{releaseEntries}:{})};
 }
 const ids=(a:string[]|undefined)=>(a||[]).map(key).sort().join('|');
 const promoIdentity=(p:ActivePromoRule)=>[key(p.code),p.scope==='Provider'?'VAS':p.scope,p.promoType,ids(p.targetSkus),p.targetSkus.length?'':ids(p.targetKeywords),ids(p.requiredDeviceSkus),Boolean(p.requiredWithDevice),key(p.providerName)].join('::');
 const promoDisplay=(p:ActivePromoRule)=>`${p.isActive?'Aktif':'Nonaktif'} • ${p.discountType} ${p.discountValue} • ${p.startDate||p.periodLabel}–${p.endDate||'—'}`;
 function planPromo(sheets:ParsedSheetData[],mode:SharedUploadMode,master:Record<string,unknown>,existing:ActivePromoRule[]):UploadPlan{
  const base=normalizeMasterBundle(master),dev=base.devices.map(x=>key(x.SAP_Article)),acc=base.accessories.map(x=>key(x.SAP_Article)),vas=[...base.masterVas.map(x=>key(x.sku)),...base.qoalaTiers.flatMap(q=>[q.SKU_12_Bln,q.SKU_18_Bln,q.SKU_24_Bln].map(key))];
- const target=sheets.filter(x=>!isPromoAuditSheetName(x.name)&&!['SOH','DEVICES','ACCESSORIES','MASTER_VAS','QOALA','TRADE_IN','PROMO_CC_BNPL'].includes(String(detectSheetDatasetType(x.name,x.rows,x.rawMatrix))));
- const conversion=convertPromoSheetsToStandard(target);if(conversion.rowErrors.length)throw Error(`Promo belum valid: ${conversion.rowErrors.length} baris bermasalah. ${conversion.rowErrors.slice(0,3).map(r=>`${r.sheetName} #${r.rowNumber}: ${r.reason}`).join('; ')}`);
- if(!conversion.rows.length)throw Error('Tidak ada aturan promo valid.');
- for(const r of conversion.rows){if(!parseActivePromoObjects([r as unknown as Record<string,unknown>],[],'replace').list.length)throw Error(`Promo ${r['Kode Promo']}: aturan tidak dapat diverifikasi; tidak ada perubahan.`);}
- const parsed=parseActivePromoObjects(conversion.rows as unknown as Record<string,unknown>[],[],'replace').list;
+ const warnings:string[]=[],converted:StandardPromoTemplateRow[]=[],reviewed:string[]=[],skip:string[]=[];
+ for(const sh of sheets){
+  if(isPromoAuditSheetName(sh.name)){skip.push(`${sh.name} (audit)`);continue;}
+  if(/pop[\s-]*up|e-?commerce|online.only/i.test(sh.name)){skip.push(`${sh.name} (channel khusus belum terverifikasi)`);continue;}
+  const detected=detectSheetDatasetType(sh.name,sh.rows,sh.rawMatrix);if(['SOH','DEVICES','ACCESSORIES','MASTER_VAS','QOALA','TRADE_IN','PROMO_CC_BNPL'].includes(String(detected))){skip.push(`${sh.name} (kategori ${detected})`);continue;}
+  const conversion=convertPromoSheetsToStandard([sh]);
+  if(!conversion.rows.length&&detected!=='PROMO'){skip.push(`${sh.name} (format di luar promo yang didukung)`);continue;}
+  if(conversion.rowErrors.length)throw Error(`Promo ${sh.name} belum valid: ${conversion.rowErrors.length} baris bermasalah. ${conversion.rowErrors.slice(0,3).map(r=>`#${r.rowNumber}: ${r.reason}`).join('; ')}`);
+  if(!conversion.rows.length){skip.push(`${sh.name} (tidak ada aturan promo)`);continue;}
+  reviewed.push(sh.name);
+  for(const r of conversion.rows){const vasScope=r.Scope==='VAS'||r.Scope==='Provider';if((mode==='PROMO_VAS')!==vasScope){warnings.push(`${sh.name}: aturan kategori lain dipertahankan di master (tidak diimpor).`);continue;}if(/pop[\s-]*up|online.only|e-?commerce/i.test(`${r['Nama Promo']} ${r.Keterangan||''}`)){warnings.push(`${sh.name}: aturan ${r['Kode Promo']} channel khusus tidak diterapkan.`);continue;}converted.push(r);}
+ }
+ warnings.push(`${reviewed.length}/${sheets.length} tab promo diperiksa; ${skip.length} tab tidak diterapkan.`);if(skip.length)warnings.push(...skip.map(x=>`Tab dilewati: ${x}`));
+ if(!converted.length)throw Error('Tidak ada aturan promo valid untuk kategori ini. '+warnings.slice(0,3).join(' '));
+ const groupConditions=new Map<string,string>();
+ for(const r of converted){const parsedRow=parseActivePromoObjects([r as unknown as Record<string,unknown>],[],'replace').list[0];if(!parsedRow)throw Error(`Promo ${r['Kode Promo']}: aturan tidak dapat diverifikasi; tidak ada perubahan.`);const group=[parsedRow.code,parsedRow.scope,parsedRow.promoType,parsedRow.discountType,parsedRow.discountValue,parsedRow.title,ids(parsedRow.requiredDeviceSkus)].join('|');const condition=JSON.stringify([parsedRow.startDate,parsedRow.endDate,parsedRow.periodLabel,parsedRow.providerName,parsedRow.minTransaction,parsedRow.isActive]);if(groupConditions.has(group)&&groupConditions.get(group)!==condition)throw Error(`Promo ${r['Kode Promo']}: periode/kondisi bertentangan antar tab.`);groupConditions.set(group,condition);}
+ const parsed=parseActivePromoObjects(converted as unknown as Record<string,unknown>[],[],'replace').list;
  const newPromos=[...existing],changes:UploadChange[]=[],seen=new Set<string>();let unchanged=0;
- for(const original of parsed){const p={...original,targetKeywords:original.targetSkus.length?[]:original.targetKeywords};const code=key(p.code),identity=promoIdentity(p),isVas=p.scope==='VAS'||p.scope==='Provider';if(!code||!p.targetSkus.length)throw Error(`Promo ${code}: target SKU eksak wajib ada; keyword saja belum aman.`);
+ for(const original of parsed){const p={...original,targetKeywords:original.targetSkus.length?[]:original.targetKeywords};const code=key(p.code),identity=promoIdentity(p),isVas=p.scope==='VAS'||p.scope==='Provider';if(p.targetSkus.some(s=>blockedCatalogSku(base.catalogQuarantine,s))||p.requiredDeviceSkus?.some(s=>blockedCatalogSku(base.catalogQuarantine,s))){warnings.push(`Promo ${code}: target karantina; aturan lama dipertahankan.`);continue;}if(!code||!p.targetSkus.length)throw Error(`Promo ${code}: target SKU eksak wajib ada; keyword saja belum aman.`);
   if((mode==='PROMO_VAS')!==isVas)throw Error(`Promo ${code}: kategori salah. Pilih ${isVas?'Promo VAS':'Promo Device & ACC'}.`);
   if(p.targetSkus.some(s=>!(isVas?vas:p.scope==='Device'?dev:acc).includes(key(s)))||p.requiredDeviceSkus?.some(s=>!dev.includes(key(s))))throw Error(`Promo ${code}: SKU target atau device wajib belum terdaftar eksak di master.`);
   if(!Number.isFinite(p.discountValue)||p.discountValue<0||(p.discountType==='PERCENT'&&p.discountValue>100)||(p.discountType==='PROMO_PRICE'&&p.discountValue<=0))throw Error(`Promo ${code}: nominal diskon tidak valid.`);
   if(p.startDate&&p.endDate&&p.startDate>p.endDate)throw Error(`Promo ${code}: periode terbalik.`);
+  if(!p.endDate&&/\b(?:\d{1,2}[/-]\d{1,2}|\d{1,2}\s+(?:jan|feb|mar|apr|mei|jun|jul|agu|sep|okt|nov|des|dec))\b/i.test(p.periodLabel)&&!/(further notice|selamanya|permanen)/i.test(p.periodLabel))throw Error(`Promo ${code}: akhir periode belum terverifikasi; tidak dianggap permanen.`);
   if(seen.has(identity))throw Error(`Promo ${code}: aturan ganda atau ambigu.`);seen.add(identity);
   const idxs=newPromos.map((x,i)=>({x,i})).filter(x=>promoIdentity(x.x)===identity);
   if(idxs.length>1||newPromos.some(x=>key(x.code)===code&&(x.scope==='Provider'?'VAS':x.scope)===(p.scope==='Provider'?'VAS':p.scope)&&promoIdentity(x)!==identity&&x.targetSkus.some(s=>p.targetSkus.includes(s))))throw Error(`Promo ${code}: target bertumpuk dengan aturan lama. Upload kelompok aturan lengkap dengan identitas sama.`);
@@ -178,10 +209,10 @@ function planPromo(sheets:ParsedSheetData[],mode:SharedUploadMode,master:Record<
  if(!parsed.length)throw Error('Tidak ada aturan promo yang lolos validasi.');
  // Legacy dedup signature does not include targets; refuse if it would silently drop any rule.
  if(deduplicateActivePromos(newPromos).length!==newPromos.length)throw Error('Aturan promo bertumpuk dengan signature lama; tidak ada promo yang ditimpa.');
- return{kind:'promo',master,promos:newPromos,changes,sections:['Promo'],unchanged,warnings:[]};
+ return{kind:'promo',master,promos:newPromos,changes,sections:['Promo'],unchanged,warnings:[...new Set(warnings)]};
 }
-export function planSharedUpload(fileName:string,buffer:ArrayBuffer,mode:SharedUploadMode,master:Record<string,unknown>,promos:ActivePromoRule[]):UploadPlan{
+export function planSharedUpload(fileName:string,buffer:ArrayBuffer,mode:SharedUploadMode,master:Record<string,unknown>,promos:ActivePromoRule[],releaseQuarantine=false):UploadPlan{
  if(!UPLOAD_MODES.includes(mode)||!/[.](xlsx|xls|csv)$/i.test(fileName)||buffer.byteLength<1||buffer.byteLength>4_000_000)throw Error('Gunakan XLSX, XLS atau CSV hingga 4 MB.');
- const {sheets}=readWorkbookSheetsFromBuffer(fileName,buffer,'ALL_SHEETS');if(sheets.length>30||sheets.reduce((a,s)=>a+s.rows.length,0)>30000)throw Error('File melebihi batas jumlah baris/lembar. Pisahkan berdasarkan kategori.');
- return mode==='PROMO'||mode==='PROMO_VAS'?planPromo(sheets,mode,master,promos):planCatalog(sheets,mode,master,promos);
+ const {sheets}=readWorkbookSheetsFromBuffer(fileName,buffer,'ALL_SHEETS',undefined,true);if(sheets.length>SHARED_UPLOAD_MAX_SHEETS||sheets.reduce((a,s)=>a+s.rows.length,0)>SHARED_UPLOAD_MAX_ROWS)throw Error('File melebihi batas jumlah baris/lembar. Pisahkan berdasarkan kategori.');
+ return mode==='PROMO'||mode==='PROMO_VAS'?planPromo(sheets,mode,master,promos):planCatalog(sheets,mode,master,promos,releaseQuarantine);
 }

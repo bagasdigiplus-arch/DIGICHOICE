@@ -62,3 +62,66 @@ export function prepareSeed(catalog:Catalog){const issues:Record<string,number>=
  const counts={devices:bundle.devices.length,accessories:bundle.accessories.length,vas:bundle.masterVas.length,qoala:bundle.qoalaTiers.length,bank:bundle.bankPromos.length,bnpl:bundle.bnplProviders.length,tradeIn:bundle.tradeInDevices.length,lob:bundle.lobDevices.length,focus:bundle.produkFokus.length};
  if(Object.keys(issues).length)return {ok:false,issues,counts};return{ok:true,issues,counts,bundle:{schemaVersion:MASTER_CACHE_SCHEMA_VERSION,...bundle}};
 }
+
+export const quarantineReasons=['RETIRED','PRICE_UNVERIFIED','CONDITIONAL_UNSUPPORTED','SOURCE_CONFLICT'] as const;
+type QuarantineReason=typeof quarantineReasons[number];
+type QuarantineEntry={catalog:'vas'|'accessory';sku:string;reason:QuarantineReason;sourceRefs:string[]};
+type QuarantineManifest={version:1;sourceSha256:string;entries:QuarantineEntry[]};
+const quarantineTables={
+ vas:[{table:'MASTER_VAS',column:0},{table:'PRICELIST_VAS',column:1}],
+ accessory:[{table:'MASTER_ACCESSORIES',column:0},{table:'PRICE_LIST_ACCESSORIES',column:1}],
+ device:[{table:'MASTER_DEVICES',column:0},{table:'PRICE_LIST_APPLE_DEVICE',column:1}],
+} as const;
+const shaOk=(s:string)=>/^[a-f0-9]{64}$/.test(s);
+const exactSku=(v:unknown)=>text(v).toUpperCase();
+const fieldsExact=(o:unknown,fields:string[]):o is Record<string,unknown>=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===[...fields].sort().join('|');
+/**
+ * Optional owner-reviewed partial seed. Never mutates or writes source rows.
+ * The caller supplies the same verified digest primitive used by the private publisher.
+ * Every raw record to omit must be covered by the exact canonical manifest and SHA.
+ * Retired absent-in-official rows must still exist in the staged curated input; no invented rows.
+ */
+export function prepareQuarantinedSeed(catalog:Catalog,rawManifest:unknown,sourceSha:string,hash:(raw:string)=>string){
+ const fail=(code:string)=>({ok:false as const,issues:{[code]:1},counts:{}});
+ if(!shaOk(sourceSha)||hash(JSON.stringify(catalog))!==sourceSha)return fail('QUARANTINE_SOURCE_HASH_MISMATCH');
+ if(!fieldsExact(rawManifest,['version','sourceSha256','entries'])||rawManifest.version!==1||rawManifest.sourceSha256!==sourceSha||!Array.isArray(rawManifest.entries)||rawManifest.entries.length<1||rawManifest.entries.length>1000)return fail('QUARANTINE_MANIFEST_INVALID');
+ const manifest:QuarantineManifest={version:1,sourceSha256:sourceSha,entries:[]};
+ const excluded=new Map<string,Set<number>>(),seen=new Set<string>();
+ const excludedSourceRows={vas:0,accessory:0};
+ const matches=(kind:keyof typeof quarantineTables,sku:string)=>{
+  const found:{table:string;row:number;ref:string;exact:boolean}[]=[];
+  for(const spec of quarantineTables[kind]){
+   const values=catalog[spec.table];if(!Array.isArray(values))throw Error('QUARANTINE_SOURCE_TAB_MISSING');
+   values.forEach((r,i)=>{const actual=exactSku(r[spec.column]);if(actual&&key(actual)===key(sku)){
+    if(isSpreadsheetHeaderOrJunk(actual))throw Error('QUARANTINE_SOURCE_SKU_INVALID');
+    found.push({table:spec.table,row:i,ref:spec.table+'!'+String.fromCharCode(65+spec.column)+(i+1),exact:actual===sku});
+   }});
+  }return found;
+ };
+ try{
+  for(const v of rawManifest.entries){
+   if(!fieldsExact(v,['catalog','sku','reason','sourceRefs'])||(v.catalog!=='vas'&&v.catalog!=='accessory')||typeof v.sku!=='string'||v.sku!==v.sku.trim()||!skuOk(v.sku,v.catalog==='vas')||isSpreadsheetHeaderOrJunk(v.sku)||!quarantineReasons.includes(v.reason as QuarantineReason)||!Array.isArray(v.sourceRefs)||v.sourceRefs.length<1||v.sourceRefs.some(s=>typeof s!=='string'))throw Error('QUARANTINE_ENTRY_INVALID');
+   const sku=exactSku(v.sku),id=key(sku),kind=v.catalog;
+   if(seen.has(id))throw Error('QUARANTINE_DUPLICATE_SKU');
+   seen.add(id);
+   const found=matches(kind,sku),other=matches(kind==='vas'?'accessory':'vas',sku);
+   if(!found.length||found.some(r=>!r.exact)||other.length||matches('device',sku).length)throw Error('QUARANTINE_SKU_MISSING_OR_COLLISION');
+   // Compare full set, not just a selected row; a conflicting duplicate may never survive.
+   const expected=found.map(x=>x.ref).sort(),given=[...(v.sourceRefs as string[])].sort();
+   if(JSON.stringify(expected)!==JSON.stringify(given))throw Error('QUARANTINE_SOURCE_REFS_MISMATCH');
+   for(const r of found){const indices=excluded.get(r.table)||new Set<number>();if(indices.has(r.row))throw Error('QUARANTINE_DUPLICATE_SOURCE_ROW');indices.add(r.row);excluded.set(r.table,indices);excludedSourceRows[kind]++;}
+   manifest.entries.push({catalog:kind,sku,reason:v.reason as QuarantineReason,sourceRefs:expected});
+  }
+ }catch(e){return fail(e instanceof Error?e.message:'QUARANTINE_MANIFEST_INVALID');}
+ manifest.entries.sort((a,b)=>a.catalog<b.catalog?-1:a.catalog>b.catalog?1:a.sku<b.sku?-1:a.sku>b.sku?1:0);
+ const manifestSha256=hash(JSON.stringify(manifest));if(!shaOk(manifestSha256))return fail('QUARANTINE_MANIFEST_HASH_INVALID');
+ const filtered:Catalog={...catalog};for(const [table,indices] of excluded)filtered[table]=catalog[table].filter((_,i)=>!indices.has(i));
+ const parsed=prepareSeed(filtered);
+ const count={vas:manifest.entries.filter(e=>e.catalog==='vas').length,accessory:manifest.entries.filter(e=>e.catalog==='accessory').length};
+ const quarantineSummary={manifestSha256,counts:count,excludedSourceRows};
+ if(!parsed.ok||!parsed.bundle)return {ok:false as const,issues:parsed.issues,counts:parsed.counts,quarantineSummary};
+ // Never include exact source refs in the app bundle. The editor manifest stays private.
+ const entries=manifest.entries.map(({catalog,sku,reason})=>({catalog,sku,reason}));
+ if(parsed.bundle.masterVas.some(r=>seen.has(key(r.sku)))||parsed.bundle.accessories.some(r=>seen.has(key(r.SAP_Article)))||parsed.bundle.devices.some(r=>seen.has(key(r.SAP_Article))))return fail('QUARANTINE_EXCLUDED_SKU_REAPPEARED');
+ return {...parsed,quarantineSummary,bundle:{...parsed.bundle,catalogQuarantine:{version:1 as const,sourceSha256:sourceSha,manifestSha256,entries,counts:count}}};
+}

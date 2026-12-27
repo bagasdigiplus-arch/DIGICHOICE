@@ -1,3 +1,4 @@
+import {normalizeCatalogQuarantine} from "./catalogQuarantine";
 // IndexedDB + localStorage persistence helper so large master uploads (5,000+ SKUs)
 // survive page reloads even when JSON exceeds localStorage's 5MB quota.
 
@@ -10,6 +11,7 @@ const RECORD_KEY = "master_bundle";
 export function isValidMasterBundleSchema(bundle: unknown): boolean {
   if (!bundle || typeof bundle !== "object") return false;
   const obj = bundle as Record<string, unknown>;
+  try{normalizeCatalogQuarantine(obj.catalogQuarantine);}catch{return false;}
   if (Number(obj.schemaVersion || 0) !== MASTER_CACHE_SCHEMA_VERSION) {
     return false;
   }

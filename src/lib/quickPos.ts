@@ -1,3 +1,4 @@
+import {blockedSaleItem,sellableAccessories,sellableDevices,sellableVas,sellableQoala} from "./catalogQuarantine";
 import type {CartBatch,CartItem,SharedStoreOpsPayload} from "@/types/ascg";
 import {createBatch,validateMemberMapPhone} from "./batchCart";
 import {normalizeSkuKey} from "./storeOperations";
@@ -22,13 +23,14 @@ export function buildQuickPosBatch(params:{state:SharedStoreOpsPayload;payload:R
   return {batch:existing,existing:true};
  }
  if(!master||!Number.isSafeInteger(master.sharedMasterVersion)||Number(master.sharedMasterVersion)<1)return {error:"Master harga bersama belum terverifikasi. Jangan kirim transaksi; hubungi admin."};
- const bundle=normalizeMasterBundle(master);
+ let bundle:ReturnType<typeof normalizeMasterBundle>;try{bundle=normalizeMasterBundle(master);}catch{return {error:"Manifest karantina katalog tidak terverifikasi. Perbarui master."};}
+ if(raw.some(i=>blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:state.sohItems})))return {error:"SKU dalam karantina katalog. Hapus item dan perbarui pricelist."};
  const catalog=new Map<string,CartItem>(),ambiguous=new Set<string>();
  function add(item:CartItem){const k=key(item);if(!item.sku||!Number.isSafeInteger(item.price)||item.price<=0)return;if(catalog.has(k)&&catalog.get(k)!.price!==item.price)ambiguous.add(k);else catalog.set(k,item);}
- for(const d of bundle.devices||[])add({id:d.Device_ID,sku:d.SAP_Article,name:d.Model_Varian,category:"Device",brand:"Apple",segmen:d.Segmen_Target,price:d.Harga_SRP_Promo,qty:1});
- for(const a of bundle.accessories||[])add({id:a.Acc_ID,sku:a.SAP_Article,name:[a.Merek,a.Nama_Produk].filter(Boolean).join(" · "),category:"Accessory",brand:a.Merek,price:a.Harga_Promo,qty:1});
- for(const v of bundle.masterVas||[])add({id:"VAS-"+v.sku,sku:v.sku||v.articleMapemall,name:[v.provider,v.namaLayananVas].filter(Boolean).join(" · "),category:"VAS",brand:v.provider,price:getVasEffectivePricing(v).activePrice,qty:1});
- for(const t of bundle.qoalaTiers||[])for(const d of [12,18,24] as const)add({id:t.Tier_ID+"-"+d,sku:t[`SKU_${d}_Bln`],name:`Qoala ${t.Kode_Tier} ${d} bulan`,category:"Qoala",brand:"Qoala",price:t[`Premi_${d}_Bln`],qty:1});
+ for(const d of sellableDevices(bundle.devices||[],bundle.catalogQuarantine))add({id:d.Device_ID,sku:d.SAP_Article,name:d.Model_Varian,category:"Device",brand:"Apple",segmen:d.Segmen_Target,price:d.Harga_SRP_Promo,qty:1});
+ for(const a of sellableAccessories(bundle.accessories||[],bundle.catalogQuarantine))add({id:a.Acc_ID,sku:a.SAP_Article,name:[a.Merek,a.Nama_Produk].filter(Boolean).join(" · "),category:"Accessory",brand:a.Merek,price:a.Harga_Promo,qty:1});
+ for(const v of sellableVas(bundle.masterVas||[],bundle.catalogQuarantine))add({id:"VAS-"+v.sku,sku:v.sku||v.articleMapemall,name:[v.provider,v.namaLayananVas].filter(Boolean).join(" · "),category:"VAS",brand:v.provider,price:getVasEffectivePricing(v).activePrice,qty:1});
+ for(const t of sellableQoala(bundle.qoalaTiers||[],bundle.catalogQuarantine))for(const d of [12,18,24] as const)add({id:t.Tier_ID+"-"+d,sku:t[`SKU_${d}_Bln`],name:`Qoala ${t.Kode_Tier} ${d} bulan`,category:"Qoala",brand:"Qoala",price:t[`Premi_${d}_Bln`],qty:1});
  const items:CartItem[]=[];
  for(const i of raw){const official=catalog.get(key(i));if(!official||ambiguous.has(key(i))||official.price!==i.price)return {error:"Harga/SKU berubah atau belum terverifikasi. Perbarui pricelist dan keranjang."};items.push({...official,qty:i.qty});}
  const deviceItems=items.filter(i=>i.category==="Device");

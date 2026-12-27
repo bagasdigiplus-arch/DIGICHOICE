@@ -28,6 +28,7 @@ import {
   MoreVertical,
   Settings,
 } from "lucide-react";
+import {blockedCatalogSku,blockedSaleItem,sellableAccessories,sellableDevices,sellableVas,sellableQoala,type CatalogQuarantine} from "@/lib/catalogQuarantine";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
@@ -965,6 +966,10 @@ export default function DigiChoiceHomePage() {
   const [devices, setDevices] = useState<MasterDevice[]>([]);
   const [accessories, setAccessories] = useState<AccessoryItem[]>([]);
   const [masterVas, setMasterVas] = useState<MasterVasItem[]>([]);
+  const [catalogQuarantine,setCatalogQuarantine]=useState<CatalogQuarantine|undefined>();
+  const quarantineRef=useRef<CatalogQuarantine|undefined>(undefined);
+  const [catalogVerified,setCatalogVerified]=useState(false);
+  const applyCatalogQuarantine=(q:CatalogQuarantine|undefined)=>{quarantineRef.current=q;setCatalogQuarantine(q);};
   const [ccBnplTable, setCcBnplTable] = useState<PromoCcBnplTable | undefined>(undefined);
   const [produkFokus, setProdukFokus] = useState<string[]>([]);
   const [hasSyncedProdukFokus, setHasSyncedProdukFokus] = useState<boolean>(false);
@@ -978,6 +983,7 @@ export default function DigiChoiceHomePage() {
     devices: MasterDevice[];
     accessories: AccessoryItem[];
     masterVas: MasterVasItem[];
+    catalogQuarantine?:CatalogQuarantine;
     ccBnplTable: PromoCcBnplTable | undefined;
     produkFokus: string[];
     qoalaTiers: LiveQoalaTier[];
@@ -1003,6 +1009,7 @@ export default function DigiChoiceHomePage() {
       devices,
       accessories,
       masterVas,
+      catalogQuarantine,
       ccBnplTable,
       produkFokus,
       qoalaTiers,
@@ -1015,6 +1022,7 @@ export default function DigiChoiceHomePage() {
     devices,
     accessories,
     masterVas,
+    catalogQuarantine,
     ccBnplTable,
     produkFokus,
     qoalaTiers,
@@ -1356,6 +1364,7 @@ export default function DigiChoiceHomePage() {
         devices?: MasterDevice[];
         accessories?: AccessoryItem[];
         masterVas?: MasterVasItem[];
+        catalogQuarantine?:CatalogQuarantine;
         ccBnplTable?: PromoCcBnplTable;
         produkFokus?: string[];
         qoalaTiers?: LiveQoalaTier[];
@@ -1594,7 +1603,8 @@ export default function DigiChoiceHomePage() {
         lastMasterRevisionRef.current=Math.max(lastMasterRevisionRef.current,incomingRevision);
             const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
-            const appliedPatch: Parameters<typeof persistMaster>[0] = {};
+            const appliedPatch: Parameters<typeof persistMaster>[0] = {catalogQuarantine:parsed.catalogQuarantine};
+            applyCatalogQuarantine(parsed.catalogQuarantine);setCatalogVerified(true);
 
             if (Array.isArray(parsed.devices) && parsed.devices.length > 0) {
               setDevices(parsed.devices);
@@ -1712,6 +1722,7 @@ export default function DigiChoiceHomePage() {
           const remote = await fetchSyncedMasterBundle();
           if (remote) {
             const parsed=normalizeMasterBundle(remote);
+            applyCatalogQuarantine(parsed.catalogQuarantine);setCatalogVerified(true);
             setDevices(parsed.devices);setAccessories(parsed.accessories);setMasterVas(parsed.masterVas);
             setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);setBankPromos(parsed.bankPromos);
             setBnplProviders(parsed.bnplProviders);setTradeInDevices(parsed.tradeInDevices);
@@ -2008,7 +2019,7 @@ export default function DigiChoiceHomePage() {
   // Do not load store master data before a verified login.
   useEffect(() => {
     if (!authUser) return;
-    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
+    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -2020,6 +2031,7 @@ export default function DigiChoiceHomePage() {
 
       const applyParsedBundle = (parsed: ReturnType<typeof normalizeMasterBundle>) => {
         if (cancelled) return;
+        applyCatalogQuarantine(parsed.catalogQuarantine);
         if (Array.isArray(parsed.devices) && parsed.devices.length > 0) {
           setDevices(parsed.devices);
           loadedAny = true;
@@ -2064,8 +2076,9 @@ export default function DigiChoiceHomePage() {
         const remoteBundle = await fetchSyncedMasterBundle();
         if (remoteBundle) {
           const parsed = normalizeMasterBundle(remoteBundle);
-          applyParsedBundle(parsed);
+          applyParsedBundle(parsed);setCatalogVerified(true);void persistMaster(parsed,false);
         } else {
+          setCatalogVerified(false);
           const idbData = await loadMasterBundleIdb();
           if (idbData && isValidMasterBundleSchema(idbData)) {
             const parsed = normalizeMasterBundle(idbData);
@@ -2136,22 +2149,23 @@ export default function DigiChoiceHomePage() {
     return map;
   }, [effectiveSohList]);
 
+  const catalogReady=demoMode||process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT!=="production"||catalogVerified;
   const safeDevices = useMemo(() => {
-    const base = Array.isArray(devices) ? devices.filter(Boolean) : [];
+    const base = catalogReady&&Array.isArray(devices) ? sellableDevices(devices.filter(Boolean),catalogQuarantine) : [];
     return produkFokus.length > 0 || hasSyncedProdukFokus
       ? base.map((d) => applyProdukFokusToDevice(d, produkFokus))
       : base;
-  }, [devices, produkFokus, hasSyncedProdukFokus]);
+  }, [devices, produkFokus, hasSyncedProdukFokus,catalogQuarantine,catalogReady]);
 
   const safeAccessories = useMemo(() => {
-    const base = Array.isArray(accessories) ? accessories.filter(Boolean) : [];
+    const base = catalogReady&&Array.isArray(accessories) ? sellableAccessories(accessories.filter(Boolean),catalogQuarantine) : [];
     return produkFokus.length > 0 || hasSyncedProdukFokus
       ? base.map((a) => applyProdukFokusToAccessory(a, produkFokus))
       : base;
-  }, [accessories, produkFokus, hasSyncedProdukFokus]);
+  }, [accessories, produkFokus, hasSyncedProdukFokus,catalogQuarantine,catalogReady]);
   const safeQoala = useMemo(
-    () => (Array.isArray(qoalaTiers) ? qoalaTiers.filter(Boolean) : []),
-    [qoalaTiers]
+    () => (catalogReady&&Array.isArray(qoalaTiers) ? sellableQoala(qoalaTiers.filter(Boolean),catalogQuarantine) : []),
+    [qoalaTiers,catalogQuarantine,catalogReady]
   );
   const safeBanks = useMemo(
     () => (Array.isArray(bankPromos) ? bankPromos.filter(Boolean) : []),
@@ -2166,9 +2180,12 @@ export default function DigiChoiceHomePage() {
     [tradeInDevices]
   );
 
+  const safeVas=useMemo(()=>catalogReady?sellableVas(masterVas,catalogQuarantine):[],[masterVas,catalogQuarantine,catalogReady]);
+  const sellableSohItems=useMemo(()=>catalogReady?sohItems.filter(x=>!blockedCatalogSku(catalogQuarantine,x.sku,x.barcode,x.upc)):[],[sohItems,catalogQuarantine,catalogReady]);
+  const sellablePromos=useMemo(()=>catalogReady?activePromos.flatMap(p=>{const targetSkus=(p.targetSkus||[]).filter(s=>!blockedSaleItem(catalogQuarantine,s,{devices,accessories,masterVas,qoalaTiers,sohItems}));if((p.targetSkus||[]).length&&!targetSkus.length||p.requiredDeviceSkus?.some(s=>blockedCatalogSku(catalogQuarantine,s)))return [];return [{...p,targetSkus}];}):[],[activePromos,catalogQuarantine,catalogReady,devices,accessories,masterVas,qoalaTiers,sohItems]);
   const sohAvailableDevices = useMemo(
-    () => augmentDevicesFromSoh(safeDevices, sohItems, batchState.batches),
-    [safeDevices, sohItems, batchState.batches]
+    () => sellableDevices(augmentDevicesFromSoh(safeDevices, sellableSohItems, batchState.batches),catalogQuarantine),
+    [safeDevices, sellableSohItems, batchState.batches,catalogQuarantine]
   );
   const comparisonDevices = useMemo(() => {
     const merged = [...safeDevices];
@@ -2185,8 +2202,8 @@ export default function DigiChoiceHomePage() {
     return merged;
   }, [safeDevices, sohAvailableDevices]);
   const sohAvailableAccessories = useMemo(
-    () => augmentAccessoriesFromSoh(safeAccessories, sohItems, batchState.batches),
-    [safeAccessories, sohItems, batchState.batches]
+    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine),
+    [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine]
   );
 
   // Operational Handlers (BOD, EOD, Clear SOH / Promo) — strict server confirmation, zero silent local fallback
@@ -2394,11 +2411,14 @@ export default function DigiChoiceHomePage() {
 
   // Fast consultation draft: preserve current product screens, no per-item modal.
   const useQuickDraft = posAvailable && !customerMode && activeTab !== "SIMULATOR" && (demoMode||posMode||quickItems.length>0);
+  const denyCatalogItem=(sku:unknown)=>!catalogReady||blockedSaleItem(quarantineRef.current,sku,{...latestMasterRef.current,sohItems:sohStateRef.current.items});
+  const warnQuarantine=()=>setNotice({type:"warn",text:"Master belum terverifikasi atau SKU dalam karantina. Hapus item dan perbarui pricelist."});
   const addQuickItems = (raw: AddableCartItem[]) => {
     if (guardCartLock() || quickBusyRef.current || quickIdRef.current) return;
     const next=quickItemsRef.current.map(i=>({...i}));
     const warnings:string[]=[];
     for(const item of raw){
+      if(denyCatalogItem(item.sku)){warnings.push("SKU dalam karantina atau master belum terverifikasi.");continue;}
       const qty=Math.max(1,Math.floor(Number(item.qty||1)));
       if(!item.sku || !Number.isFinite(item.price) || item.price<=0){warnings.push("Harga atau artikel belum valid. Cek pricelist.");continue;}
       const check=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchStateRef.current.batches,pendingItems:next,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});
@@ -2419,6 +2439,7 @@ export default function DigiChoiceHomePage() {
   };
   const commitQuickDraft=async (send:boolean)=>{
     if(!posAvailable||customerMode||quickBusyRef.current||guardCartLock()||!quickItemsRef.current.length)return;
+    if(!quickIdRef.current&&quickItemsRef.current.some(i=>denyCatalogItem(i.sku))){setQuickError("Hapus SKU karantina dan muat ulang pricelist.");return;}
     const phone=validateMemberMapPhone(quickMember);if(!phone.valid){setQuickError(phone.message||"Nomor MAP tidak valid.");return;}
     quickBusyRef.current=true;setQuickBusy(true);setQuickError("");
     try{
@@ -2484,6 +2505,7 @@ export default function DigiChoiceHomePage() {
     const warnings: string[] = [];
 
     for (const rawItem of rawItems) {
+      if(denyCatalogItem(rawItem.sku)){warnings.push("SKU dalam karantina atau master belum terverifikasi.");continue;}
       const requestedQty = Math.max(1, Number(rawItem.qty || 1));
       const sohCheck = getRemainingSohAvailabilityForCartAction({
         sku: rawItem.sku,
@@ -2536,6 +2558,7 @@ export default function DigiChoiceHomePage() {
   const handleSelectExistingTargetBatch = (batchId: string) => {
     if (guardCartLock()) return;
     const itemsToAdd = targetCartModal.items;
+    if(itemsToAdd.some(i=>denyCatalogItem(i.sku))){warnQuarantine();setTargetCartModal({open:false,items:[]});return;}
     if (itemsToAdd.length === 0) {
       setTargetCartModal({ open: false, items: [] });
       return;
@@ -2563,6 +2586,7 @@ export default function DigiChoiceHomePage() {
   }) => {
     if (guardCartLock()) return;
     const itemsToAdd = targetCartModal.items;
+    if(itemsToAdd.some(i=>denyCatalogItem(i.sku))){warnQuarantine();setTargetCartModal({open:false,items:[]});return;}
     let createdNumber = batchStateRef.current.nextBatchNumber;
     updateBatchState((prev) => {
       const created = createBatch(prev, {
@@ -2596,6 +2620,7 @@ export default function DigiChoiceHomePage() {
     const isStartingNewSession =
       staffModal.mode === "new_batch" && !input.includePending;
     const itemsToInsert = input.includePending ? [...pendingItemsRef.current] : [];
+    if(itemsToInsert.some(i=>denyCatalogItem(i.sku))){warnQuarantine();return;}
     pendingItemsRef.current = [];
     setPendingQueue([]);
     setStaffModal({ open: false, mode: "new_batch" });
@@ -2627,6 +2652,7 @@ export default function DigiChoiceHomePage() {
     if (guardCartLock()) return;
     const active = getActiveBatch(batchStateRef.current);
     const itemsToInsert = [...pendingItemsRef.current];
+    if(itemsToInsert.some(i=>denyCatalogItem(i.sku))){warnQuarantine();return;}
     pendingItemsRef.current = [];
     setPendingQueue([]);
     setStaffModal({ open: false, mode: "new_batch" });
@@ -2649,6 +2675,7 @@ export default function DigiChoiceHomePage() {
     const targetBatch =
       batchStateRef.current.batches.find((b) => b.id === batchId) ||
       batchState.batches.find((b) => b.id === batchId);
+    if(targetBatch&&targetBatch.status!==status&&(status==="Finish"||status==="finished_etp")&&targetBatch.items.some(i=>denyCatalogItem(i.sku))){warnQuarantine();return;}
     if (targetBatch && (status === "Finish" || status === "finished_etp") && targetBatch.items.length === 0) {
       setNotice({ type: "warn", text: "Keranjang masih kosong. Tambahkan item sebelum kirim ke ETP." });
       return;
@@ -2872,6 +2899,7 @@ export default function DigiChoiceHomePage() {
     if (delta > 0) {
       const targetItem = active.items.find((it) => it.id === id);
       if (targetItem) {
+        if(denyCatalogItem(targetItem.sku)){warnQuarantine();return;}
         const sohCheck = getRemainingSohAvailabilityForCartAction({
           sku: targetItem.sku,
           altSkus: resolveCatalogAltSkus(targetItem.sku),
@@ -3168,8 +3196,8 @@ export default function DigiChoiceHomePage() {
           devices={sohAvailableDevices}
           accessories={sohAvailableAccessories}
           qoalaTiers={safeQoala}
-          masterVas={masterVas}
-          activePromos={activePromos}
+          masterVas={safeVas}
+          activePromos={sellablePromos}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
           onAddDeviceToCart={handleAddDeviceToCart}
@@ -3207,7 +3235,7 @@ export default function DigiChoiceHomePage() {
           lobDevices={lobDevices}
           accessories={sohAvailableAccessories}
           qoalaTiers={safeQoala}
-          activePromos={activePromos}
+          activePromos={sellablePromos}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
           customerMode={customerMode}
@@ -3238,7 +3266,7 @@ export default function DigiChoiceHomePage() {
         <AccessoriesCatalogView
           accessories={sohAvailableAccessories}
           qoalaTiers={safeQoala}
-          masterVas={masterVas}
+          masterVas={safeVas}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
           customerMode={customerMode}
@@ -3255,7 +3283,7 @@ export default function DigiChoiceHomePage() {
 
       {activeTab === "PROMO" && (
         <PromoBerjalanView
-          activePromos={activePromos}
+          activePromos={sellablePromos}
           ccBnplTable={ccBnplTable}
           devices={mappedPricelistDevices}
           accessories={mappedPricelistAccessories}
@@ -3285,12 +3313,12 @@ export default function DigiChoiceHomePage() {
           accessories={sohAvailableAccessories}
           allDevices={safeDevices}
           allAccessories={safeAccessories}
-          sohItems={sohItems}
+          sohItems={sellableSohItems}
           qoalaTiers={safeQoala}
           bankPromos={safeBanks}
           bnplProviders={safeBnpl}
           tradeInDevices={safeTradeIn}
-          activePromos={activePromos}
+          activePromos={sellablePromos}
           staffPresets={staffPresets}
           isCartLocked={isCartLocked}
           sohQtyBySku={sohQtyBySku}
@@ -3354,7 +3382,7 @@ export default function DigiChoiceHomePage() {
         <MasterPricelistView
           customDevices={mappedPricelistDevices}
           customAccessories={mappedPricelistAccessories}
-          customMasterVas={masterVas}
+          customMasterVas={safeVas}
           ccBnplTable={ccBnplTable}
           customQoala={safeQoala.flatMap((q: any) => {
             const kodeTier = asText(q.Kode_Tier, "QOALA");
@@ -3423,7 +3451,7 @@ export default function DigiChoiceHomePage() {
           sohItems={sohItems}
           batches={batchState.batches}
           sohDeductionLogs={sohDeductionLogs}
-          activePromos={activePromos}
+          activePromos={sellablePromos}
           onClearSoh={handleClearSoh}
           onSeedDefaultSoh={handleSeedDefaultSoh}
           onTogglePromo={(id) => {
@@ -3567,13 +3595,13 @@ export default function DigiChoiceHomePage() {
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
       {posMode ? <>
-        <MobilePosPreview demo={demoMode} devices={comparisonDevices} accessories={sohAvailableAccessories} vas={masterVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
+        <MobilePosPreview demo={demoMode} devices={comparisonDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(batchState.batches)} completed={getCompletedEtpBatches(batchState.batches)}
           onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpError={etpError}
           stock={(item)=>{const x=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchState.batches,pendingItems:quickItems,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});return x.tracked?x.availableQty:null;}}
           items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
           onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
-        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={masterVas} activePromos={activePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addQuickItems(items);setPosCamera(false)}}/>}
+        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addQuickItems(items);setPosCamera(false)}}/>}
       </> : uiMode === "new" ? (
         <NewSidebarShell
           layoutToggle={posAvailable&&!customerMode?<button type="button" data-testid="layout-pos" title="POS Mobile" aria-label="Ganti ke POS Mobile" onClick={()=>switchMobileLayout(true)} className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200"><LayoutPanelLeft size={20}/></button>:null}
@@ -4227,7 +4255,7 @@ export default function DigiChoiceHomePage() {
         userRole={authUser.role}
         devices={safeDevices}
         accessories={safeAccessories}
-        masterVas={masterVas}
+        masterVas={safeVas}
         bankPromos={safeBanks}
         bnplProviders={safeBnpl}
         tradeInDevices={safeTradeIn}

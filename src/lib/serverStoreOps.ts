@@ -1,3 +1,4 @@
+import {normalizeCatalogQuarantine,assertQuarantineTransition,blockedSaleItem,activeQuarantine} from "./catalogQuarantine";
 import {promoUploadFingerprint} from "./sharedUploadHash";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -176,6 +177,7 @@ interface AppsScriptOpsResponse {
   masterBundleVersion?: number;
   masterBundleJson?: string;
   masterBundleSha?: string;
+  quarantineGuardVersion?:number;
   updatedAt?: string;
   stateJson?: string;
   state?: Partial<SharedStoreOpsPayload>;
@@ -974,7 +976,7 @@ async function postAppsScriptAction(
 }
 
 function sharedMasterEnabled():boolean {return process.env.DIGICHOICE_SHARED_MASTER==="1";}
-async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundle:Record<string,unknown>|null;version:number}>{
+async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundle:Record<string,unknown>|null;version:number;quarantineGuardVersion?:number}>{
   if(!cfg.secret)throw new Error("SYNC_SECRET wajib untuk Master Database.");
   const res=await postAppsScriptAction(cfg,{action:"getMasterBundle"},APPS_SCRIPT_READ_TIMEOUT_MS);
   const version=Number(res.masterBundleVersion);
@@ -984,7 +986,8 @@ async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundl
   if(version<1||!raw||sha!==res.masterBundleSha)throw new Error("Checksum Master Database tidak cocok.");
   const value=JSON.parse(raw);
   if(!value||!Array.isArray(value.devices)||!value.devices.length||!Array.isArray(value.accessories)||!value.accessories.length)throw new Error("Master bersama tidak lengkap.");
-  return {bundle:{...value,sharedMasterVersion:version},version};
+  normalizeCatalogQuarantine(value.catalogQuarantine);
+  return {bundle:{...value,sharedMasterVersion:version},version,quarantineGuardVersion:res.quarantineGuardVersion};
 }
 
 function updateOpsMetaCache(state: {
@@ -1576,7 +1579,7 @@ async function pushStateToAppsScript(
 
       // Seamless fallback to legacy setOpsState when remote Web App is still Revisi 14
       if (isUnsupportedOpsActionError(res.code, res.error)) {
-        if(actionReason==="SUBMIT_POS_CART")return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Backend master Revisi 16 diperlukan."};
+        if(actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Backend master Revisi 16 diperlukan."};
         globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
         if (!globalHolder.__digiChoiceSplitWriteFallbackWarned) {
           globalHolder.__digiChoiceSplitWriteFallbackWarned = true;
@@ -1599,7 +1602,7 @@ async function pushStateToAppsScript(
         globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
       }
     } else {
-      if(actionReason==="SUBMIT_POS_CART")return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Storage split Revisi 16 diperlukan."};
+      if(actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Storage split Revisi 16 diperlukan."};
       const legacyPayload: Record<string, unknown> = {
         action: "setOpsState",
         expectedVersion,
@@ -1843,7 +1846,8 @@ export async function executeStoreOpsActionAsync(
     };
   }
 
-  if (action === "SUBMIT_POS_CART" && (!sharedMasterEnabled() || !cfg?.secret || getActiveStorageBackend()!=="apps_script" || !hydration.ok || globalHolder.__digiChoiceRemoteStorageFormat!=="split_v1")) {
+  const classicCatalogWrite=sharedMasterEnabled()&&(action==="UPSERT_BATCH"||action==="SET_BATCH_STATUS");
+  if ((action === "SUBMIT_POS_CART"||classicCatalogWrite) && (!sharedMasterEnabled() || !cfg?.secret || getActiveStorageBackend()!=="apps_script" || !hydration.ok || globalHolder.__digiChoiceRemoteStorageFormat!=="split_v1")) {
     const error="Penyimpanan pusat belum terverifikasi. Transaksi tidak dikirim.";
     return {ok:false,statusCode:503,state:hydration.state,storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};
   }
@@ -1851,7 +1855,7 @@ export async function executeStoreOpsActionAsync(
   // SYNC_CLIENT_SNAPSHOT must only push to Apps Script when remote sheet is still empty (remoteVersion === 0)
   const initialRemoteVersion = hydration.remoteVersion;
 
-  if (action === "SYNC_CLIENT_SNAPSHOT" && cfg && initialRemoteVersion > 0) {
+  if (action === "SYNC_CLIENT_SNAPSHOT" && cfg && (initialRemoteVersion > 0||sharedMasterEnabled())) {
     return {
       statusCode: 200,
       ok: true,
@@ -1877,15 +1881,17 @@ export async function executeStoreOpsActionAsync(
 
     let verifiedMaster:Record<string,unknown>|null=null;
     let expectedMasterBundleVersion:number|undefined;
-    if(action==="SUBMIT_POS_CART"&&cfg){
+    if((action==="SUBMIT_POS_CART"||classicCatalogWrite)&&cfg){
       // A request already durably saved can be retried without using stale prices.
       // Every new CAS attempt gets the latest private master, never local cache.
-      const existing=preAttemptState.batches.find(b=>b.id===String(body.requestId||""));
+      const existing=action==="SUBMIT_POS_CART"?preAttemptState.batches.find(b=>b.id===String(body.requestId||"")):undefined;
       if(!existing){
         try{
           const remoteMaster=await readSharedMasterSnapshot(cfg);
           verifiedMaster=remoteMaster.bundle;expectedMasterBundleVersion=remoteMaster.version;
           if(!verifiedMaster)throw new Error("Master Database bersama belum diinisialisasi.");
+          if(verifiedMaster.catalogQuarantine&&remoteMaster.quarantineGuardVersion!==1)throw new Error("Backend karantina belum terverifikasi. Transaksi tidak dikirim.");
+          if(classicCatalogWrite&&!verifiedMaster.catalogQuarantine)expectedMasterBundleVersion=undefined;
         }catch(err){
           const error=err instanceof Error?err.message:"Master bersama belum terverifikasi.";
           return {ok:false,statusCode:503,storageBackend:"sync_error",state:preAttemptState,serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};
@@ -2235,6 +2241,11 @@ function executeStoreOpsActionInternal(
       return rejectBatch("Status transaksi selesai tidak dapat dibuat atau diubah melalui edit keranjang.");
     }
 
+    if(options?.verifiedMaster?.catalogQuarantine){
+      const bundle=normalizeMasterBundle(options.verifiedMaster),previous=existingIdx>=0?nextBatches[existingIdx]:null;
+      const blocked=incoming.items.filter(i=>blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems}));
+      for(const item of blocked){const old=previous?.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)&&i.price===item.price)||[];const total=incoming.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)).reduce((n,i)=>n+i.qty,0);if(incoming.status!=="Hold"||!previous||previous.status!=="Hold"||total>old.reduce((n,i)=>n+i.qty,0))return rejectBatch("SKU dikarantina. Hapus item dari keranjang sebelum menjual.");}
+    }
     const inventoryBlock = stockError(incoming);
     if (inventoryBlock) return rejectBatch(inventoryBlock);
     if (existingIdx >= 0) {
@@ -2378,7 +2389,9 @@ function executeStoreOpsActionInternal(
       return rejectBatch("Keranjang masih kosong. Tambahkan item sebelum kirim ke ETP.");
     }
 
+    if(target.status===status&&!body?.createFollowUpHold)return {statusCode:200,ok:true,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
     if (status === "finished_etp" || status === "Finish") {
+      if(options?.verifiedMaster?.catalogQuarantine){const bundle=normalizeMasterBundle(options.verifiedMaster);if(target.items.some(i=>blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems})))return rejectBatch("SKU dikarantina. Kembali ke Hold dan hapus item sebelum kirim ke ETP.");}
       const inventoryBlock = stockError(target);
       if (inventoryBlock) return rejectBatch(inventoryBlock);
     }
@@ -3167,19 +3180,21 @@ export async function loadMasterBundleServerAsync(): Promise<{
 
 export async function saveMasterBundleServerAsync(
   bundle: Record<string, unknown> | null,
-  expectedMasterBundleVersion?:number
+  expectedMasterBundleVersion?:number,
+  options?:{allowQuarantineResolution?:boolean}
 ): Promise<StoreOpsActionResult & {masterBundleVersion?:number}> {
   if(sharedMasterEnabled()){
     const cfg=getEffectiveAppsScriptSyncConfig();
     const reject=(error:string,statusCode=503):StoreOpsActionResult=>({ok:false,statusCode,state:loadStoreOpsState(),storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false});
     if(!cfg?.secret)return reject("Penyimpanan Master bersama belum dikonfigurasi.");
     if(!Number.isSafeInteger(expectedMasterBundleVersion)||Number(expectedMasterBundleVersion)<0)return reject("Muat ulang Master bersama sebelum upload.",409);
-    const normalized=normalizeMasterBundle(bundle);
+    let normalized:ReturnType<typeof normalizeMasterBundle>;
+    try{normalized=normalizeMasterBundle(bundle);const prior=await readSharedMasterSnapshot(cfg);if(prior.version!==expectedMasterBundleVersion)return reject("Master berubah; cek ulang upload.",409);assertQuarantineTransition(normalizeCatalogQuarantine(prior.bundle?.catalogQuarantine),normalized.catalogQuarantine,options?.allowQuarantineResolution===true);if(prior.bundle?.catalogQuarantine&&prior.quarantineGuardVersion!==1)throw Error("Backend karantina belum terverifikasi.");}catch(err){return reject(err instanceof Error?err.message:"Manifest karantina belum terverifikasi.",409);}
     if(!normalized.devices.length||!normalized.accessories.length)return reject("Master tidak lengkap; versi lama dipertahankan.",409);
     const raw=JSON.stringify({schemaVersion:MASTER_CACHE_SCHEMA_VERSION,...normalized});
     const sha=crypto.createHash("sha256").update(raw,"utf8").digest("hex");
     try{
-      const written=await postAppsScriptAction(cfg,{action:"publishMasterBundle",expectedMasterBundleVersion,masterBundleJson:raw},APPS_SCRIPT_WRITE_TIMEOUT_MS);
+      const written=await postAppsScriptAction(cfg,{action:"publishMasterBundle",expectedMasterBundleVersion,masterBundleJson:raw,...(options?.allowQuarantineResolution===true?{allowQuarantineResolution:true}:{})},APPS_SCRIPT_WRITE_TIMEOUT_MS);
       if(written.ok!==true||!Number.isSafeInteger(written.masterBundleVersion)||written.masterBundleSha!==sha)return reject(written.error||"Penyimpanan Master belum terkonfirmasi.",written.code==="MASTER_VERSION_CONFLICT"?409:503);
       const confirmed=await readSharedMasterSnapshot(cfg);
       if(confirmed.version!==written.masterBundleVersion||!confirmed.bundle)return reject("Versi Master berubah sebelum verifikasi selesai.",409);

@@ -7,3 +7,24 @@ function harness(){const rows=fixture(),props=new Map<string,string>([['DC_OPS_S
  const call=(name:'dcSeedCatalogPreview'|'dcSeedCatalogCommit')=>JSON.parse(JSON.stringify((ctx[name] as Function)()));return {rows,props,files,logs,calls:()=>calls,locked:()=>locked,call};}
 test('compiled Apps Script editor helper never writes during inspect; explicit reviewed hashes, zero pointer, and repeat validation gate one private publication',()=>{const a=harness(),p=a.call('dcSeedCatalogPreview');assert.equal(p.ok,true,JSON.stringify(p));assert.equal(a.calls(),0);assert.equal(p.raw,undefined);assert.equal(a.call('dcSeedCatalogCommit').code,'EXPLICIT_REVIEW_HASH_REQUIRED');assert.equal(a.calls(),0);a.props.set('DC_SEED_EXPECTED_SOURCE_SHA',p.sourceSha);a.props.set('DC_SEED_EXPECTED_BUNDLE_SHA',p.bundleSha);const result=a.call('dcSeedCatalogCommit');assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.opsMutated,false);assert.equal(result.masterBundleVersion,1);assert.equal(a.calls(),1);assert.equal(a.files.size,1);assert.deepEqual(JSON.parse([...a.files.values()][0]).devices[0].Harga_SRP_Promo,20000000);assert.equal(a.call('dcSeedCatalogCommit').code,'MASTER_ALREADY_EXISTS');assert.equal(a.calls(),1);assert.equal(a.locked(),false);assert(!a.logs.join('').includes('QA-DEVICE'));});
 test('editor seed rejects mismatched pins, altered catalog and conflict without touching pointer or operations',()=>{const a=harness();a.props.set('DC_SEED_EXPECTED_OPS_ID','other');assert.equal(a.call('dcSeedCatalogPreview').code,'PIN_CONFIRMATION_REQUIRED');a.props.set('DC_SEED_EXPECTED_OPS_ID','qa-ops');const p=a.call('dcSeedCatalogPreview');a.props.set('DC_SEED_EXPECTED_SOURCE_SHA',p.sourceSha);a.props.set('DC_SEED_EXPECTED_BUNDLE_SHA',p.bundleSha);a.rows.PRICE_LIST_APPLE_DEVICE[1][6]='19000000';assert.equal(a.call('dcSeedCatalogCommit').code,'CATALOG_VALIDATION_FAILED');assert.equal(a.calls(),0);assert.equal(a.props.has('DC_PRIVATE_MASTER_POINTER_V1'),false);assert.equal(a.locked(),false);});
+
+import {addQuarantineCases,quarantineManifest} from './catalog-seed-fixture';
+test('compiled editor quarantine defaults strict, binds private manifest hash and source refs, no preview writes; commit explicit and verified',()=>{
+ const a=harness();addQuarantineCases(a.rows);
+ const strict=a.call('dcSeedCatalogPreview');assert.equal(strict.ok,false);
+ const sourceSha=strict.sourceSha,m=quarantineManifest(sourceSha),raw=JSON.stringify(m);
+ a.props.set('DC_SEED_QUARANTINE_ENABLED','1');a.props.set('DC_SEED_QUARANTINE_MANIFEST_PARTS','2');
+ a.props.set('DC_SEED_QUARANTINE_MANIFEST_1',raw.slice(0,100));a.props.set('DC_SEED_QUARANTINE_MANIFEST_2',raw.slice(100));
+ const pre=a.call('dcSeedCatalogPreview');assert.equal(pre.ok,true,JSON.stringify(pre));assert.equal(a.calls(),0);assert.equal(pre.raw,undefined);
+ assert.deepEqual(pre.quarantineSummary.excludedSourceRows,{vas:3,accessory:3});
+ a.props.set('DC_SEED_EXPECTED_SOURCE_SHA',pre.sourceSha);a.props.set('DC_SEED_EXPECTED_BUNDLE_SHA',pre.bundleSha);
+ assert.equal(a.call('dcSeedCatalogCommit').code,'EXPLICIT_REVIEW_HASH_REQUIRED');assert.equal(a.calls(),0);
+ a.props.set('DC_SEED_EXPECTED_QUARANTINE_MANIFEST_SHA',pre.quarantineSummary.manifestSha256);
+ const before=JSON.stringify(m);m.entries[0].reason='RETIRED';const revised=JSON.stringify(m);
+ a.props.set('DC_SEED_QUARANTINE_MANIFEST_1',revised.slice(0,100));a.props.set('DC_SEED_QUARANTINE_MANIFEST_2',revised.slice(100));
+ assert.equal(a.call('dcSeedCatalogCommit').code,'EXPLICIT_REVIEW_HASH_REQUIRED');assert.equal(a.calls(),0);
+ a.props.set('DC_SEED_QUARANTINE_MANIFEST_1',before.slice(0,100));a.props.set('DC_SEED_QUARANTINE_MANIFEST_2',before.slice(100));
+ const committed=a.call('dcSeedCatalogCommit');assert.equal(committed.ok,true,JSON.stringify(committed));assert.equal(a.calls(),1);const saved=JSON.parse([...a.files.values()][0]);
+ assert.deepEqual(saved.catalogQuarantine.counts,{vas:2,accessory:1});assert.equal(saved.catalogQuarantine.manifestSha256,pre.quarantineSummary.manifestSha256);
+ assert(!JSON.stringify(saved.catalogQuarantine).includes('sourceRefs'));assert(!a.logs.join('').includes('QA-ACC-BLOCK'));assert.equal(a.locked(),false);
+});
