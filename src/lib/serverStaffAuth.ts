@@ -6,6 +6,8 @@ import {
   ISOLATED_QA_STAFF_DIRECTORY,
   StaffDirectoryEntry,
   StaffRole,
+  canUploadMaster,
+  isStaffRole,
   StaffSessionUser,
   computeWibEndOfDayExpiry,
   isSessionInvalidatedByEod,
@@ -35,8 +37,6 @@ export const SPV_ONLY_STORE_OPS_ACTIONS = new Set([
   "CLEAR_SOH",
   "CLEAR_PROMO",
   "EOD_RUN",
-  "UPLOAD_SOH",
-  "UPLOAD_PROMO",
   "SEED_DEFAULT_SOH",
   "TOGGLE_PROMO",
   "UPDATE_STAFF_PRESETS",
@@ -44,6 +44,12 @@ export const SPV_ONLY_STORE_OPS_ACTIONS = new Set([
   "SYNC_CLIENT_SNAPSHOT",
 ]);
 
+export const MASTER_UPLOAD_STORE_OPS_ACTIONS = new Set(["UPLOAD_SOH","UPLOAD_PROMO"]);
+export function canExecuteStoreOpsAction(role: StaffRole, action: unknown): boolean {
+  const name = String(action || "").trim().toUpperCase();
+  if (MASTER_UPLOAD_STORE_OPS_ACTIONS.has(name)) return canUploadMaster(role);
+  return !isSpvOnlyStoreOpsAction(name) || role === "SPV";
+}
 export function isSpvOnlyStoreOpsAction(action: unknown): boolean {
   return SPV_ONLY_STORE_OPS_ACTIONS.has(String(action || "").trim().toUpperCase());
 }
@@ -270,7 +276,7 @@ export function verifySignedSessionToken(
       parsed.v !== 1 ||
       !parsed.nik ||
       !parsed.name ||
-      (parsed.role !== "STAFF" && parsed.role !== "SPV") ||
+      !isStaffRole(parsed.role) ||
       !parsed.operationalDate ||
       !parsed.issuedAt ||
       !parsed.expiresAt
@@ -544,6 +550,7 @@ export function verifyStaffSessionFromCookieHeader(params: {
   cookieHeader: string | null | undefined;
   dailyOps?: { lastEodDate?: string | null; lastEodAt?: string | null } | null;
   requiredRole?: StaffRole;
+    requireUploadAccess?: boolean;
   now?: Date;
 }): StaffAuthCheckResult {
   const now = params.now || new Date();
@@ -589,6 +596,7 @@ export function verifyStaffSessionFromCookieHeader(params: {
     };
   }
 
+  if (params.requireUploadAccess && !canUploadMaster(verified.user.role)) return {ok:false,statusCode:403,code:"FORBIDDEN_ROLE",error:"Upload hanya untuk SPV, MT, Store Trainer, dan Kasir."};
   if (params.requiredRole && verified.user.role !== params.requiredRole) {
     return {
       ok: false,
@@ -606,6 +614,7 @@ export function requireStaffSessionForRequest(
   options?: {
     dailyOps?: { lastEodDate?: string | null; lastEodAt?: string | null } | null;
     requiredRole?: StaffRole;
+    requireUploadAccess?: boolean;
     checkOrigin?: boolean;
   }
 ): StaffAuthCheckResult {
@@ -633,6 +642,7 @@ export function requireStaffSessionForRequest(
     cookieHeader: req.headers.get("cookie"),
     dailyOps: options?.dailyOps,
     requiredRole: options?.requiredRole,
+    requireUploadAccess: options?.requireUploadAccess,
   });
 }
 
@@ -643,13 +653,14 @@ export function resetServerAuthStateForTest(): void {
 export async function requireCurrentStaffSessionForRequest(
   req: Request, options?: Parameters<typeof requireStaffSessionForRequest>[1]
 ): Promise<StaffAuthCheckResult> {
-  const auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined });
+  const auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined, requireUploadAccess: false });
   if (!auth.ok) return auth;
   const directory = await loadServerStaffDirectory(false);
   const current = directory.find((entry) => normalizeNik(entry.nik) === auth.user.nik);
   if (!current || current.status !== "Active") return {
     ok: false, statusCode: 401, code: "UNAUTHORIZED", error: "Sesi tidak aktif. Silakan login ulang."
   };
+  if (options?.requireUploadAccess && !canUploadMaster(current.role)) return {ok:false,statusCode:403,code:"FORBIDDEN_ROLE",error:"Upload hanya untuk SPV, MT, Store Trainer, dan Kasir."};
   if (options?.requiredRole && current.role !== options.requiredRole) return {
     ok: false, statusCode: 403, code: "FORBIDDEN_ROLE", error: "Akses ditolak. Aksi ini memerlukan akun SPV."
   };

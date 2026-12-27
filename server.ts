@@ -3,7 +3,8 @@ import next from "next";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   isSameOriginHeaders,
-  isSpvOnlyStoreOpsAction,
+  canExecuteStoreOpsAction,
+  loadServerStaffDirectory,
   verifyStaffSessionFromCookieHeader,
 } from "./src/lib/serverStaffAuth";
 import {
@@ -256,12 +257,15 @@ async function main() {
             });
           }
 
+          const directory = await loadServerStaffDirectory(false);
+          const current = directory.find(item => item.nik === auth.user.nik && item.status === "Active");
+          if (!current) return sendJson(res,401,{ok:false,code:"UNAUTHORIZED",error:"Sesi tidak aktif."});
           const body = await readJsonBody(req, 4 * 1024 * 1024);
-          if (isSpvOnlyStoreOpsAction(body?.action) && auth.user.role !== "SPV") {
+          if (!canExecuteStoreOpsAction(current.role,body?.action)) {
             return sendJson(res, 403, {
               ok: false,
               code: "FORBIDDEN_ROLE",
-              error: "Aksi ini hanya dapat dilakukan oleh akun SPV.",
+              error: "Akun tidak memiliki akses untuk aksi ini.",
             });
           }
 
@@ -284,7 +288,8 @@ async function main() {
         }
       }
 
-      if (urlPath === "/api/master-bundle" || urlPath === "/api/master-data") {
+      if (urlPath === "/api/master-bundle") return await handle(req,res);
+      if (urlPath === "/api/master-data") {
         if (req.method === "GET") {
           const auth = authenticateNodeRequest(req, { checkOrigin: false });
           if (!auth.ok) {
@@ -312,6 +317,9 @@ async function main() {
               error: auth.error,
             });
           }
+          const directory = await loadServerStaffDirectory(false);
+          const current = directory.find(item=>item.nik===auth.user.nik && item.status==="Active" && item.role==="SPV");
+          if(!current)return sendJson(res,403,{ok:false,code:"FORBIDDEN_ROLE",error:"Aksi ini khusus SPV."});
           const body = await readJsonBody(req, 15 * 1024 * 1024);
           const result = await saveMasterBundleServerAsync(body?.bundle || null);
           if (result.ok && result.mutated) {

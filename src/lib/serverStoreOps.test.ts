@@ -1725,3 +1725,16 @@ test("parallel cold hydration coalesces one authoritative Apps Script read",asyn
  globalThis.fetch=(async(_u,init)=>{calls++;assert.equal(JSON.parse(String(init?.body)).action,"getOpsState");await new Promise(r=>setTimeout(r,20));return new Response(JSON.stringify({ok:true,storageFormat:"split_v1",version:7,tables:buildSplitStoreOpsTables(state)}),{status:200});}) as typeof fetch;
  try{const all=await Promise.all(Array.from({length:8},()=>ensureStoreOpsHydratedAsync()));assert.equal(calls,1);assert(all.every(x=>x.version===7));await ensureStoreOpsHydratedAsync({forceRemote:true});assert.equal(calls,2);}finally{globalThis.fetch=orig;for(const k of ["DIGICHOICE_DATA_DIR","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET"]){if(prior[k]===undefined)delete process.env[k];else process.env[k]=prior[k];}resetServerStoreOpsForTest();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("malformed or empty SOH uploads do not replace existing inventory",()=>{
+ const tmpDir=fs.mkdtempSync(path.join(os.tmpdir(),"dc-upload-validation-"));clearAppsScriptEnv();process.env.DIGICHOICE_DATA_DIR=tmpDir;resetServerStoreOpsForTest();
+ const item={sku:"QA-ONE",productName:"QA product",category:"Device",itemType:"Device",onHandQty:7};
+ try{
+  const first=executeStoreOpsAction({action:"UPLOAD_SOH",sohItems:[item]});
+  assert(first.ok);
+  for(const records of [[],[{...item,onHandQty:-1}],[item,{...item,sku:"qa-one"}],[{...item,sku:""}]]){
+   const rejected=executeStoreOpsAction({action:"UPLOAD_SOH",sohItems:records});
+   assert.equal(rejected.ok,false);assert.equal(rejected.statusCode,400);assert.equal(rejected.state.sohItems.length,1);assert.equal(rejected.state.sohItems[0].onHandQty,7);
+  }
+ }finally{delete process.env.DIGICHOICE_DATA_DIR;resetServerStoreOpsForTest();fs.rmSync(tmpDir,{recursive:true,force:true});}
+});
