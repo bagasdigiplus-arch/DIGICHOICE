@@ -8,6 +8,7 @@ import {
   StaffRole,
   canUploadMaster,
   isStaffRole,
+  isValidNikFormat,
   StaffSessionUser,
   computeWibEndOfDayExpiry,
   isSessionInvalidatedByEod,
@@ -301,6 +302,36 @@ export function verifySignedSessionToken(
   } catch {
     return { valid: false };
   }
+}
+
+// A remembered identity is display-only, never a session or authorization. It
+// is signed in a separate domain and permits lookup of only one verified NIK.
+export const IDENTITY_COOKIE_NAME = "dc_login_identity";
+const IDENTITY_MAX_AGE = 30 * 24 * 60 * 60;
+function identitySignature(payload: string): string {
+  return toBase64Url(crypto.createHmac("sha256", getAuthSigningSecret())
+    .update("digichoice:login-identity:v1:" + payload).digest());
+}
+export function createRememberedIdentity(nik: string, now = Date.now()): string {
+  nik = normalizeNik(nik);
+  if (!isValidNikFormat(nik)) throw new Error("Invalid remembered identity");
+  const payload = toBase64Url(Buffer.from(JSON.stringify({nik, exp: now + IDENTITY_MAX_AGE * 1000}), "utf8"));
+  return payload + "." + identitySignature(payload);
+}
+export function matchesRememberedIdentity(token: string | undefined, nik: string, now = Date.now()): boolean {
+  if (!token || token.length > 512) return false;
+  const [payload, sig, extra] = token.split(".");
+  if (!payload || !sig || extra !== undefined) return false;
+  if (!safeTimingEqual(Buffer.from(sig), Buffer.from(identitySignature(payload)))) return false;
+  try {
+    const data = JSON.parse(fromBase64Url(payload).toString("utf8"));
+    return typeof data.nik === "string" && isValidNikFormat(data.nik)
+      && data.nik === normalizeNik(nik) && Number.isFinite(data.exp) && data.exp > now;
+  } catch { return false; }
+}
+export function buildIdentityCookieHeader(req: Request, nik?: string): string {
+  const token = nik ? createRememberedIdentity(nik) : "";
+  return `${IDENTITY_COOKIE_NAME}=${token}; Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=${nik ? IDENTITY_MAX_AGE : 0}${isHttpsRequest(req) ? "; Secure" : ""}`;
 }
 
 export function parseCookieHeader(

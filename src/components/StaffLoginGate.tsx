@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -8,25 +8,26 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  UserRound,
   Loader2,
   Moon,
   Sun,
   X,
 } from "lucide-react";
 import {
-  StaffDirectoryEntry,
-  StaffSessionUser,
+  StaffRole,
+  isStaffRole,
+  staffRoleLabel,
+  isValidNikFormat,
   normalizeNik,
 } from "@/lib/staffAuth";
-import { formatFriendlySyncError } from "@/lib/fetchWithRetry";
+
 
 interface StaffLoginGateProps {
-  staffDirectory?: readonly StaffDirectoryEntry[];
   darkMode: boolean;
   onToggleDarkMode: () => void;
   expiredNotice?: boolean;
   onDismissExpiredNotice?: () => void;
-  onLoginSuccess: (user: StaffSessionUser) => void;
 }
 
 export default function StaffLoginGate({
@@ -34,102 +35,102 @@ export default function StaffLoginGate({
   onToggleDarkMode,
   expiredNotice = false,
   onDismissExpiredNotice,
-  onLoginSuccess,
 }: StaffLoginGateProps) {
-  const [nik, setNik] = useState("");
-  const [password, setPassword] = useState("");
+  const nikRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const sequence = useRef(0);
+  const lastCheck = useRef("");
+  const rememberTouched = useRef(false);
+  const [hasNik, setHasNik] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [identity, setIdentity] = useState<{nik:string;name:string;role:StaffRole}|null>(null);
+  const [checking, setChecking] = useState(false);
+  const [remember, setRemember] = useState(false);
 
-  const normalizedNik = normalizeNik(nik);
+  // Read the actual native input values (including browser/password-manager
+  // autofill that may not fire React events). Never persist the password.
+  function queueIdentity(includePassword = false, force = false) {
+    const nik=normalizeNik(nikRef.current?.value);
+    setHasNik(!!nik);
+    const hasPassword=includePassword && Boolean(passwordRef.current?.value);
+    const key=nik+":"+hasPassword;
+    if(!force && lastCheck.current===key)return;
+    if(timer.current)clearTimeout(timer.current);
+    request.current?.abort();
+    const version=++sequence.current;
+    setIdentity(previous=>previous?.nik===nik?previous:null);
+    if(!rememberTouched.current)setRemember(false);
+    if(!isValidNikFormat(nik) || nik.length<6){setChecking(false);lastCheck.current="";return;}
+    lastCheck.current=key;
+    timer.current=setTimeout(async()=>{
+      const typed=normalizeNik(nikRef.current?.value);
+      if(typed!==nik||version!==sequence.current)return;
+      const controller=new AbortController();request.current=controller;
+      const timeout=setTimeout(()=>controller.abort(),15000);
+      setChecking(true);
+      try{
+        const response=await fetch("/api/auth/identity",{
+          method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:controller.signal,
+          body:JSON.stringify({nik,...(hasPassword?{password:passwordRef.current?.value||""}:{})}),
+        });
+        const data=await response.json();
+        if(version!==sequence.current||normalizeNik(nikRef.current?.value)!==nik)return;
+        const person=data?.identity;
+        setIdentity(response.ok && typeof person?.name==="string" && isStaffRole(person.role)
+          ?{nik,name:person.name,role:person.role}:null);
+        if(response.ok && data?.remembered===true && !rememberTouched.current)setRemember(true);
+      }catch{
+        if(version===sequence.current){lastCheck.current="";setIdentity(null);}
+      }finally{
+        clearTimeout(timeout);
+        if(version===sequence.current)setChecking(false);
+      }
+    },400);
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmitting) return;
+  useEffect(()=>{
+    const code=new URLSearchParams(window.location.search).get("login_error");
+    const errors:Record<string,string>={
+      nik:"Masukkan NIK Staff atau SPV Anda.",
+      password:"Masukkan password akses toko.",
+      invalid:"NIK atau password tidak sesuai. Hubungi SPV bila akses bermasalah.",
+      unavailable:"Login belum berhasil. Coba lagi dalam beberapa saat.",
+    };
+    if(code && errors[code]){
+      setErrorMessage(errors[code]);
+      const url=new URL(window.location.href);url.searchParams.delete("login_error");
+      window.history.replaceState(null,"",url.pathname+url.search+url.hash);
+    }
+    // A bounded check covers silent autofill on Safari and password managers.
+    // Skip password while a user is manually editing it.
+    const checks=[250,1300,3500].map(ms=>setTimeout(()=>{
+      const nik=normalizeNik(nikRef.current?.value);
+      const includePassword=document.activeElement!==passwordRef.current;
+      const key=nik+":"+(includePassword && Boolean(passwordRef.current?.value));
+      if(nik && key!==lastCheck.current)queueIdentity(includePassword);
+    },ms));
+    const onRestore=()=>setIsSubmitting(false);
+    window.addEventListener("pageshow",onRestore);
+    return ()=>{checks.forEach(clearTimeout);if(timer.current)clearTimeout(timer.current);request.current?.abort();window.removeEventListener("pageshow",onRestore);};
+  },[]);
 
-    if (!normalizedNik) {
-      setErrorMessage("NIK belum diisi. Ketik nomor NIK Anda lalu tekan Masuk.");
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    if(isSubmitting){e.preventDefault();return;}
+    const values=new FormData(e.currentTarget);
+    if(!normalizeNik(values.get("nik")) || !String(values.get("password")||"").trim()){
+      e.preventDefault();
+      setErrorMessage(!normalizeNik(values.get("nik"))?"NIK belum diisi.":"Password belum diisi.");
       return;
     }
-    if (!password.trim()) {
-      setErrorMessage("Password belum diisi. Ketik password akses toko lalu tekan Masuk.");
-      return;
-    }
-
-    setErrorMessage(null);
-    onDismissExpiredNotice?.();
-    setIsSubmitting(true);
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12_000);
-
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        signal: controller.signal,
-        body: JSON.stringify({
-          nik: normalizedNik,
-          password,
-        }),
-      });
-
-      const contentType = res.headers.get("content-type") || "";
-      const isJson = contentType.toLowerCase().includes("application/json");
-
-      if (!isJson) {
-        setErrorMessage(
-          formatFriendlySyncError({
-            statusCode: res.status,
-            context: "auth",
-          })
-        );
-        return;
-      }
-
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        user?: StaffSessionUser;
-        error?: string;
-        code?: string;
-      } | null;
-
-      if (!data) {
-        setErrorMessage(
-          formatFriendlySyncError({
-            statusCode: res.status,
-            context: "auth",
-          })
-        );
-        return;
-      }
-
-      if (!res.ok || !data.ok || !data.user) {
-        const baseError =
-          data.error ||
-          "NIK atau password belum cocok. Periksa kembali lalu tekan Masuk.";
-        setErrorMessage(baseError);
-        return;
-      }
-
-      onLoginSuccess(data.user);
-    } catch (err) {
-      const isTimeout = err instanceof Error && err.name === "AbortError";
-      setErrorMessage(
-        formatFriendlySyncError({
-          statusCode: 0,
-          context: "auth",
-          isTimeout,
-          isNetwork: !isTimeout,
-        })
-      );
-    } finally {
-      clearTimeout(timeoutId);
-      setIsSubmitting(false);
-    }
-  };
+    // Do not preventDefault on valid submission: a real POST + 303 is the
+    // browser's native sign-in signal for saving/filling credentials.
+    if(timer.current)clearTimeout(timer.current);request.current?.abort();
+    setErrorMessage(null);onDismissExpiredNotice?.();setIsSubmitting(true);
+  }
 
   return (
     <div className="relative min-h-screen flex flex-col overflow-hidden bg-gradient-to-br from-[#1D4ED8] via-[#1E3A8A] to-[#312E81] dark:from-[#0B1120] dark:via-[#172554] dark:to-[#1E1B4B] text-slate-900 dark:text-slate-100 transition-colors">
@@ -247,7 +248,7 @@ export default function StaffLoginGate({
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <form action="/api/auth/login" method="post" autoComplete="on" onSubmit={handleSubmit} className="space-y-4" noValidate>
             {/* NIK Field */}
             <div className="space-y-1.5">
               <label
@@ -264,18 +265,18 @@ export default function StaffLoginGate({
                   inputMode="numeric"
                   autoComplete="username"
                   autoFocus
-                  value={nik}
-                  onChange={(e) => {
-                    setNik(e.target.value);
-                    if (errorMessage) setErrorMessage(null);
-                  }}
+                  ref={nikRef}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  onInput={() => {setErrorMessage(null);queueIdentity(Boolean(passwordRef.current?.value));}}
+                  onBlur={()=>queueIdentity(Boolean(passwordRef.current?.value))}
                   placeholder="Masukkan NIK"
                   className="w-full min-h-[44px] h-12 pl-4 pr-11 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-950 text-slate-950 dark:text-white font-mono text-base tracking-wider tabular-nums placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
                 />
-                {nik && (
+                {hasNik && (
                   <button
                     type="button"
-                    onClick={() => setNik("")}
+                    onClick={() => { if(nikRef.current)nikRef.current.value="";queueIdentity();nikRef.current?.focus(); }}
                     aria-label="Hapus NIK"
                     className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
@@ -283,7 +284,12 @@ export default function StaffLoginGate({
                   </button>
                 )}
               </div>
-
+              <div aria-live="polite" aria-atomic="true">
+                {identity ? <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 dark:border-emerald-800 dark:bg-emerald-950/35">
+                  <UserRound className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                  <div className="min-w-0 flex-1"><p className="text-sm font-bold text-slate-900 dark:text-white break-words">{identity.name}</p><p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">{staffRoleLabel(identity.role)}</p></div>
+                </div>:checking?<p className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin"/>Memeriksa identitas...</p>:hasNik?<p className="text-xs text-slate-500">Nama dan jabatan muncul setelah identitas terverifikasi.</p>:null}
+              </div>
             </div>
 
             {/* Password Field */}
@@ -303,11 +309,11 @@ export default function StaffLoginGate({
                   name="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errorMessage) setErrorMessage(null);
-                  }}
+                  ref={passwordRef}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  onInput={()=>{setErrorMessage(null);lastCheck.current="";if(document.activeElement!==passwordRef.current)queueIdentity(true,true);}}
+                  onBlur={()=>queueIdentity(true,true)}
                   placeholder="Masukkan password"
                   className="w-full min-h-[44px] h-12 pl-10 pr-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-950 text-slate-950 dark:text-white text-base placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition"
                 />
@@ -325,6 +331,11 @@ export default function StaffLoginGate({
                 </button>
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 text-xs leading-5 text-slate-600 dark:text-slate-300">
+              <input name="rememberIdentity" type="checkbox" value="1" checked={remember} onChange={e=>{rememberTouched.current=true;setRemember(e.target.checked);}} className="mt-0.5 h-4 w-4 accent-blue-600 shrink-0" />
+              <span><strong className="text-slate-800 dark:text-slate-100">Ingat identitas di perangkat pribadi</strong><br/>Tampilkan nama dan jabatan saat NIK yang sama diisi. Password disimpan oleh browser atau pengelola password, bukan DigiChoice.</span>
+            </label>
 
             {errorMessage && (
               <div
