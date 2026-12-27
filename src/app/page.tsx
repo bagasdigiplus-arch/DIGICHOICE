@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import {qaUser,QA_STAFF,qaMaster} from "@/lib/qaDemo";
+import {qaUser,QA_STAFF,QA_MT_NAME,qaMaster,qaState} from "@/lib/qaDemo";
 import {
   Layers,
   ShieldCheck,
@@ -1770,7 +1770,13 @@ export default function DigiChoiceHomePage() {
   const syncFromGoogleSheets = useCallback(
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
       if (!authUser) return;
-      if (demoMode) {setNotice({type:"ok",text:"Data simulasi tersedia. Sinkronisasi Google Sheets asli dinonaktifkan."});return;}
+      if (demoMode) {
+        const b=normalizeMasterBundle(qaMaster());
+        applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);
+        setDevices(b.devices||[]);setAccessories(b.accessories||[]);setQoalaTiers((b.qoalaTiers||[]) as LiveQoalaTier[]);setBankPromos(b.bankPromos||[]);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas||[]);
+        applyServerStoreOpsState(qaState(),{allowEmptyBatches:true});
+        setNotice({type:"ok",text:"Data preview lokal dimuat. Database production tidak disentuh."});return;
+      }
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
@@ -2076,7 +2082,7 @@ export default function DigiChoiceHomePage() {
   // Do not load store master data before a verified login.
   useEffect(() => {
     if (!authUser) return;
-    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
+    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:name===QA_MT_NAME?"MT":"STAFF",status:"Active"})));return;}
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -3141,7 +3147,7 @@ export default function DigiChoiceHomePage() {
     );
   }
 
-  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Gunakan akun demo tanpa NIK atau password asli. Produk, stok, harga, dan transaksi di sini hanyalah simulasi.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());setActiveTab("CHECK_PRICE");}}>Masuk Demo</button></section></main>);
+  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Masuk dengan perspektif Bagas (MT) termasuk akses upload. Tanpa NIK/password asli; seluruh perubahan disimpan lokal di preview, bukan database toko.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());switchMobileLayout(false);setActiveTab("CHECK_PRICE");}}>Masuk sebagai Bagas (MT Preview)</button></section></main>);
   if (!authUser) {
     return (
       <StaffLoginGate
@@ -3721,7 +3727,7 @@ export default function DigiChoiceHomePage() {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
+      {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">PREVIEW MT BAGAS · DATA LOKAL BROWSER · BUKAN PRODUCTION</div>}
       {posMode ? <>
         <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(visibleEtpBatches)} completed={getCompletedEtpBatches(batchState.batches)}
@@ -4387,10 +4393,11 @@ export default function DigiChoiceHomePage() {
 
       {/* Excel / CSV Upload Modal */}
       {isUploadOpen && (canUploadMaster(authUser.role)&&UPLOAD_MODES.includes(uploadInitialDataset as SharedUploadMode)
-        ? <SharedUploadHub initialMode={uploadInitialDataset as SharedUploadMode}
+        ? <SharedUploadHub demo={demoMode} initialMode={uploadInitialDataset as SharedUploadMode}
             allowQuarantineRelease={authUser.role==="SPV"} onClose={()=>setIsUploadOpen(false)}
             onOther={setUploadInitialDataset} onCommitted={async()=>{await syncFromGoogleSheets(true,"full");}}/>
         : <DataUploadModal
+        demo={demoMode}
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         initialDataset={uploadInitialDataset}
@@ -4584,7 +4591,7 @@ export default function DigiChoiceHomePage() {
             }));
           }
 
-          const message=options?.fromMasterDbReplace
+          const message=demoMode?`Tersimpan di preview lokal: ${summaryParts.join(", ")}. Data toko tidak berubah.`:options?.fromMasterDbReplace
               ? `Tab "${options.targetSheetName || "Master Database"}" terkonfirmasi di server (${summaryParts.join(", ")}).`
               : `Data terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`;
           setNotice({type:"ok",text:message});
