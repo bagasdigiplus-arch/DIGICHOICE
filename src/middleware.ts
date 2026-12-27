@@ -6,7 +6,7 @@ export function middleware(req: NextRequest) {
     process.env.NEXT_PUBLIC_SPREADSHEET_ID !== "1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4";
   const demo = process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "preview" && !isolatedQa;
   const path = req.nextUrl.pathname;
-  if (path === "/qa-demo") {
+  if (path === "/qa-demo" || path === "/qa-upload") {
     if (!demo) return new NextResponse("Not found", {status:404});
     const res = NextResponse.next();
     // Do not allow the QA display to contact Google Sheets or external services.
@@ -20,4 +20,4 @@ export function middleware(req: NextRequest) {
     },{status:503,headers:{"Cache-Control":"no-store"}});
   return NextResponse.next();
 }
-export const config = { matcher: ["/","/qa-demo","/api/:path*"] };
+export const config = { matcher: ["/","/qa-demo","/qa-upload","/api/:path*"] };

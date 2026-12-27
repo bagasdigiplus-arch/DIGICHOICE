@@ -23,6 +23,8 @@ export async function GET(req: Request) {
     }
 
     const result = await loadMasterBundleServerAsync();
+    const known=Number(new URL(req.url).searchParams.get("knownVersion")||0);
+    if(result.ok&&Number.isSafeInteger(known)&&known>0&&known===result.masterBundleVersion)return NextResponse.json({ok:true,unchanged:true,masterBundleVersion:known,storageBackend:result.storageBackend,serverNowIso:result.serverNowIso},{status:200,headers:{"Cache-Control":"no-store"}});
     return NextResponse.json(
       {
         ok: result.ok,

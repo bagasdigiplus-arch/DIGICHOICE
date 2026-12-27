@@ -285,7 +285,7 @@ export async function postStoreOpsAction(
 
 let masterBundleVersion:number|undefined;
 export function knownSharedMasterBundleVersion(){return masterBundleVersion;}
-export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown> | null> {
+export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Record<string, unknown> | null> {
   if(isQaDemo())return qaMaster();
   try {
     const res = await fetchWithTimeoutRetry(
@@ -307,7 +307,7 @@ export async function fetchSyncedMasterBundle(): Promise<Record<string, unknown>
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) return null;
     const data = await res.json();
-    if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion))masterBundleVersion=data.masterBundleVersion;
+    if(data?.ok&&Number.isSafeInteger(data.masterBundleVersion)){if(masterBundleVersion!==undefined&&data.masterBundleVersion<masterBundleVersion)return null;masterBundleVersion=data.masterBundleVersion;}
     return data?.ok && data.bundle ? data.bundle : null;
   } catch {
     return null;
@@ -387,6 +387,7 @@ export async function publishSyncedMasterBundle(
 
 export function subscribeStoreOpsRealtime(params: {
   onState: (state: SharedStoreOpsPayload, meta?: SyncStatusInfo) => void;
+  onMasterRevision?: (revision:number)=>void;
   onStatusChange?: (connected: boolean) => void;
   onSyncStatus?: (status: SyncStatusInfo) => void;
   onUnauthorized?: () => void;
@@ -447,6 +448,7 @@ export function subscribeStoreOpsRealtime(params: {
       if (activeMutationCount > 0 || mutationSnapshot !== mutationEpoch) return;
 
       if (result.ok && result.unchanged) {
+        if(typeof result.masterRevision==="number")params.onMasterRevision?.(result.masterRevision);
         if (typeof result.version === "number" && result.version > 0) {
           lastKnownVersion = Math.max(lastKnownVersion, result.version);
         }

@@ -27,6 +27,7 @@ import {
 import { EMPTY_BATCH_CART_STATE, createBatch } from "./batchCart";
 import { applySohAndPromoUploadsSequentially } from "./realtimeSyncClient";
 import { getOperationalDateParts } from "./storeOperations";
+import {promoUploadFingerprint} from "./sharedUploadHash";
 
 function clearAppsScriptEnv() {
   delete process.env.GOOGLE_APPS_SCRIPT_URL;
@@ -575,6 +576,12 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
     assert.equal(okRes.state.sohItems[0].sku, "APP-17-PRO");
     assert.equal(okRes.state.batches.length, 1);
     assert.equal(okRes.state.dailyOps.bodCompletedDate, todayKey);
+
+    // Another SPV prepared a preview before the first writer committed. The exact
+    // fingerprint guard must reject that stale upload without any remote write.
+    const beforeStale=remoteVersion;
+    const stale=await executeStoreOpsActionAsync({action:"UPLOAD_PROMO",activePromos:[{...promoRule,discountValue:1000}],expectedPromoFingerprint:promoUploadFingerprint([])});
+    assert.equal(stale.ok,false);assert.equal(stale.statusCode,409);assert.equal(remoteVersion,beforeStale);assert.equal(stale.state.activePromos[0].discountValue,500000);
 
     // Simulate write failure on Apps Script: must return 503 ok: false and keep confirmed state
     failNextWrite = true;

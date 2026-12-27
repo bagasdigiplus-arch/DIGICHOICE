@@ -115,6 +115,7 @@ export async function POST(req: Request) {
       );
     }
     const verified = { user: auth.user };
+    if(process.env.DIGICHOICE_SHARED_MASTER==="1")return NextResponse.json({ok:false,code:"USE_SHARED_UPLOAD_HUB",error:"Upload per-chunk tidak digunakan pada Master bersama. Gunakan Pusat Upload Data untuk preview dan commit atomik."},{status:409,headers:{"Cache-Control":"no-store"}});
 
     const endpoint = resolveAppsScriptEndpoint();
     if (!endpoint.configured || !endpoint.url) {

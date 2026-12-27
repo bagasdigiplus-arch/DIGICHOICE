@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback } from "react";
+import SharedUploadHub,{isSharedUploadMode} from "./SharedUploadHub";
 import * as XLSX from "xlsx";
 import {
   X,
@@ -390,13 +391,13 @@ export default function DataUploadModal({
   React.useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isSharedUploadMode(selectedMode)) {
         handleRequestClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, handleRequestClose]);
+  }, [isOpen, handleRequestClose, selectedMode]);
 
   const activeConversion = modalTab === "STANDARD" ? promoConversion : null;
 
@@ -432,6 +433,7 @@ export default function DataUploadModal({
   }, [filteredPromoRows, safePromoPage]);
 
   if (!isOpen) return null;
+  if(isSpv&&isSharedUploadMode(selectedMode))return <SharedUploadHub initialMode={selectedMode} onClose={handleRequestClose} onOther={m=>setSelectedMode(m)} onCommitted={async()=>{await onSyncSheets?.("full");}}/>;
 
   const existingDataPayload = {
     devices,
@@ -771,6 +773,7 @@ export default function DataUploadModal({
   };
 
   const handleApply = async () => {
+    if (isSharedUploadMode(selectedMode)) return;
     if (!pendingBundle) return;
 
     if (isPriceListReplaceDataset(selectedType)) {

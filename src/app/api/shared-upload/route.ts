@@ -1,0 +1,32 @@
+import {NextResponse} from 'next/server';
+import {requireCurrentStaffSessionForRequest} from '@/lib/serverStaffAuth';
+import {ensureStoreOpsHydratedDetailedAsync,executeStoreOpsActionAsync,loadMasterBundleServerAsync,loadStoreOpsState,saveMasterBundleServerAsync} from '@/lib/serverStoreOps';
+import {planSharedUpload,UPLOAD_MODES,type SharedUploadMode} from '@/lib/sharedUploadPlan';
+import {sharedUploadPlanDigest,promoUploadFingerprint} from '@/lib/sharedUploadHash';
+export const runtime='nodejs';export const dynamic='force-dynamic';
+const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+export async function POST(req:Request){
+ const auth=await requireCurrentStaffSessionForRequest(req,{dailyOps:loadStoreOpsState().dailyOps,requiredRole:'SPV'});
+ if(!auth.ok)return reply({ok:false,error:auth.error},auth.statusCode);
+ if(process.env.DIGICHOICE_SHARED_MASTER!=='1')return reply({ok:false,error:'Master bersama belum siap. Tidak ada data yang ditulis.'},503);
+ // Preview must be separately isolated; public demo is browser-only and cannot access shared stores.
+ if(process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT==='preview'&&(process.env.DIGICHOICE_PREVIEW_ISOLATED!=='1'||process.env.NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED!=='1'||!process.env.NEXT_PUBLIC_SPREADSHEET_ID||process.env.NEXT_PUBLIC_SPREADSHEET_ID==='1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4'))return reply({ok:false,error:'Gunakan preview simulasi; data toko tidak diakses.'},403);
+ try{
+  const form=await req.formData(),file=form.get('file'),mode=String(form.get('mode')||'') as SharedUploadMode,action=form.get('action'),token=String(form.get('token')||'');
+  if(!UPLOAD_MODES.includes(mode)||!(file instanceof File)||file.size<1||file.size>4_000_000||!['preview','commit'].includes(String(action)))return reply({ok:false,error:'File atau mode upload tidak valid (maksimal 4 MB).'},400);
+  const master=await loadMasterBundleServerAsync();if(!master.ok||master.storageBackend!=='apps_script'||!master.bundle||!master.masterBundleVersion)return reply({ok:false,error:'Master bersama belum terverifikasi atau belum diinisialisasi. Data lama dipertahankan.'},503);
+  // Promo and catalog require authoritative ops read so this hub cannot publish on an isolated local cache.
+  const ops=await ensureStoreOpsHydratedDetailedAsync({forceRemote:true});
+  if(!ops.ok||ops.source!=='remote'||ops.remoteVersion<1)return reply({ok:false,error:'Penyimpanan operasional bersama belum terverifikasi.'},503);
+  const plan=planSharedUpload(file.name,await file.arrayBuffer(),mode,master.bundle,ops.state.activePromos||[]),promoHash=promoUploadFingerprint(ops.state.activePromos||[]);
+  // The plan digest covers the exact uploaded file's parsed values, complete candidate data, and baseline version. No client-supplied prices are trusted.
+  const digest=sharedUploadPlanDigest(mode,master.masterBundleVersion,plan.kind==='promo'?promoHash:null,plan);
+  const preview={token:digest,kind:plan.kind,sections:plan.sections,changed:plan.changes.length,unchanged:plan.unchanged,changes:plan.changes.slice(0,100),warnings:plan.warnings,masterVersion:master.masterBundleVersion};
+  if(action==='preview')return reply({ok:true,preview});
+  if(!token||token!==digest)return reply({ok:false,error:'Data berubah sejak preview atau file berbeda. Cek ulang sebelum simpan.'},409);
+  if(!plan.changes.length)return reply({ok:true,unchanged:true,preview,message:'Tidak ada perubahan; versi lama tetap aktif.'});
+  const result=plan.kind==='catalog'?await saveMasterBundleServerAsync(plan.master,master.masterBundleVersion):await executeStoreOpsActionAsync({action:'UPLOAD_PROMO',activePromos:plan.promos,expectedPromoFingerprint:promoHash});
+  if(!result.ok||result.syncError||result.storageBackend!=='apps_script')return reply({ok:false,error:result.error||result.syncError||'Status simpan belum terkonfirmasi. Muat ulang data bersama, jangan ulang secara membabi buta.'},result.statusCode>=400?result.statusCode:503);
+  return reply({ok:true,preview,message:'Pembaruan terkonfirmasi di penyimpanan bersama. Perangkat lain akan memuat versi terbaru.',masterRevision:result.state.masterRevision,masterVersion:'masterBundleVersion' in result?result.masterBundleVersion:master.masterBundleVersion});
+ }catch(e){return reply({ok:false,error:e instanceof Error?e.message:'Upload gagal diverifikasi. Tidak ada perubahan yang dapat dikonfirmasi.'},422);}
+}

@@ -1,3 +1,4 @@
+import {promoUploadFingerprint} from "./sharedUploadHash";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -1870,6 +1871,9 @@ export async function executeStoreOpsActionAsync(
         ? globalHolder.__digiChoiceRemoteVersion
         : 0;
     const preAttemptState = loadStoreOpsState();
+    if(action==="UPLOAD_PROMO"&&body.expectedPromoFingerprint!==undefined&&body.expectedPromoFingerprint!==promoUploadFingerprint(preAttemptState.activePromos||[])){
+      return {ok:false,statusCode:409,state:preAttemptState,storageBackend:getActiveStorageBackend(),serverNowIso:new Date().toISOString(),error:"Promo telah berubah. Cek ulang file sebelum simpan.",mutated:false};
+    }
 
     let verifiedMaster:Record<string,unknown>|null=null;
     let expectedMasterBundleVersion:number|undefined;

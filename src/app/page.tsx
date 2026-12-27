@@ -1579,36 +1579,19 @@ export default function DigiChoiceHomePage() {
 
     setRealtimeUnauthorizedHandler(handleUnauthorized);
 
-    const unsubscribe = subscribeStoreOpsRealtime({
-      onUnauthorized: handleUnauthorized,
-      onSyncStatus: (status) => {
-        syncStatusRef.current = status;
-        setSyncStatus(status);
-      },
-      onState: (serverState, meta) => {
-        if (meta) {
-          syncStatusRef.current = meta;
-        }
-        const incomingRevision = Number(serverState.masterRevision || 0);
-        const shouldPullBundle = incomingRevision > lastMasterRevisionRef.current;
-        applyServerStoreOpsState(serverState, { fromRemoteSync: true });
-
-        if (shouldPullBundle) {
-          void fetchSyncedMasterBundle().then((remoteBundle) => {
-            if (!remoteBundle || typeof remoteBundle !== "object") {
-              // Serverless cold start without local master-bundle: pull latest from Google Sheets
-              // only when store-ops is hydrated cleanly without active sync error.
-              if (
-                hasHydratedStoreOpsRef.current &&
-                !syncStatusRef.current.lastSyncError &&
-                syncStatusRef.current.storageBackend !== "sync_error"
-              ) {
-                void syncFromGoogleSheetsRef.current?.(false, "full");
-              }
-              return;
-            }
-            if(incomingRevision<lastMasterRevisionRef.current)return;
-            lastMasterRevisionRef.current=Math.max(lastMasterRevisionRef.current,incomingRevision);
+    // Revision push is fast, while periodic version checks recover a missed notification
+    // or a transient failed catalog fetch. They never publish browser-local data.
+    let masterPulling=false,disposed=false,appliedSharedVersion=0,lastMasterPollAt=0;
+    const pullSharedMaster=(incomingRevision:number,force=false)=>{
+      if(masterPulling||disposed||(!force&&incomingRevision<=lastMasterRevisionRef.current))return;
+      masterPulling=true;
+      void fetchSyncedMasterBundle(force&&appliedSharedVersion>0?appliedSharedVersion:undefined).then(remoteBundle=>{
+        if(disposed||!remoteBundle||typeof remoteBundle!=="object")return;
+        const sharedVersion=Number(remoteBundle.sharedMasterVersion||0);
+        if(sharedVersion>0&&sharedVersion<appliedSharedVersion)return;
+        if(!force&&incomingRevision<lastMasterRevisionRef.current&&sharedVersion<=appliedSharedVersion)return;
+        if(sharedVersion>0)appliedSharedVersion=sharedVersion;
+        lastMasterRevisionRef.current=Math.max(lastMasterRevisionRef.current,incomingRevision);
             const rawObj = remoteBundle as Record<string, unknown>;
             const parsed = normalizeMasterBundle(remoteBundle);
             const appliedPatch: Parameters<typeof persistMaster>[0] = {};
@@ -1657,31 +1640,21 @@ export default function DigiChoiceHomePage() {
               appliedPatch.lobDevices = parsed.lobDevices;
             }
             if (Object.keys(appliedPatch).length > 0) {
-              persistMaster(appliedPatch, false);
-              if (
-                appliedPatch.devices ||
-                appliedPatch.accessories ||
-                appliedPatch.qoalaTiers
-              ) {
-                updateBatchState(
-                  (prev) => ({
-                    ...prev,
-                    batches: syncBatchesWithMasterData(prev.batches, {
-                      devices: appliedPatch.devices ?? latestMasterRef.current.devices,
-                      accessories:
-                        appliedPatch.accessories ?? latestMasterRef.current.accessories,
-                      qoalaTiers:
-                        appliedPatch.qoalaTiers ?? latestMasterRef.current.qoalaTiers,
-                    }),
-                  }),
-                  false
-                );
-              }
+              // Refresh catalog/cache only; never reprice already submitted or cashier/ETP batches.
+              void persistMaster(appliedPatch, false);
             }
-          });
-        }
-      },
+      }).catch(()=>{}).finally(()=>{masterPulling=false;});
+    };
+    const unsubscribe = subscribeStoreOpsRealtime({
+      onUnauthorized:handleUnauthorized,
+      onSyncStatus:(status)=>{syncStatusRef.current=status;setSyncStatus(status);},
+      onMasterRevision:(revision)=>{if(revision>lastMasterRevisionRef.current)pullSharedMaster(revision);},
+      onState:(serverState,meta)=>{if(meta)syncStatusRef.current=meta;const revision=Number(serverState.masterRevision||0);applyServerStoreOpsState(serverState,{fromRemoteSync:true});pullSharedMaster(revision);},
     });
+    const refreshCatalogWhenVisible=()=>{if(!demoMode&&document.visibilityState==='visible'&&navigator.onLine&&Date.now()-lastMasterPollAt>=15_000){lastMasterPollAt=Date.now();pullSharedMaster(lastMasterRevisionRef.current,true);}};
+    const masterVersionTimer=setInterval(refreshCatalogWhenVisible,120_000);
+    window.addEventListener('focus',refreshCatalogWhenVisible);
+    document.addEventListener('visibilitychange',refreshCatalogWhenVisible);
 
     const timer = setInterval(() => {
       setWibMinuteTick(Date.now());
@@ -1708,8 +1681,12 @@ export default function DigiChoiceHomePage() {
       window.removeEventListener("online", updateOnlineState);
       window.removeEventListener("offline", updateOnlineState);
       setRealtimeUnauthorizedHandler(null);
+      disposed=true;
       unsubscribe();
       clearInterval(timer);
+      clearInterval(masterVersionTimer);
+      window.removeEventListener("focus",refreshCatalogWhenVisible);
+      document.removeEventListener("visibilitychange",refreshCatalogWhenVisible);
     };
   }, [applyServerStoreOpsState, authUser, demoMode, persistMaster, updateBatchState]);
 
