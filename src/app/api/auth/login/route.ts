@@ -3,6 +3,7 @@ import { lookupStaffByNik, normalizeNik } from "@/lib/staffAuth";
 import {
   assertProductionAuthConfigured,
   buildSessionSetCookieHeader,
+  buildIdentityCookieHeader,
   isSameOriginHeaders,
   createSignedSessionToken,
   loadServerStaffDirectory,
@@ -44,23 +45,29 @@ function mapStageToErrorCode(stage: LoginStage, err: unknown): string {
 
 export async function POST(req: Request) {
   let stage: LoginStage = "parse_body";
+  const nativeForm = (req.headers.get("content-type") || "").toLowerCase().startsWith("application/x-www-form-urlencoded");
+  const respond = (data: Record<string, unknown>, status: number, reason = "unavailable") => nativeForm
+    ? new NextResponse(null, { status: 303, headers: {
+        "Location": data.ok ? "/" : "/?login_error=" + reason,
+        "Cache-Control": "no-store",
+      }})
+    : NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
 
   try {
     assertProductionAuthConfigured();
-    if (!isSameOriginHeaders({origin:req.headers.get("origin"),host:req.headers.get("host"),xForwardedHost:req.headers.get("x-forwarded-host")})) {
+    if (req.headers.get("sec-fetch-site") === "cross-site" || !isSameOriginHeaders({origin:req.headers.get("origin"),host:req.headers.get("host"),xForwardedHost:req.headers.get("x-forwarded-host")})) {
       return NextResponse.json({ok:false, error:"Origin request tidak valid."},{status:403,headers:{"Cache-Control":"no-store"}});
     }
     stage = "parse_body";
-    const body = (await req.json().catch(() => null)) as {
+    const body = (nativeForm ? await req.formData().then(f => ({nik:f.get("nik"),password:f.get("password"),rememberIdentity:f.get("rememberIdentity")==="1"})).catch(() => null) : await req.json().catch(() => null)) as {
       nik?: unknown;
       password?: unknown;
+      rememberIdentity?: unknown;
     } | null;
 
     if (!body || typeof body !== "object") {
-      return NextResponse.json(
-        { ok: false, error: "Format permintaan login tidak valid." },
-        { status: 400, headers: { "Cache-Control": "no-store" } }
-      );
+      return respond({ ok: false, error: "Format permintaan login tidak valid." }, 400, "invalid");
     }
 
     const rawNik =
@@ -71,27 +78,18 @@ export async function POST(req: Request) {
     const normalizedNik = normalizeNik(rawNik);
 
     if (!normalizedNik) {
-      return NextResponse.json(
-        { ok: false, error: "Masukkan NIK Staff atau SPV Anda." },
-        { status: 400, headers: { "Cache-Control": "no-store" } }
-      );
+      return respond({ ok: false, error: "Masukkan NIK Staff atau SPV Anda." }, 400, "nik");
     }
 
     if (!password.trim()) {
-      return NextResponse.json(
-        { ok: false, error: "Masukkan password akses toko." },
-        { status: 400, headers: { "Cache-Control": "no-store" } }
-      );
+      return respond({ ok: false, error: "Masukkan password akses toko." }, 400, "password");
     }
 
     // Verify a bounded credential before looking up an identity. All invalid
     // login combinations get the same message and status.
     stage = "verify_passcode";
     const passcodeValid = await verifyStorePasscodeAsync(password);
-    const invalid = () => NextResponse.json(
-      { ok: false, error: "NIK atau password tidak sesuai. Hubungi SPV bila akses bermasalah." },
-      { status: 401, headers: { "Cache-Control": "no-store" } }
-    );
+    const invalid = () => respond({ ok: false, error: "NIK atau password tidak sesuai. Hubungi SPV bila akses bermasalah." }, 401, "invalid");
     if (!passcodeValid) return invalid();
     stage = "load_directory";
     const directory = await loadServerStaffDirectory(false);
@@ -102,10 +100,7 @@ export async function POST(req: Request) {
     const now = new Date();
     const { token, user } = createSignedSessionToken(lookup.entry, now);
 
-    const res = NextResponse.json(
-      { ok: true, authenticated: true, user },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
-    );
+    const res = respond({ ok: true, authenticated: true, user }, 200);
 
     stage = "set_cookie";
     const setCookieHeader = buildSessionSetCookieHeader(
@@ -115,6 +110,10 @@ export async function POST(req: Request) {
       now
     );
     res.headers.set("Set-Cookie", setCookieHeader);
+    // Only an explicit opt-in of a successful login can remember identity.
+    // A native login with the checkbox cleared forgets any previous user.
+    if (nativeForm || body.rememberIdentity !== undefined)
+      res.headers.append("Set-Cookie", buildIdentityCookieHeader(req, body.rememberIdentity === true ? user.nik : undefined));
     return res;
   } catch (err) {
     const code = mapStageToErrorCode(stage, err);
@@ -128,7 +127,7 @@ export async function POST(req: Request) {
           ? errObj.message
           : "Unknown authentication error",
     });
-    return NextResponse.json(
+    return respond(
       {
         ok: false,
         error:
@@ -137,7 +136,7 @@ export async function POST(req: Request) {
             : "Terjadi kendala saat memproses login.",
         code,
       },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      500
     );
   }
 }

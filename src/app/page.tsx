@@ -3151,17 +3151,10 @@ export default function DigiChoiceHomePage() {
   if (!authUser) {
     return (
       <StaffLoginGate
-        staffDirectory={staffDirectory}
         darkMode={darkMode}
         onToggleDarkMode={handleToggleDarkMode}
         expiredNotice={authExpiredNotice}
         onDismissExpiredNotice={() => setAuthExpiredNotice(false)}
-        onLoginSuccess={(user) => {
-          saveCachedStaffSession(user);
-          setAuthUser(user);
-          setAuthExpiredNotice(false);
-          setActiveTab("CHECK_PRICE");
-        }}
       />
     );
   }
