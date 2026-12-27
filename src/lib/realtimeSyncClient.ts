@@ -747,6 +747,8 @@ export const storeOpsApi = {
     }),
   toggleEtpCheck: (batchId: string, itemKey: string, checked: boolean) =>
     postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, itemKey, checked }),
+  setEtpChecks: (batchId: string, changes: Array<{itemKey:string;checked:boolean}>) =>
+    postStoreOpsAction({ action: "TOGGLE_ETP_CHECK", batchId, changes }),
   completeEtp: (batchId: string) =>
     postStoreOpsAction({ action: "COMPLETE_ETP", batchId }),
   deleteBatch: (batchId: string) =>

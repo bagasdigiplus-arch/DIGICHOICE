@@ -100,6 +100,7 @@ const UPLOAD_CATEGORIES: Array<{ mode: SyncHubMode; label: string; detail: strin
 ];
 
 interface DataUploadModalProps {
+  demo?:boolean;
   isOpen: boolean;
   onClose: () => void;
   initialDataset?: UploadDatasetType;
@@ -234,6 +235,7 @@ export default function DataUploadModal({
   sheetSyncStatuses = [],
   onResetAllToDefault,
   userRole = "STAFF",
+  demo = false,
 }: DataUploadModalProps) {
   const isSpv = userRole === "SPV";
   const canUpload = canUploadMaster(userRole);
@@ -369,7 +371,7 @@ export default function DataUploadModal({
 
   const legacyUploadOpen = isOpen && canUpload && !isSharedUploadMode(selectedMode);
   React.useEffect(() => {
-    if (!legacyUploadOpen) return;
+    if (!legacyUploadOpen||demo) return;
     let active = true;
     fetch("/api/app-links", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -384,14 +386,14 @@ export default function DataUploadModal({
     return () => {
       active = false;
     };
-  }, [legacyUploadOpen]);
+  }, [legacyUploadOpen,demo]);
 
   React.useEffect(() => {
-    if (!legacyUploadOpen || !isPriceListReplaceDataset(selectedType)) return;
+    if (!legacyUploadOpen || demo || !isPriceListReplaceDataset(selectedType)) return;
     let active = true;
     void fetchMasterPricelistSyncStatus().then(status=>{if(active&&status)setAppsScriptStatus(status);});
     return ()=>{active=false;};
-  }, [legacyUploadOpen,selectedType]);
+  }, [legacyUploadOpen,selectedType,demo]);
 
   React.useEffect(() => {
     return () => {
@@ -448,7 +450,7 @@ export default function DataUploadModal({
 
   if (!isOpen) return null;
   if(!canUpload)return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><section role="dialog" className="rounded-2xl bg-white p-5 max-w-sm"><h2 className="font-bold">Akses upload terbatas</h2><p className="my-3 text-sm">Upload hanya untuk SPV, MT, Store Trainer, dan Kasir.</p><button type="button" onClick={onClose} className="rounded-lg bg-blue-600 p-3 text-white w-full">Tutup</button></section></div>;
-  if(canUpload&&isSharedUploadMode(selectedMode))return <SharedUploadHub allowQuarantineRelease={isSpv} initialMode={selectedMode} onClose={handleRequestClose} onOther={m=>setSelectedMode(m)} onCommitted={async()=>{await onSyncSheets?.("full");}}/>;
+  if(canUpload&&isSharedUploadMode(selectedMode))return <SharedUploadHub demo={demo} allowQuarantineRelease={isSpv} initialMode={selectedMode} onClose={handleRequestClose} onOther={m=>setSelectedMode(m)} onCommitted={async()=>{await onSyncSheets?.("full");}}/>;
 
   const existingDataPayload = {
     devices,
@@ -818,7 +820,7 @@ export default function DataUploadModal({
 
       // Shared production master is authoritative. Do not clear the raw catalog
       // in a series of partial chunk uploads before durable confirmation.
-      if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
+      if (demo || process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
         try {
           const result=normalizeUploadResult(await onApplyBundle?.(pendingBundle));
           setApplyFeedback(result);

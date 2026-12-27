@@ -38,13 +38,16 @@ test("two cold server instances read the same durable master; stale upload and c
  const a=fixture(),dirs=[fs.mkdtempSync(path.join(os.tmpdir(),"dc-master-a-")),fs.mkdtempSync(path.join(os.tmpdir(),"dc-master-b-"))];
  const d=QA_DEVICES[0],now=new Date().toISOString();
  let state:SharedStoreOpsPayload={version:1,batches:[],nextBatchNumber:1,dailyOps:executeBod(INITIAL_DAILY_OPS,"QA SALES"),activityHistory:[],sohItems:[{sku:d.SAP_Article,productName:d.Model_Varian,category:"iPhone",brand:"Apple",itemType:"Device",onHandQty:1}],sohDeductionLogs:[],activePromos:[],staffPresets:["QA SALES"],masterRevision:0,updatedAt:now};
- let failMasterCAS=false,wireWrites=0;
+ let failMasterCAS=false,wireWrites=0,masterReading=false,overlappingReads=false;
  const orig=globalThis.fetch;const savedEnv={...process.env};
  globalThis.fetch=(async(_url,init)=>{
   const body=JSON.parse(String(init?.body||"{}")); const send=(v:unknown)=>new Response(JSON.stringify(v),{status:200});
-  if(body.action==="getMasterBundle"||body.action==="publishMasterBundle")return send(a.call(body.action,body));
+  if(body.action==="getMasterBundle"||body.action==="publishMasterBundle"){
+    if(failMasterCAS&&body.action==="getMasterBundle"){masterReading=true;await new Promise(resolve=>setTimeout(resolve,25));masterReading=false;}
+    return send(a.call(body.action,body));
+  }
   if(body.action==="getOpsMeta")return send({ok:true,storageFormat:"split_v1",version:state.version,masterRevision:state.masterRevision,updatedAt:state.updatedAt});
-  if(body.action==="getOpsState")return send({ok:true,storageFormat:"split_v1",version:state.version,tables:buildSplitStoreOpsTables(state)});
+  if(body.action==="getOpsState"){if(failMasterCAS&&masterReading)overlappingReads=true;return send({ok:true,storageFormat:"split_v1",version:state.version,tables:buildSplitStoreOpsTables(state)});}
   if(body.action==="patchOpsState"){
     assert.equal(body.expectedVersion,state.version);
     if(body.actionReason==="SUBMIT_POS_CART"){
@@ -72,7 +75,7 @@ test("two cold server instances read the same durable master; stale upload and c
   const stale=await saveMasterBundleServerAsync({...bundle,devices:[{...d,Harga_SRP_Promo:12345}]},0);assert.equal(stale.statusCode,409);assert.equal(wireWrites,priorWrites);
   failMasterCAS=true;
   const attempted=await executeStoreOpsActionAsync({action:"SUBMIT_POS_CART",requestId:"FAST-12345678-1234-4234-8234-123456789012",staffName:"QA SALES",memberMapPhone:"",items:[{id:d.Device_ID,sku:d.SAP_Article,name:d.Model_Varian,category:"Device",price:d.Harga_SRP_Promo,qty:1}],operationalDate:getOperationalDateParts().dateKey,send:true});
-  assert.equal(attempted.statusCode,409);assert.equal(attempted.ok,false);assert.equal(wireWrites,priorWrites);assert.equal(state.batches.length,0);assert.equal(state.sohItems[0].onHandQty,1);
+  assert.equal(overlappingReads,true);assert.equal(attempted.statusCode,409);assert.equal(attempted.ok,false);assert.equal(wireWrites,priorWrites);assert.equal(state.batches.length,0);assert.equal(state.sohItems[0].onHandQty,1);
  }finally{globalThis.fetch=orig;for(const k of ["DIGICHOICE_DATA_DIR","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET","DIGICHOICE_SHARED_MASTER","NEXT_PUBLIC_DIGICHOICE_POS_MOBILE"]){if(savedEnv[k]===undefined)delete process.env[k];else process.env[k]=savedEnv[k];}resetServerStoreOpsForTest();dirs.forEach(d=>fs.rmSync(d,{recursive:true,force:true}));}
 });
 

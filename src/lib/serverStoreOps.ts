@@ -1,3 +1,4 @@
+import {applyEtpCheckChanges} from "./etpCheckChanges";
 import {encodeMasterWire,MASTER_WIRE_LIMIT} from "./masterWire";
 import {normalizeCatalogQuarantine,assertQuarantineTransition,blockedSaleItem,activeQuarantine} from "./catalogQuarantine";
 import {promoUploadFingerprint} from "./sharedUploadHash";
@@ -26,12 +27,10 @@ import { buildQuickPosBatch } from "./quickPos";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 import { deduplicateActivePromos } from "./promoEngine";
 import {
-  getEtpChecklistKey,
   getEtpChecklistProgress,
   isBatchInEtpQueue,
   markBatchCompletedEtp,
   recordEtpCompletionInHistory,
-  toggleEtpChecklistItem,
 } from "./uiShell";
 import {
   INITIAL_DAILY_OPS,
@@ -1816,10 +1815,15 @@ export async function executeStoreOpsActionAsync(
     storageBackend: "sync_error", serverNowIso: new Date().toISOString(), state: loadStoreOpsState(),
     error: blocked, lastSyncError: blocked, syncError: blocked };
 
-  const hydration = await ensureStoreOpsHydratedDetailedAsync({
-    forceRemote: Boolean(getEffectiveAppsScriptSyncConfig()) && action !== "SYNC_CLIENT_SNAPSHOT",
-  });
   const cfg = getEffectiveAppsScriptSyncConfig();
+  // Independent reads for a new quick-POS transaction can overlap. Never reuse
+  // the result after a CAS conflict; the durable write still verifies both versions.
+  const initialMasterRead=action==="SUBMIT_POS_CART"&&sharedMasterEnabled()&&cfg?.secret
+    ?readSharedMasterSnapshot(cfg).then(value=>({value}),error=>({error}))
+    :null;
+  const hydration = await ensureStoreOpsHydratedDetailedAsync({
+    forceRemote: Boolean(cfg) && action !== "SYNC_CLIENT_SNAPSHOT",
+  });
 
   // Never allow blind writes (especially UPLOAD_PROMO, UPDATE_STAFF_PRESETS, NOTIFY_MASTER_UPDATE)
   // when Apps Script is configured and remote read/hydration failed.
@@ -1882,7 +1886,9 @@ export async function executeStoreOpsActionAsync(
       const existing=action==="SUBMIT_POS_CART"?preAttemptState.batches.find(b=>b.id===String(body.requestId||"")):undefined;
       if(!existing){
         try{
-          const remoteMaster=await readSharedMasterSnapshot(cfg);
+          const first=attempt===0&&initialMasterRead?await initialMasterRead:null;
+          if(first&&"error" in first)throw first.error;
+          const remoteMaster=first&&"value" in first?first.value:await readSharedMasterSnapshot(cfg);
           verifiedMaster=remoteMaster.bundle;expectedMasterBundleVersion=remoteMaster.version;
           if(!verifiedMaster)throw new Error("Master Database bersama belum diinisialisasi.");
           if(verifiedMaster.catalogQuarantine&&remoteMaster.quarantineGuardVersion!==1)throw new Error("Backend karantina belum terverifikasi. Transaksi tidak dikirim.");
@@ -2543,52 +2549,15 @@ function executeStoreOpsActionInternal(
 
     const batchId = String(body?.batchId || "").trim();
     const itemKey = String(body?.itemKey || "").trim();
-    if (!batchId || !itemKey) {
-      return {
-        statusCode: 400,
-        ok: false,
-        error: "batchId dan itemKey wajib diisi.",
-        state: currentAfterAutoEod,
-        storageBackend,
-        serverNowIso,
-        mutated: false,
-      };
-    }
-
-    const target = currentAfterAutoEod.batches.find((b) => b.id === batchId);
-    if (!target) {
-      return {
-        statusCode: 404,
-        ok: false,
-        error: "Batch tidak ditemukan di server.",
-        state: currentAfterAutoEod,
-        storageBackend,
-        serverNowIso,
-        mutated: false,
-      };
-    }
-
-    if (!isBatchInEtpQueue(target.status) || !target.items.some((item, idx) => getEtpChecklistKey(item, idx) === itemKey)) {
-      return rejectBatch("Checklist hanya berlaku untuk item yang ada dalam antrean ETP.");
-    }
-    // Explicit desired state makes a lost-response retry idempotent.
-    if (typeof body.checked === "boolean" &&
-        Boolean(target.etpCheckedItemIds?.includes(itemKey)) === body.checked) {
-      return {statusCode:200, ok:true, state:currentAfterAutoEod, storageBackend, serverNowIso, mutated:false};
-    }
-    const toggled = toggleEtpChecklistItem(
-      {
-        batches: currentAfterAutoEod.batches,
-        activeBatchId: batchId,
-        nextBatchNumber: currentAfterAutoEod.nextBatchNumber,
-      },
-      batchId,
-      itemKey,
-      serverNowIso
-    );
-    const nextBatches = toggled.batches.map((b) =>
-      b.id === batchId ? { ...b, version: Math.max(0, Number(b.version || 0)) + 1 } : b
-    );
+    if (!batchId) return {statusCode:400,ok:false,error:"batchId wajib diisi.",state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    const target = currentAfterAutoEod.batches.find(b=>b.id===batchId);
+    if (!target) return {statusCode:404,ok:false,error:"Batch tidak ditemukan di server.",state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    // Single-item clients remain compatible. New clients submit only explicit changed bits.
+    const changes=body.changes===undefined?[{itemKey,checked:typeof body.checked==="boolean"?body.checked:!target.etpCheckedItemIds?.includes(itemKey)}]:body.changes;
+    const applied=applyEtpCheckChanges(target,changes);
+    if(!applied)return rejectBatch("Checklist hanya berlaku untuk item yang ada dalam antrean ETP.");
+    if(!applied.changed)return {statusCode:200,ok:true,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    const nextBatches=currentAfterAutoEod.batches.map(b=>b.id===batchId?{...applied.batch,updatedAt:serverNowIso,version:Math.max(0,Number(b.version||0))+1}:b);
     const updated = commitStoreOpsStateInternal(
       {
         ...currentAfterAutoEod,

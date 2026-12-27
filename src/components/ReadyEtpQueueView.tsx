@@ -32,6 +32,7 @@ import { getOperationalDateParts } from "@/lib/wibTime";
 
 interface ReadyEtpQueueViewProps {
   batches: CartBatch[];
+  pending?:boolean; completing?:boolean; error?:string;
   devices?: any[];
   accessories?: any[];
   sohItems?: any[];
@@ -65,7 +66,7 @@ function formatFinishTimeWib(iso?: string): string {
 }
 
 export default function ReadyEtpQueueView({
-  batches,
+  batches, pending=false, completing=false, error="",
   devices = [],
   accessories = [],
   sohItems = [],
@@ -432,6 +433,8 @@ export default function ReadyEtpQueueView({
                     </div>
                   ) : null}
 
+                  {pending&&<p role="status" className="text-xs text-blue-700 dark:text-blue-300">{completing?"Memastikan transaksi selesai…":"Menyimpan checklist… Bisa lanjut centang."}</p>}
+                  {error&&<p role="alert" className="text-xs text-rose-700">{error}</p>}
                   {/* Interactive Checklist */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -474,6 +477,7 @@ export default function ReadyEtpQueueView({
                               <input
                                 type="checkbox"
                                 checked={checked}
+                                disabled={completing}
                                 onChange={() => onToggleItemCheck(batch.id, itemKey)}
                                 className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 shrink-0"
                               />
@@ -580,6 +584,7 @@ export default function ReadyEtpQueueView({
                     <button
                       type="button"
                       data-testid={`ready-etp-complete-${batch.batchNumber}`}
+                      disabled={pending||!progress.allChecked||batch.etpNeedsResync}
                       onClick={() => onCompleteBatchEtp(batch.id)}
                       className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                     >
@@ -589,6 +594,7 @@ export default function ReadyEtpQueueView({
                     <button
                       type="button"
                       data-testid={`ready-etp-revert-${batch.batchNumber}`}
+                      disabled={pending}
                       onClick={() => onRevertBatchToHold(batch.id)}
                       className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >

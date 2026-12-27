@@ -1,4 +1,5 @@
 "use client";
+import {InstallDigiChoice} from "./PwaInstall";
 
 import React from "react";
 import {
@@ -85,7 +86,7 @@ export default function SettingsView({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <LayoutPanelLeft className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Tampilan Komplet (Sidebar)
+                Sales Workspace (Sidebar)
               </span>
               {uiMode === "new" && (
                 <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -110,7 +111,7 @@ export default function SettingsView({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <LayoutTemplate className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                Tampilan Komplet (Klasik)
+                Sales Workspace (Klasik)
               </span>
               {uiMode === "legacy" && (
                 <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -123,6 +124,7 @@ export default function SettingsView({
         </div>
       </section>
 
+      <InstallDigiChoice/>
       {/* Preferensi Tampilan */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">

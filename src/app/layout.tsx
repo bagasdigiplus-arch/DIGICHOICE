@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import {PwaProvider} from "@/components/PwaInstall";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -15,14 +16,18 @@ const jetBrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const viewport:Viewport={width:"device-width",initialScale:1,viewportFit:"cover",themeColor:"#2457d6"};
+
 export const metadata: Metadata = {
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {capable:true,title:"DigiChoice",statusBarStyle:"default"},
   title: "DIGI CHOICE — Digimap Retail Suite",
   description:
     "Compare Smart, Bundle Right, Checkout Fast. Aplikasi web konsultasi ekosistem Apple, Tiered Casing Bundle, Trade-In Laku6, Proteksi Qoala, dan Simulasi Cicilan.",
   icons: {
     icon: "/assets/digichoice-logo-256.png",
     shortcut: "/assets/digichoice-logo-256.png",
-    apple: "/assets/digichoice-logo-256.png",
+    apple: "/assets/digichoice-icon-180.png",
   },
   openGraph: {
     title: "DIGI CHOICE — Digimap Retail Suite",
@@ -53,7 +58,7 @@ export default function RootLayout({
             </div>
           }
         >
-          {children}
+          <PwaProvider>{children}</PwaProvider>
         </Suspense>
       </body>
     </html>

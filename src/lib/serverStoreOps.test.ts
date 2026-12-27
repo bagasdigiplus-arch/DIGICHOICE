@@ -1738,3 +1738,27 @@ test("malformed or empty SOH uploads do not replace existing inventory",()=>{
   }
  }finally{delete process.env.DIGICHOICE_DATA_DIR;resetServerStoreOpsForTest();fs.rmSync(tmpDir,{recursive:true,force:true});}
 });
+
+test("batched ETP checklist atomically updates two items once and never deducts SOH again",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dc-check-batch-"));process.env.DIGICHOICE_DATA_DIR=dir;clearAppsScriptEnv();resetServerStoreOpsForTest();
+ try{
+  executeStoreOpsAction({action:"BOD_START",staffName:"QA"});
+  executeStoreOpsAction({action:"UPLOAD_SOH",sohItems:["SKU-A","SKU-B"].map(sku=>({sku,productName:sku,category:"iPhone",itemType:"Device",onHandQty:3}))});
+  const {batch}=createBatch(EMPTY_BATCH_CART_STATE,{staffName:"QA",items:["SKU-A","SKU-B"].map(sku=>({id:sku,sku,name:sku,category:"Device",qty:1,price:1000}))});
+  assert.equal(executeStoreOpsAction({action:"UPSERT_BATCH",batch}).ok,true);
+  const queued=executeStoreOpsAction({action:"SET_BATCH_STATUS",batchId:batch.id,status:"finished_etp"});assert.equal(queued.ok,true);
+  const bad=executeStoreOpsAction({action:"TOGGLE_ETP_CHECK",batchId:batch.id,changes:[{itemKey:"SKU-A",checked:true},{itemKey:"WRONG",checked:true}]});
+  assert.equal(bad.ok,false);assert.equal(bad.state.version,queued.state.version);
+  const changes=["SKU-A","SKU-B"].map(itemKey=>({itemKey,checked:true}));const request={action:"TOGGLE_ETP_CHECK",batchId:batch.id,changes};
+  const checked=executeStoreOpsAction(request);assert.equal(checked.ok,true);assert.equal(checked.state.version,queued.state.version+1);
+  assert.equal(checked.state.batches.find(b=>b.id===batch.id)?.etpCheckedItemIds?.length,2);
+  assert.deepEqual(checked.state.sohItems,queued.state.sohItems);
+  assert.equal(executeStoreOpsAction(request).mutated,false);
+  const uncheck=executeStoreOpsAction({action:"TOGGLE_ETP_CHECK",batchId:batch.id,changes:[{itemKey:"SKU-B",checked:false}]});
+  assert.deepEqual(uncheck.state.batches.find(b=>b.id===batch.id)?.etpCheckedItemIds,["SKU-A"]);
+  assert.equal(executeStoreOpsAction({action:"COMPLETE_ETP",batchId:batch.id}).ok,false);
+  assert.equal(executeStoreOpsAction(request).ok,true);
+  const done=executeStoreOpsAction({action:"COMPLETE_ETP",batchId:batch.id});assert.equal(done.ok,true);assert.deepEqual(done.state.sohItems.map(s=>s.onHandQty),[2,2]);assert.equal(done.state.activityHistory.length,1);
+  assert.equal(executeStoreOpsAction({action:"COMPLETE_ETP",batchId:batch.id}).mutated,false);
+ }finally{delete process.env.DIGICHOICE_DATA_DIR;resetServerStoreOpsForTest();fs.rmSync(dir,{recursive:true,force:true});}
+});

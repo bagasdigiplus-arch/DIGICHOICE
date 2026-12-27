@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {isQaDemo,qaApply,qaMaster,qaState,qaUser,QA_DEVICES} from "./qaDemo";
+import {isQaDemo,qaApply,qaMaster,qaState,qaUser,QA_DEVICES,QA_MT_NAME,qaPublishMaster} from "./qaDemo";
 import type { CartBatch } from "@/types/ascg";
 
 test("QA mode never requires real identity and supports local isolated cart flow", () => {
@@ -12,7 +12,7 @@ test("QA mode never requires real identity and supports local isolated cart flow
   Object.defineProperty(globalThis,"localStorage",{value:storage,configurable:true});
   try{
     assert.equal(isQaDemo(),true);
-    assert.equal(qaUser().name,"QA SALES");
+    assert.equal(qaUser().name,QA_MT_NAME);assert.equal(qaUser().role,"MT");assert.equal(qaUser().nik,"99999901");
     assert.equal((qaMaster().devices as unknown[]).length,QA_DEVICES.length);
     const state=qaState();const initial=state.batches[0];const sku=QA_DEVICES[0].SAP_Article;
     assert.equal(qaApply({action:"SET_BATCH_STATUS",batchId:initial.id,status:"finished_etp"}).ok,false);
@@ -26,6 +26,15 @@ test("QA mode never requires real identity and supports local isolated cart flow
     assert.equal(completed.state.batches[0].status,"etp_completed");
     assert.equal(qaState().sohItems.find(s=>s.sku===sku)?.onHandQty,2);
     assert.equal(qaApply({action:"CLEAR_SOH"}).ok,false);
+    const stock=qaState().sohItems.map(x=>({...x,onHandQty:4}));
+    assert.equal(qaApply({action:"UPLOAD_SOH",sohItems:stock}).ok,true);
+    assert.deepEqual(qaState().sohItems,stock);
+    assert.equal(qaApply({action:"UPLOAD_SOH",sohItems:[stock[0],stock[0]]}).ok,false);
+    assert.deepEqual(qaState().sohItems,stock);
+    const before=qaMaster();const master={...before,devices:[{...QA_DEVICES[0],Harga_SRP_Promo:123456},...QA_DEVICES.slice(1)]};
+    assert.equal(qaPublishMaster(master).ok,true);
+    assert.equal((qaMaster().devices as typeof QA_DEVICES)[0].Harga_SRP_Promo,123456);
+
   } finally {
     Object.defineProperty(globalThis,"window",{value:origWindow,configurable:true});
     Object.defineProperty(globalThis,"localStorage",{value:origStorage,configurable:true});

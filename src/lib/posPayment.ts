@@ -3,7 +3,7 @@ import {DEFAULT_BATCH_PAYMENT_CONFIG} from "./batchCart";
 import {resolveBnplSelection} from "./bnplCascade";
 import {resolveTradeInId} from "./tradeInCascade";
 
-// Estimates use the existing Komplet calculation; no SKU price or final payment
+// Estimates use the existing Sales Workspace calculation; no SKU price or final payment
 // amount is sent from the browser. The cashier still verifies actual benefits.
 export const DEFAULT_POS_PAYMENT:BatchPaymentConfig={...DEFAULT_BATCH_PAYMENT_CONFIG,paymentMethod:"FULL"};
 const moneyKeys=["tradeInManualPrice","manualBankDiscount","voucherAmount","mapclubPoints","splitDpCash"] as const;

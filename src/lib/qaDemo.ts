@@ -1,22 +1,25 @@
+import {applyEtpCheckChanges} from "./etpCheckChanges";
 /**
  * Browser-only sample data for the preview route. Never calls a server,
  * Google Sheet, or production integration. No staff/customer records.
  */
-import type { MasterDevice, AccessoryItem, QoalaTier, SharedStoreOpsPayload, CartBatch } from "@/types/ascg";
+import type { MasterDevice, AccessoryItem, QoalaTier, SharedStoreOpsPayload, CartBatch, SohItem, ActivePromoRule } from "@/types/ascg";
 import { computeWibEndOfDayExpiry, type StaffSessionUser } from "./staffAuth";
 import { createBatch, deleteBatch, setBatchStatus } from "./batchCart";
-import { getEtpChecklistProgress, getEtpChecklistKey, isBatchInEtpQueue, markBatchCompletedEtp, recordEtpCompletionInHistory, toggleEtpChecklistItem } from "./uiShell";
+import { getEtpChecklistProgress, isBatchInEtpQueue, markBatchCompletedEtp, recordEtpCompletionInHistory } from "./uiShell";
 import { executeBod, INITIAL_DAILY_OPS, reconcileSohWithBatchTransitions, normalizeSkuKey } from "./storeOperations";
+import {deduplicateActivePromos} from "./promoEngine";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 
 const KEY = "digichoice-qa-preview-state-v1";
 const MASTER_KEY = "digichoice-qa-preview-master-v1";
-export const QA_STAFF = ["QA SALES","QA KASIR"];
+export const QA_MT_NAME="Bagas (Preview MT)";
+export const QA_STAFF = [QA_MT_NAME,"QA SALES","QA KASIR"];
 export const isQaDemo = () => typeof window !== "undefined" && window.location.pathname === "/qa-demo";
 export function qaUser(): StaffSessionUser {
   const now = new Date();
   const expiry = computeWibEndOfDayExpiry(now);
-  return {nik:"99999901",name:QA_STAFF[0],role:"STAFF",issuedAt:now.toISOString(),expiresAt:expiry.expiresAtIso,operationalDate:expiry.operationalDate};
+  return {nik:"99999901",name:QA_MT_NAME,role:"MT",issuedAt:now.toISOString(),expiresAt:expiry.expiresAtIso,operationalDate:expiry.operationalDate};
 }
 const makeDevice = (sku:string, model:string, family:string, category:MasterDevice["Kategori"], storage:string,color:string,price:number):MasterDevice => ({
   Device_ID:sku,SAP_Article:sku,Barcode_EAN:sku,Kategori:category,Seri_Keluarga:family,Model_Varian:model,Segmen_Target:"Pro/Flagship",Storage:storage,Warna:color,
@@ -43,7 +46,7 @@ export function qaMaster():Record<string,unknown> {
 }
 export function qaState():SharedStoreOpsPayload {
   if(!isQaDemo()) throw new Error("QA route only");
-  try { const saved=localStorage.getItem(KEY); if(saved) return JSON.parse(saved); } catch {}
+  try { const saved=localStorage.getItem(KEY); if(saved) {const state=JSON.parse(saved) as SharedStoreOpsPayload;return {...state,staffPresets:[...new Set([QA_MT_NAME,...(state.staffPresets||[])])]};} } catch {}
   const initial = createBatch({batches:[],nextBatchNumber:1,activeBatchId:null},{staffName:QA_STAFF[0]});
   const state:SharedStoreOpsPayload={version:1,revisionEpoch:"qa-preview",batches:initial.state.batches,nextBatchNumber:2,
     dailyOps:executeBod(INITIAL_DAILY_OPS,QA_STAFF[0]),activityHistory:[],sohDeductionLogs:[],activePromos:[],staffPresets:QA_STAFF,masterRevision:0,updatedAt:new Date().toISOString(),
@@ -52,7 +55,7 @@ export function qaState():SharedStoreOpsPayload {
   return state;
 }
 export function qaApply(payload:Record<string,unknown>) {
-  let s=qaState(); const previous=s.batches; const now=new Date().toISOString();
+  let s=qaState(); const original=s; const previous=s.batches; const now=new Date().toISOString();
   const fail=(error:string)=>({ok:false,statusCode:409,error,storageBackend:"memory" as const,serverNowIso:now,state:s});
   let cart={batches:s.batches,nextBatchNumber:s.nextBatchNumber,activeBatchId:String(payload.batchId||"")||null};
   const id=String(payload.batchId||""); const target=s.batches.find(b=>b.id===id);
@@ -76,14 +79,29 @@ export function qaApply(payload:Record<string,unknown>) {
     cart=setBatchStatus(cart,id,status,now);
     if(payload.createFollowUpHold&&!cart.batches.some(b=>b.status==="Hold"))cart=createBatch(cart,{staffName:QA_STAFF[0]}).state;
   }else if(a==="TOGGLE_ETP_CHECK"){
-    if(!target||!isBatchInEtpQueue(target.status)||!target.items.some((i,n)=>getEtpChecklistKey(i,n)===payload.itemKey))return fail("Checklist demo tidak valid.");
-    if(typeof payload.checked==="boolean"&&Boolean(target.etpCheckedItemIds?.includes(String(payload.itemKey)))===payload.checked)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
-    cart=toggleEtpChecklistItem(cart,id,String(payload.itemKey),now);
+    if(!target)return fail("Checklist demo tidak valid.");
+    const itemKey=String(payload.itemKey||"");
+    const changes=payload.changes===undefined?[{itemKey,checked:typeof payload.checked==="boolean"?payload.checked:!target.etpCheckedItemIds?.includes(itemKey)}]:payload.changes;
+    const applied=applyEtpCheckChanges(target,changes);
+    if(!applied)return fail("Checklist demo tidak valid.");
+    if(!applied.changed)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+    cart={...cart,batches:cart.batches.map(b=>b.id===id?{...applied.batch,updatedAt:now,version:(b.version||0)+1}:b)};
   }else if(a==="COMPLETE_ETP"){
     if(target?.status==="etp_completed")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
     if(!target||!isBatchInEtpQueue(target.status)||!target.items.length||!getEtpChecklistProgress(target).allChecked||target.etpNeedsResync)return fail("Lengkapi checklist ETP dahulu.");
     const result=markBatchCompletedEtp(cart,id,now);cart=result.state;
     if(result.completedBatch)s={...s,activityHistory:recordEtpCompletionInHistory(s.activityHistory,result.completedBatch,new Date(now))};
+  }else if(a==="UPLOAD_SOH"){
+    const incoming=Array.isArray(payload.sohItems)?payload.sohItems as SohItem[]:[];
+    const keys=new Set<string>();
+    if(!incoming.length||incoming.some(item=>{
+      if(!item||typeof item.sku!=="string"||!item.sku.trim()||!["Device","Accessory"].includes(item.itemType)||typeof item.productName!=="string"||!item.productName.trim()||!Number.isSafeInteger(item.onHandQty)||item.onHandQty<0)return true;
+      const key=normalizeSkuKey(item.sku);if(!key||keys.has(key))return true;keys.add(key);return false;
+    }))return fail("SOH simulasi kosong, duplikat SKU, atau qty tidak valid. Data lama tetap.");
+    s={...s,sohItems:incoming,sohExplicitlyCleared:false,masterRevision:(s.masterRevision||0)+1};
+  }else if(a==="UPLOAD_PROMO"){
+    if(!Array.isArray(payload.activePromos)||!payload.activePromos.length)return fail("Promo simulasi kosong. Data lama tetap.");
+    s={...s,activePromos:deduplicateActivePromos(payload.activePromos as ActivePromoRule[]),promoExplicitlyCleared:false,masterRevision:(s.masterRevision||0)+1};
   }else if(a==="DELETE_BATCH"){ if(target?.status==="etp_completed")return fail("Transaksi demo selesai tidak dapat dihapus.");cart=deleteBatch(cart,id); }
   else if(a==="BOD_START")s={...s,dailyOps:executeBod(s.dailyOps,QA_STAFF[0])};
   else if(a==="NOTIFY_MASTER_UPDATE")s={...s,masterRevision:(s.masterRevision||0)+1};
@@ -91,13 +109,23 @@ export function qaApply(payload:Record<string,unknown>) {
   else return fail("Aksi operasional toko tidak tersedia pada demo.");
   const reconciled=reconcileSohWithBatchTransitions({prevBatches:previous,nextBatches:cart.batches,sohItems:s.sohItems,sohDeductionLogs:s.sohDeductionLogs});
   s={...s,...reconciled,batches:cart.batches,nextBatchNumber:cart.nextBatchNumber,version:s.version+1,updatedAt:now};
-  try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}
+  try{const serialized=JSON.stringify(s);localStorage.setItem(KEY,serialized);if(localStorage.getItem(KEY)!==serialized)throw Error("readback failed");}catch{return {ok:false,statusCode:409,error:"Penyimpanan lokal preview penuh atau tidak tersedia.",state:original,storageBackend:"memory" as const,serverNowIso:now};}
   return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
 }
 export function qaPublishMaster(bundle:Record<string,unknown>){
   if(!isQaDemo())throw new Error("QA route only");
-  try{localStorage.setItem(MASTER_KEY,JSON.stringify(bundle))}catch{}
-  return qaApply({action:"NOTIFY_MASTER_UPDATE"});
+  const previous=localStorage.getItem(MASTER_KEY);
+  const serialized=JSON.stringify(bundle);
+  try{
+    localStorage.setItem(MASTER_KEY,serialized);
+    if(localStorage.getItem(MASTER_KEY)!==serialized)throw Error("readback failed");
+    const result=qaApply({action:"NOTIFY_MASTER_UPDATE"});
+    if(!result.ok)throw Error("error" in result?result.error:"Preview lokal tidak tersimpan.");
+    return result;
+  }catch(e){
+    try{if(previous===null)localStorage.removeItem(MASTER_KEY);else localStorage.setItem(MASTER_KEY,previous);}catch{}
+    return {ok:false,statusCode:409,error:e instanceof Error?e.message:"Master preview tidak tersimpan.",storageBackend:"memory" as const,serverNowIso:new Date().toISOString(),state:qaState()};
+  }
 }
 export function subscribeQa(params:{onState:(state:SharedStoreOpsPayload,meta:{connected:boolean,storageBackend:"memory",lastSyncError:null,lastSyncedAt:string})=>void}) {
   const send=()=>params.onState(qaState(),{connected:true,storageBackend:"memory",lastSyncError:null,lastSyncedAt:new Date().toISOString()});

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import {qaUser,QA_STAFF,qaMaster} from "@/lib/qaDemo";
+import {qaUser,QA_STAFF,QA_MT_NAME,qaMaster,qaState} from "@/lib/qaDemo";
 import {
   Layers,
   ShieldCheck,
@@ -50,10 +50,12 @@ import {
   UI_MODE_STORAGE_KEY,
   type UiMode,
   getCompletedEtpBatches,
+  getEtpChecklistKey,
   getReadyEtpBatches,
   isBatchInEtpQueue,
   resolveInitialUiMode,
 } from "@/lib/uiShell";
+import {applyEtpCheckChanges,type EtpCheckChange} from "@/lib/etpCheckChanges";
 import { getVasEffectivePricing } from "@/lib/vasProvider";
 
 const TabViewFallback = () => (
@@ -703,6 +705,9 @@ export default function DigiChoiceHomePage() {
     items: AddableCartItem[];
   }>({ open: false, items: [] });
   const [quickItems,setQuickItems]=useState<AddableCartItem[]>([]);
+  const hasQuickItems=quickItems.length>0;
+  useEffect(()=>{if(posMode&&hasQuickItems)void import("@/components/PaymentSimulatorView").catch(()=>{});},[posMode,hasQuickItems]);
+
   const quickItemsRef=useRef<AddableCartItem[]>([]);
   const [quickPayment,setQuickPayment]=useState<BatchPaymentConfig>({...DEFAULT_POS_PAYMENT});
   const quickPaymentRef=useRef<BatchPaymentConfig>({...DEFAULT_POS_PAYMENT});
@@ -1149,8 +1154,38 @@ export default function DigiChoiceHomePage() {
   const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyBatchIdsRef = useRef<Set<string>>(new Set());
   const etpRequestRef = useRef(false);
+  const etpCompletingRef = useRef(false);
+  const etpTimerRef = useRef<ReturnType<typeof setTimeout>|null>(null);
+  type PendingCheck = EtpCheckChange & {seq:number};
+  const etpPendingRef = useRef(new Map<string, Map<string,PendingCheck>>());
+  const etpSeqRef=useRef(0);
+  const etpSessionRef=useRef("");
+  const etpSession=authUser?authUser.nik+":"+authUser.issuedAt:"";
+  const [etpOverlay,setEtpOverlay]=useState(new Map<string,PendingCheck[]>());
   const [etpBusy, setEtpBusy] = useState(false);
+  const [etpCompleting,setEtpCompleting]=useState(false);
   const [etpError, setEtpError] = useState("");
+  const refreshEtpOverlay=()=>{
+    setEtpOverlay(new Map([...etpPendingRef.current].map(([id,items])=>[id,[...items.values()]])));
+    setEtpBusy(etpRequestRef.current||etpPendingRef.current.size>0||etpCompletingRef.current);
+  };
+  useEffect(()=>{
+    etpSessionRef.current=etpSession;
+    etpPendingRef.current.clear();etpRequestRef.current=false;etpCompletingRef.current=false;
+    setEtpOverlay(new Map());setEtpBusy(false);setEtpCompleting(false);setEtpError("");
+    return ()=>{etpSessionRef.current="";if(etpTimerRef.current){clearTimeout(etpTimerRef.current);etpTimerRef.current=null;}etpPendingRef.current.clear();};
+  },[etpSession]);
+  useEffect(()=>{
+    if(!etpBusy)return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
+  },[etpBusy]);
+  // Presentation only: pending checkmarks never reach the canonical cache or stock state.
+  const visibleEtpBatches=useMemo(()=>batchState.batches.map(batch=>{
+    const changes=etpOverlay.get(batch.id);
+    return changes?applyEtpCheckChanges(batch,changes)?.batch??batch:batch;
+  }),[batchState.batches,etpOverlay]);
 
   const [staffModal, setStaffModal] = useState<{
     open: boolean;
@@ -1735,7 +1770,13 @@ export default function DigiChoiceHomePage() {
   const syncFromGoogleSheets = useCallback(
     async (showFeedback = false, mode: SheetSyncMode = "full") => {
       if (!authUser) return;
-      if (demoMode) {setNotice({type:"ok",text:"Data simulasi tersedia. Sinkronisasi Google Sheets asli dinonaktifkan."});return;}
+      if (demoMode) {
+        const b=normalizeMasterBundle(qaMaster());
+        applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);
+        setDevices(b.devices||[]);setAccessories(b.accessories||[]);setQoalaTiers((b.qoalaTiers||[]) as LiveQoalaTier[]);setBankPromos(b.bankPromos||[]);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas||[]);
+        applyServerStoreOpsState(qaState(),{allowEmptyBatches:true});
+        setNotice({type:"ok",text:"Data preview lokal dimuat. Database production tidak disentuh."});return;
+      }
       setIsSyncingSheets(true);
       setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
@@ -2041,7 +2082,7 @@ export default function DigiChoiceHomePage() {
   // Do not load store master data before a verified login.
   useEffect(() => {
     if (!authUser) return;
-    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:"STAFF",status:"Active"})));return;}
+    if (demoMode) { const b = normalizeMasterBundle(qaMaster()); applyCatalogQuarantine(b.catalogQuarantine);setCatalogVerified(true);setDevices(b.devices || []);setAccessories(b.accessories || []);setQoalaTiers((b.qoalaTiers || []) as LiveQoalaTier[]);setBankPromos(b.bankPromos || []);setBnplProviders(b.bnplProviders||[]);setTradeInDevices(b.tradeInDevices||[]);setMasterVas(b.masterVas || []);setStaffPresets(QA_STAFF);setStaffDirectory(QA_STAFF.map((name,i)=>({name,nik:"9999990"+(i+1),role:name===QA_MT_NAME?"MT":"STAFF",status:"Active"})));return;}
     let cancelled = false;
     (async () => {
       let hasManualUpload = false;
@@ -2806,38 +2847,75 @@ export default function DigiChoiceHomePage() {
     });
   };
 
-  // Do not write optimistic checklist or completion to local cache. A cashier
-  // must see only the server-confirmed state; serialise rapid taps.
-  const runConfirmedEtpAction = async (batchId:string, itemKey?:string):Promise<boolean> => {
-    if (etpRequestRef.current || guardCartLock()) return false;
-    const batch=batchStateRef.current.batches.find(b=>b.id===batchId);
-    if(!batch)return false;
-    const desired=itemKey ? !Boolean(batch.etpCheckedItemIds?.includes(itemKey)) : undefined;
-    etpRequestRef.current=true; setEtpBusy(true); setEtpError("");
+  // Coalesce rapid check/uncheck gestures into one explicit, idempotent central write.
+  // Keep optimistic presentation separate; completion stays locked until confirmed.
+  const flushEtpChecks=async(session:string)=>{
+    if(!session||etpSessionRef.current!==session||etpRequestRef.current||etpCompletingRef.current)return;
+    const first=etpPendingRef.current.entries().next().value as [string,Map<string,PendingCheck>]|undefined;
+    if(!first)return;
+    const [batchId,items]=first;
+    const sent=[...items.values()];
+    etpRequestRef.current=true;refreshEtpOverlay();
     try {
-      const res=itemKey
-        ? await storeOpsApi.toggleEtpCheck(batchId,itemKey,Boolean(desired))
-        : await storeOpsApi.completeEtp(batchId);
-      if(!res.ok || !res.state || res.syncError || (!demoMode && res.storageBackend!=="apps_script")){
-        throw new Error(res.error || res.syncError || "Server belum mengonfirmasi perubahan. Muat ulang dan coba lagi.");
-      }
+      const changes=sent.map(({itemKey,checked})=>({itemKey,checked}));
+      const res=await storeOpsApi.setEtpChecks(batchId,changes);
+      if(!res.ok||!res.state||res.syncError||(!demoMode&&res.storageBackend!=="apps_script"))throw new Error(res.error||res.syncError||"Checklist belum terkonfirmasi. Muat ulang data pusat.");
       const confirmed=res.state.batches.find(b=>b.id===batchId);
-      const valid=Boolean(confirmed && (itemKey
-        ? Boolean(confirmed.etpCheckedItemIds?.includes(itemKey))===desired
-        : confirmed.status==="etp_completed"));
-      if(!valid)throw new Error("Status belum sesuai di server. Periksa lagi sebelum melanjutkan.");
+      if(!confirmed||!changes.every(c=>Boolean(confirmed.etpCheckedItemIds?.includes(c.itemKey))===c.checked))throw new Error("Checklist belum sesuai di server. Periksa ulang.");
+      if(etpSessionRef.current!==session)return;
       applyServerStoreOpsState(res.state,{allowEmptyBatches:true});
       setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
-      if(!itemKey)setNotice({type:"ok",text:`Batch #${batch.batchNumber} sudah terkonfirmasi selesai di server.`});
-      return true;
-    } catch(err) {
-      const message=err instanceof Error?err.message:"Server belum mengonfirmasi perubahan.";
+      const latest=etpPendingRef.current.get(batchId);
+      for(const change of sent)if(latest?.get(change.itemKey)?.seq===change.seq)latest.delete(change.itemKey);
+      if(!latest?.size)etpPendingRef.current.delete(batchId);
+    } catch(err){
+      if(etpSessionRef.current!==session)return;
+      // Do not replay newer gestures blindly after an ambiguous write. Show the last
+      // confirmed state and require the cashier to recheck; other devices stay authoritative.
+      etpPendingRef.current.clear();
+      const message=(err instanceof Error?err.message:"Checklist belum terkonfirmasi.")+" Periksa data pusat sebelum menyelesaikan.";
       setEtpError(message);setNotice({type:"error",text:message});
-      return false;
-    } finally { etpRequestRef.current=false;setEtpBusy(false); }
+      const snapshot=await fetchStoreOpsSnapshotDetailed();
+      if(etpSessionRef.current===session&&snapshot.ok&&snapshot.state&&(demoMode||snapshot.storageBackend==="apps_script"))applyServerStoreOpsState(snapshot.state,{allowEmptyBatches:true});
+    } finally {
+      if(etpSessionRef.current===session){
+        etpRequestRef.current=false;refreshEtpOverlay();
+        if(etpPendingRef.current.size){etpTimerRef.current=setTimeout(()=>{etpTimerRef.current=null;void flushEtpChecks(session)},100);}
+      }
+    }
   };
-  const handleToggleEtpItemCheck = (batchId:string,itemKey:string) => runConfirmedEtpAction(batchId,itemKey);
-  const handleCompleteEtpBatch = (batchId:string) => runConfirmedEtpAction(batchId);
+  const handleToggleEtpItemCheck=async(batchId:string,itemKey:string):Promise<boolean>=>{
+    if(etpCompletingRef.current||guardCartLock()||!etpSessionRef.current)return false;
+    const batch=batchStateRef.current.batches.find(b=>b.id===batchId);
+    if(!batch||!isBatchInEtpQueue(batch.status)||!batch.items.some((item,index)=>getEtpChecklistKey(item,index)===itemKey))return false;
+    const items=etpPendingRef.current.get(batchId)??new Map<string,PendingCheck>();
+    const old=items.get(itemKey);
+    items.set(itemKey,{itemKey,checked:!(old?.checked??Boolean(batch.etpCheckedItemIds?.includes(itemKey))),seq:++etpSeqRef.current});
+    etpPendingRef.current.set(batchId,items);setEtpError("");refreshEtpOverlay();
+    if(!etpRequestRef.current&&!etpTimerRef.current){
+      const session=etpSessionRef.current;
+      etpTimerRef.current=setTimeout(()=>{etpTimerRef.current=null;void flushEtpChecks(session)},180);
+    }
+    return true;
+  };
+  const handleCompleteEtpBatch=async(batchId:string):Promise<boolean>=>{
+    if(etpRequestRef.current||etpCompletingRef.current||etpPendingRef.current.size||guardCartLock())return false;
+    const batch=batchStateRef.current.batches.find(b=>b.id===batchId);
+    if(!batch)return false;
+    const session=etpSessionRef.current;
+    etpCompletingRef.current=true;setEtpCompleting(true);setEtpError("");refreshEtpOverlay();
+    try{
+      const res=await storeOpsApi.completeEtp(batchId);
+      if(!res.ok||!res.state||res.syncError||(!demoMode&&res.storageBackend!=="apps_script")||res.state.batches.find(b=>b.id===batchId)?.status!=="etp_completed")throw new Error(res.error||res.syncError||"Status selesai belum terkonfirmasi di server.");
+      if(etpSessionRef.current!==session)return false;
+      applyServerStoreOpsState(res.state,{allowEmptyBatches:true});
+      setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
+      setNotice({type:"ok",text:`Batch #${batch.batchNumber} sudah terkonfirmasi selesai di server.`});return true;
+    }catch(err){
+      if(etpSessionRef.current===session){const message=err instanceof Error?err.message:"Server belum mengonfirmasi perubahan.";setEtpError(message);setNotice({type:"error",text:message});}
+      return false;
+    }finally {if(etpSessionRef.current===session){etpCompletingRef.current=false;setEtpCompleting(false);refreshEtpOverlay();}}
+  };
 
   const handleToggleBatchPromoDisabled = (batchId: string, disabled: boolean) => {
     handleUpdateBatchMeta(batchId, { paymentConfig: { promoDisabled: disabled } });
@@ -3015,6 +3093,35 @@ export default function DigiChoiceHomePage() {
   const knownStaffNames = collectKnownStaffNames(batchState.batches);
   const todayWib = getOperationalDateParts(new Date(wibMinuteTick));
 
+  const mappedPricelistDevices = useMemo(()=>safeDevices.map((d: any) => ({
+    SKU: asText(d.SAP_Article),
+    UPC: asText(d.UPC || d.Barcode_EAN),
+    LOB: detectLob(d.Model_Varian, d.Kategori),
+    Model: asText(d.Model_Varian),
+    Storage: asText(d.Storage),
+    Warna: asText(d.Warna),
+    Segmen: asText(d.Segmen_Target),
+    SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
+    Promo: asNumber(d.Harga_SRP_Promo),
+    Nominal_Diskon: asNumber(d.Nominal_Diskon),
+    Badge: asText(d.Label_Best_Seller),
+  })),[safeDevices]);
+
+  const mappedPricelistAccessories = useMemo(()=>safeAccessories.map((a: any) => ({
+    SKU: asText(a.SAP_Article),
+    SN: asText(a.Serial_Number),
+    Tier: asText(
+      a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
+      "Aksesoris"
+    ),
+    Merk: asText(a.Merek, "-"),
+    Nama_Produk: asText(a.Nama_Produk),
+    SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
+    Promo: asNumber(a.Harga_Promo),
+    Nominal_Diskon: asNumber(a.Nominal_Diskon),
+    Badge: asText(a.Label_Best_Seller),
+  })),[safeAccessories]);
+
   if (!authChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-4">
@@ -3040,7 +3147,7 @@ export default function DigiChoiceHomePage() {
     );
   }
 
-  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Gunakan akun demo tanpa NIK atau password asli. Produk, stok, harga, dan transaksi di sini hanyalah simulasi.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());setActiveTab("CHECK_PRICE");}}>Masuk Demo</button></section></main>);
+  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Masuk dengan perspektif Bagas (MT) termasuk akses upload. Tanpa NIK/password asli; seluruh perubahan disimpan lokal di preview, bukan database toko.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());switchMobileLayout(false);setActiveTab("CHECK_PRICE");}}>Masuk sebagai Bagas (MT Preview)</button></section></main>);
   if (!authUser) {
     return (
       <StaffLoginGate
@@ -3081,34 +3188,6 @@ export default function DigiChoiceHomePage() {
     setActiveTab("ACCESSORIES");
   };
 
-  const mappedPricelistDevices = safeDevices.map((d: any) => ({
-    SKU: asText(d.SAP_Article),
-    UPC: asText(d.UPC || d.Barcode_EAN),
-    LOB: detectLob(d.Model_Varian, d.Kategori),
-    Model: asText(d.Model_Varian),
-    Storage: asText(d.Storage),
-    Warna: asText(d.Warna),
-    Segmen: asText(d.Segmen_Target),
-    SRP: asNumber(d.MSRP_Normal ?? d.Harga_Normal ?? d.Harga_SRP_Promo),
-    Promo: asNumber(d.Harga_SRP_Promo),
-    Nominal_Diskon: asNumber(d.Nominal_Diskon),
-    Badge: asText(d.Label_Best_Seller),
-  }));
-
-  const mappedPricelistAccessories = safeAccessories.map((a: any) => ({
-    SKU: asText(a.SAP_Article),
-    SN: asText(a.Serial_Number),
-    Tier: asText(
-      a.Kategori_Aksesoris || a.Kategori || a.Tier_Casing || a.Segmen,
-      "Aksesoris"
-    ),
-    Merk: asText(a.Merek, "-"),
-    Nama_Produk: asText(a.Nama_Produk),
-    SRP: asNumber(a.Harga_Normal ?? a.Harga_Promo),
-    Promo: asNumber(a.Harga_Promo),
-    Nominal_Diskon: asNumber(a.Nominal_Diskon),
-    Badge: asText(a.Label_Best_Seller),
-  }));
 
   const showStaleBanner =
     isOffline || hasStaleSheetsData || Boolean(syncStatus.lastSyncError);
@@ -3403,7 +3482,7 @@ export default function DigiChoiceHomePage() {
 
       {activeTab === "READY_ETP" && (
         <ReadyEtpQueueView
-          batches={batchState.batches}
+          batches={visibleEtpBatches} pending={etpBusy} completing={etpCompleting} error={etpError}
           devices={safeDevices}
           accessories={safeAccessories}
           sohItems={sohItems}
@@ -3413,7 +3492,7 @@ export default function DigiChoiceHomePage() {
           activePromos={activePromos}
           onToggleItemCheck={handleToggleEtpItemCheck}
           onCompleteBatchEtp={handleCompleteEtpBatch}
-          onRevertBatchToHold={(batchId) => handleSetBatchStatus(batchId, "Hold")}
+          onRevertBatchToHold={(batchId) => {if(!etpBusy)handleSetBatchStatus(batchId, "Hold")}}
           onToggleBatchPromoDisabled={handleToggleBatchPromoDisabled}
           onGoToSimulator={() => setActiveTab("SIMULATOR")}
         />
@@ -3648,11 +3727,11 @@ export default function DigiChoiceHomePage() {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
+      {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">PREVIEW MT BAGAS · DATA LOKAL BROWSER · BUKAN PRODUCTION</div>}
       {posMode ? <>
         <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
-          tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(batchState.batches)} completed={getCompletedEtpBatches(batchState.batches)}
-          onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpError={etpError}
+          tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(visibleEtpBatches)} completed={getCompletedEtpBatches(batchState.batches)}
+          onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpCompleting={etpCompleting} etpError={etpError}
           stock={pickerStock}
           items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
           onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)}
@@ -3752,7 +3831,7 @@ export default function DigiChoiceHomePage() {
                   DIGI CHOICE
                 </span>
                 <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
-                  Tampilan Komplet
+                  Sales Workspace
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block truncate">
@@ -3976,7 +4055,7 @@ export default function DigiChoiceHomePage() {
                       >
                         <span className="inline-flex items-center gap-2">
                           <LayoutPanelLeft className="w-4 h-4" />
-                          <span>Beralih ke Tampilan Komplet (Sidebar)</span>
+                          <span>Beralih ke Sales Workspace (Sidebar)</span>
                         </span>
                       </button>
 
@@ -4314,10 +4393,11 @@ export default function DigiChoiceHomePage() {
 
       {/* Excel / CSV Upload Modal */}
       {isUploadOpen && (canUploadMaster(authUser.role)&&UPLOAD_MODES.includes(uploadInitialDataset as SharedUploadMode)
-        ? <SharedUploadHub initialMode={uploadInitialDataset as SharedUploadMode}
+        ? <SharedUploadHub demo={demoMode} initialMode={uploadInitialDataset as SharedUploadMode}
             allowQuarantineRelease={authUser.role==="SPV"} onClose={()=>setIsUploadOpen(false)}
             onOther={setUploadInitialDataset} onCommitted={async()=>{await syncFromGoogleSheets(true,"full");}}/>
         : <DataUploadModal
+        demo={demoMode}
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         initialDataset={uploadInitialDataset}
@@ -4511,7 +4591,7 @@ export default function DigiChoiceHomePage() {
             }));
           }
 
-          const message=options?.fromMasterDbReplace
+          const message=demoMode?`Tersimpan di preview lokal: ${summaryParts.join(", ")}. Data toko tidak berubah.`:options?.fromMasterDbReplace
               ? `Tab "${options.targetSheetName || "Master Database"}" terkonfirmasi di server (${summaryParts.join(", ")}).`
               : `Data terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`;
           setNotice({type:"ok",text:message});
