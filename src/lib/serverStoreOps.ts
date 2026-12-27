@@ -1,3 +1,4 @@
+import {catalogMembership} from "./catalogMembership";
 import {applyEtpCheckChanges} from "./etpCheckChanges";
 import {encodeMasterWire,MASTER_WIRE_LIMIT} from "./masterWire";
 import {normalizeCatalogQuarantine,assertQuarantineTransition,blockedSaleItem,activeQuarantine} from "./catalogQuarantine";
@@ -977,6 +978,16 @@ async function postAppsScriptAction(
   }
 }
 
+export async function requestRawCatalogBackend(payload:Record<string,unknown>,timeoutMs=100_000):Promise<{
+ ok?:boolean;code?:string;error?:string;rawCatalogProtocol?:number;rawSha?:string;masterBundleVersion?:number;pending?:boolean;token?:string;derivedRows?:unknown[][];derivedSha?:string;alreadyCommitted?:boolean;masterBundleSha?:string
+}> {
+ const cfg=getEffectiveAppsScriptSyncConfig();
+ if(!cfg?.secret||process.env.DIGICHOICE_SHARED_MASTER!=="1")return {ok:false,error:"Backend bersama RAW belum dikonfigurasi."};
+ if(!["rawCatalogStatus","rawCatalogBegin","rawCatalogFinalize","rawCatalogRollback"].includes(String(payload.action)))return {ok:false,error:"Action RAW tidak diizinkan."};
+ try{return await postAppsScriptAction(cfg,payload,timeoutMs);}
+ catch(err){return {ok:false,error:err instanceof Error?err.message:"Backend RAW belum terkonfirmasi."};}
+}
+
 function sharedMasterEnabled():boolean {return process.env.DIGICHOICE_SHARED_MASTER==="1";}
 async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundle:Record<string,unknown>|null;version:number;quarantineGuardVersion?:number}>{
   if(!cfg.secret)throw new Error("SYNC_SECRET wajib untuk Master Database.");
@@ -1892,7 +1903,7 @@ export async function executeStoreOpsActionAsync(
           verifiedMaster=remoteMaster.bundle;expectedMasterBundleVersion=remoteMaster.version;
           if(!verifiedMaster)throw new Error("Master Database bersama belum diinisialisasi.");
           if(verifiedMaster.catalogQuarantine&&remoteMaster.quarantineGuardVersion!==1)throw new Error("Backend karantina belum terverifikasi. Transaksi tidak dikirim.");
-          if(classicCatalogWrite&&!verifiedMaster.catalogQuarantine)expectedMasterBundleVersion=undefined;
+
         }catch(err){
           const error=err instanceof Error?err.message:"Master bersama belum terverifikasi.";
           return {ok:false,statusCode:503,storageBackend:"sync_error",state:preAttemptState,serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};
@@ -2246,10 +2257,10 @@ function executeStoreOpsActionInternal(
       return rejectBatch("Status transaksi selesai tidak dapat dibuat atau diubah melalui edit keranjang.");
     }
 
-    if(options?.verifiedMaster?.catalogQuarantine){
-      const bundle=normalizeMasterBundle(options.verifiedMaster),previous=existingIdx>=0?nextBatches[existingIdx]:null;
-      const blocked=incoming.items.filter(i=>blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems}));
-      for(const item of blocked){const old=previous?.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)&&i.price===item.price)||[];const total=incoming.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)).reduce((n,i)=>n+i.qty,0);if(incoming.status!=="Hold"||!previous||previous.status!=="Hold"||total>old.reduce((n,i)=>n+i.qty,0))return rejectBatch("SKU dikarantina. Hapus item dari keranjang sebelum menjual.");}
+    if(options?.verifiedMaster){
+      const bundle=normalizeMasterBundle(options.verifiedMaster),previous=existingIdx>=0?nextBatches[existingIdx]:null,membership=catalogMembership(bundle);
+      const blocked=incoming.items.filter(i=>!membership(i)||blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems}));
+      for(const item of blocked){const old=previous?.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)&&i.price===item.price)||[];const total=incoming.items.filter(i=>normalizeSkuKey(i.sku)===normalizeSkuKey(item.sku)).reduce((n,i)=>n+i.qty,0);if(incoming.status!=="Hold"||!previous||previous.status!=="Hold"||total>old.reduce((n,i)=>n+i.qty,0))return rejectBatch("SKU tidak tersedia atau dikarantina di Master terbaru. Hapus item dari keranjang sebelum menjual.");}
     }
     const inventoryBlock = stockError(incoming);
     if (inventoryBlock) return rejectBatch(inventoryBlock);
@@ -2396,7 +2407,7 @@ function executeStoreOpsActionInternal(
 
     if(target.status===status&&!body?.createFollowUpHold)return {statusCode:200,ok:true,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
     if (status === "finished_etp" || status === "Finish") {
-      if(options?.verifiedMaster?.catalogQuarantine){const bundle=normalizeMasterBundle(options.verifiedMaster);if(target.items.some(i=>blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems})))return rejectBatch("SKU dikarantina. Kembali ke Hold dan hapus item sebelum kirim ke ETP.");}
+      if(options?.verifiedMaster){const bundle=normalizeMasterBundle(options.verifiedMaster),membership=catalogMembership(bundle);if(target.items.some(i=>!membership(i)||blockedSaleItem(bundle.catalogQuarantine,i.sku,{...bundle,sohItems:currentAfterAutoEod.sohItems})))return rejectBatch("SKU tidak tersedia atau dikarantina di Master terbaru. Kembali ke Hold dan hapus item sebelum kirim ke ETP.");}
       const inventoryBlock = stockError(target);
       if (inventoryBlock) return rejectBatch(inventoryBlock);
     }
