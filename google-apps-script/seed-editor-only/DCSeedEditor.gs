@@ -1,0 +1,41 @@
+// EDITOR ONLY. Requires compiled DCSeedParser.gs from exact Revisi17 source.
+// Never add functions to doPost or expose a public endpoint. Preview prints aggregate metadata only.
+function dcSeedCatalogInspect_() {
+  var props=PropertiesService.getScriptProperties();
+  var ops=String(props.getProperty('DC_OPS_SPREADSHEET_ID')||'').trim();
+  var catalog=String(props.getProperty('DC_CATALOG_SPREADSHEET_ID')||'').trim();
+  if(!ops||!catalog||ops===catalog||ops!==String(props.getProperty('DC_SEED_EXPECTED_OPS_ID')||'').trim()||catalog!==String(props.getProperty('DC_SEED_EXPECTED_CATALOG_ID')||'').trim())return {ok:false,code:'PIN_CONFIRMATION_REQUIRED'};
+  // Both functions perform owner-private sharing checks before any catalog read.
+  configuredOpsSpreadsheet_();configuredCatalogSpreadsheet_();
+  if(masterPointer_())return {ok:false,code:'MASTER_ALREADY_EXISTS'};
+  var keys=DCSeedParser.requiredKeys, rows={};
+  for(var i=0;i<keys.length;i++){var result=getCatalogRows_(keys[i]);if(!result.ok||!Array.isArray(result.rows))return{ok:false,code:'CATALOG_TAB_UNAVAILABLE',counts:{read:i,total:keys.length}};rows[keys[i]]=result.rows;}
+  var sourceSha=masterHash_(JSON.stringify(rows));
+  var parsed=DCSeedParser.prepareSeed(rows);if(!parsed.ok)return{ok:false,code:'CATALOG_VALIDATION_FAILED',issues:parsed.issues,counts:parsed.counts,sourceSha:sourceSha};
+  var raw=JSON.stringify(parsed.bundle),sha=masterHash_(raw);
+  // Leave headroom for Vercel request limits; this is editor-only direct write but consumers still need to read.
+  if(Utilities.newBlob(raw,'application/json').getBytes().length>4000000)return{ok:false,code:'BUNDLE_TOO_LARGE',counts:parsed.counts,sourceSha:sourceSha};
+  return {ok:true,counts:parsed.counts,sourceSha:sourceSha,bundleSha:sha,raw:raw,version:0};
+}
+function dcSeedCatalogPreview() {
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{var p=dcSeedCatalogInspect_();delete p.raw;Logger.log(JSON.stringify(p));return p;}
+  catch(err){var result={ok:false,code:'PRIVATE_CATALOG_READ_FAILED'};Logger.log(JSON.stringify(result));return result;}
+  finally{lock.releaseLock();}
+}
+function dcSeedCatalogCommit() {
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    var props=PropertiesService.getScriptProperties(),p=dcSeedCatalogInspect_();
+    if(!p.ok){delete p.raw;Logger.log(JSON.stringify(p));return p;}
+    if(p.sourceSha!==props.getProperty('DC_SEED_EXPECTED_SOURCE_SHA')||p.bundleSha!==props.getProperty('DC_SEED_EXPECTED_BUNDLE_SHA'))return {ok:false,code:'EXPLICIT_REVIEW_HASH_REQUIRED'};
+    // New independent read. No pointer update unless every source row and output are identical again.
+    var latest=dcSeedCatalogInspect_();if(!latest.ok||latest.sourceSha!==p.sourceSha||latest.bundleSha!==p.bundleSha||masterPointer_())return {ok:false,code:'SOURCE_OR_MASTER_CHANGED'};
+    // The existing private Drive publisher stages a new private artifact, reads it back, then CAS-publishes the pointer.
+    // Does NOT call patchOpsState, NOTIFY_MASTER_UPDATE, UPLOAD_PROMO, or update operational/version tables.
+    var saved=publishPrivateMaster_({expectedMasterBundleVersion:0,masterBundleJson:latest.raw});
+    var checked=getPrivateMasterResponse_();if(!saved.ok||!checked.ok||checked.masterBundleVersion!==1||checked.masterBundleSha!==latest.bundleSha)return {ok:false,code:'MASTER_COMMIT_NOT_VERIFIED'};
+    var result={ok:true,masterBundleVersion:1,counts:latest.counts,sourceSha:latest.sourceSha,bundleSha:latest.bundleSha,opsMutated:false};Logger.log(JSON.stringify(result));return result;
+  }catch(err){var failed={ok:false,code:'MASTER_COMMIT_NOT_VERIFIED'};Logger.log(JSON.stringify(failed));return failed;}
+  finally{lock.releaseLock();}
+}
