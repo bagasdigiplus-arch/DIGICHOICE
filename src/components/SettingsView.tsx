@@ -1,4 +1,5 @@
 "use client";
+import {InstallDigiChoice} from "./PwaInstall";
 
 import React from "react";
 import {
@@ -123,6 +124,7 @@ export default function SettingsView({
         </div>
       </section>
 
+      <InstallDigiChoice/>
       {/* Preferensi Tampilan */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">

@@ -2827,7 +2827,7 @@ export default function PaymentSimulatorView({
             if(!posPending)updatePaymentCfg({tenor:cfg.paymentMethod==="FULL"?cfg.tenor:effectiveTenor,...(cfg.paymentMethod==="BNPL"?{selectedBnplId:selectedBnplProgramId,selectedBnplProgramId}:{})});
             onSetBatchStatus(activeBatch.id,"finished_etp");
           }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-extrabold text-white disabled:opacity-50">
-          <ClipboardCheck className="h-4 w-4"/>{posBusy?"Menunggu konfirmasi…":posPending?"Coba kirim ulang transaksi":"Kirim ke kasir"}
+          <ClipboardCheck className="h-4 w-4"/>{posBusy?"Mengirim ke kasir…":posPending?"Coba kirim ulang transaksi":"Kirim ke kasir"}
         </button>
       </div>}
       {/* Tablet & Mobile Sticky Summary + Aksi Cepat Kasir ETP */}

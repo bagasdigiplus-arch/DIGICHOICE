@@ -1,3 +1,4 @@
+import {applyEtpCheckChanges} from "./etpCheckChanges";
 /**
  * Browser-only sample data for the preview route. Never calls a server,
  * Google Sheet, or production integration. No staff/customer records.
@@ -5,7 +6,7 @@
 import type { MasterDevice, AccessoryItem, QoalaTier, SharedStoreOpsPayload, CartBatch } from "@/types/ascg";
 import { computeWibEndOfDayExpiry, type StaffSessionUser } from "./staffAuth";
 import { createBatch, deleteBatch, setBatchStatus } from "./batchCart";
-import { getEtpChecklistProgress, getEtpChecklistKey, isBatchInEtpQueue, markBatchCompletedEtp, recordEtpCompletionInHistory, toggleEtpChecklistItem } from "./uiShell";
+import { getEtpChecklistProgress, isBatchInEtpQueue, markBatchCompletedEtp, recordEtpCompletionInHistory } from "./uiShell";
 import { executeBod, INITIAL_DAILY_OPS, reconcileSohWithBatchTransitions, normalizeSkuKey } from "./storeOperations";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 
@@ -76,9 +77,13 @@ export function qaApply(payload:Record<string,unknown>) {
     cart=setBatchStatus(cart,id,status,now);
     if(payload.createFollowUpHold&&!cart.batches.some(b=>b.status==="Hold"))cart=createBatch(cart,{staffName:QA_STAFF[0]}).state;
   }else if(a==="TOGGLE_ETP_CHECK"){
-    if(!target||!isBatchInEtpQueue(target.status)||!target.items.some((i,n)=>getEtpChecklistKey(i,n)===payload.itemKey))return fail("Checklist demo tidak valid.");
-    if(typeof payload.checked==="boolean"&&Boolean(target.etpCheckedItemIds?.includes(String(payload.itemKey)))===payload.checked)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
-    cart=toggleEtpChecklistItem(cart,id,String(payload.itemKey),now);
+    if(!target)return fail("Checklist demo tidak valid.");
+    const itemKey=String(payload.itemKey||"");
+    const changes=payload.changes===undefined?[{itemKey,checked:typeof payload.checked==="boolean"?payload.checked:!target.etpCheckedItemIds?.includes(itemKey)}]:payload.changes;
+    const applied=applyEtpCheckChanges(target,changes);
+    if(!applied)return fail("Checklist demo tidak valid.");
+    if(!applied.changed)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+    cart={...cart,batches:cart.batches.map(b=>b.id===id?{...applied.batch,updatedAt:now,version:(b.version||0)+1}:b)};
   }else if(a==="COMPLETE_ETP"){
     if(target?.status==="etp_completed")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
     if(!target||!isBatchInEtpQueue(target.status)||!target.items.length||!getEtpChecklistProgress(target).allChecked||target.etpNeedsResync)return fail("Lengkapi checklist ETP dahulu.");
