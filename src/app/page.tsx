@@ -31,6 +31,7 @@ import {
 import {blockedCatalogSku,blockedSaleItem,sellableAccessories,sellableDevices,sellableVas,sellableQoala,type CatalogQuarantine} from "@/lib/catalogQuarantine";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import {UPLOAD_MODES,type SharedUploadMode} from "@/lib/sharedUploadModes";
+import {uploadFailure,type UploadApplyResult} from "@/lib/uploadFeedback";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
@@ -4310,7 +4311,10 @@ export default function DigiChoiceHomePage() {
           bundle: ParsedWorkbookBundle,
           options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
         ) => {
-          if (!canUploadMaster(authUser.role)) {setNotice({type:"warn",text:"Upload hanya untuk SPV, MT, Store Trainer, dan Kasir."});return false;}
+          if (!canUploadMaster(authUser.role)) {
+            const message="Upload hanya untuk SPV, MT, Store Trainer, dan Kasir.";
+            setNotice({type:"warn",text:message});return {status:"rejected",message} as UploadApplyResult;
+          }
           const nextPersist: Parameters<typeof persistMaster>[0] = {};
           const summaryParts: string[] = [];
 
@@ -4388,11 +4392,9 @@ export default function DigiChoiceHomePage() {
           }
 
           if (summaryParts.length === 0 && bundle.sohItems === undefined && bundle.activePromos === undefined) {
-            setNotice({
-              type: "warn",
-              text: "Tidak ada baris valid dari file upload. Data sebelumnya dipertahankan.",
-            });
-            return false;
+            const message="Tidak ada baris valid dari file upload. Data sebelumnya dipertahankan.";
+            setNotice({type:"warn",text:message});
+            return {status:"rejected",message} as UploadApplyResult;
           }
 
           // Strictly sequential SOH -> Promo uploads; wait for server confirmation before showing green notice
@@ -4426,11 +4428,10 @@ export default function DigiChoiceHomePage() {
                 storageBackend: failedRes?.storageBackend ?? "sync_error",
                 lastSyncError: errMsg,
               }));
-              setNotice({
-                type: "error",
-                text: `Upload ${stepLabel} gagal tersimpan di server: ${errMsg} Data lama dipertahankan.`,
-              });
-              return false;
+              const confirmedPart=seqRes.sohCount!==undefined?`SOH ${seqRes.sohCount.toLocaleString("id-ID")} SKU sudah terkonfirmasi. `:"";
+              const outcome=uploadFailure(failedRes?.statusCode,`${confirmedPart}${stepLabel}: ${errMsg}`);
+              setNotice({type:outcome.status==="rejected"?"error":"warn",text:outcome.message});
+              return outcome;
             }
 
             if (seqRes.sohCount !== undefined) {
@@ -4454,7 +4455,7 @@ export default function DigiChoiceHomePage() {
 
           if (Object.keys(nextPersist).length > 0) {
             const saved = await persistMaster(nextPersist, true);
-            if (!saved) return false;
+            if (!saved) return {status:"unconfirmed",message:"Status simpan Master Database belum terkonfirmasi. Periksa data pusat sebelum mengulangi."} as UploadApplyResult;
             if(nextPersist.devices)setDevices(nextPersist.devices);
             if(nextPersist.accessories)setAccessories(nextPersist.accessories);
             if(nextPersist.masterVas)setMasterVas(nextPersist.masterVas);
@@ -4481,13 +4482,11 @@ export default function DigiChoiceHomePage() {
             }));
           }
 
-          setNotice({
-            type: "ok",
-            text: options?.fromMasterDbReplace
-              ? `Tab "${options.targetSheetName || "Master Database"}" berhasil di-replace & terkonfirmasi di server (${summaryParts.join(", ")}).`
-              : `Pembaruan Excel/CSV terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`,
-          });
-          return true;
+          const message=options?.fromMasterDbReplace
+              ? `Tab "${options.targetSheetName || "Master Database"}" terkonfirmasi di server (${summaryParts.join(", ")}).`
+              : `Data terkonfirmasi tersimpan di server: ${summaryParts.join(", ")}.`;
+          setNotice({type:"ok",text:message});
+          return {status:"saved",message} as UploadApplyResult;
         }}
         onApplyDevices={(updated) => {
           const normalized = mapUploadedDevices(updated, latestMasterRef.current.devices);

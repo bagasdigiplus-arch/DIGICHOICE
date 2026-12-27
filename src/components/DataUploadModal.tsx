@@ -3,6 +3,8 @@
 import React, { useState, useRef, useCallback } from "react";
 import {canUploadMaster,type StaffRole} from "@/lib/staffAuth";
 import SharedUploadHub,{isSharedUploadMode} from "./SharedUploadHub";
+import UploadFeedbackBanner from "./UploadFeedbackBanner";
+import {normalizeUploadResult,type UploadApplyResult,type UploadFeedback} from "@/lib/uploadFeedback";
 import * as XLSX from "xlsx";
 import {
   X,
@@ -113,7 +115,7 @@ interface DataUploadModalProps {
   onApplyBundle?: (
     bundle: ParsedWorkbookBundle,
     options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
-  ) => Promise<void | boolean> | void | boolean;
+  ) => Promise<UploadApplyResult | void | boolean> | UploadApplyResult | void | boolean;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
   onApplyMasterVas?: (updated: MasterVasItem[]) => void;
@@ -263,6 +265,8 @@ export default function DataUploadModal({
   const [isSyncingPriceListDb, setIsSyncingPriceListDb] = useState<boolean>(false);
   const [syncProgress, setSyncProgress] = useState<PriceListSyncProgress | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string>("");
+  const [applyFeedback,setApplyFeedback]=useState<UploadFeedback|null>(null);
+  const applyInFlight=useRef(false);
   const [syncVerification, setSyncVerification] =
     useState<PriceListSyncVerification | null>(null);
   const [showAppsScriptGuide, setShowAppsScriptGuide] = useState<boolean>(false);
@@ -312,6 +316,7 @@ export default function DataUploadModal({
   }, []);
 
   const handleRequestClose = useCallback(() => {
+    if (applyInFlight.current) return;
     cancelActiveParse(true);
     onClose();
   }, [cancelActiveParse, onClose]);
@@ -324,6 +329,7 @@ export default function DataUploadModal({
       return;
     }
     if (initialDataset) {
+      setApplyFeedback(null);
       setSelectedMode(initialDataset);
       setUpdateMode(
         initialDataset === "SOH" ||
@@ -551,6 +557,8 @@ export default function DataUploadModal({
     file: File,
     forcedDataset?: UploadDatasetType
   ) => {
+    if (applyInFlight.current) return;
+    setApplyFeedback(null);
     cancelActiveParse(false);
     const seq = parseSeqRef.current;
 
@@ -708,6 +716,8 @@ export default function DataUploadModal({
   };
 
   const handleSelectMode = (nextModeValue: SyncHubMode) => {
+    if (applyInFlight.current) return;
+    setApplyFeedback(null);
     setSelectedMode(nextModeValue);
     setSyncErrorMsg("");
     setSyncVerification(null);
@@ -771,6 +781,8 @@ export default function DataUploadModal({
   };
 
   const handleSelectUpdateMode = (nextMode: UploadUpdateMode) => {
+    if (applyInFlight.current) return;
+    setApplyFeedback(null);
     if (isPriceListReplaceDataset(selectedType)) {
       setUpdateMode("replace");
       return;
@@ -783,7 +795,7 @@ export default function DataUploadModal({
 
   const handleApply = async () => {
     if (!canUpload || isSharedUploadMode(selectedMode)) return;
-    if (!pendingBundle) return;
+    if (!pendingBundle || applyInFlight.current) return;
 
     if (isPriceListReplaceDataset(selectedType)) {
       if (!firstSheetExtract || firstSheetExtract.nonEmptyRowCount === 0) {
@@ -808,11 +820,13 @@ export default function DataUploadModal({
       // in a series of partial chunk uploads before durable confirmation.
       if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
         try {
-          if (!onApplyBundle || (await onApplyBundle(pendingBundle)) !== true) {
-            setSyncErrorMsg("Master belum terkonfirmasi. Data lama di server tetap menjadi acuan; muat ulang sebelum mencoba lagi.");
+          const result=normalizeUploadResult(await onApplyBundle?.(pendingBundle));
+          setApplyFeedback(result);
+          if (result.status !== "saved") {
+            setSyncErrorMsg(result.message);
             return;
           }
-          onClose();
+          setPendingBundle(null);
         } catch {
           setSyncErrorMsg("Koneksi terputus sebelum konfirmasi. Muat ulang master bersama sebelum mengulang.");
         } finally {setIsSyncingPriceListDb(false);}
@@ -873,55 +887,32 @@ export default function DataUploadModal({
       return;
     }
 
-    if (pendingBundle.activePromos !== undefined) {
-      const nowLabel = `${new Intl.DateTimeFormat("id-ID", {
-        timeZone: "Asia/Jakarta",
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      }).format(new Date())} WIB`;
-      setLastPromoUploadedAt(nowLabel);
-      try {
-        window.localStorage.setItem(PROMO_LAST_UPLOADED_KEY, nowLabel);
-      } catch {}
+    // Keep the result visible until staff explicitly closes the modal.
+    // A second click, escape or switching upload modes must not replay a write.
+    applyInFlight.current=true;
+    setIsSyncingPriceListDb(true);
+    setApplyFeedback({status:"saving",message:"Tunggu verifikasi penyimpanan. Jangan tutup atau upload ulang."});
+    setSyncErrorMsg("");
+    try {
+      const result=normalizeUploadResult(await onApplyBundle?.(pendingBundle));
+      setApplyFeedback(result);
+      // Require a fresh preview after a rejection or uncertain result.
+      setPendingBundle(null);
+      setPreviewSummary(null);
+      setPromoConversion(null);
+      setRawSheets(null);setFirstSheetExtract(null);
+      if(result.status==="saved" && pendingBundle.activePromos !== undefined){
+        const nowLabel=new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date())+" WIB";
+        setLastPromoUploadedAt(nowLabel);
+        try{window.localStorage.setItem(PROMO_LAST_UPLOADED_KEY,nowLabel)}catch{}
+      }
+    } catch(err) {
+      setApplyFeedback({status:"unconfirmed",message:(err instanceof Error?err.message:"Koneksi terputus.")+" Periksa data pusat sebelum mengulangi upload."});
+      setPendingBundle(null);setPreviewSummary(null);setRawSheets(null);setPromoConversion(null);setFirstSheetExtract(null);
+    } finally{
+      applyInFlight.current=false;
+      setIsSyncingPriceListDb(false);
     }
-
-    if (onApplyBundle) {
-      const confirmed = await onApplyBundle(pendingBundle);
-      if(confirmed===false)return;
-    } else {
-      if (pendingBundle.devices && pendingBundle.devices.length > 0) {
-        onApplyDevices(pendingBundle.devices);
-      }
-      if (pendingBundle.accessories && pendingBundle.accessories.length > 0) {
-        onApplyAccessories(pendingBundle.accessories);
-      }
-      if (pendingBundle.masterVas && pendingBundle.masterVas.length > 0 && onApplyMasterVas) {
-        onApplyMasterVas(pendingBundle.masterVas);
-      }
-      if (pendingBundle.qoala && pendingBundle.qoala.length > 0) {
-        onApplyQoala(pendingBundle.qoala);
-      }
-      if (pendingBundle.bankPromos && pendingBundle.bankPromos.length > 0) {
-        onApplyBankPromos(pendingBundle.bankPromos);
-      }
-      if (pendingBundle.bnpl && pendingBundle.bnpl.length > 0) {
-        onApplyBnpl(pendingBundle.bnpl);
-      }
-      if (pendingBundle.tradeIn && pendingBundle.tradeIn.length > 0) {
-        onApplyTradeIn(pendingBundle.tradeIn);
-      }
-    }
-
-    setPendingBundle(null);
-    setPreviewSummary(null);
-    setPromoConversion(null);
-    setRawSheets(null);
-    setFileName("");
-    onClose();
   };
 
   const handleDownloadConvertedPromoExcel = (conversion: PromoConversionResult | null) => {
@@ -1328,7 +1319,8 @@ export default function DataUploadModal({
     Boolean(pendingBundle) &&
     !isParsingFile &&
     !isSyncingPriceListDb &&
-    !isSlotBlockedByMismatch;
+    !isSlotBlockedByMismatch &&
+    applyFeedback?.status!=="saved" && applyFeedback?.status!=="unconfirmed" && applyFeedback?.status!=="rejected";
   const resolvedGeminiUrl =
     backendLinks.geminiConverterUrl || DEFAULT_GEMINI_CONVERTER_URL;
 
@@ -1357,6 +1349,7 @@ export default function DataUploadModal({
           <button
             type="button"
             onClick={handleRequestClose}
+            disabled={isSyncingPriceListDb}
             aria-label="Tutup modal upload"
             className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition shrink-0"
           >
@@ -1365,7 +1358,7 @@ export default function DataUploadModal({
         </div>
 
         {/* Separated Upload Architecture Tabs */}
-        <div className="px-3.5 sm:px-6 pt-3 pb-2 bg-slate-50 border-b border-slate-200 shrink-0">
+        <div inert={isSyncingPriceListDb} className="px-3.5 sm:px-6 pt-3 pb-2 bg-slate-50 border-b border-slate-200 shrink-0">
           <div
             className="grid grid-cols-1 sm:grid-cols-2 gap-2"
             role="tablist"
@@ -1464,7 +1457,7 @@ export default function DataUploadModal({
         )}
 
         {/* Body */}
-        <div className="p-3.5 sm:p-5 overflow-y-auto space-y-3.5 sm:space-y-4">
+        <div inert={isSyncingPriceListDb} className="p-3.5 sm:p-5 overflow-y-auto space-y-3.5 sm:space-y-4">
           {modalTab === "STANDARD" ? (
             <>
               {/* Panduan Prosedur Update & Clear Data */}
@@ -2506,12 +2499,16 @@ export default function DataUploadModal({
           )}
         </div>
 
+        {/* Persistent receipt sits outside the scroll area. */}
+        {(applyFeedback||errorMsg||isParsingFile||pendingBundle)&&<div className="shrink-0 border-t bg-white px-3.5 py-2"><UploadFeedbackBanner fileName={fileName} feedback={applyFeedback||(errorMsg?{status:"rejected",message:errorMsg}:isParsingFile?{status:"reading",message:"Membaca Excel/CSV, belum ada perubahan data."}:{status:"ready",message:"Periksa ringkasan lalu tekan Terapkan untuk menyimpan."})}/></div>}
         {/* Footer */}
         <div className="px-4 py-3 sm:px-6 sm:py-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3 shrink-0">
           {isSpv ? (
             <button
               type="button"
+              disabled={isSyncingPriceListDb}
               onClick={() => {
+                if(applyInFlight.current)return;
                 onResetAllToDefault();
                 onClose();
               }}
@@ -2533,9 +2530,9 @@ export default function DataUploadModal({
               onClick={handleRequestClose}
               className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition"
             >
-              {syncVerification ? "Selesai & Tutup" : modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
+              {syncVerification || applyFeedback?.status==="saved" ? "Selesai & Tutup" : applyFeedback?.status==="unconfirmed"||applyFeedback?.status==="rejected" ? "Tutup" : modalTab === "AI_PROMO" ? "Tutup" : "Batal"}
             </button>
-            {modalTab === "STANDARD" && !syncVerification && (
+            {modalTab === "STANDARD" && !syncVerification && applyFeedback?.status!=="saved" && (
               <button
                 type="button"
                 data-testid="upload-apply-btn"
@@ -2555,7 +2552,7 @@ export default function DataUploadModal({
                 )}
                 <span>
                   {isSyncingPriceListDb
-                    ? "Mengirim ke Daftar Pusat..."
+                    ? "Menunggu konfirmasi server..."
                     : isPriceListMode
                     ? canUpload
                       ? "Perbarui Daftar Pusat"
