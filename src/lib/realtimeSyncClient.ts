@@ -1,8 +1,10 @@
+import {getOperationalDateParts} from "./wibTime";
 import {encodeMasterWire,decodeMasterWire} from "./masterWire";
 import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
 import {
   STORE_OPS_MAX_RETRIES,
   STORE_OPS_TIMEOUT_MS,
+  STORE_OPS_MUTATION_TIMEOUT_MS,
 } from "@/config/sheets";
 import {
   fetchWithTimeoutRetry,
@@ -225,7 +227,7 @@ export async function postStoreOpsAction(
           body: JSON.stringify(payload),
         },
         {
-          timeoutMs: STORE_OPS_TIMEOUT_MS,
+          timeoutMs: STORE_OPS_MUTATION_TIMEOUT_MS,
           maxRetries: STORE_OPS_MAX_RETRIES,
         }
       );
@@ -332,7 +334,7 @@ export async function publishSyncedMasterBundle(
           body: JSON.stringify({ bundleWire:encodeMasterWire(bundle),expectedMasterBundleVersion:masterBundleVersion }),
         },
         {
-          timeoutMs: STORE_OPS_TIMEOUT_MS,
+          timeoutMs: STORE_OPS_MUTATION_TIMEOUT_MS,
           maxRetries: STORE_OPS_MAX_RETRIES,
         }
       );
@@ -408,6 +410,7 @@ export function subscribeStoreOpsRealtime(params: {
   let consecutiveWsFailures = 0;
   let wsEverConnected = false;
   let pollSeq = 0;
+  let httpSyncInFlight = false;
   let lastKnownVersion = 0;
 
   let currentStatus: SyncStatusInfo = {
@@ -440,7 +443,8 @@ export function subscribeStoreOpsRealtime(params: {
 
   const performHttpSync = () => {
     if (closed) return;
-    if (activeMutationCount > 0) return;
+    if (activeMutationCount > 0 || httpSyncInFlight) return;
+    httpSyncInFlight = true;
 
     const mySeq = ++pollSeq;
     const mutationSnapshot = mutationEpoch;
@@ -500,7 +504,7 @@ export function subscribeStoreOpsRealtime(params: {
             }),
         });
       }
-    });
+    }).finally(() => { httpSyncInFlight = false; });
   };
 
   const connect = () => {
@@ -675,10 +679,24 @@ export function subscribeStoreOpsRealtime(params: {
   };
 }
 
+// A lost HTTP response is not proof that the write failed. Verify the authoritative date.
+export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<SyncActionResponse>{
+ const today=getOperationalDateParts().dateKey;
+ return runTrackedMutation(async()=>{
+   const result=await postStoreOpsAction({action:"BOD_START",staffName});
+   if(result.ok&&!result.syncError&&result.state?.dailyOps?.bodCompletedDate===today)return result;
+   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok){
+      const verified=await fetchStoreOpsSnapshotDetailed();
+      if(verified.ok&&verified.storageBackend==="apps_script"&&verified.state?.dailyOps?.bodCompletedDate===today)return {...verified,ok:true};
+      const message="Status BOD belum terkonfirmasi di server. Tekan Coba Lagi untuk menyinkronkan data; jangan melakukan BOD berulang.";
+      return {...result,ok:false,error:message,syncError:message,lastSyncError:message};
+   }
+   return result;
+ });
+}
 export const storeOpsApi = {
   submitPosCart: (payload:Record<string,unknown>)=>postStoreOpsAction({...payload,action:"SUBMIT_POS_CART"}),
-  startBod: (staffName: string) =>
-    postStoreOpsAction({ action: "BOD_START", staffName }),
+  startBod: (staffName: string) => confirmBodAfterPossibleTimeout(staffName),
   runEod: (forced = true) =>
     postStoreOpsAction({ action: "EOD_RUN", forced }),
   upsertBatch: (batch: CartBatch, nextBatchNumber?: number) =>

@@ -12,14 +12,16 @@ import {
   SHEETS_FETCH_TIMEOUT_MS,
   STORE_OPS_MAX_RETRIES,
   STORE_OPS_TIMEOUT_MS,
+  STORE_OPS_MUTATION_TIMEOUT_MS,
 } from "../config/sheets";
 
 describe("fetchWithRetry config constants", () => {
-  it("uses 8-10s timeout for Sheets CSV and 5s timeout for store-ops", () => {
+  it("keeps Sheets timeout and allows real backend round trips without blind retries", () => {
     assert.ok(SHEETS_FETCH_TIMEOUT_MS >= 8_000 && SHEETS_FETCH_TIMEOUT_MS <= 10_000);
     assert.equal(SHEETS_FETCH_MAX_RETRIES, 2);
-    assert.equal(STORE_OPS_TIMEOUT_MS, 5_000);
-    assert.equal(STORE_OPS_MAX_RETRIES, 2);
+    assert.equal(STORE_OPS_TIMEOUT_MS, 35_000);
+    assert.equal(STORE_OPS_MUTATION_TIMEOUT_MS,85_000);
+    assert.equal(STORE_OPS_MAX_RETRIES, 0);
   });
 });
 

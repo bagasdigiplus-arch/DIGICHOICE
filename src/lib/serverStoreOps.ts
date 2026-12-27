@@ -49,7 +49,7 @@ const ALLOWED_APPS_SCRIPT_HOSTS = new Set([
   "script.googleusercontent.com",
 ]);
 
-const APPS_SCRIPT_READ_TIMEOUT_MS = 18_000;
+const APPS_SCRIPT_READ_TIMEOUT_MS = 28_000;
 const APPS_SCRIPT_WRITE_TIMEOUT_MS = 32_000;
 const OPS_META_CACHE_TTL_MS = 2_500;
 const LEGACY_PRICE_LIST_PROBE_TTL_MS = 60_000;
@@ -190,6 +190,7 @@ type GlobalStoreHolder = typeof globalThis & {
   __digiChoiceMasterBundle?: Record<string, unknown> | null;
   __digiChoiceResolvedDataDir?: string;
   __digiChoiceOpsMetaCache?: OpsMetaCache;
+  __digiChoiceHydrateInFlight?: Promise<StoreOpsHydrationResult>;
   __digiChoiceRemoteVersion?: number;
   __digiChoiceRemoteHydrated?: boolean;
   __digiChoiceRemoteStorageFormat?: RemoteStorageFormat;
@@ -211,6 +212,7 @@ export function resetServerStoreOpsForTest(): void {
   delete globalHolder.__digiChoiceMasterBundle;
   delete globalHolder.__digiChoiceResolvedDataDir;
   delete globalHolder.__digiChoiceOpsMetaCache;
+  delete globalHolder.__digiChoiceHydrateInFlight;
   delete globalHolder.__digiChoiceRemoteVersion;
   delete globalHolder.__digiChoiceRemoteHydrated;
   delete globalHolder.__digiChoiceRemoteStorageFormat;
@@ -1325,6 +1327,17 @@ export interface StoreOpsHydrationResult {
 export async function ensureStoreOpsHydratedDetailedAsync(options?: {
   forceRemote?: boolean;
 }): Promise<StoreOpsHydrationResult> {
+  if(options?.forceRemote){
+    // Never reuse a cached read for a mutation. Let an already-started read finish before the fresh read.
+    await globalHolder.__digiChoiceHydrateInFlight;
+    return hydrateStoreOpsRemote(options);
+  }
+  if(globalHolder.__digiChoiceHydrateInFlight)return globalHolder.__digiChoiceHydrateInFlight;
+  const pending=hydrateStoreOpsRemote(options);
+  globalHolder.__digiChoiceHydrateInFlight=pending;
+  try{return await pending;}finally{if(globalHolder.__digiChoiceHydrateInFlight===pending)delete globalHolder.__digiChoiceHydrateInFlight;}
+}
+async function hydrateStoreOpsRemote(options?: {forceRemote?:boolean}):Promise<StoreOpsHydrationResult>{
   const cfg = getEffectiveAppsScriptSyncConfig();
   if (!cfg) {
     return {
@@ -1362,28 +1375,9 @@ export async function ensureStoreOpsHydratedDetailedAsync(options?: {
         };
       }
 
-      const meta = await fetchRemoteMetaCached(cfg, false);
-      if (meta && meta.version === knownVersion) {
-        globalHolder.__digiChoiceLastSyncError = null;
-        globalHolder.__digiChoiceRemoteHydrated = true;
-        return {
-          ok: true,
-          state: localState,
-          remoteVersion: knownVersion,
-          source: "remote",
-        };
-      }
-      if (meta && meta.version === 0) {
-        globalHolder.__digiChoiceRemoteVersion = 0;
-        globalHolder.__digiChoiceRemoteHydrated = true;
-        globalHolder.__digiChoiceLastSyncError = null;
-        return {
-          ok: true,
-          state: localState,
-          remoteVersion: 0,
-          source: "remote_empty",
-        };
-      }
+      // getOpsState with knownVersion already returns metadata-only when unchanged.
+      // Avoid a serial getOpsMeta + getOpsState round trip when data has changed.
+
     }
 
     const res = await postAppsScriptAction(
@@ -2045,6 +2039,10 @@ function executeStoreOpsActionInternal(
   const serverNowIso = new Date().toISOString();
 
   if (action === "BOD_START") {
+    // One daily BOD only, including retries on another device after a lost commit response.
+    if(currentAfterAutoEod.dailyOps.bodCompletedDate===getOperationalDateParts().dateKey){
+      return {ok:true,statusCode:200,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    }
     const staffName = String(body?.staffName || "").trim();
     const nextDaily = executeBod(currentAfterAutoEod.dailyOps, staffName);
     const updated = commitStoreOpsStateInternal(

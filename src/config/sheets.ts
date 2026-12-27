@@ -1,7 +1,10 @@
 export const SHEETS_FETCH_TIMEOUT_MS = 9_000;
 export const SHEETS_FETCH_MAX_RETRIES = 2;
-export const STORE_OPS_TIMEOUT_MS = 5_000;
-export const STORE_OPS_MAX_RETRIES = 2;
+// Hosted Apps Script may legitimately take longer than a 5s mobile request.
+export const STORE_OPS_TIMEOUT_MS = 35_000;
+export const STORE_OPS_MUTATION_TIMEOUT_MS = 85_000;
+// A timed-out POST may already have committed. Never blindly replay mutations.
+export const STORE_OPS_MAX_RETRIES = 0;
 
 const SPREADSHEET_ID =
   process.env.NEXT_PUBLIC_SPREADSHEET_ID || "1B5_0VwVDyluJpXRc0Q5nLfeT7KHZDFteZ9lth40GMk4";

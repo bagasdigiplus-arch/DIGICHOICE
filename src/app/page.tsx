@@ -2263,7 +2263,7 @@ export default function DigiChoiceHomePage() {
         }));
         setNotice({
           type: "error",
-          text: `BOD gagal disimpan ke server${bySuffix}: ${errText}`,
+          text: `BOD belum terkonfirmasi di server${bySuffix}: ${errText}`,
         });
       } catch (err) {
         const errText = err instanceof Error ? err.message : "Koneksi server gagal";
@@ -2274,7 +2274,7 @@ export default function DigiChoiceHomePage() {
         }));
         setNotice({
           type: "error",
-          text: `BOD gagal disimpan ke server${bySuffix}: ${errText}`,
+          text: `BOD belum terkonfirmasi di server${bySuffix}: ${errText}`,
         });
       } finally {
         setIsExecutingBod(false);

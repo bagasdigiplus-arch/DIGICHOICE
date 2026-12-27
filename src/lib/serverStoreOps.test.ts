@@ -79,6 +79,12 @@ test("Server StoreOps BOD_START unlocks cart, REPLACE_BATCHES returns 409, and U
     assert.equal(bodRes.statusCode, 200);
     assert.equal(bodRes.state.dailyOps.bodCompletedDate, getOperationalDateParts().dateKey);
     assert.equal(bodRes.state.dailyOps.bodStartedBy, "NADIVA");
+    const retryBod=executeStoreOpsAction({action:"BOD_START",staffName:"OTHER STAFF"});
+    assert.equal(retryBod.ok,true);
+    assert.equal(retryBod.mutated,false);
+    assert.equal(retryBod.state.version,bodRes.state.version);
+    assert.equal(retryBod.state.dailyOps.bodStartedAt,bodRes.state.dailyOps.bodStartedAt);
+    assert.equal(retryBod.state.dailyOps.bodStartedBy,"NADIVA");
 
     // After BOD: UPSERT_BATCH succeeds
     const afterBod = executeStoreOpsAction({
@@ -1694,8 +1700,10 @@ test("T-05 serverStoreOps logs warning on legacy dual-read fallback and uses pat
       );
     }) as typeof fetch;
 
-    const bodRes = await executeStoreOpsActionAsync({ action: "BOD_START", staffName: "CITRA" });
-    assert.equal(bodRes.ok, true);
+    const repeat = await executeStoreOpsActionAsync({ action: "BOD_START", staffName: "CITRA" });
+    assert.equal(repeat.ok,true);assert.equal(repeat.mutated,false);assert.equal(lastWriteAction,"");
+    const changed = await executeStoreOpsActionAsync({ action: "UPDATE_STAFF_PRESETS", staffPresets: ["NADIVA","CITRA"] });
+    assert.equal(changed.ok, true);
     assert.equal(lastWriteAction, "patchOpsState");
   } finally {
     console.warn = origWarn;
@@ -1707,3 +1715,13 @@ test("T-05 serverStoreOps logs warning on legacy dual-read fallback and uses pat
   }
 });
 
+
+
+test("parallel cold hydration coalesces one authoritative Apps Script read",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dc-coalesce-"));const orig=globalThis.fetch;const prior={...process.env};let calls=0;
+ clearAppsScriptEnv();process.env.DIGICHOICE_DATA_DIR=dir;process.env.GOOGLE_APPS_SCRIPT_URL="https://script.google.com/macros/s/test-coalesce/exec";process.env.GOOGLE_APPS_SCRIPT_SECRET="QA-only";
+ resetServerStoreOpsForTest();const now=new Date().toISOString();
+ const state:SharedStoreOpsPayload={version:7,batches:[],nextBatchNumber:1,dailyOps:{bodCompletedDate:null,bodStartedAt:null,lastEodDate:null,lastEodAt:null},activityHistory:[],sohItems:[],activePromos:[],sohDeductionLogs:[],staffPresets:[],masterRevision:2,updatedAt:now};
+ globalThis.fetch=(async(_u,init)=>{calls++;assert.equal(JSON.parse(String(init?.body)).action,"getOpsState");await new Promise(r=>setTimeout(r,20));return new Response(JSON.stringify({ok:true,storageFormat:"split_v1",version:7,tables:buildSplitStoreOpsTables(state)}),{status:200});}) as typeof fetch;
+ try{const all=await Promise.all(Array.from({length:8},()=>ensureStoreOpsHydratedAsync()));assert.equal(calls,1);assert(all.every(x=>x.version===7));await ensureStoreOpsHydratedAsync({forceRemote:true});assert.equal(calls,2);}finally{globalThis.fetch=orig;for(const k of ["DIGICHOICE_DATA_DIR","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET"]){if(prior[k]===undefined)delete process.env[k];else process.env[k]=prior[k];}resetServerStoreOpsForTest();fs.rmSync(dir,{recursive:true,force:true});}
+});
