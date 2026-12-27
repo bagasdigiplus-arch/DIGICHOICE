@@ -294,14 +294,14 @@ export default function NewSidebarShell({
         >
           <div className="w-8 h-8 shrink-0 rounded-lg bg-white border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1">
             <img
-              src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+              src="/assets/digichoice-logo-256.png"
               alt="Logo DigiChoice"
               referrerPolicy="no-referrer"
               className="w-full h-full object-contain"
             />
           </div>
           <span className="font-bold tracking-tight text-[15px] text-slate-900 dark:text-white whitespace-nowrap truncate">
-            DIGI CHOICE
+            DigiChoice
           </span>
         </button>
 

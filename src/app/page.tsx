@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import {blockedCatalogSku,blockedSaleItem,sellableAccessories,sellableDevices,sellableVas,sellableQoala,type CatalogQuarantine} from "@/lib/catalogQuarantine";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
+import {UPLOAD_MODES,type SharedUploadMode} from "@/lib/sharedUploadModes";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
@@ -79,8 +80,12 @@ const ActivityHistoryView = dynamic(() => import("@/components/ActivityHistoryVi
   ssr: false,
   loading: TabViewFallback,
 });
+const UploadLoading = () => <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60"><div role="status" className="rounded-2xl bg-white p-5 font-semibold text-slate-800">Membuka pusat upload…</div></div>;
 const DataUploadModal = dynamic(() => import("@/components/DataUploadModal"), {
-  ssr: false,
+  ssr: false, loading: UploadLoading,
+});
+const SharedUploadHub = dynamic(() => import("@/components/SharedUploadHub"), {
+  ssr: false, loading: UploadLoading,
 });
 const BarcodeModal = dynamic(() => import("@/components/BarcodeModal"), {
   ssr: false,
@@ -218,6 +223,7 @@ import {
   augmentDevicesFromSoh,
   buildSeedSohItems,
   computeEffectiveSohList,
+  buildPickerStockLookup,
   getOperationalDateParts,
   getRemainingSohAvailabilityForCartAction,
   getSkuLookupCandidates,
@@ -2028,6 +2034,7 @@ export default function DigiChoiceHomePage() {
       let hasManualUpload = false;
       let loadedAny = false;
       let loadedLobDevices = false;
+      let verifiedRemote = false;
       try {
         hasManualUpload = window.localStorage.getItem(MANUAL_OVERRIDE_KEY) === "1";
       } catch {}
@@ -2079,7 +2086,7 @@ export default function DigiChoiceHomePage() {
         const remoteBundle = await fetchSyncedMasterBundle();
         if (remoteBundle) {
           const parsed = normalizeMasterBundle(remoteBundle);
-          applyParsedBundle(parsed);setCatalogVerified(true);void persistMaster(parsed,false);
+          applyParsedBundle(parsed);setCatalogVerified(true);verifiedRemote=true;void persistMaster(parsed,false);
         } else {
           setCatalogVerified(false);
           const idbData = await loadMasterBundleIdb();
@@ -2107,6 +2114,9 @@ export default function DigiChoiceHomePage() {
       }
 
       if (!cancelled) {
+        // A successful production master-bundle read already returns every section.
+        // Do not immediately download and normalize the identical workbook again.
+        if (verifiedRemote&&process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT==="production") return;
         if (!hasManualUpload || !loadedAny) {
           syncFromGoogleSheets(false);
         } else if (!loadedLobDevices) {
@@ -2208,6 +2218,28 @@ export default function DigiChoiceHomePage() {
     () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine),
     [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine]
   );
+
+  // Index aliases once per catalog change, then stock once per SOH/draft change.
+  // Sale mutations continue to revalidate against the current server-backed state.
+  const pickerAliases = useMemo(() => {
+    const deviceAliases = new Map<string,string[]>(), accAliases = new Map<string,string[]>();
+    for (const d of devices) for (const id of [d.SAP_Article,d.Device_ID]) {
+      const key=normalizeSkuKey(id);
+      if(key&&!deviceAliases.has(key)) deviceAliases.set(key,[d.Barcode_EAN,d.UPC||""].filter(Boolean));
+    }
+    for (const a of accessories) for (const id of [a.SAP_Article,a.Acc_ID]) {
+      const key=normalizeSkuKey(id);
+      if(key&&!accAliases.has(key)) accAliases.set(key,[a.Barcode_EAN,a.Serial_Number||""].filter(Boolean));
+    }
+    return {deviceAliases,accAliases};
+  }, [devices,accessories]);
+  const pickerStock = useMemo(() => {
+    const lookup=buildPickerStockLookup(effectiveSohList,quickItems);
+    return (item: AddableCartItem) => {
+      const key=normalizeSkuKey(item.sku);
+      return lookup(item.sku,[...(pickerAliases.deviceAliases.get(key)||[]),...(pickerAliases.accAliases.get(key)||[])]);
+    };
+  },[effectiveSohList,quickItems,pickerAliases]);
 
   // Operational Handlers (BOD, EOD, Clear SOH / Promo) — strict server confirmation, zero silent local fallback
   const handleExecuteBod = useCallback(
@@ -2974,7 +3006,7 @@ export default function DigiChoiceHomePage() {
             />
             <div className="w-6 h-6 rounded-lg bg-white p-0.5 border border-slate-200/90 dark:border-slate-700 flex items-center justify-center shadow-xs">
               <img
-                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                src="/assets/digichoice-logo-256.png"
                 alt="Logo DigiChoice"
                 width={20}
                 height={20}
@@ -3598,10 +3630,10 @@ export default function DigiChoiceHomePage() {
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
       {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">MODE UJI · DATA CONTOH · TRANSAKSI LOKAL BROWSER</div>}
       {posMode ? <>
-        <MobilePosPreview demo={demoMode} devices={comparisonDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
+        <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(batchState.batches)} completed={getCompletedEtpBatches(batchState.batches)}
           onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpError={etpError}
-          stock={(item)=>{const x=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchState.batches,pendingItems:quickItems,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});return x.tracked?x.availableQty:null;}}
+          stock={pickerStock}
           items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
           onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
         {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addQuickItems(items);setPosCamera(false)}}/>}
@@ -3679,7 +3711,7 @@ export default function DigiChoiceHomePage() {
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
             <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white p-1 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-md shadow-cyan-500/15">
               <img
-                src="/assets/aistudio/Logo_DigiChoice_b10b7798.png"
+                src="/assets/digichoice-logo-256.png"
                 alt="Logo DigiChoice"
                 className="w-full h-full object-contain"
               />
@@ -4251,7 +4283,11 @@ export default function DigiChoiceHomePage() {
       {batchDrawerModal}
 
       {/* Excel / CSV Upload Modal */}
-      <DataUploadModal
+      {isUploadOpen && (canUploadMaster(authUser.role)&&UPLOAD_MODES.includes(uploadInitialDataset as SharedUploadMode)
+        ? <SharedUploadHub initialMode={uploadInitialDataset as SharedUploadMode}
+            allowQuarantineRelease={authUser.role==="SPV"} onClose={()=>setIsUploadOpen(false)}
+            onOther={setUploadInitialDataset} onCommitted={async()=>{await syncFromGoogleSheets(true,"full");}}/>
+        : <DataUploadModal
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         initialDataset={uploadInitialDataset}
@@ -4534,7 +4570,7 @@ export default function DigiChoiceHomePage() {
           }));
         }}
         onResetAllToDefault={handleResetAllToDefault}
-      />
+      />)}
 
       {/* Pop-up Pilih Keranjang Tujuan (HOLD vs Keranjang Baru) */}
       <TargetCartModal

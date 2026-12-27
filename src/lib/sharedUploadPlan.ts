@@ -8,8 +8,8 @@ import { parseDeviceObjects,parseAccessoryObjects,parseMasterVasObjects,convertP
 import { readWorkbookSheetsFromBuffer,type ParsedSheetData } from './excelParseCore';
 import { normalizeSkuKey } from './storeOperations';
 import {deduplicateActivePromos} from './promoEngine';
-export const UPLOAD_MODES=['ALL_SHEETS','DEVICES','ACCESSORIES','MASTER_VAS','QOALA','PROMO','PROMO_VAS'] as const;
-export type SharedUploadMode=typeof UPLOAD_MODES[number];
+import {UPLOAD_MODES,type SharedUploadMode} from './sharedUploadModes';
+export {UPLOAD_MODES,type SharedUploadMode} from './sharedUploadModes';
 export type UploadChange={section:string;sku:string;name:string;before:string;after:string};
 export type HeldUploadRow={sheet:string;sku:string;reason:string;row?:number};
 export type UploadPlan={kind:'catalog'|'promo';master:Record<string,unknown>;promos:ActivePromoRule[];changes:UploadChange[];sections:string[];unchanged:number;warnings:string[];releaseEntries?:QuarantineEntry[];held?:HeldUploadRow[]};
@@ -22,8 +22,13 @@ const primaryActiveFields=['Harga Jual Aktif','Harga_SRP_Promo','Harga_Promo','H
 const activeFields=[...primaryActiveFields,'Current SRP Cash'];
 const remarkFields=['Remarks','Remark','Keterangan Promo','Keterangan_Promo','Keterangan Promo & BR','Keterangan_Promo_BR','Periode & Kode Promo','Keterangan','BR'];
 const nameFields=['Nama Produk Lengkap','SAP Description','SAPDescription','Model_Varian','Model Varian','Model','Nama Produk','Nama_Produk','Nama Layanan VAS','Nama_Layanan_VAS','Nama Layanan'];
+const normalizedRowHeaders=new WeakMap<Record<string,unknown>,Array<[string,string]>>();
 function value(row:Record<string,unknown>,fields:string[],label:string){
- const candidates=fields.map(header);const vals=Object.entries(row).filter(([k,v])=>candidates.includes(header(k))&&text(v)!==''&&text(v)!=='-'&&text(v)!=='—').map(([,v])=>v);
+ // Rows are freshly parsed and their column names never mutate during planning.
+ // Preserve workbook column order and every duplicate value for strict conflict checks.
+ let columns=normalizedRowHeaders.get(row);
+ if(!columns){columns=Object.keys(row).map(k=>[k,header(k)]);normalizedRowHeaders.set(row,columns);}
+ const candidates=new Set(fields.map(header));const vals=columns.filter(([,h])=>candidates.has(h)).map(([k])=>row[k]).filter(v=>{const t=text(v);return t!==''&&t!=='-'&&t!=='—';});
  if(!vals.length)return undefined;
  if(vals.length>1&&new Set(vals.map(v=>text(v))).size>1)throw Error(`${label}: kolom ganda dengan nilai berbeda.`);
  return vals[0];
