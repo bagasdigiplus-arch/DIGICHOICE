@@ -113,6 +113,7 @@ import {
   StaffSessionUser,
   isSessionInvalidatedByEod,
   isStaffRole,
+  staffRoleLabel,
   canUploadMaster,
   isSessionValidForDate,
   mergeStaffDirectory,
@@ -3695,7 +3696,7 @@ export default function DigiChoiceHomePage() {
               <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block truncate">
                 {customerMode
                   ? `${todayWib.dayName}, ${todayWib.dateLabel} · Konsultasi Produk Resmi`
-                  : `${todayWib.dayName}, ${todayWib.dateLabel} · ${authUser.name} (${authUser.role})`}
+                  : `${todayWib.dayName}, ${todayWib.dateLabel} · ${authUser.name} (${staffRoleLabel(authUser.role)})`}
               </p>
             </div>
           </div>
@@ -3782,7 +3783,7 @@ export default function DigiChoiceHomePage() {
                           Menu Operasional Toko
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {authUser.name} ({authUser.role})
+                          {authUser.name} ({staffRoleLabel(authUser.role)})
                         </div>
                       </div>
                       <button

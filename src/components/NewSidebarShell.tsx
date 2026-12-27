@@ -25,7 +25,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { StaffSessionUser } from "@/lib/staffAuth";
+import { staffRoleLabel, type StaffSessionUser } from "@/lib/staffAuth";
 import type { SheetSyncMode, SheetTabSyncStatus } from "@/utils/csvParser";
 import {
   getNavTabTitle,
@@ -865,7 +865,7 @@ export default function NewSidebarShell({
                 {authUser.name}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {authUser.role} · {authUser.nik}
+                {staffRoleLabel(authUser.role)} · {authUser.nik}
               </div>
             </div>
             <button
