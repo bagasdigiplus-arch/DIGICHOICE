@@ -5,7 +5,7 @@ export type AdvantageMatch = { level: "series" | "category"; label: string; poin
 export type AdvantageInput = { brand: string; category: string; name: string };
 const clean = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim();
 const key = (value: string) => clean(value).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
-const brandKey = (value: string) => key(value).replace(/ /g, "");
+const brandKey = (value: string) => { const b=key(value).replace(/ /g, ""); return b==="MUTURAL"?"MUTUALL":b; };
 const featureStart = /^(?:dan\s+|serta\s+)?(?:fitur|teknologi|dukungan|proteksi|perlindungan|kompatibilitas|daya tahan|baterai|pengisian|kontrol|material|lapisan|desain|driver|profil suara|sertifikasi|indikator|distribusi|pemantauan|sistem|speaker|mikrofon|output|transfer data|peredam bising|Active Noise|Adaptive Audio|Personalized Spatial|Adaptive Transparency|MagSafe Charging|chip H\d+|dilengkapi|mendukung|dirancang|garansi|aktivasi garansi|hybrid shockproof|magnetik|kontrol sentuh|kualitas suara|mikrofon|bodi|bingkai|resistensi|ketahanan|konektivitas|kabel|port|tata letak|sudut|manajemen|konektor|busa memori|permukaan|sensor|efisiensi|ukuran|penyangga|engsel|trackpad|install cover|respons|pemasangan|kompartemen|bantalan|pilihan warna|panjang|pengait|tombol|bagian belakang|tekstu[r]?|kejernihan|dual|multi.port|bumper|penahan|kanal|ruang|sinkronisasi|pembaruan|penyimpanan|dukungan|penguatan|daya|fitur|tahan|ringan|presisi|senyap|nyaman|fleksibel|anti.silau|anti.sidik|konversi|bentuk|layar|kickstand|lini|seri|bingkai|berat)\b/i;
 
 /** Turn descriptive text into concise bullets without splitting decimal numbers, parentheses,
@@ -79,15 +79,30 @@ function categoryGroup(category: string, name: string, brand: string): string {
     }
     return "PROTEKSI";
   }
+  if(b==="IBACKS"&&/\bPRESIDIO\b/.test(n))return ""; // conflicting product family
+  if(b==="MUTUALL"){
+    if(/\bAIRPODS\b/.test(n))return "EARBUD CASE";
+    if(/\b(?:IPAD|TABLET)\b/.test(n))return "CASE";
+    if(/\b(?:IP(?:HONE)? ?\d+|IPHONE)\b/.test(n)&&/CASE|CASING|PROTECTION/.test(c))return "PHONE CASE";
+  }
+  if(b==="UNIQ"&&/\bCOVEX\b/.test(n))return "FRONT SCREEN";
+  if(b==="JBL"&&/\bCHARGE 6\b/.test(n))return "SPEAKER";
+  if(b==="JBL"&&/\bTOUR ONE\b/.test(n))return "HEADPHONE";
+  if(b==="APPLE"){
+    if(/\b(?:CROSSBODY|WRIST) STRAP\b/.test(n))return "CROSSBODY";
+    if(/\bWALLET\b/.test(n))return "WALLET";
+    if(/\b(?:MAGIC|SMART) KEYBOARD\b/.test(n))return "KEYBOARD";
+  }
   if(b==="UNIQ"&&/\bCASESTUDI\b/.test(n))return ""; // master brand conflict; no cross-brand substitution
   if(b==="ELAGO"&&/\b(?:EARBUDS? HOOK|EAR HOOKS?)\b/.test(n))return "EAR HOOK";
   if(b==="STM"&&/\bMAGADAPTER\b/.test(n))return "MAGNETIC RING";
   if(b==="QCY"&&/\b(?:MELOBUDS|T31)\b/.test(n))return "EARPHONE";
-  if(b==="PHILIPS"&&/\b(?:TAE\d+|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
+  if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
   if(b==="MONOCOZZI"&&/\b(?:ROPE PHONE STRAP|PHONE STRAP)\b/.test(n))return "CROSSBODY";
   if(b==="UGREEN"&&/\bUSB C TO C\b/.test(n))return "CONNECTOR";
   if(b==="SONY"&&/\bTWS\b/.test(n))return "EARPHONE";
   if (c === "POWER CABLE" || c === "ADAPTER KABEL" || c === "ADAPTER AND CABLE") {
+    if(b==="IBACKS"&&/\b(?:\d+ WATT|\d+W)\b/.test(n)&&/\b(?:CHARGER|TRAVEL|PORT)\b/.test(n))return "CHARGER";
     if (/\b(?:POWER ?BANK|PB\d*(?:MAH)?)\b/.test(n)||b==="ANKER"&&/\bPOWERCORE\b/.test(n)||b==="AELEMENTS"&&/\bVIONTA\b/.test(n)||b==="STM"&&/\bPOWERKICK\b/.test(n)||b==="MICROPACK"&&/\bPOWERWAVE\w*\b/.test(n)&&/\b(?:\d+MAH|\d+ MAH)\b/.test(n)) return "POWERBANK";
     if (/\b(?:POWERLINE\w*|POWERHUB|CABLE|HUB|MULTIPORT|USB ADAPTER|DONGLE)\b/.test(n)) return "CONNECTOR";
     if (/\b(?:POCKET TRAVEL ADAPTER|POWERMOTOR PRO 2|CHARGER|CHARGING STATION|POWER ADAPTER|POWERPORT|GAN|WIRELESS CHARGING)\b/.test(n)||/\bADAPTER\b/.test(n)&&/\b\d+ ?W\b/.test(n)) return "CHARGER";
@@ -127,13 +142,81 @@ function categoryGroup(category: string, name: string, brand: string): string {
   if (c==="BAG") return "BAGS";
   return c;
 }
+function canonicalProductName(name:string,brand:string,group:string):string {
+  let n=key(name).replace(/\b(\d+) ?WATT\b/g,"$1W");
+  if(brand==="IBACKS"){
+    n=n.replace(/\bMARK3\b/g,"MARK 3").replace(/\bMARK 3 STAND FRAME(?: CRYSTAL)?\b/g,"MARK 3 STAND FRAME");
+    if(group==="CHARGER"){
+      if(/\b65W 3 USB PORT DUAL C USB A\b/.test(n))n+=" VOLTIX 65W";
+      if(/\bHELIOS\b/.test(n)&&/\b30W\b/.test(n))n+=" HELIOS 30W";
+      if(/\bHELIOS\b/.test(n)&&/\b20W\b/.test(n))n+=" HELIOS 20W";
+    }
+    if(group==="CONNECTOR"&&/\bMOLITEV\b/.test(n)){
+      if(/\b240W\b/.test(n)&&/\bTHUNDERBOLT 4\b/.test(n))n+=" MOLITEV 240W THUNDERBOLT 4";
+      if(/\b100W\b/.test(n))n+=" MOLITEV 100W";
+    }
+    if(group==="POWERBANK"&&!/\bV2\b/.test(n)&&/\b10000MAH\b/.test(n)){
+      if(/\bMAGXEN\b/.test(n))n+=" MAGXEN 10000MAH";
+      if(/\bMAGNOOM\b/.test(n))n+=" MAGNOOM 10000MAH";
+    }
+  }
+  if(brand==="MUTUALL"){
+    n=n.replace(/\bMGSF\b/g,"MAGSAFE").replace(/\bCLR PULSE\b/g,"COLOR PULSE").replace(/\bALP LOOP\b/g,"ALPINE LOOP").replace(/\bWILD SRS\b/g,"WILD");
+  }
+  if(brand==="APPLE"){
+    if(group==="BAND"&&/\b(?:APPLE WATCH|AW BAND)\b/.test(n)){
+      const aliases:[RegExp,string][]=[[/\b(?:NSB|NS)\b/,"NIKE SPORT BAND"],[/\b(?:NSL|NL)\b/,"NIKE SPORT LOOP"],[/\b(?:SB|SP|SPORT)\b/,"SPORT BAND"],[/\bSL\b/,"SPORT LOOP"],[/\bMG\b/,"MAGNETIC LINK"],[/\b(?:MB|MBK)\b/,"MODERN BUCKLE"],[/\bALP\b/,"ALPINE LOOP"],[/\bTL\b/,"TRAIL LOOP"],[/\bOB\b/,"OCEAN BAND"]];
+      let matched=false;
+      for(const [re,series] of aliases) if(re.test(n)){ n+=" "+series;matched=true;break; }
+      if(!matched&&/\b(?:GOLD|GRAPHITE|SILVER|TITANIUM|TI|BLACK) ML(?: FAE)?$/.test(n))n+=" MILANESE LOOP";
+    }
+    if(group==="CASE"){
+      n=n.replace(/\bSI CASE\b/g,"SILICONE CASE").replace(/\bCL CASE\b/g,"CLEAR CASE").replace(/\bTE CASE\b/g,"TECHWOVEN CASE");
+      if(/\bIPAD\b/.test(n)&&/\bSMART (?:FOLIO|COVER)\b/.test(n))n+=" IPAD SMART FOLIO";
+    }
+    if(group==="KEYBOARD"&&/\bIPAD\b/.test(n)&&/\bMAGIC KEYBOARD\b/.test(n)&&!/\bFOLIO\b/.test(n))n+=" MAGIC KEYBOARD FOR IPAD";
+  }
+  if(brand==="UNIQ"&&group==="CASE"&&/\b(?:IP|IPHONE) DUO\b/.test(n)){
+    if(/\bVELIX\b/.test(n))n+=" VELIX DUO";
+    if(/\bELIX\b/.test(n))n+=" ELIX DUO";
+  }
+  if(brand==="UNIQ"&&group==="FRONT SCREEN"&&/\bCOVEX\b/.test(n)){
+    if(/\b(?:PRIV|PRIVACY)\b/.test(n))n+=" COVEX PRIVACY";
+    else if(/\b(?:CLR|CLEAR)\b/.test(n))n+=" COVEX CLEAR";
+  }
+  if(brand==="ARCPULSE"&&group==="CASE"&&/\bARC PULSE\b/.test(n))n+=" ARC PULSE";
+  if(brand==="MONOCOZZI"&&group==="CASE"&&/\bIPAD\b/.test(n)&&/\bLUCID REFINED\b/.test(n)&&!/\bRAISE\b/.test(n))n+=" LUCID REFINED IPAD FOLIO";
+  if(brand==="ZAGG"&&group==="CASE"){
+    n=n.replace(/\bCRYSTL PALACE\b/g,"CRYSTAL PALACE");
+    if(/\bIRIDESCENT SNAP\b/.test(n))n+=" MILAN SNAP IRIDESCENT";
+  }
+  if(brand==="UNIQ"&&group==="BAND"){
+    n=n.replace(/\bREVIXEVO\b/g,"REVIX EVO").replace(/\bREV IV\b/g,"REVIX IV");
+  }
+  if(brand==="MICROPACK"&&group==="CHARGER"){
+    if(/\b35W GAN USB C USB A TRAVEL\b/.test(n))n+=" 35W UNIVERSAL DUAL PORT";
+    if(/\b70W GAN 3 PORT W TRAVEL\b/.test(n))n+=" 70W UNIVERSAL TRAVEL";
+    if(/\b33W GAN ESSENCE\b/.test(n))n+=" ESSENCE 33W";
+    if(/\b65W GAN ESSENCE\b/.test(n))n+=" ESSENCE 65W";
+  }
+  if(brand==="SONY"){
+    n=n.replace(/\bWF ?1000XM6\b/g,"WF 1000XM6").replace(/\bWF ?C710N?\b/g,"WF C710N").replace(/\bWF ?C510\b/g,"WF C510").replace(/\b(?:WH )?CH730N\b/g,"WH CH730N").replace(/\bWH ?1000XM6[PSBL]?\b/g,"WH 1000XM6").replace(/\bFIELD3\b/g,"FIELD 3").replace(/\bFIELD5\b/g,"FIELD 5");
+  }
+  if(brand==="JBL")n=n.replace(/\bENDUPACE\b/g,"ENDURANCE PACE").replace(/\bENDUZONE\b/g,"ENDURANCE ZONE").replace(/\bENDURPEAK 3\b/g,"ENDURANCE PEAK 3").replace(/\bTBEAM\b/g,"TUNE BEAM").replace(/\bTBUDS\b/g,"TUNE BUDS").replace(/\bWBEAM\b/g,"WAVE BEAM").replace(/\bWBUDS\b/g,"WAVE BUDS").replace(/\bLIVE ?670 ?NC\b/g,"LIVE 670NC").replace(/\bLIVE ?770 ?NC\b/g,"LIVE 770NC");
+  if(brand==="TORRAS")n=n.replace(/\bQ3AIR\b/g,"Q3 AIR").replace(/\bQ3RUGG\b/g,"Q3 RUGGED").replace(/\bO3L\b/g,"O3 LIGHT");
+  return n;
+}
 const phrase = (value: string) => " "+key(value).replace(/\bACTIVE NOISE CANCELLATION\b/g,"ANC").replace(/\bWITH\b/g,"").replace(/\s+/g," ").trim()+" ";
 function matchScore(row: AdvantageRow, productName: string): number {
   if (!row[3]) return 0;
   if(brandKey(row[0])==="ANKER"&&key(row[2])==="ANKER POWERCORE MAGNETIC"&&!/\b(?:MAGNETIC|MAGSAFE|MAGNETIK)\b/.test(key(productName)))return 0;
   if(brandKey(row[0])==="QCY"&&key(row[3])==="MELOBUDS HT ANC"&&/\b(?:MELOBUDS NEO|T31)\b/.test(key(productName)))return 0;
   if(brandKey(row[0])==="QCY"&&key(row[3])==="H3"&&/\bH3 PRO\b/.test(key(productName)))return 0;
-  const product=phrase(brandKey(row[0])==="ANKER"?productName.replace(/PowerLine(?=I{2,3}\b)/gi,"PowerLine "):productName);
+  const b=brandKey(row[0]);
+  if(b==="UNIQ"&&key(row[3])==="REVIX"&&/\bREVIX PE\b/.test(productName))return 0;
+  if(b==="MUTUALL"&&/MAGSAFE/.test(key(row[3]))&&/\bNON MAGSAFE\b/.test(key(productName)))return 0;
+  if(b==="IBACKS"&&/MAGXEN|MAGNOOM/.test(key(row[3]))&&/\bV2\b/.test(key(productName))&&!/\bV2\b/.test(key(row[3])))return 0;
+  const product=phrase(b==="ANKER"?productName.replace(/PowerLine(?=I{2,3}\b)/gi,"PowerLine "):productName);
   const brand=phrase(row[0]).trim();
   // Only whole, explicit source series names. Never match common words such as
   // "case", "USB-C", "series" or a brand token on its own.
@@ -146,7 +229,10 @@ function matchScore(row: AdvantageRow, productName: string): number {
     if ((value.length<3&&!(brandKey(row[0])==="QCY"&&value==="H3"&&key(row[3])==="H3"))||/^(?:CASE|CASING|CABLE|CHARGER|POWERBANK|USB C|HEADPHONE|EARPHONE|STAND|SLEEVE|ADAPTER|BAND|MAGSAFE|PD|GAN|\d+W|\d+K|STANDARD|OTHER|APPLE)$/.test(value)) continue;
     candidates.add(value);
   }
-  return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length:0));
+  // An explicit series key beats a combined family on equal-length matches.
+  // More-specific longer keys still win over an exact but shorter key.
+  const seriesKey=phrase(row[3]).trim(), typeKey=phrase(row[2]).trim();
+  return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length*4+(token===seriesKey?1:0)+(token===seriesKey&&token===typeKey?1:0):0));
 }
 export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
   const byBrandAndGroup=new Map<string,AdvantageRow[]>();
@@ -160,14 +246,16 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
-    const ranked=options.map(row=>({row,score:matchScore(row,name)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+    const canonical=canonicalProductName(name,brandKey(brand),group);
+    const ranked=options.map(row=>({row,score:matchScore(row,canonical)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
     const uniqueSeries=ranked[0]&&(!ranked[1]||ranked[0].score>ranked[1].score||ranked[0].row[4]===ranked[1].row[4]);
     // For ambiguous or unmatched products, use only an explicitly generic brand/category row.
     const generics=options.filter(r=>!r[3]);
     const distinct=new Set(generics.map(r=>r[4]));
     const selected=uniqueSeries?ranked[0].row:distinct.size===1?generics[0]:null;
     if(!selected)return null;
-    const points=normalizeBenefitPoints(selected[4],selected[5]);
+    let points=normalizeBenefitPoints(selected[4],selected[5]);
+    if(brandKey(brand)==="APPLE"&&group==="CASE"&&!/\bIPHONE (?:16|17|18)\b/.test(key(name))) points=points.filter(p=>!/camera control/i.test(p));
     return points.length?{level:uniqueSeries?"series":"category",label:uniqueSeries?selected[2]:selected[0]+" · "+selected[2],points}:null;
   };
 }

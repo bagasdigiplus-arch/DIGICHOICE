@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,512);
+ assert.ok(parsed); assert.equal(parsed.length,587);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -90,4 +90,41 @@ test("all major accessory classes resolve without confusing audio with its case"
  ] as const;
  for(const [brand,category,name,level] of cases) assert.equal(lookup({brand,category,name})?.level??null,level,brand+" "+name);
  assert.doesNotMatch(lookup({brand:"QCY",category:"Audio",name:"QCY MELOBUDS NEO T31"})?.points.join(" ")||"", /\bANC\b/i);
+});
+
+test("abbreviated master models map to exact official series, not neighboring models",()=>{
+ const variants=[
+ ["Ibacks","Charger","Voltix 35 watt 2 Usb C+A Port white","Voltix 35W"],
+ ["Ibacks","Charger","65 watt 3 Usb Port Dual C USB A white","Voltix 65W"],
+ ["Ibacks","Power & Cable","Helios travel charger fast charging 30W","Helios 30W"],
+ ["Ibacks","Case","IP17 Mark3 Stand Frame Crystal","Mark 3 Stand Frame"],
+ ["Ibacks","Case","IP16 mark 3 Crystal magnetic","Mark 3 Crystal"],
+ ["MUTURAL","Case","IP18 PRO ICE MGSF CLEAR","Ice MagSafe"],
+ ["MUTUALL","Case","IP18 PRO PURE MGSF PUR","Pure MagSafe"],
+ ["APPLE","Band","APPLE WATCH 46 NAVY MG ML-FAE","Magnetic Link"],
+ ["APPLE","Band","APPLE WATCH 46 CARGO KHAKI NSB M/L-FAE","Nike Sport Band"],
+ ["APPLE","Band","APPLE WATCH 49 BLACK NATURAL TI OB-FAE","Ocean Band"],
+ ["SONY","Earphone","TRULY WIRELESS WFC510 BLACK","WF-C510"],
+ ["JBL","Charger","JBL CHARGE 6 BLKO","Charge 6"],
+ ["TORRAS","Case","IP18 Pro Q3air Black","Q3 Air"],
+ ["UNIQ","Watch Band","REVIXEVO AWSTRAP 49/45/44/42 OR/WH","Revix Evo"]
+ ];
+ for (const [brand,category,name,label] of variants) assert.equal(lookup({brand,category,name})?.label,label,name);
+ assert.equal(lookup({brand:"MUTUALL",category:"Case",name:"IP16 ICE NON MGSF CLEAR"})?.level,"category");
+ assert.equal(lookup({brand:"IBACKS",category:"Case",name:"IP16 PRO PRESIDIO PERFECT CLEAR GRIP"}),null);
+ assert.doesNotMatch(lookup({brand:"IBACKS",category:"Case",name:"IP16 Mark 3 Crystal magnetic"})!.points.join(" "),/stand|penyangga/i);
+ assert.doesNotMatch(lookup({brand:"SONY",category:"Earphone",name:"TRULY WIRELESS WFC510 BLACK"})!.points.join(" "),/ANC|noise cancel/i);
+});
+test("additional family aliases preserve exact model distinctions",()=>{
+ const cases=[
+ ["UNIQ","Case","UNIQ IP Duo Velix CLR","Velix Duo"],
+ ["UNIQ","Case","UNIQ IP Duo Elix BLK","Elix Duo"],
+ ["UNIQ","Back Screen","UNIQ COVEX IP DUO TG PRIV","Covex Privacy"],
+ ["UNIQ","Back Screen","UNIQ COVEX IP DUO TG CLR","Covex Clear"],
+ ["MICROPACK","Power & Cable","ADAPTER DUAL PORTS 65W GAN ESSENCE TI","Essence 65W"],
+ ["JBL","Earphone","JBL WBUDS BEG","Wave Buds"],
+ ["APPLE","Casing & Protection","IPHONE 18 PRO TE CASE BURGUNDY","TechWoven Case"]
+ ];
+ for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
+ assert.doesNotMatch(lookup({brand:"JBL",category:"Earphone",name:"JBL WBUDS BEG"})!.points.join(" "),/ANC|noise cancelling/i);
 });
