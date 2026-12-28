@@ -511,6 +511,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
     let named=skuModel?name+" "+skuModel.model:mp?name+" "+mp[2]:name;
+    // Apple MFi lists I-218 BK; Rose Gold master barcode is a different product and Gold not confirmed in current official results.
+    if(brandKey(brand)==="MICROPACK"&&group==="CONNECTOR"&&sku==="MOKI-218BLACK"&&key(name)==="2 IN 1 CHARGE CABLE 1 8 M BLK")named+=" MICROPACK I218 BK MFI EXACT";
     if(brandKey(brand)==="RIVACASE"&&sku){
       const code=sku.trim().toUpperCase();
       if(group==="SLEEVE"){
@@ -669,6 +671,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     }
     if(brandKey(brand)==="ROLLINGSQUARE"&&group==="CONNECTOR"&&sku==="RSQBCC2R"&&/\bUSB C TO USB C 60W 2 METERS\b/.test(key(name)))named+=" BCC2R 60W BRAIDED";
     if(brandKey(brand)==="RAPTIC"&&group==="CASE"&&sku){
+      // Official AU Air Wallet lists the same named family and both colours, without local SKU mapping.
+      if((sku==="RPC498722"&&key(name)==="RPC AIR MAGSAFE WALLET STAND BEIGE")||(sku==="RPC498708"&&key(name)==="RPC AIR MAGSAFE WALLET STAND BLACK"))named+=" RAPTIC AIR WALLET STAND FAMILY";
       if(/^RPC403(?:290|191)$/.test(sku)&&/\bIP16 PRO(?:MAX)? AIR MAGSAFE SILVER\b/.test(key(name)))named+=" RAPTIC AIR MAGSAFE IP16 FAMILY";
       if(/^RPC(?:425209|441438)$/.test(sku)&&/\bIPAD (?:PRO 11|10 9) SMARTSTYLE BLACK\b/.test(key(name)))named+=" RAPTIC SMARTSTYLE IPAD FAMILY";
     }
@@ -702,6 +706,9 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(casestudiDock)named+=" STANDOCK WATCH PC GAME";
     }
     if(brandKey(brand)==="UNIQ"&&sku){
+      if(group==="CASE"&&/^UNQ888646367(?:3980|3997)$/.test(sku)&&/\bHUSK PRO MACPRO13 2022 MATTE (?:CLEAR|GREY)\b/.test(key(name)))named+=" HUSK PRO CLARO MBP13 LEGACY EXACT";
+      if(group==="CASE"&&sku==="UNQNPDP11-CAMPNK"&&/\bIPAD PRO 11 PEONY PINK\b/.test(key(name)))named+=" CAMDEN IPAD PRO 11 PEONY LEGACY EXACT";
+      if(group==="CASE"&&sku==="UNQIP13PHYB-LPXLUC"&&/\bIP13 PROLIFEPRO XTREME TINSEL\b/.test(key(name)))named+=" LIFEPRO XTREME TINSEL IP13PRO LEGACY EXACT";
       if(group==="CASE"&&/^UNQ888646368(?:5105|5112|5273|5280|5570|5587)$/.test(sku)&&/\bAIR FENDER\b/.test(key(name)))named+=" AIR FENDER ID IPHONE 15 FAMILY";
       if(group==="CASE"&&(/^(?:UNQMP13PR|UNQMA13AR|UNQMP14|UNQMP16)-VENFGRY$/.test(sku)||sku==="UNQ8886463683248")&&/\b(?:VENTURE|MBP|MBA13)\b/.test(key(name)))named+=" VENTURE HYBRID MACBOOK FAMILY";
 

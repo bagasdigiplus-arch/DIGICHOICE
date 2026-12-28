@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1293);
+ assert.ok(parsed); assert.equal(parsed.length,1298);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -338,4 +338,26 @@ test("Micropack official shop and SFI legacy exact cases and VGA adapter",()=>{
   ["MOKMDC-351","Connector","MINI DISPLAY TO VGA WHITE","MDC-351 Mini DisplayPort to VGA"],
  ]) assert.equal(lookup({brand:"MICROPACK",sku,category,name})?.label,label);
  assert.notEqual(lookup({brand:"MICROPACK",sku:"MOKMCS-IP18P-CLR",category:"Case",name:"MICROPACK SNAP IP18/17 PRO BLACK"})?.label,"Snap Clear iPhone 18/17 Pro dan Pro Max");
+});
+
+test("UNIQ legacy Husk Pro, Camden and Tinsel match supplier verified exact variants",()=>{
+ for(const [sku,name,label] of [
+  ["UNQ8886463673980","HUSK PRO MACPRO13-2022 MATTE CLEAR","Husk Pro Claro MacBook Pro 13 (2020–2022)"],
+  ["UNQ8886463673997","HUSK PRO MACPRO13-2022 MATTE GREY","Husk Pro Claro MacBook Pro 13 (2020–2022)"],
+  ["UNQNPDP11-CAMPNK","IPAD PRO 11 PEONY (PINK)","Camden iPad Pro 11 Peony (2020–2021)"],
+  ["UNQIP13PHYB-LPXLUC","IP13 ProLIFEPRO XTREME - TINSEL","LifePro Xtreme Tinsel Lucent iPhone 13 Pro"],
+ ]) assert.equal(lookup({brand:"UNIQ",sku,category:"Case",name})?.label,label);
+ assert.notEqual(lookup({brand:"UNIQ",sku:"UNQNPDP11-CAMPNK",category:"Case",name:"IPAD MINI PEONY (PINK)"})?.label,"Camden iPad Pro 11 Peony (2020–2021)");
+});
+
+
+test("Raptic Air Wallet Stand exact named family and both official colours",()=>{
+ for(const [sku,name] of [["RPC498722","RPC Air Magsafe Wallet Stand - Beige"],["RPC498708","RPC Air Magsafe Wallet Stand - Black"]]) assert.equal(lookup({brand:"Raptic",category:"Case",sku,name})?.label,"Air MagSafe Wallet Stand (seri)");
+ assert.notEqual(lookup({brand:"Raptic",category:"Case",sku:"RPC498722",name:"RPC Air Magsafe Wallet Stand - Black"})?.label,"Air MagSafe Wallet Stand (seri)");
+});
+
+
+test("Micropack official MFi I-218 black only, divergent barcode and unverified colour excluded",()=>{
+ assert.equal(lookup({brand:"MICROPACK",category:"Power & Cable",sku:"MOKI-218BLACK",name:"2 IN 1 CHARGE CABLE 1,8 M BLK"})?.label,"I-218 2-in-1 Black");
+ for(const [sku,name] of [["MOKI-218GOLD","2 IN 1 CHARGE CABLE 1,8 M GOLD"],["MOKI-218ROSEGOLD","2 IN 1 CHARGE CABLE 1,8 M RSG"]]) assert.notEqual(lookup({brand:"MICROPACK",category:"Power & Cable",sku,name})?.label,"I-218 2-in-1 Black");
 });

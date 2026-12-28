@@ -3465,7 +3465,7 @@ export default function DigiChoiceHomePage() {
   const sharedMainViews = (
     <>
       {posAvailable && !customerMode && !posMode && activeTab!=="SIMULATOR" && (["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab)||quickItems.length>0) && (
-        <QuickCartStrip batchNumber={displayedPosBatchNumber} items={currentUnifiedDraft.items} staff={currentUnifiedDraft.staffName} staffName={authUser.name} staffOptions={staffPresets}
+        <QuickCartStrip batchNumber={displayedPosBatchNumber} batchNumberProvisional={!savedPosHold} items={currentUnifiedDraft.items} staff={currentUnifiedDraft.staffName} staffName={authUser.name} staffOptions={staffPresets}
           member={currentUnifiedDraft.memberMapPhone} isOpen={quickOpen} busy={quickBusy} pending={quickPending||savedHoldPending} receipt={quickReceipt} error={quickError}
           onOpen={setQuickOpen} onStaff={name=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{staffName:name})):setQuickStaff(name)} onMember={phone=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{memberMapPhone:phone})):setQuickMember(phone)} onQty={changeUnifiedPosQty}
           onSend={()=>{if(savedHoldPending)void sendSavedPosHold();else if(quickPending)void commitQuickDraft(true);else openQuickSimulation();}} onSimulation={openQuickSimulation} />
@@ -3921,6 +3921,7 @@ export default function DigiChoiceHomePage() {
           onLogout={handleLogout}
           activeBatchItemCount={posAvailable && !customerMode && quickItems.length ? quickItems.reduce((s,i)=>s+Number(i.qty||1),0):activeBatchItemCount}
           activeBatchNumber={posAvailable&&!customerMode&&quickItems.length?displayedPosBatchNumber:activeBatch?.batchNumber??null}
+          activeBatchNumberProvisional={Boolean(posAvailable&&!customerMode&&quickItems.length&&!savedPosHold)}
           readyEtpCount={readyEtpCount}
           completedEtpCount={completedEtpCount}
           isCartLocked={isCartLocked}

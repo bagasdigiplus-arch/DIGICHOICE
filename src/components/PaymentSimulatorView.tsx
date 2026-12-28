@@ -1,5 +1,6 @@
 "use client";
 
+import {formatPosBatchNumber,LOCAL_POS_DRAFT_ID} from "@/lib/sharedPosDraft";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -968,7 +969,7 @@ export default function PaymentSimulatorView({
                   {customerMode
                     ? "1. Pilihan Produk"
                     : activeBatch
-                    ? `1. Batch #${activeBatch.batchNumber} (${activeBatch.staffName})`
+                    ? `1. ${formatPosBatchNumber(activeBatch.batchNumber,activeBatch.id===LOCAL_POS_DRAFT_ID)} (${activeBatch.staffName})`
                     : "1. Keranjang Konsultasi"}
                 </h2>
               </div>
@@ -1060,7 +1061,7 @@ export default function PaymentSimulatorView({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="text-[10px] font-bold uppercase text-slate-400">
-                    Status Transaksi Batch #{activeBatch.batchNumber}
+                    Status Transaksi {formatPosBatchNumber(activeBatch.batchNumber,activeBatch.id===LOCAL_POS_DRAFT_ID)}
                   </div>
                   {activeBatchSentToEtp && (
                     <span
@@ -1187,7 +1188,7 @@ export default function PaymentSimulatorView({
             {cart.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500">
                 {activeBatch
-                  ? `Batch #${activeBatch.batchNumber} masih kosong. Tambahkan item dari katalog atau Tambah Cepat di bawah.`
+                  ? `${formatPosBatchNumber(activeBatch.batchNumber,activeBatch.id===LOCAL_POS_DRAFT_ID)} masih kosong. Tambahkan item dari katalog atau Tambah Cepat di bawah.`
                   : "Buat atau pilih Batch staf terlebih dahulu untuk mulai mengisi keranjang."}
               </div>
             ) : (
@@ -2441,7 +2442,7 @@ export default function PaymentSimulatorView({
               <div className="flex justify-between">
                 <span className="text-slate-400">Batch / Staf:</span>
                 <span className="font-bold text-blue-300">
-                  Batch #{activeBatch.batchNumber} • {activeBatch.staffName}
+                  {formatPosBatchNumber(activeBatch.batchNumber,activeBatch.id===LOCAL_POS_DRAFT_ID)} • {activeBatch.staffName}
                 </span>
               </div>
               <div className="flex justify-between">

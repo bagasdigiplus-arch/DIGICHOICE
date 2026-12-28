@@ -6,8 +6,9 @@ export function nextPreviewBatchNumber(state: Pick<BatchCartState,"nextBatchNumb
   const next=Math.max(1,Math.trunc(Number(state.nextBatchNumber)||1));
   return Math.max(next,...state.batches.map(b=>Number.isFinite(b.batchNumber)?b.batchNumber+1:1));
 }
-export function formatPosBatchNumber(number: number|null): string {
-  return number&&number>0?`Batch #${String(number).padStart(3,"0")}`:"Batch #—";
+export function formatPosBatchNumber(number: number|null, provisional=false): string {
+  const label=provisional?"Batch sementara":"Batch";
+  return number&&number>0?`${label} #${String(number).padStart(3,"0")}`:`${label} #—`;
 }
 export function shouldDefaultToPosForAuthSession(storedSession:string|null, currentSession:string, storedLayout:string|null):boolean {
   return !currentSession||storedSession!==currentSession||storedLayout!=="classic";

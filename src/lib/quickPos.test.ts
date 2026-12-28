@@ -39,3 +39,29 @@ test("POS preserves a valid BNPL program for cashier without repricing the SKU",
  const result=build(base,{paymentConfig:{paymentMethod:"BNPL",tenor:6,selectedBnplId:"P-6",selectedBnplProgramId:"P-6"}},m);
  assert.ok("batch"in result);assert.equal(result.batch.paymentConfig?.selectedBnplProgramId,"P-6");assert.equal(result.batch.items[0].price,item.price);
 });
+
+test("two local consultations can show the same provisional number but independently confirmed receipts preserve each unique cart",()=>{
+ const provisionalA=base.nextBatchNumber,provisionalB=base.nextBatchNumber;
+ assert.equal(provisionalA,provisionalB);
+ const a=QA_ACCESSORIES[0], accessory:CartItem={id:a.Acc_ID,sku:a.SAP_Article,name:a.Nama_Produk,category:"Accessory",brand:a.Merek,price:a.Harga_Promo,qty:1};
+ const initial={...base,sohItems:[...base.sohItems,{sku:a.SAP_Article,productName:a.Nama_Produk,category:"Accessory",brand:a.Merek,itemType:"Accessory" as const,onHandQty:2}]};
+ const first=build(initial);
+ assert.ok("batch" in first);
+ const firstStock=reconcileSohWithBatchTransitions({prevBatches:[],nextBatches:[first.batch],sohItems:initial.sohItems,sohDeductionLogs:[]});
+ const afterFirst={...initial,...firstStock,batches:[first.batch],nextBatchNumber:first.batch.batchNumber+1};
+ const secondId="FAST-12345678-1234-4234-8234-123456789013";
+ const second=build(afterFirst,{requestId:secondId,items:[item,accessory],paymentConfig:{paymentMethod:"CC_0",tenor:6}});
+ assert.ok("batch" in second);
+ assert.notEqual(first.batch.id,second.batch.id);
+ assert.equal(second.batch.batchNumber,first.batch.batchNumber+1);
+ assert.equal(first.batch.items[0].qty,1);
+ assert.equal(second.batch.items[0].qty,1);
+ assert.deepEqual(second.batch.items.map(i=>i.sku).sort(),[item.sku,accessory.sku].sort());
+ const secondStock=reconcileSohWithBatchTransitions({prevBatches:[first.batch],nextBatches:[first.batch,second.batch],sohItems:afterFirst.sohItems,sohDeductionLogs:afterFirst.sohDeductionLogs});
+ assert.equal(secondStock.sohItems.find(i=>i.sku===item.sku)?.onHandQty,0);
+ assert.equal(secondStock.sohItems.find(i=>i.sku===accessory.sku)?.onHandQty,1);
+ assert.equal(second.batch.paymentConfig?.tenor,6);
+ const finalState={...afterFirst,batches:[first.batch,second.batch],nextBatchNumber:second.batch.batchNumber+1};
+ const retry=build(finalState,{requestId:secondId,items:[item,accessory],paymentConfig:{paymentMethod:"CC_0",tenor:6}},null);
+ assert.ok("batch" in retry);assert.equal(retry.existing,true);assert.equal(retry.batch.batchNumber,second.batch.batchNumber);
+});

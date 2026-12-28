@@ -62,6 +62,7 @@ interface NewSidebarShellProps {
   onLogout: () => void;
   activeBatchItemCount: number;
   activeBatchNumber: number | null;
+  activeBatchNumberProvisional?: boolean;
   readyEtpCount: number;
   completedEtpCount?: number;
   isCartLocked: boolean;
@@ -129,6 +130,7 @@ export default function NewSidebarShell({
   onLogout,
   activeBatchItemCount,
   activeBatchNumber,
+  activeBatchNumberProvisional = false,
   readyEtpCount,
   completedEtpCount = 0,
   isCartLocked,
@@ -983,7 +985,7 @@ export default function NewSidebarShell({
                   {isCartLocked
                     ? "BOD"
                     : activeBatchNumber
-                    ? `#${activeBatchNumber} · ${activeBatchItemCount}`
+                    ? `${activeBatchNumberProvisional?"Sementara ":""}#${activeBatchNumber} · ${activeBatchItemCount}`
                     : "Batch"}
                 </span>
               </button>

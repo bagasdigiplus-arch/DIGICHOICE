@@ -15,6 +15,8 @@ test("number and local cart metadata survive a view change; only an actual serve
  const batch=makeLocalPosDraft(6,items,"Sales","",payment);
  assert.equal(batch.status,"Hold");assert.deepEqual(batch.items,items);assert.equal(batch.batchNumber,6);assert.notEqual(batch.paymentConfig,payment);
  assert.equal(formatPosBatchNumber(6),"Batch #006");
+ assert.equal(formatPosBatchNumber(6,true),"Batch sementara #006");
+ assert.equal(formatPosBatchNumber(null,true),"Batch sementara #—");
  assert.equal(nextPreviewBatchNumber({nextBatchNumber:5,batches:[batch]}),7);
  assert.equal(selectedPosHold([batch],batch.id,true),null);
  assert.equal(selectedPosHold([{...batch,status:"finished_etp"}],batch.id,false),null);
