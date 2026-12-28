@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import BestSellerBadge from "./BestSellerBadge";
+import dynamic from "next/dynamic";
+const ProductAdvantages=dynamic(()=>import("./ProductAdvantages"),{ssr:false});
 import {
   AlertCircle,
   ArrowRight,
@@ -2130,9 +2133,7 @@ export default function ComparisonMatrixView({
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
-                                    ★ BEST SELLER
-                                  </span>
+                                  <BestSellerBadge />
                                 )}
                                 {pwp && (
                                   <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950">
@@ -2144,6 +2145,7 @@ export default function ComparisonMatrixView({
                                 {opt.name}
                               </div>
                             </button>
+                            <ProductAdvantages sku={opt.sku} brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article??a.sku)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>
                             {!customerMode && (() => {
                               const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
                               const q = lookupSohQty(sohQtyBySku, opt.sku);

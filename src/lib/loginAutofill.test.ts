@@ -26,7 +26,7 @@ test("native POST and JSON remain compatible; identity never exposes anonymous r
   globalThis.fetch=(async()=>{reads++;return new Response(JSON.stringify({ok:true,rows}));}) as typeof fetch;
   const headers={host:"example.test",origin:"https://example.test","Content-Type":"application/json"};
   const lookup=async(body:object,cookie?:string)=>identity(new Request("https://example.test/api/auth/identity",{method:"POST",headers:{...headers,...(cookie?{cookie}:{})},body:JSON.stringify(body)}));
-  const native=(nik:string,password:string,remember:boolean)=>login(new Request("https://example.test/api/auth/login",{method:"POST",headers:{...headers,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({nik,password,...(remember?{rememberIdentity:"1"}:{})})}));
+  const native=(nik:string,password:string,remember?:boolean,cookie?:string)=>login(new Request("https://example.test/api/auth/login",{method:"POST",headers:{...headers,"Content-Type":"application/x-www-form-urlencoded",...(cookie?{cookie}:{})},body:new URLSearchParams({nik,password,...(remember===undefined?{}:{rememberIdentity:remember?"1":"0"})})}));
   try{
     resetServerAuthStateForTest();
     for(const b of [{nik:"99999001"},{nik:"99999002",password:"wrong"},{nik:"99999003"},{nik:"99999999"}]){
@@ -46,6 +46,15 @@ test("native POST and JSON remain compatible; identity never exposes anonymous r
     const cookie=remembered!.split(";")[0];
     assert.deepEqual(await (await lookup({nik:"99999001"},cookie)).json(),{identity:{name:"QA MT",role:"MT"},remembered:true});
     assert.deepEqual(await (await lookup({nik:"99999002"},cookie)).json(),{identity:null,remembered:false});
+    // New checkbox-free form never creates a new hint. An existing consented
+    // exact hint is kept without reissuing/extending it, and cleared on switch.
+    const fresh=await native("99999001","fixture-only");
+    assert.equal(fresh.status,303);
+    assert.equal(fresh.headers.getSetCookie().some(v=>v.startsWith(IDENTITY_COOKIE_NAME+"=")),false);
+    const unchanged=await native("99999001","fixture-only",undefined,cookie);
+    assert.equal(unchanged.headers.getSetCookie().some(v=>v.startsWith(IDENTITY_COOKIE_NAME+"=")),false);
+    const switched=await native("99999002","fixture-only",undefined,cookie);
+    assert.match(switched.headers.getSetCookie().find(v=>v.startsWith(IDENTITY_COOKIE_NAME+"="))||"",/Max-Age=0/);
     const clear=await native("99999001","fixture-only",false);assert.match(clear.headers.getSetCookie().find(v=>v.startsWith(IDENTITY_COOKIE_NAME+"="))||"",/Max-Age=0/);
     const json=await login(new Request("https://example.test/api/auth/login",{method:"POST",headers,body:JSON.stringify({nik:"99999001",password:"fixture-only"})}));
     assert.equal(json.status,200);assert.equal((await json.json()).user.role,"MT");

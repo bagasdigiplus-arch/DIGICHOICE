@@ -36,6 +36,7 @@ import {
   applyProdukFokusToAccessory,
   applyProdukFokusToDevice,
   parseProdukFokusRows,
+  parseVerifiedAccessoryBrandRows,
 } from "@/lib/produkFokus";
 import { parseStaffDirectoryRows } from "@/lib/staffAuth";
 import { buildBnplProgramId, resolveBnplAdminMeta } from "@/lib/bnplCascade";
@@ -373,7 +374,7 @@ export async function fetchSheetCsvRowsWithFallback(
             (sampleHead.includes("ACC_ID") && sampleHead.includes("NAMA_PRODUK")) ||
             (sampleHead.includes("PROMO ID") && sampleHead.includes("KATEGORI PAYMENT")) ||
             sampleHead.includes("TRADEIN ID");
-          if (looksLikeWrongTab || parseProdukFokusRows(rows).length === 0) {
+          if (looksLikeWrongTab || (parseProdukFokusRows(rows).length === 0 && parseVerifiedAccessoryBrandRows(rows) === null)) {
             sawNonEmptyError = true;
             lastError = "Header/isi tab bukan 13. Produk Best Seller";
             continue;
@@ -2100,11 +2101,11 @@ export async function loadAllAscgSheetData(options?: {
   const rawDevices = isFull ? parseMergedMasterDevices(masterDevRows, plDeviceRows) : [];
   const rawAccessories = isFull ? parseMergedMasterAccessories(masterAccRows, plAccRows) : [];
   const masterDevices =
-    produkFokus.length > 0
+    (produkFokusRes.status.status === "ok" || produkFokusRes.status.status === "fallback_gid")
       ? rawDevices.map((d) => applyProdukFokusToDevice(d, produkFokus))
       : rawDevices;
   const masterAccessories =
-    produkFokus.length > 0
+    (produkFokusRes.status.status === "ok" || produkFokusRes.status.status === "fallback_gid")
       ? rawAccessories.map((a) => applyProdukFokusToAccessory(a, produkFokus))
       : rawAccessories;
   const ccBnplTable = parsePromoCcBnplTableRows(bnplSheetRows);

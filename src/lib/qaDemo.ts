@@ -37,20 +37,59 @@ const makeAcc = (sku:string,name:string,category:AccessoryItem["Kategori_Aksesor
   Acc_ID:sku,SAP_Article:sku,Barcode_EAN:sku,Kategori_Aksesoris:category,LOB_Target:"Universal",Tier_Casing:"Universal",Merek:"QA Demo",Nama_Produk:name,
   Label_Best_Seller:"Regular",Tag_Value_Utama:[],Kompatibilitas_Segmen:"Universal",Harga_Normal:price,Harga_Promo:price,Material_Proteksi:"Demo",Status_SKU:"Active"
 });
-export const QA_ACCESSORIES=[makeAcc("QA-ACC-USB","USB-C 20W Adapter (Simulasi)","Adapter & Kabel",499000),makeAcc("QA-ACC-CASE","iPhone 18 Pro Max Clear Case (Simulasi)","Casing",399000),makeAcc("QA-ACC-GLASS","iPhone 18 Pro Max Screen Protector (Simulasi)","Screen Protector",299000)];
+export const QA_ACCESSORIES=[{...makeAcc("QA-ACC-USB","20W USB-C Power Adapter (Simulasi)","Charger",499000),Merek:"Apple",Label_Best_Seller:"BEST SELLER" as const,isBestSeller:true},{...makeAcc("QA-ACC-CASE","iPhone 18 Pro Max Clear Case (Simulasi)","Casing",399000),Merek:"IBACKS",Label_Best_Seller:"BEST SELLER" as const,isBestSeller:true},{...makeAcc("QA-ACC-GLASS","iPhone 18 Pro Max Screen Protector (Simulasi)","Screen Protector",299000),Merek:"UNIQ"}];
+// Representative product references for Sales Workspace preview only. No
+// real product SKU, stock, price, or transaction is imported.
+const QA_BENEFIT_SAMPLES:AccessoryItem[]=[
+  {...makeAcc("QA-BENEFIT-POWERBANK","Anker PowerCore Magnetic 5000mAh (Simulasi)","Powerbank",499000),Merek:"ANKER"},
+  {...makeAcc("QA-BENEFIT-BUDS","QCY MeloBuds Neo T31 (Simulasi)","Earphone",299000),Merek:"QCY"},
+  {...makeAcc("QA-BENEFIT-HEADPHONE","QCY H3 Wireless Headphones (Simulasi)","Headphone",599000),Merek:"QCY"},
+];
+const qaAccessoryFixtures=[...QA_ACCESSORIES,...QA_BENEFIT_SAMPLES];
+const qaAccessoryStock=(a:AccessoryItem)=>({sku:a.SAP_Article,productName:a.Nama_Produk,category:a.Kategori_Aksesoris,itemType:"Accessory" as const,brand:a.Merek,onHandQty:5,unitPrice:a.Harga_Promo,barcode:a.Barcode_EAN});
 export const QA_QOALA:QoalaTier[]=[{Tier_ID:"QA-QOALA",Kode_Tier:"KLAPLATINUM",Nama_Paket:"Proteksi Demo",Min_Harga:0,Max_Harga:50000000,Premi_12_Bln:1499000,Premi_18_Bln:1999000,Premi_24_Bln:2645000,SKU_12_Bln:"QA-VAS12",SKU_18_Bln:"QA-VAS18",SKU_24_Bln:"QA-VAS24",Deductible:"Simulasi",Cakupan:"Contoh bukan penawaran aktual"}];
 export function qaMaster():Record<string,unknown> {
   if(!isQaDemo()) return {};
-  try { const saved=localStorage.getItem(MASTER_KEY); if(saved) return JSON.parse(saved); } catch {}
-  return {schemaVersion:MASTER_CACHE_SCHEMA_VERSION,devices:QA_DEVICES,accessories:QA_ACCESSORIES,qoalaTiers:QA_QOALA,masterVas:[{sku:"QA-PROVIDER-DEMO",articleMapemall:"QA-PROVIDER-DEMO",provider:"Provider Demo",kategoriVas:"Provider",namaLayananVas:"Paket Data Demo",tipeLayananKuota:"Contoh",durasiTenor:"1 bulan",kompatibilitasDevice:"Universal",hargaNormal:150000,hargaJualAktif:150000,nominalDiskon:0,keteranganPromoBr:"Data simulasi",statusLayanan:"Active",tierHargaVas:"Demo",benefitCakupan:"Contoh",rekomendasiBundling:"Opsional"}],bankPromos:[{Bank_ID:"QA-BANK",Nama_Bank:"Bank Demo",Tenor_Tersedia:[3,6,12],Bunga_Pct:0,Min_Transaksi:0,Catatan_Promo:"Simulasi"}],bnplProviders:[{BNPL_ID:"QA-BNPL-6",Nama_Provider:"Provider Simulasi",Nama_Promo:"Program ilustrasi",Tenor_Tersedia:[6],Bunga_Bulanan_Pct:1,Biaya_Admin:25000,Admin_Type:"FIXED",Min_DP_Pct:0}],tradeInDevices:[{TradeIn_ID:"QA-TRADE",Tipe_Device_Lama:"iPhone 16 (Simulasi)",Brand:"Apple",Harga_Grade_A:5000000,Harga_Grade_B:4500000,Harga_Grade_C:4000000}],lobDevices:[],produkFokus:[]};
+  try {
+    const saved=localStorage.getItem(MASTER_KEY);
+    if(saved){
+      const master=JSON.parse(saved) as Record<string,unknown>;
+      // Old preview browser sessions can retain the previous QA fixture with
+      // the placeholder brand and no badge. Update only synthetic fixture
+      // metadata, without changing the saved price, SKU, or user's QA uploads.
+      if(Array.isArray(master.accessories)) {
+        const rows=master.accessories;
+        master.accessories=rows.map(raw=>{
+        if(!raw||typeof raw!=="object")return raw;
+        const a=raw as Record<string,unknown>;
+        const fixture=QA_ACCESSORIES.find(f=>f.SAP_Article===a.SAP_Article);
+        if(!fixture)return raw;
+        const brand=String(a.Merek||"").trim().toUpperCase();
+        const sourceBrand=fixture.Merek.toUpperCase();
+        if(brand!=="QA DEMO"&&brand!==sourceBrand)return raw;
+        return {...a,Merek:fixture.Merek,Label_Best_Seller:fixture.Label_Best_Seller,isBestSeller:fixture.Label_Best_Seller==="BEST SELLER"};
+        });
+        // Only expand a pristine older demo sample; never replace a preview
+        // upload or an intentionally customized catalog.
+        if(rows.length===QA_ACCESSORIES.length && rows.every(a=>QA_ACCESSORIES.some(f=>f.SAP_Article===a?.SAP_Article))) {
+          master.accessories=[...(master.accessories as unknown[]),...QA_BENEFIT_SAMPLES];
+        }
+      }
+      return master;
+    }
+  } catch {}
+  return {schemaVersion:MASTER_CACHE_SCHEMA_VERSION,devices:QA_DEVICES,accessories:qaAccessoryFixtures,qoalaTiers:QA_QOALA,masterVas:[{sku:"QA-PROVIDER-DEMO",articleMapemall:"QA-PROVIDER-DEMO",provider:"Provider Demo",kategoriVas:"Provider",namaLayananVas:"Paket Data Demo",tipeLayananKuota:"Contoh",durasiTenor:"1 bulan",kompatibilitasDevice:"Universal",hargaNormal:150000,hargaJualAktif:150000,nominalDiskon:0,keteranganPromoBr:"Data simulasi",statusLayanan:"Active",tierHargaVas:"Demo",benefitCakupan:"Contoh",rekomendasiBundling:"Opsional"}],bankPromos:[{Bank_ID:"QA-BANK",Nama_Bank:"Bank Demo",Tenor_Tersedia:[3,6,12],Bunga_Pct:0,Min_Transaksi:0,Catatan_Promo:"Simulasi"}],bnplProviders:[{BNPL_ID:"QA-BNPL-6",Nama_Provider:"Provider Simulasi",Nama_Promo:"Program ilustrasi",Tenor_Tersedia:[6],Bunga_Bulanan_Pct:1,Biaya_Admin:25000,Admin_Type:"FIXED",Min_DP_Pct:0}],tradeInDevices:[{TradeIn_ID:"QA-TRADE",Tipe_Device_Lama:"iPhone 16 (Simulasi)",Brand:"Apple",Harga_Grade_A:5000000,Harga_Grade_B:4500000,Harga_Grade_C:4000000}],lobDevices:[],produkFokus:[]};
 }
 export function qaState():SharedStoreOpsPayload {
   if(!isQaDemo()) throw new Error("QA route only");
-  try { const saved=localStorage.getItem(KEY); if(saved) {const state=JSON.parse(saved) as SharedStoreOpsPayload;return {...state,staffPresets:[...new Set([QA_MT_NAME,...(state.staffPresets||[])])]};} } catch {}
+  try { const saved=localStorage.getItem(KEY); if(saved) {const state=JSON.parse(saved) as SharedStoreOpsPayload;const existing=state.sohItems||[];
+    const defaultSkus=new Set([...QA_DEVICES.map(x=>x.SAP_Article),...QA_ACCESSORIES.map(x=>x.SAP_Article)]);
+    const legacy=existing.length===defaultSkus.size&&existing.every(x=>defaultSkus.has(x.sku));
+    return {...state,sohItems:legacy?[...existing,...QA_BENEFIT_SAMPLES.map(qaAccessoryStock)]:existing,staffPresets:[...new Set([QA_MT_NAME,...(state.staffPresets||[])])]};} } catch {}
   const initial = createBatch({batches:[],nextBatchNumber:1,activeBatchId:null},{staffName:QA_STAFF[0]});
   const state:SharedStoreOpsPayload={version:1,revisionEpoch:"qa-preview",batches:initial.state.batches,nextBatchNumber:2,
     dailyOps:executeBod(INITIAL_DAILY_OPS,QA_STAFF[0]),activityHistory:[],sohDeductionLogs:[],activePromos:[],staffPresets:QA_STAFF,masterRevision:0,updatedAt:new Date().toISOString(),
-    sohItems:[...QA_DEVICES.map((d,i)=>({sku:d.SAP_Article,productName:d.Model_Varian,category:d.Kategori,itemType:"Device" as const,brand:"Apple",lob:d.Kategori,onHandQty:i===2?0:3,unitPrice:d.Harga_SRP_Promo,barcode:d.Barcode_EAN})),...QA_ACCESSORIES.map(a=>({sku:a.SAP_Article,productName:a.Nama_Produk,category:a.Kategori_Aksesoris,itemType:"Accessory" as const,brand:a.Merek,onHandQty:5,unitPrice:a.Harga_Promo,barcode:a.Barcode_EAN}))]};
+    sohItems:[...QA_DEVICES.map((d,i)=>({sku:d.SAP_Article,productName:d.Model_Varian,category:d.Kategori,itemType:"Device" as const,brand:"Apple",lob:d.Kategori,onHandQty:i===2?0:3,unitPrice:d.Harga_SRP_Promo,barcode:d.Barcode_EAN})),...qaAccessoryFixtures.map(qaAccessoryStock)]};
   try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
   return state;
 }

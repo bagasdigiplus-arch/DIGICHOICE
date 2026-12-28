@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {isQaDemo,qaApply,qaMaster,qaState,qaUser,QA_DEVICES,QA_MT_NAME,qaPublishMaster} from "./qaDemo";
+import {isQaDemo,qaApply,qaMaster,qaState,qaUser,QA_DEVICES,QA_ACCESSORIES,QA_MT_NAME,qaPublishMaster} from "./qaDemo";
 import type { CartBatch } from "@/types/ascg";
 
 test("QA mode never requires real identity and supports local isolated cart flow", () => {
@@ -34,6 +34,12 @@ test("QA mode never requires real identity and supports local isolated cart flow
     const before=qaMaster();const master={...before,devices:[{...QA_DEVICES[0],Harga_SRP_Promo:123456},...QA_DEVICES.slice(1)]};
     assert.equal(qaPublishMaster(master).ok,true);
     assert.equal((qaMaster().devices as typeof QA_DEVICES)[0].Harga_SRP_Promo,123456);
+    const cached={...master,accessories:QA_ACCESSORIES.map(a=>({...a,Merek:"QA Demo",Label_Best_Seller:"Regular",isBestSeller:false,Harga_Promo:123456}))};
+    memory.set("digichoice-qa-preview-master-v1",JSON.stringify(cached));
+    const fresh=qaMaster().accessories as {Merek:string;isBestSeller:boolean;Harga_Promo:number}[];
+    assert.deepEqual(fresh.slice(0,3).map(a=>[a.Merek,a.isBestSeller,a.Harga_Promo]),[["Apple",true,123456],["IBACKS",true,123456],["UNIQ",false,123456]]);
+    assert.equal(fresh.length,6);
+
 
   } finally {
     Object.defineProperty(globalThis,"window",{value:origWindow,configurable:true});

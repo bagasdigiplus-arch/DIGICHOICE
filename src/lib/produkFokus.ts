@@ -42,6 +42,7 @@ function isIgnoredEntry(value: string): boolean {
   if (IGNORED_HEADER_LINES.has(upper)) return true;
   if (
     upper.startsWith("PRODUK BEST SELLER ADALAH") ||
+    upper.startsWith("PRODUK BEST SELLER MENJADI") ||
     upper.startsWith("PRODUK FOKUS ADALAH") ||
     upper.startsWith("BEST SELLER ADALAH")
   ) {
@@ -52,12 +53,57 @@ function isIgnoredEntry(value: string): boolean {
   return false;
 }
 
+// Current sheet is a numbered list of accessory brands, not product-name keywords.
+const ACCESSORY_BRAND_PREFIX = "ACCESSORY_BRAND:";
+const brandAliases: Record<string,string> = {
+  NILKIN: "NILLKIN", NILLKIN: "NILLKIN", ZAGG: "ZAGG", ZAAG: "ZAGG",
+  MUTURAL: "MUTURAL", MUTUALL: "MUTURAL", ARC: "ARCPULSE", ARCPULSE: "ARCPULSE",
+};
+function brandKey(value: string): string {
+  const compact = normalizeToken(value).toUpperCase().replace(/[^A-Z0-9]/g,"");
+  return brandAliases[compact] || compact;
+}
+// Old shared bundles used plain text for this same tab. Treat these historical
+// curator brand names as brands only until the structured list is refreshed.
+const legacyAccessoryBrands = new Set(["Apple","Raptic","Arc Pulse","Satechi","Cygnett","KeyBudz","ESR","Spigen","UAG","Nillkin","CASETiFY","iBacks","Mutuall","Casemate","Kora","Wootz","Mutural","Zaag","Katespade"].map(brandKey));
+function isAccessoryBrandEntry(entry:string):boolean {
+  return entry.startsWith(ACCESSORY_BRAND_PREFIX) || legacyAccessoryBrands.has(brandKey(entry));
+}
+function accessoryBrandHeader(rows: readonly (readonly unknown[])[]) {
+  for (let i=0;i<Math.min(rows.length,12);i++) {
+    const row=rows[i].map(c=>normalizeToken(String(c??"")).toUpperCase());
+    const number=row.indexOf("NO");
+    const brand=row.findIndex(c=>c==="ACCESSORIES"||c==="AKSESORIS");
+    if(number>=0&&brand>=0&&number!==brand) return {i,number,brand};
+  }
+  return null;
+}
+// The dedicated production read accepts only the real, explicit table layout.
+// A header with no brands is a valid deliberate empty list.
+export function parseVerifiedAccessoryBrandRows(rows: unknown): string[] | null {
+  if(!Array.isArray(rows)||rows.length>2000||!rows.every(Array.isArray))return null;
+  const header=accessoryBrandHeader(rows);
+  if(!header)return null;
+  const entries:string[]=[];const seen=new Set<string>();
+  for(const row of rows.slice(header.i+1)) {
+    const value=normalizeToken(String(row[header.brand]??""));
+    const number=normalizeToken(String(row[header.number]??""));
+    if(!value&&!number)continue;
+    if(!/^\d+$/.test(number)||!value||value.length>80||isIgnoredEntry(value))return null;
+    const key=brandKey(value);
+    if(!key)return null;
+    if(!seen.has(key)){seen.add(key);entries.push(ACCESSORY_BRAND_PREFIX+value);}
+  }
+  return entries;
+}
+
 /**
  * Parses rows from Google Sheets tab `13. Produk Best Seller` (fallback: `13. Produk Fokus`).
  * Supports single-column lists as well as multi-column tables (SKU / Brand / Nama Produk).
  */
 export function parseProdukFokusRows(rows: string[][]): string[] {
   if (!Array.isArray(rows) || rows.length === 0) return [];
+  if (accessoryBrandHeader(rows)) return parseVerifiedAccessoryBrandRows(rows) ?? [];
   const entries: string[] = [];
   const seen = new Set<string>();
 
@@ -148,6 +194,11 @@ export function isItemInProdukFokus(
     const entry = normalizeToken(rawEntry);
     if (!entry || isIgnoredEntry(entry)) continue;
 
+    if (isAccessoryBrandEntry(entry)) {
+      const wanted=brandKey(entry.startsWith(ACCESSORY_BRAND_PREFIX)?entry.slice(ACCESSORY_BRAND_PREFIX.length):entry);
+      if(brandCandidates.some(b=>brandKey(b)===wanted))return true;
+      continue;
+    }
     const entrySku = normalizeSkuKey(entry);
     if (entrySku && entrySku.length >= 4 && skuCandidates.includes(entrySku)) {
       return true;
@@ -190,7 +241,7 @@ export function applyProdukFokusToDevice<T extends Record<string, any>>(
   dev: T,
   fokusEntries: readonly string[]
 ): T & { Label_Best_Seller: "BEST SELLER" | "Regular"; isBestSeller: boolean } {
-  const matched = isItemInProdukFokus(dev, fokusEntries);
+  const matched = isItemInProdukFokus(dev, fokusEntries.filter(e=>!isAccessoryBrandEntry(normalizeToken(e))));
   return {
     ...dev,
     Label_Best_Seller: matched ? "BEST SELLER" : "Regular",

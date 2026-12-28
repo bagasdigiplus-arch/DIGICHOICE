@@ -5,6 +5,7 @@ import {
   applyProdukFokusToDevice,
   isItemInProdukFokus,
   parseProdukFokusRows,
+  parseVerifiedAccessoryBrandRows,
 } from "./produkFokus";
 
 test("parseProdukFokusRows extracts curated brands/SKUs and ignores title/section headers including 13. Produk Best Seller", () => {
@@ -102,4 +103,22 @@ test("applyProdukFokusToAccessory & Device clear static hardcoded BEST SELLER la
   );
   assert.equal(markedDev.isBestSeller, true);
   assert.equal(markedDev.Label_Best_Seller, "BEST SELLER");
+});
+
+
+test("real numbered accessory list is brand-only, handles exact aliases and ignores the instruction",()=>{
+  const rows=[["","PRODUK BEST SELLER"],["","Produk Best Seller menjadi produk fokus untuk dijual"],[],["No","Accessories"],["1","Apple"],["2","Nillkin"],["3","Zaag"],["4","Katespade"],["5","Mutuall"],["6","Mutural"]];
+  const entries=parseVerifiedAccessoryBrandRows(rows)!;
+  assert.deepEqual(entries,["ACCESSORY_BRAND:Apple","ACCESSORY_BRAND:Nillkin","ACCESSORY_BRAND:Zaag","ACCESSORY_BRAND:Katespade","ACCESSORY_BRAND:Mutuall"]);
+  assert.deepEqual(parseProdukFokusRows(rows),entries);
+  for(const brand of ["APPLE","Nilkin","ZAGG","Kate Spade","MUTURAL","MUTUALL"])
+    assert.equal(applyProdukFokusToAccessory({Merek:brand,Nama_Produk:"Plain SKU"},entries).isBestSeller,true);
+  for(const brand of ["UNIQ","Apple Care Plus","AULUMU","ELAGO","OTTERBOX","Unknown"])
+    assert.equal(applyProdukFokusToAccessory({Merek:brand,Nama_Produk:"Case for Apple iPhone / ZAGG"},entries).isBestSeller,false);
+  assert.equal(applyProdukFokusToDevice({Merek:"APPLE",Nama_Produk:"Apple iPhone"},entries).isBestSeller,false);
+  assert.equal(applyProdukFokusToAccessory({Merek:"ZAGG",Nama_Produk:"Generic"},["Zaag"]).isBestSeller,true);
+  assert.equal(applyProdukFokusToAccessory({Merek:"UNIQ",Nama_Produk:"For Apple"},["Apple"]).isBestSeller,false);
+  assert.deepEqual(parseVerifiedAccessoryBrandRows([["No","Accessories"]]),[]);
+  assert.equal(parseVerifiedAccessoryBrandRows([["No","Accessories"],["not-number","Apple"]]),null);
+  assert.equal(parseVerifiedAccessoryBrandRows([["SKU","Price"],["Apple","200"]]),null);
 });

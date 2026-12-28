@@ -4,6 +4,9 @@ import {
   assertProductionAuthConfigured,
   buildSessionSetCookieHeader,
   buildIdentityCookieHeader,
+  IDENTITY_COOKIE_NAME,
+  matchesRememberedIdentity,
+  parseCookieHeader,
   isSameOriginHeaders,
   createSignedSessionToken,
   loadServerStaffDirectory,
@@ -60,7 +63,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ok:false, error:"Origin request tidak valid."},{status:403,headers:{"Cache-Control":"no-store"}});
     }
     stage = "parse_body";
-    const body = (nativeForm ? await req.formData().then(f => ({nik:f.get("nik"),password:f.get("password"),rememberIdentity:f.get("rememberIdentity")==="1"})).catch(() => null) : await req.json().catch(() => null)) as {
+    const body = (nativeForm ? await req.formData().then(f => ({nik:f.get("nik"),password:f.get("password"),rememberIdentity:f.has("rememberIdentity") ? f.get("rememberIdentity")==="1" : undefined})).catch(() => null) : await req.json().catch(() => null)) as {
       nik?: unknown;
       password?: unknown;
       rememberIdentity?: unknown;
@@ -110,10 +113,16 @@ export async function POST(req: Request) {
       now
     );
     res.headers.set("Set-Cookie", setCookieHeader);
-    // Only an explicit opt-in of a successful login can remember identity.
-    // A native login with the checkbox cleared forgets any previous user.
-    if (nativeForm || body.rememberIdentity !== undefined)
+    // The new native form has no remember checkbox. Never silently establish
+    // or extend identity persistence on a possibly shared device. Honor an
+    // explicit legacy opt-in/out; retain an existing exact consented hint only
+    // until its original expiry, and clear it if another staff member logs in.
+    const rememberedCookie = parseCookieHeader(req.headers.get("cookie"))[IDENTITY_COOKIE_NAME];
+    if (body.rememberIdentity !== undefined) {
       res.headers.append("Set-Cookie", buildIdentityCookieHeader(req, body.rememberIdentity === true ? user.nik : undefined));
+    } else if (rememberedCookie && !matchesRememberedIdentity(rememberedCookie, user.nik)) {
+      res.headers.append("Set-Cookie", buildIdentityCookieHeader(req));
+    }
     return res;
   } catch (err) {
     const code = mapStageToErrorCode(stage, err);

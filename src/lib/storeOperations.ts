@@ -697,7 +697,7 @@ export function augmentAccessoriesFromSoh(
           : price <= 900000
           ? "Mid Protection Tier"
           : "Premium / Original Tier",
-      Merek: entry.brand || "APPLE",
+      Merek: entry.brand || "Unknown",
       Nama_Produk: entry.productName,
       Label_Best_Seller: "Regular",
       Tag_Value_Utama: [kategori, entry.brand || ""].filter(Boolean),

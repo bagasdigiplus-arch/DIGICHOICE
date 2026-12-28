@@ -627,6 +627,23 @@ function getCatalogRows_(key) {
   var sheet=key==="PRICE_LIST_QOALA"?workbook.getSheetByName("PRICE LIST QOALA"):workbook.getSheets().filter(function(s){return s.getSheetId()===CATALOG_TAB_IDS[key];})[0];
   return sheet ? {ok:true,rows:sheet.getDataRange().getDisplayValues()} : {ok:false,code:"TAB_NOT_FOUND"};
 }
+// Read only the explicitly configured source and one product-training tab.
+// No operational rows, staff information, other tab contents, or sheet writes.
+function getAccessoryAdvantages_() {
+  var props=PropertiesService.getScriptProperties();
+  var id=String(props.getProperty("DC_RAW_CATALOG_SPREADSHEET_ID")||"").trim();
+  if(!id||id===String(props.getProperty(OPS_WORKBOOK_KEY)||""))return {ok:false,code:"RAW_CATALOG_REQUIRED"};
+  var sheet=SpreadsheetApp.openById(id).getSheetByName("14. Keunggulan Brand Aksesoris");
+  if(!sheet||sheet.getSheetId()!==1525250123)return {ok:false,code:"TAB_NOT_FOUND"};
+  var count=sheet.getLastRow();
+  if(count<2||count>3001||sheet.getLastColumn()<8)return {ok:false,code:"INVALID_BENEFIT_ROWS"};
+  var columns=sheet.getRange(1,1,count,8).getDisplayValues();
+  var h=columns.shift();
+  if(h[1]!=="Brand"||h[2]!=="Tipe Aksesoris"||h[3]!=="Keunggulan Utama (Official Website)"||h[4]!=="Teknologi / Seri Andalan"||h[6]!=="Tipe Grup"||h[7]!=="Seri / Varian Kunci")return {ok:false,code:"INVALID_BENEFIT_HEADER"};
+  var rows=columns.filter(function(r){return r[1]||r[3];}).map(function(r){return [r[1],r[6],r[2],r[7],r[3],r[4]];});
+  if(!rows.length||rows.some(function(r){return !r[0].trim()||!r[1].trim()||!r[2].trim()||!r[4].trim()||r.some(function(v){return v.length>2000;});}))return {ok:false,code:"INVALID_BENEFIT_ROWS"};
+  return {ok:true,rows:rows};
+}
 function configuredOpsSpreadsheet_() {
   var properties = PropertiesService.getScriptProperties();
   var id = String(properties.getProperty(OPS_WORKBOOK_KEY)||'').trim();
@@ -901,6 +918,7 @@ function doPost(e) {
 
 
     if (action === "getCatalogRows") return jsonResponse_(getCatalogRows_(String(body.key||"")));
+    if (action === "getAccessoryAdvantages") return jsonResponse_(getAccessoryAdvantages_());
 
     if (action === "getStaffDirectory") {
       lock.waitLock(20000); lockAcquired = true;

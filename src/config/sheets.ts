@@ -44,7 +44,7 @@ export const SHEET_TAB_GIDS = {
   PRODUK_FOKUS:
     process.env.NEXT_PUBLIC_GID_PRODUK_BEST_SELLER ||
     process.env.NEXT_PUBLIC_GID_PRODUK_FOKUS ||
-    "109", // Tab: 13. Produk Best Seller
+    "934648130", // Tab: 13. Produk Best Seller
   LEGACY_APPLE_DEVICES: process.env.NEXT_PUBLIC_GID_LEGACY_APPLE_DEVICES || "1471052982",     // Tab: 8. Legacy Apple Devices
   STAFF_SALES: process.env.NEXT_PUBLIC_GID_STAFF_SALES || "1602587998",                       // Tab: Daftar Nama Sales Aktif
 };
