@@ -871,7 +871,7 @@ export default function AccessoriesCatalogView({
                       <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                         {item.namaProduk}
                       </h4>
-                      <ProductAdvantages brand={item.brand} category={item.kategori} name={item.namaProduk} />
+                      <ProductAdvantages sku={item.sku} brand={item.brand} category={item.kategori} name={item.namaProduk} />
                       <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
                         <p>
                           Kompatibilitas:{' '}
@@ -987,7 +987,7 @@ export default function AccessoriesCatalogView({
                         </span>
                       </div>
 
-                      <ProductAdvantages brand={acc.brand} category={acc.kategori} name={acc.namaProduk} />
+                      <ProductAdvantages sku={acc.sku} brand={acc.brand} category={acc.kategori} name={acc.namaProduk} />
 
                       {!customerMode && (acc.serialNumber || (sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)))) && (
                         <div className="flex flex-wrap gap-1 text-[10px] font-mono text-slate-500">
@@ -1499,7 +1499,7 @@ export default function AccessoriesCatalogView({
                       )}
 
                       {/* Keunggulan Produk dari Master Database, bukan klaim generik SKU. */}
-                      <ProductAdvantages expanded brand={item.brand} category={item.kategori} name={item.namaProduk} />
+                      <ProductAdvantages expanded sku={item.sku} brand={item.brand} category={item.kategori} name={item.namaProduk} />
                       {(item.keteranganPromo || discPct > 0) && (
                         <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                           {item.keteranganPromo
@@ -1832,7 +1832,7 @@ export default function AccessoriesCatalogView({
                                   </span>
                                 )}
                               </div>
-                              <ProductAdvantages brand={opt.brand} name={opt.name} category={accessories.find(a=>a.sku===opt.sku)?.kategori||opt.categoryLabel} />
+                              <ProductAdvantages sku={opt.sku} brand={opt.brand} name={opt.name} category={accessories.find(a=>a.sku===opt.sku)?.kategori||opt.categoryLabel} />
                               <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-teal-200/75">
                                 <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                                   {formatRupiah(opt.price)}

@@ -2044,7 +2044,7 @@ export default function BarcodeModal({
                                       )}
                                     </div>
                                   </button>
-                                  {isPageMode&&<ProductAdvantages brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>}
+                                  {isPageMode&&<ProductAdvantages sku={opt.sku} brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>}
                                   </div>
                                 );
                               })}

@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,825);
+ assert.ok(parsed); assert.equal(parsed.length,932);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -185,4 +185,22 @@ test("specific accessories across abbreviated master names and explicit cross-br
  for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
  for (const brand of ["ARC Pulse","Ibacks","MACHINO","PHILIPS"])assert.equal(lookup({brand,category:"Case",name:"IP16 PRO PRESIDIO PERFECT CLEAR GRIP"}),null);
  assert.equal(lookup({brand:"MONOCOZZI",category:"Power & Cable",name:"MICROPACK WALL CHARGER 2 PORTS 33W GaN"}),null);
+});
+test("Sony master article resolves explicit manufacturer model, without fuzzy matching",()=>{
+ const a=lookup({brand:"SONY",category:"Power & Cable",name:"TWS NOISE CANCELLING NIRKABEL BLACK",sku:"SNYWF1000XM5/B"});
+ assert.equal(a?.label,"WF-1000XM5");
+ assert.equal(lookup({brand:"SONY",category:"Audio",name:"Wireless Headphones Black",sku:"SNYWHCH720N/B-D"})?.label,"WH-CH720N");
+ assert.equal(lookup({brand:"SONY",category:"Audio",name:"Sony Portable Bluetooth Speaker Gray",sku:"SNYSRSXB100/H"})?.label,"SRS-XB100");
+ assert.notEqual(lookup({brand:"SONY",category:"Power & Cable",name:"TWS NOISE CANCELLING NIRKABEL BLACK",sku:"SNYWF1000XM5NOTREAL"})?.label,"WF-1000XM5");
+ assert.equal(lookup({brand:"SONY",category:"Audio",name:"WH-1000XM5 Wireless Headphones",sku:"SNYWH1000XM4CB"}),null);
+ assert.notEqual(lookup({brand:"PHILIPS",category:"Audio",name:"Wireless Headphones Black",sku:"SNYWHCH720N/B"})?.label,"WH-CH720N");
+});
+test("manufacturer model SKU crosswalk and related product variants",()=>{
+ assert.equal(lookup({brand:"RIVACASE",category:"Casing & Protection",name:"SLEEVE FOR LAPTOP 13.3 INCH - BK",sku:"RIV4260403572252"})?.label,"Suzuka 7703");
+ assert.equal(lookup({brand:"RIVACASE",category:"Casing & Protection",name:"SLEEVE FOR LAPTOP 13.3-14 INCH/12 - BK",sku:"RIV4260403575208"})?.label,"Suzuka 7704");
+ assert.equal(lookup({brand:"UAG",category:"Case",name:"IP18/17 Pro Plasma XTE360 BK/OR"})?.label,"Plasma XTE 360");
+ assert.equal(lookup({brand:"PANZERGLASS",category:"Front screen",name:"IP18 Pro Fender Burgundy"})?.label,"Fender");
+ assert.equal(lookup({brand:"AULUMU",category:"Audio",name:"AUM A39 AirPods 3 Black"}),null);
+ assert.equal(lookup({brand:"AULUMU",category:"Powerbank",name:"AUM M10 3in1 Gray"})?.label,"M10");
+ assert.notEqual(lookup({brand:"ITSKIN",category:"Case",name:"IP14 PROMAX HYB CLR BK TRSP"})?.label,"Hybrid R Clear MagSafe");
 });

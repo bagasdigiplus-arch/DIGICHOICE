@@ -2,7 +2,7 @@
 // (read 28 December 2026). The private read-only backend can refresh this dataset.
 export type AdvantageRow = [brand: string, groups: string, type: string, series: string, description: string, technology: string];
 export type AdvantageMatch = { level: "series" | "category"; label: string; points: string[] };
-export type AdvantageInput = { brand: string; category: string; name: string };
+export type AdvantageInput = { brand: string; category: string; name: string; sku?: string };
 const clean = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim();
 const key = (value: string) => clean(value).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
 const brandKey = (value: string) => { const b=key(value).replace(/ /g, ""); return b==="MUTURAL"?"MUTUALL":b; };
@@ -68,6 +68,31 @@ export function validateAdvantageRows(input: unknown): AdvantageRow[] | null {
   }
   return rows;
 }
+// Sony's Master SKU contains explicit manufacturer model codes, even where display names are generic.
+// Accept only previously verified model codes, known color/demo suffixes and matching product kind.
+function sonySkuModel(brand:string,name:string,sku?:string):{group:string;model:string}|null|"conflict" {
+  if(brandKey(brand)!=="SONY"||!sku)return null;
+  const code=sku.trim().toUpperCase(), n=key(name);
+  const known:Array<[RegExp,string,string,RegExp]>=[
+    [/^SNYWF1000XM5(?:\/[BS])?(?:-D)?$/,"EARPHONE","WF-1000XM5",/\b(?:TWS|EARBUDS?|EARPHONE)\b/],
+    [/^SNYWFC700N(?:\/[BGVW])?(?:-D)?$/,"EARPHONE","WF-C700N",/\b(?:TWS|EARBUDS?|EARPHONE)\b/],
+    [/^SNYWH1000XM4C[BSV]?(?:-D)?$/,"HEADPHONE","WH-1000XM4C",/\bHEADPHONES?\b/],
+    [/^SNYWH1000XM5(?:[LP]|\/[BS])?(?:-D)?$/,"HEADPHONE","WH-1000XM5",/\bHEADPHONES?\b/],
+    [/^SNYWHCH720N(?:P|\/[BLW])?(?:-D)?$/,"HEADPHONE","WH-CH720N",/\bHEADPHONES?\b/],
+    [/^SNYIEREX15C[BLPW]?(?:-D)?$/,"EARPHONE","IER-EX15C",/\bIN EAR\b/],
+    [/^SNYULT900N(?:BK|WT)(?:-D)?$/,"HEADPHONE","ULT WEAR WH-ULT900N",/\bHEADPHONES?\b/],
+    [/^SNYWIC100(?:\/[BCLW])?(?:-D)?$/,"EARPHONE","WI-C100",/\bIN EAR\b/],
+    [/^SNYSRSULT10[BDHW]?(?:-D)?$/,"SPEAKER","ULT FIELD 1 SRS-ULT10",/\bSPEAKER\b/],
+    [/^SNYSRSXB100(?:\/[BHDL])?(?:-D)?$/,"SPEAKER","SRS-XB100",/\bSPEAKER\b/]
+  ];
+  for(const [re,group,model,kind] of known) if(re.test(code)&&kind.test(n)){
+    const modelKey=key(model).replace(/ /g,"");
+    const explicit=n.replace(/ /g,"").match(/(?:WF|WH)1000XM[456]C?|WFC[57]00N|WHCH7[23]0N|IEREX15C|ULT900N|WIC100|SRSULT10|SRSXB100/);
+    if(explicit&&!modelKey.includes(explicit[0]))return "conflict";
+    return {group,model};
+  }
+  return null;
+}
 function categoryGroup(category: string, name: string, brand: string): string {
   const c = key(category), n = key(name), b=brandKey(brand);
   // Certain source categories are broad or incorrect. Strong product-name evidence takes
@@ -112,10 +137,15 @@ function categoryGroup(category: string, name: string, brand: string): string {
     if(/\bWALLET\b/.test(n))return "WALLET";
     if(/\b(?:MAGIC|SMART) KEYB(?:OARD|RD)\b/.test(n))return "KEYBOARD";
   }
+  if(b==="NILKIN"&&/\bKEYBOARD CASE FOR IPAD\b/.test(n))return "KEYBOARD";
   if(b==="UNIQ"&&/\bCASESTUDI\b/.test(n))return ""; // master brand conflict; no cross-brand substitution
   if(b==="ELAGO"&&/\b(?:EARBUDS? HOOK|EAR HOOKS?)\b/.test(n))return "EAR HOOK";
   if(b==="STM"&&/\bMAGADAPTER\b/.test(n))return "MAGNETIC RING";
   if(b==="QCY"&&/\b(?:MELOBUDS|T31)\b/.test(n))return "EARPHONE";
+  if(b==="AULUMU"&&/\bA39 AIRPODS 3\b/.test(n)&&!/\bAIRPODS PRO 3\b/.test(n))return "";
+  if(b==="ANKER"&&/\bSOUNDCORE WAKEY\b/.test(n))return "SPEAKER";
+  if(b==="PANZERGLASS"&&/\bFENDER\b/.test(n))return "BACK SCREEN";
+  if(b==="RIVACASE"&&/\bMESSENGER\b/.test(n))return "BAGS";
   if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|TAQ\d+[A-Z]*|TAT\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
   if(b==="PHILIPS"&&/\bTAH\d+[A-Z]*\b/.test(n))return "HEADPHONE";
   if(b==="MONOCOZZI"&&/\b(?:ROPE PHONE STRAP|PHONE STRAP)\b/.test(n))return "CROSSBODY";
@@ -338,7 +368,30 @@ function canonicalProductName(name:string,brand:string,group:string):string {
   if(brand==="SONY"){
     n=n.replace(/\bWF ?1000XM6\b/g,"WF 1000XM6").replace(/\bWF ?C710N?\b/g,"WF C710N").replace(/\bWF ?C510\b/g,"WF C510").replace(/\b(?:WH )?CH730N\b/g,"WH CH730N").replace(/\bWH ?1000XM6[PSBL]?\b/g,"WH 1000XM6").replace(/\bFIELD3\b/g,"FIELD 3").replace(/\bFIELD5\b/g,"FIELD 5");
   }
-  if(brand==="JBL")n=n.replace(/\bAUTH (200|300|500)\b/g,"AUTHENTICS $1").replace(/\bENDUPACE\b/g,"ENDURANCE PACE").replace(/\bENDUZONE\b/g,"ENDURANCE ZONE").replace(/\bENDURPEAK 3\b/g,"ENDURANCE PEAK 3").replace(/\bTBEAM\b/g,"TUNE BEAM").replace(/\bTBUDS\b/g,"TUNE BUDS").replace(/\bWBEAM\b/g,"WAVE BEAM").replace(/\bWBUDS\b/g,"WAVE BUDS").replace(/\bLIVE ?670 ?NC\b/g,"LIVE 670NC").replace(/\bLIVE ?770 ?NC\b/g,"LIVE 770NC");
+  if(brand==="JBL")n=n.replace(/\bT660 BTNC\b/g,"T660 NC").replace(/\bAUTH (200|300|500)\b/g,"AUTHENTICS $1").replace(/\bENDUPACE\b/g,"ENDURANCE PACE").replace(/\bENDUZONE\b/g,"ENDURANCE ZONE").replace(/\bENDURPEAK 3\b/g,"ENDURANCE PEAK 3").replace(/\bTBEAM\b/g,"TUNE BEAM").replace(/\bTBUDS\b/g,"TUNE BUDS").replace(/\bWBEAM\b/g,"WAVE BEAM").replace(/\bWBUDS\b/g,"WAVE BUDS").replace(/\bLIVE ?670 ?NC\b/g,"LIVE 670NC").replace(/\bLIVE ?770 ?NC\b/g,"LIVE 770NC");
+  if(brand==="UAG"){
+    n=n.replace(/\bTRESTLEST\b/g,"TRESTLES").replace(/\bPLASMA XTE360\b/g,"PLASMA XTE 360").replace(/\bPLASMAXTE\b/g,"PLASMA XTE").replace(/\bESS ARMOR\b/g,"ESSENTIAL ARMOR").replace(/\bMON PRO\b/g,"MONARCH PRO").replace(/\bPATHFIND\b/g,"PATHFINDER");
+    if(group==="CASE"&&/\bIP15 PROMAX MAG MONARCH\b/.test(n))n+=" MONARCH PRO";
+  }
+  if(brand==="ELAGO"&&group==="CASE"){
+    n=n.replace(/\bIPAD PRO11\b/g,"IPAD PRO 11").replace(/\bMAGSAFE SILICON CASE\b/g,"MAGSAFE SILICONE");
+  }
+  if(brand==="ITSKIN"&&group==="CASE"){
+    if(/\bMAG HYB STN\b|\bMAG HY STN\b/.test(n))n+=" HYBRID R STAND MAGSAFE";
+    if(/\bMAG (?:SUPRAME|SPRM) CLEAR\b|\bSPR CLR MAG\b|\bSUPREME MAGCLEAR\b/.test(n))n+=" SUPREME R CLEAR MAGSAFE";
+    if(/\bHYB CLR\b.*\bMAG\b/.test(n))n+=" HYBRID R CLEAR MAGSAFE";
+  }
+  if(brand==="CARE"&&group==="CASE"&&/\bFEATURE KICK MAG\b/.test(n))n+=" FEATURE KICKSTAND";
+  if(brand==="CARE"&&group==="CASE"&&/\bURBAN KS CLEAR\b/.test(n))n+=" FEATURE KICKSTAND";
+  if(brand==="KATESPADE"&&group==="CASE"){
+    n=n.replace(/\bCHUNKY GLITTER\b/g,"CHUNKY GLITT").replace(/\bAUTUMN TOILE\b/g,"AUTUMN TOIL").replace(/\bICON DUSK ROSE\b/g,"ICON DUSK ROS");
+  }
+  if(brand==="NILKIN"){
+    n=n.replace(/\bCUBE FOLDABLE KEYBOARD\b/g,"CUBE POCKET KEYBOARD");
+    if(group==="CASE")n=n.replace(/\bCAM PRO MAGNETIC\b/g,"CAM PRO MAGNET").replace(/\bTPU PRO MAG\b/g,"TPU PRO MAGNET");
+    if(group==="KEYBOARD"&&/\bKEYBOARD CASE FOR IPAD\b/.test(n))n+=" BUMPER COMBO KEYBOARD";
+  }
+  if(brand==="ESR"&&group==="CASE")n=n.replace(/\bSTATSH STAND\b/g,"STASH STAND").replace(/\bCLASSICHYBIRD STSHSTAND\b/g,"CLASSIC HYBRID STASH STAND");
   if(brand==="TORRAS")n=n.replace(/\bQ3AIR\b/g,"Q3 AIR").replace(/\bQ3RUGG\b/g,"Q3 RUGGED").replace(/\bO3L\b/g,"O3 LIGHT");
   return n;
 }
@@ -377,12 +430,25 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     const group=byBrandAndGroup.get(k)||[];
     group.push(row); byBrandAndGroup.set(k,group);
   }
-  return ({brand,category,name}:AdvantageInput):AdvantageMatch|null=>{
-    const group=categoryGroup(category,name,brand);
+  return ({brand,category,name,sku}:AdvantageInput):AdvantageMatch|null=>{
+    const skuModel=sonySkuModel(brand,name,sku);
+    if(skuModel==="conflict")return null;
+    const group=skuModel?.group||categoryGroup(category,name,brand);
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
-    const canonical=canonicalProductName(name,brandKey(brand),group);
+    let named=skuModel?name+" "+skuModel.model:name;
+    if(brandKey(brand)==="RIVACASE"&&sku){
+      const code=sku.trim().toUpperCase();
+      if(group==="SLEEVE"){
+        const exact:Record<string,string>={"RIV4260403572252":"7703","RIV4260403572269":"7703","RIV4260403575192":"7703","RIV4260403575208":"7704"};
+        if(exact[code])named+=" "+exact[code];
+        else if(/^RIVRIVA-7802-(?:YL|BG|BK)$/.test(code))named+=" 7802";
+        else if(/^RIV7903 (?:BLUE|GREY)$/.test(code))named+=" 7903";
+      }
+      if(group==="BAGS"&&code==="RIV4260403573143")named+=" 8325";
+    }
+    const canonical=canonicalProductName(named,brandKey(brand),group);
     const ranked=options.map(row=>({row,score:matchScore(row,canonical)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
     const uniqueSeries=ranked[0]&&(!ranked[1]||ranked[0].score>ranked[1].score||ranked[0].row[4]===ranked[1].row[4]);
     // For ambiguous or unmatched products, use only an explicitly generic brand/category row.

@@ -2146,7 +2146,7 @@ export default function ComparisonMatrixView({
                                 {opt.name}
                               </div>
                             </button>
-                            <ProductAdvantages brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article??a.sku)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>
+                            <ProductAdvantages sku={opt.sku} brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article??a.sku)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>
                             {!customerMode && (() => {
                               const sn = accSnBySku.get(normalizeSkuKey(opt.sku));
                               const q = lookupSohQty(sohQtyBySku, opt.sku);

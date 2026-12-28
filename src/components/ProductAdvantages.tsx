@@ -23,7 +23,7 @@ const refresh = () => {
   return inflight;
 };
 type Props = AdvantageInput & { expanded?: boolean };
-export default function ProductAdvantages({brand,category,name,expanded=false}:Props) {
+export default function ProductAdvantages({brand,category,name,sku,expanded=false}:Props) {
   const [,setRevision]=useState(0);
   useEffect(()=>{
     // Catalog cards mount together. Share at most one refresh request and retain the
@@ -32,7 +32,7 @@ export default function ProductAdvantages({brand,category,name,expanded=false}:P
     void refresh().then(()=>{if(alive)setRevision(r=>r+1);});
     return ()=>{alive=false;};
   },[]);
-  const match=lookup({brand,category,name});
+  const match=lookup({brand,category,name,sku});
   const points=match?.points||[];
   if(!points.length)return expanded?<section className="rounded-xl border border-slate-200 p-3 text-left"><h4 className="text-xs font-extrabold">Keunggulan Produk</h4><p className="mt-1 text-xs text-slate-500">Belum ada referensi spesifik; cek spesifikasi SKU.</p></section>:<p className="text-[11px] text-slate-500">Keunggulan belum terverifikasi</p>;
   const description=match?.level==="category"?"Referensi merek/kategori · fitur berbeda tiap varian.":match?.level==="series"?("Referensi seri: "+match.label+" · cek varian."):"";
