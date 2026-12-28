@@ -606,6 +606,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     }
     if(brandKey(brand)==="ZAGG"&&group==="BACK SCREEN"&&sku==="ZAG100115477"&&/\bLENS PRTCR 16 PRO PRO MAX LUX IRID\b/.test(key(name)))named+=" LUXURY LENS IPHONE 16 PRO FAMILY";
     if(brandKey(brand)==="VENTION"&&sku){
+      if(group==="EARPHONE"&&/^VNTGBA[BW]AV$/.test(sku)&&/\bECHO LITE EARPHONE JACK 3 5\b/.test(key(name)))named+=" VENTION ECHO LITE GBA EXACT";
+      if(group==="EARPHONE"&&/^VNTGBB[BW]AV$/.test(sku)&&/\bECHO LITE EARPHONE TYPE C\b/.test(key(name)))named+=" VENTION ECHO LITE GBB EXACT";
       if(group==="CASE"&&sku==="VNTKUAT0-10"&&/\bCASE IP 13 MAGSAFE\b/.test(key(name)))named+=" CONCISE IMPACT KUAT0-10";
       if(group==="CONNECTOR"&&sku==="VNTBMBHA"&&/\bCOTTONBRAIDED IP TO 3 5MM\b/.test(key(name)))named+=" BMBHA LIGHTNING ADAPTER";
       if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";

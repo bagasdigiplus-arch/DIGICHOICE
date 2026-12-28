@@ -712,3 +712,21 @@ test("filterEssentialBundlesForContext filters SEED_ESSENTIAL_BUNDLES accurately
 });
 
 
+
+test("POS and Sales Workspace share curated badge decisions after brand crosswalk, even on stale labels",async()=>{
+  const {applyProdukFokusToAccessory,parseVerifiedAccessoryBrandRows}=await import("./produkFokus");
+  const focus=parseVerifiedAccessoryBrandRows([["No","Accessories"],["1","Zaag"],["2","Nillkin"],["3","Katespade"]])!;
+  const raw=[
+    {SAP_Article:"QA-ZAGG",Merek:"ZAGG",Nama_Produk:"ZAGG Case iPhone 17 Pro",Kategori_Aksesoris:"Casing",Kompatibilitas_Segmen:"iPhone 17 Pro",Harga_Promo:600000,Label_Best_Seller:"Regular"},
+    {SAP_Article:"QA-NILKIN",Merek:"Nilkin",Nama_Produk:"Nillkin Case iPhone 17 Pro",Kategori_Aksesoris:"Casing",Kompatibilitas_Segmen:"iPhone 17 Pro",Harga_Promo:500000,Label_Best_Seller:"Regular"},
+    {SAP_Article:"QA-KATE",Merek:"Kate Spade",Nama_Produk:"Kate Spade Case iPhone 17 Pro",Kategori_Aksesoris:"Casing",Kompatibilitas_Segmen:"iPhone 17 Pro",Harga_Promo:700000,Label_Best_Seller:"Regular"},
+    {SAP_Article:"QA-UNIQ",Merek:"UNIQ",Nama_Produk:"Case for Apple iPhone 17 Pro",Kategori_Aksesoris:"Casing",Kompatibilitas_Segmen:"iPhone 17 Pro",Harga_Promo:200000,Label_Best_Seller:"BEST SELLER"},
+  ].map(a=>applyProdukFokusToAccessory(a,focus));
+  const plan=buildEssentialBundlingPlan({lob:"iPhone",deviceName:"iPhone 17 Pro",devicePrice:19999000,accessories:raw,qoalaTiers:[]});
+  const group=plan.groups.find(g=>g.key==="casing");
+  assert.ok(group);
+  assert.equal(group.options.length,3);
+  assert.ok(group.options.every(o=>o.isBestSeller));
+  assert.deepEqual(new Set(group.options.map(o=>o.sku)),new Set(["QA-ZAGG","QA-NILKIN","QA-KATE"]));
+  assert.equal(raw.find(a=>a.SAP_Article==="QA-UNIQ")?.isBestSeller,false);
+});

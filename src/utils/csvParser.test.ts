@@ -591,7 +591,7 @@ test("PRODUK_FOKUS targets 13. Produk Best Seller with fallback order (Best Sell
   assert.equal(candidates[0].source, "sheetName");
   assert.ok(candidates[1].url.includes("sheet=13.%20Produk%20Fokus"));
   assert.equal(candidates[1].source, "sheetName");
-  assert.ok(candidates[2].url.includes("gid=109"));
+  assert.ok(candidates[2].url.includes("gid=934648130"));
   assert.equal(candidates[2].source, "gid");
 
   const origFetch = globalThis.fetch;
@@ -619,7 +619,7 @@ test("PRODUK_FOKUS targets 13. Produk Best Seller with fallback order (Best Sell
     assert.equal(okRes.status.tabName, "13. Produk Best Seller");
     assert.equal(okRes.status.rowCount, 4);
 
-    // 2) Primary returns wrong tab (PRICE LIST APPLE DEVICE) -> rejects & falls back to GID 109
+    // 2) Primary returns wrong tab (PRICE LIST APPLE DEVICE) -> rejects & falls back to GID 934648130
     globalThis.fetch = (async (url: string | URL | Request) => {
       const u = String(url);
       if (u.includes("sheet=13.%20Produk%20Best%20Seller")) {
@@ -634,7 +634,7 @@ test("PRODUK_FOKUS targets 13. Produk Best Seller with fallback order (Best Sell
           headers: { "content-type": "text/html" },
         });
       }
-      if (u.includes("gid=109")) {
+      if (u.includes("gid=934648130")) {
         return new Response("PRODUK BEST SELLER\nMutural\nCASETiFY\n", {
           status: 200,
           headers: { "content-type": "text/csv" },

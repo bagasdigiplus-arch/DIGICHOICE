@@ -161,6 +161,7 @@ import {
   applyProdukFokusToAccessory,
   applyProdukFokusToDevice,
 } from "@/lib/produkFokus";
+import previewBestSeller from "@/data/bestSellerPreview.json";
 import { fetchLiveQoalaTiers, LiveQoalaTier } from "@/lib/qoalaSheetSync";
 import {
   MASTER_CACHE_SCHEMA_VERSION,
@@ -999,7 +1000,33 @@ export default function DigiChoiceHomePage() {
   const applyCatalogQuarantine=(q:CatalogQuarantine|undefined)=>{quarantineRef.current=q;setCatalogQuarantine(q);};
   const [ccBnplTable, setCcBnplTable] = useState<PromoCcBnplTable | undefined>(undefined);
   const [produkFokus, setProdukFokus] = useState<string[]>([]);
-  const [hasSyncedProdukFokus, setHasSyncedProdukFokus] = useState<boolean>(false);
+
+  const [verifiedBestSeller, setVerifiedBestSeller] = useState<string[] | null>(null);
+  const effectiveBestSeller = process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT !== "production"
+    ? previewBestSeller : verifiedBestSeller ?? produkFokus;
+  useEffect(() => {
+    setVerifiedBestSeller(null);
+    if (!authUser || demoMode || process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT !== "production") return;
+    let cancelled=false, inflight=false, lastAttempt=0;
+    const refresh=async()=>{
+      if(cancelled||inflight||Date.now()-lastAttempt<5*60_000)return;
+      if(document.visibilityState==="hidden"||!navigator.onLine)return;
+      lastAttempt=Date.now();inflight=true;
+      try {
+        const res=await fetch("/api/best-seller",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+        const payload=await res.json();
+        if(!cancelled&&res.ok&&payload.ok&&Array.isArray(payload.entries)
+          &&payload.entries.every((v:unknown)=>typeof v==="string"&&v.startsWith("ACCESSORY_BRAND:")))
+          setVerifiedBestSeller(payload.entries);
+      }catch{}finally{inflight=false;}
+    };
+    void refresh();
+    const timer=setInterval(refresh,5*60_000);
+    window.addEventListener("focus",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    return()=>{cancelled=true;clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
+  }, [authUser?.nik, demoMode]);
+
   const [qoalaTiers, setQoalaTiers] = useState<LiveQoalaTier[]>([]);
   const [bankPromos, setBankPromos] = useState<BankPromo[]>([]);
   const [bnplProviders, setBnplProviders] = useState<BnplProvider[]>([]);
@@ -1682,9 +1709,6 @@ export default function DigiChoiceHomePage() {
             if ("produkFokus" in rawObj && Array.isArray(parsed.produkFokus)) {
               setProdukFokus(parsed.produkFokus);
               appliedPatch.produkFokus = parsed.produkFokus;
-              if (parsed.produkFokus.length > 0) {
-                setHasSyncedProdukFokus(true);
-              }
             }
             if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
               setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
@@ -1867,9 +1891,8 @@ export default function DigiChoiceHomePage() {
           setCcBnplTable(sheetData.ccBnplTable);
           masterUpdates.ccBnplTable = sheetData.ccBnplTable;
         }
-        if (Array.isArray(sheetData.produkFokus) && sheetData.produkFokus.length > 0) {
+        if (Array.isArray(sheetData.produkFokus) && (sheetData.tabStatuses || []).some(t=>t.key==="PRODUK_FOKUS"&&(t.status==="ok"||t.status==="fallback_gid"))) {
           setProdukFokus(sheetData.produkFokus);
-          setHasSyncedProdukFokus(true);
           masterUpdates.produkFokus = sheetData.produkFokus;
 
           // Dalam Sync Cepat, perbarui badge BEST SELLER pada katalog existing tanpa menarik sheet katalog besar
@@ -2113,7 +2136,6 @@ export default function DigiChoiceHomePage() {
         }
         if (Array.isArray(parsed.produkFokus) && parsed.produkFokus.length > 0) {
           setProdukFokus(parsed.produkFokus);
-          setHasSyncedProdukFokus(true);
         }
         if (Array.isArray(parsed.qoalaTiers) && parsed.qoalaTiers.length > 0) {
           setQoalaTiers(parsed.qoalaTiers as LiveQoalaTier[]);
@@ -2217,19 +2239,15 @@ export default function DigiChoiceHomePage() {
   }, [effectiveSohList]);
 
   const catalogReady=demoMode||process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT!=="production"||catalogVerified;
-  const safeDevices = useMemo(() => {
+  const safeDevices = useMemo<MasterDevice[]>(() => {
     const base = catalogReady&&Array.isArray(devices) ? sellableDevices(devices.filter(Boolean),catalogQuarantine) : [];
-    return produkFokus.length > 0 || hasSyncedProdukFokus
-      ? base.map((d) => applyProdukFokusToDevice(d, produkFokus))
-      : base;
-  }, [devices, produkFokus, hasSyncedProdukFokus,catalogQuarantine,catalogReady]);
+    return base.map((d) => applyProdukFokusToDevice(d, effectiveBestSeller));
+  }, [devices, effectiveBestSeller,catalogQuarantine,catalogReady]);
 
   const safeAccessories = useMemo(() => {
     const base = catalogReady&&Array.isArray(accessories) ? sellableAccessories(accessories.filter(Boolean),catalogQuarantine) : [];
-    return produkFokus.length > 0 || hasSyncedProdukFokus
-      ? base.map((a) => applyProdukFokusToAccessory(a, produkFokus))
-      : base;
-  }, [accessories, produkFokus, hasSyncedProdukFokus,catalogQuarantine,catalogReady]);
+    return base.map((a) => applyProdukFokusToAccessory(a, effectiveBestSeller));
+  }, [accessories, effectiveBestSeller,catalogQuarantine,catalogReady]);
   const safeQoala = useMemo(
     () => (catalogReady&&Array.isArray(qoalaTiers) ? sellableQoala(qoalaTiers.filter(Boolean),catalogQuarantine) : []),
     [qoalaTiers,catalogQuarantine,catalogReady]
@@ -2269,8 +2287,8 @@ export default function DigiChoiceHomePage() {
     return merged;
   }, [safeDevices, sohAvailableDevices]);
   const sohAvailableAccessories = useMemo(
-    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine),
-    [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine]
+    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine).map(a=>applyProdukFokusToAccessory(a,effectiveBestSeller)),
+    [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine,effectiveBestSeller]
   );
 
   // Index aliases once per catalog change, then stock once per SOH/draft change.
@@ -3079,7 +3097,6 @@ export default function DigiChoiceHomePage() {
     setMasterVas([]);
     setCcBnplTable(undefined);
     setProdukFokus([]);
-    setHasSyncedProdukFokus(false);
     setQoalaTiers([]);
     setBankPromos([]);
     setBnplProviders([]);
