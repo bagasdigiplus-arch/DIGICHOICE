@@ -5,12 +5,12 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,502);
+ assert.ok(parsed); assert.equal(parsed.length,512);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
  const bullet=normalizeBenefitPoints("Dock 3-in-1 (Qi2.2 25W) untuk iPhone, Apple Watch, dan AirPods, serta proteksi panas.", "Qi2.2");
- assert.deepEqual(bullet,["Dock 3-in-1 (Qi2.2 25W) untuk iPhone, Apple Watch, dan AirPods","Proteksi panas.","Teknologi / seri: Qi2.2"]);
+ assert.deepEqual(bullet,["Dock 3-in-1 (Qi2.2 25W) untuk iPhone, Apple Watch, dan AirPods","Proteksi panas"]);
 });
 const lookup=makeAccessoryAdvantagesLookup(validateAdvantageRows(source)!);
 test("same brand/category, explicit specific series, case-insensitive",()=>{
@@ -65,4 +65,29 @@ test("Apps Script uses only configured exact tab, refuses unauthenticated reques
  assert.equal(call("qa-token").code,"RAW_CATALOG_REQUIRED");assert.equal(opened,1);
  sourceId="source";sheetId=999;
  assert.equal(call("qa-token").code,"TAB_NOT_FOUND");assert.equal(reads,1);
+});
+
+test("requested Ibacks narration becomes exactly three brief bullets",()=>{
+ assert.deepEqual(normalizeBenefitPoints("Casing magnetik bening kristal dan hybrid shockproof yang presisi untuk perangkat Apple dengan aktivasi garansi resmi online.","Mark 3 Crystal / Z1 MagSafe"),["Casing magnetik kristal","Hybrid shockproof yang presisi","Aktivasi garansi resmi online"]);
+});
+test("source-authored line breaks and numbered bullets remain separate",()=>{
+ const rows=validateAdvantageRows([["A","Charger","Charger","","1. Desain ringkas\n2. Daya 30W\n3. Proteksi panas","GaN"]])!;
+ assert.deepEqual(normalizeBenefitPoints(rows[0][4],rows[0][5]),["Desain ringkas","Daya 30W","Proteksi panas"]);
+});
+
+test("all major accessory classes resolve without confusing audio with its case",()=>{
+ const cases=[
+  ["ANKER","Power & Cable","ANKER POWERLINEIII USB-C TO USB-C CABLE","series"],
+  ["SONY","Audio","SONY WIRELESS HEADPHONES WH-CH520","series"],
+  ["PHILIPS","Audio","PHILIPS TRUE WIRELESS HEADPHONES TAT1300","series"],
+  ["AULUMU","Audio","AULUMU AIRPODS PRO CASE","category"],
+  ["QCY","Audio","QCY MELOBUDS NEO T31","series"],
+  ["ELAGO","Audio","ELAGO AIRPODS PRO EARBUDS HOOK COVER","series"],
+  ["STM","Aksesoris","STM MAGADAPTER","series"],
+  ["QCY","Audio","QCY H3 WIRELESS HEADPHONES","series"],
+  ["ANKER","Power & Cable","ANKER POWERWAVE WIRELESS CHARGER STAND","category"],
+  ["UNIQ","Casing & Protection","CASESTUDI ROVER CASE",null],
+ ] as const;
+ for(const [brand,category,name,level] of cases) assert.equal(lookup({brand,category,name})?.level??null,level,brand+" "+name);
+ assert.doesNotMatch(lookup({brand:"QCY",category:"Audio",name:"QCY MELOBUDS NEO T31"})?.points.join(" ")||"", /\bANC\b/i);
 });

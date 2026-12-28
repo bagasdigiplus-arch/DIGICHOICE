@@ -961,7 +961,7 @@ export default function AccessoriesCatalogView({
                             {acc.brand}
                           </span>
                           {isBest && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
                               <Sparkles className="w-2.5 h-2.5" />
                               BEST SELLER
                             </span>
@@ -1476,7 +1476,7 @@ export default function AccessoriesCatalogView({
                           {item.brand} • {item.kategori}
                         </span>
                         {isBest && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                          <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
                             <Sparkles className="w-2.5 h-2.5" />
                             BEST SELLER
                           </span>
@@ -1827,7 +1827,7 @@ export default function AccessoriesCatalogView({
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                                  <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
                                     ★ BEST SELLER
                                   </span>
                                 )}

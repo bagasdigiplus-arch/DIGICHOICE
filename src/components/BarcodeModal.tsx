@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+const ProductAdvantages=dynamic(()=>import("./ProductAdvantages"),{ssr:false});
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -1984,8 +1986,8 @@ export default function BarcodeModal({
                                 const sohQty = lookupSohQty(sohQtyBySku, opt.sku);
 
                                 return (
+                                  <div key={opt.sku}>
                                   <button
-                                    key={opt.sku}
                                     type="button"
                                     aria-pressed={isChecked}
                                     onClick={() => toggleBundlingAcc(opt.sku)}
@@ -2011,7 +2013,7 @@ export default function BarcodeModal({
                                             {opt.brand}
                                           </span>
                                           {opt.isBestSeller && (
-                                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                                            <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
                                               ★ BEST SELLER
                                             </span>
                                           )}
@@ -2042,6 +2044,8 @@ export default function BarcodeModal({
                                       )}
                                     </div>
                                   </button>
+                                  {isPageMode&&<ProductAdvantages brand={opt.brand} category={String(accessories.find(a=>normalizeSkuKey(a.SAP_Article)===normalizeSkuKey(opt.sku))?.Kategori_Aksesoris??opt.categoryLabel)} name={opt.name}/>}
+                                  </div>
                                 );
                               })}
                             </div>
