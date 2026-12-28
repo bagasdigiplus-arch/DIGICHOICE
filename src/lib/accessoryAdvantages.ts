@@ -429,6 +429,13 @@ function matchScore(row: AdvantageRow, productName: string): number {
   return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length*4+(token===seriesKey?1:0)+(token===seriesKey&&token===typeKey?1:0):0));
 }
 const mpKnown:Array<[RegExp,string,string,RegExp]>=[
+      [/^MOKMCS-IP18P(?:M)?-CLR$/,"CASE","MCS IP18 SNAP EXACT",/\bMICROPACK SNAP IP18 17 PRO(?: MAX)? CLEAR\b/],
+      [/^MOKMCS-IP-CLR$/,"CASE","MCS IP CLR EXACT",/\bMPC CASE IP 13 14 15 16E 17E SNAP CLEAR\b/],
+      [/^MOKMDC-351$/,"CONNECTOR","MDC 351 LEGACY EXACT",/\bMINI DISPLAY TO VGA WHITE\b/],
+      [/^MOKMDC-4HP$/,"CONNECTOR","MDC 4HP LEGACY EXACT",/\bUSB C TO HDMI 4K FHD AND HD\b/],
+      [/^MOKMDC-3AE\.GRY$/,"CONNECTOR","MDC 3AE ETHERNET EXACT",/\bUSB C TO USB A HUB W ETHERNET\b/],
+      [/^MOKPB-10000Q3(?:BLACK|GOLD)$/,"POWERBANK","PB 10000 Q3 LEGACY EXACT",/\bPB WITH QUICK CHARGE 3\b/],
+      [/^MOKPB-10KLPD-BKGY$/,"POWERBANK","PB 10KLPD DISCOVERY EXACT",/\bPOWERBANK 10000KLPD\b/],
       [/^MOKMDC-3H-(?:SL|PK|YE|BL)$/,"CONNECTOR","MDC-3H 4K60 POWER HUB",/\bDATA CONVERTER 4 K 60 HZ 3 IN 1\b/],
       [/^MOKI-124PVC\/LE-(?:BK|RD)$/,"CONNECTOR","I-124LE",/\bCABLE USB A TO LIGHTINING 120CM\b/],
       [/^MOKMDC-4SL$/,"CONNECTOR","MDC-4SL",/\bPOWERHUB USB C TO 4A\b/],
@@ -535,6 +542,7 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(/^NKNSS\.XPR\.001\.(?:076|080|081)$/.test(sku)&&/\bTG EXPLO(?:SION|TION) H PRO\b/.test(key(name)))named+=" AMAZING HPLUS PRO FAMILY";
     }
     if(brandKey(brand)==="NILKIN"&&group==="CASE"&&sku){
+      if(sku==="NKNSS.CLL.001.003"&&/\bZ FLIP 6 CAM FLIP LATHER PURPLE\b/.test(key(name)))named+=" NILLKIN CAMSHIELD FLIP Z6 EXACT";
       if(sku==="NKNSS.CPR.001.001"&&/\bS24 ULTRA CAM PROP BLACK\b/.test(key(name)))named+=" CAMSHIELD CAMPROP S24 FAMILY";
       if(sku==="NKNSS.SFM.023.002"&&/\bS26 FE CASE FROST SHIELD TR BLK\b/.test(key(name)))named+=" FROSTED SHIELD CLEAR FAMILY";
       if(/^NKNSS\.TPP\.(?:010|013)\.001$/.test(sku)&&/\bTPU PRO WHITE\b/.test(key(name)))named+=" NATURE TPU PRO BASIC FAMILY";
@@ -580,12 +588,15 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     if(brandKey(brand)==="ITSKIN"&&sku==="ITSAPMB-HEMAC-BLCK"&&/\bPERFORMANCE MESS 360\b/.test(key(name)))return null; // official SKU is Hybrid Sleeve, not Performance 360
     if(brandKey(brand)==="FIRSTCHAMPION"&&group==="CONNECTOR"&&sku==="FSCFC-TC2CE-NP120"&&/\bUSB C TO C CABLE 120CM\b/.test(key(name)))named+=" TC2CE NP120 MODEL";
     if(brandKey(brand)==="AVANA"&&group==="CASE"&&/\bPROCOSMIC FROST MAG\b/.test(key(name)))named+=" COSMIC FROST MAG";
+    if(brandKey(brand)==="UGREEN"&&group==="CONNECTOR"&&sku==="UGN90480"&&/\bCABLE C TO LIGHTNING COILED 1 5M GRAY\b/.test(key(name)))named+=" UGREEN 90480 EXACT";
     if(brandKey(brand)==="UGREEN"&&group==="CHARGER"&&sku==="UGNCD294"&&/\b45W ADAPTER FAST CHARGER\b/.test(key(name)))named+=" UGREEN CD294";
     if(brandKey(brand)==="XTREM"&&group==="CASE"&&sku&&/^XEMXTM-IP17P(?:M)?-(?:BLK|WHT|ORG)$/.test(sku)&&name.trim().toUpperCase()===sku)named+=" XTREM INSTANT CASE IP17";
     if(brandKey(brand)==="IBACKS"&&group==="BACK SCREEN"&&sku&&/^IBSIP202598[4567]$/i.test(sku)&&/\bIP17(?: AIR| PRO(?: MAX)?)? CAMERA LENS PROTECTOR\b/.test(key(name)))named+=" IP17 LENS PROTECTOR FAMILY";
     if(brandKey(brand)==="MOFT"&&sku==="MOKMDC-4V-SL"&&/\bDATA CONVERTER MINI\b/.test(key(name)))return null;
     if(brandKey(brand)==="MONOCOZZI"&&sku?.toUpperCase()==="MOKMPF-NEO-13"&&/\bPRIVACY ANTIBLUE LIGHT\b/.test(key(name)))return null;
     if(brandKey(brand)==="KATESPADE"&&group==="CASE"&&sku){
+      if(sku==="KTSKS052918-05"&&/\bAIRPODS PRO CASE RS GRN CLR GLD\b/.test(key(name)))named+=" KATE SPADE MULTI FLORAL ROSE AIRPODS PRO EXACT";
+      if(/^KTSKS05833[24]$/.test(sku)&&/\bIP17 PRO(?: MAX)? TIED W A BOW MGSF\b/.test(key(name)))named+=" KATE SPADE TIED BOW IP17 FAMILY";
       if(/^KTSKS057(?:260|334)$/.test(sku)&&/\bICON PERF BEI MGSF\b/.test(key(name)))named+=" ICON PERFECT BEIGE MAGSAFE";
       if(sku==="KTSKS052916-05"&&/\bAIRPODS PRO CASE BLK WHT GLD\b/.test(key(name)))named+=" MULTI FLORAL BLACK WHITE AIRPODS PRO";
     }
@@ -613,12 +624,21 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";
     }
     if(brandKey(brand)==="ILUV"&&group==="CONNECTOR"&&sku){
+      if(sku==="IUV639247745773"&&/\bUSB TYPE C CHARGE CABLE BLACK\b/.test(key(name)))named+=" ILUV ICB57 EXACT";
       if(/^IUV639247747(?:128|135)$/.test(sku)&&/\bUSB C TO LIGHTNING 3FT\b/.test(key(name)))named+=" ICB274 3FT FAMILY";
       if(sku==="IUV639247743786"&&/\bLIGHTNING CABLE BLACK ICB261\b/.test(key(name)))named+=" ICB261 PREMIUM EXACT";
       if(/^IUV639247745(?:193|179|162|186)$/.test(sku)&&/\bLIGHTNING CABLE (?:GREEN|PURPLE|RED|BLUE) ICB263\b/.test(key(name)))named+=" ICB263 HIGH QUALITY FAMILY";
       if(/^IUV639247745(?:919|926)$/.test(sku)&&/\b2IN1 SYNC CHARGE LIGHTNING\b/.test(key(name)))named+=" ICB267 COMBO 2 IN 1 FAMILY";
     }
+    if(brandKey(brand)==="MACHINO"&&sku){
+      if(group==="FRONT SCREEN"&&/^MHO69772485686(?:13|20|37|44)$/.test(sku)&&/\bIP17(?: AIR| PRO(?: MAX)?)? TPGLASS CLEAR\b/.test(key(name)))named+=" MACHINO CLEAR TEMPERED GLASS IP17 EXACT FAMILY";
+      if(group==="CASE"&&/^MHO697908187(?:0977|1004|1035|0960|0991|1028|0953|0984|1011)$/.test(sku)&&/\bIP17(?: PRO(?:MAX)?)? ZARK MAG\b/.test(key(name)))named+=" MACHINO ZARK IP17 EXACT FAMILY";
+      if(group==="CASE"&&sku==="MHO6977248565155"&&/\bIP16 FORTRESS CASE CLEAR\b/.test(key(name)))named+=" MACHINO FORTRESS IP16 EXACT";
+      if(group==="BAND"&&/^MHO697908187(?:1202|1240|1219|1196|1226|1233)$/.test(sku)&&/\bAW BAND NL WOV 42 49MM\b/.test(key(name)))named+=" MACHINO NYLON WOVEN AW EXACT FAMILY";
+    }
     if(brandKey(brand)==="PHILIPS"&&group==="CHARGER"&&sku){
+      if(/^PHIDLP5331(?:CB|CW74)$/.test(sku)&&/\bGAN PD 30W QC3 0\b/.test(key(name)))named+=" PHILIPS DLP5331 EXACT FAMILY";
+      if(/^PHIDLP4327C[BW]$/.test(sku)&&/\bGAN PD 30W QC3 0\b/.test(key(name)))named+=" PHILIPS DLP4327 EXACT FAMILY";
       if(sku==="PHIDLP5313NB"&&/\bWALL CHARGER DLP5313NB BLACK 45W\b/.test(key(name)))named+=" PHILIPS DLP5313NB EXACT";
       if((sku==="PHIDLP5521C"&&/\bCAR CHARGER 30W\b/.test(key(name)))||(sku==="PHIDLP5521CC"&&/\bCAR CHARGER C TO C\b/.test(key(name))))named+=" PHILIPS DLP5521 CAR FAMILY";
       if(sku==="PHIDLP4525ND"&&/\bULTRA FAST DUAL USB TRAVEL CHARGER\b/.test(key(name)))named+=" PHILIPS DLP4525ND EXACT";

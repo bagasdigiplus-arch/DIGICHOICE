@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1275);
+ assert.ok(parsed); assert.equal(parsed.length,1293);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -281,4 +281,61 @@ test("exact ITSKINS model crosswalks use verified series without extending to co
  assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"IP14 PROMAX SPR OMB MAG SMOK", sku:"ITS4894465593476"})?.label,"Supreme R Ombre MagSafe iPhone 14 Pro Max");
  assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"PERFORMANCE MESS 360 MBP/MBA 13 BLK", sku:"ITSAPMB-HEMAC-BLCK"}),null);
  assert.notEqual(lookup({brand:"ITSKIN", category:"Case", name:"IP14 PROMAX HYB CLR BK TRSP", sku:"ITS4894465137558"})?.label,"Hybrid R Clear iPhone 14 Pro Max");
+});
+
+
+test("supplier-specific Machino Zark Fortress woven and Philips DLP4327 references",()=>{
+ for(const [sku,brand,category,name,label] of [
+  ["MHO6979081870977","MACHINO","Case","IP17 Promax ZARK MAG BL","Zark"],
+  ["MHO6977248565155","MACHINO","Case","IP16 FORTRESS CASE CLEAR","Fortress"],
+  ["MHO6979081871202","MACHINO","Watch Band","AW BAND NL WOV 42-49MM BL","Nylon Woven"],
+  ["PHIDLP4327CB","PHILIPS","Charger","GAN PD 30W QC3.0 YELLOW","DLP4327"],
+ ]) {
+  const match=lookup({sku,brand,category,name});
+  assert.equal(match?.level,"series",sku);assert.ok(match?.label.includes(label),sku);
+ }
+ const p=lookup({sku:"PHIDLP4327CB",brand:"PHILIPS",category:"Charger",name:"GAN PD 30W QC3.0 YELLOW"});
+ assert.ok(p?.points.every(x=>!x.includes("30W")&&!x.includes("GaN")));
+});
+
+
+test("exact distributor catalog legacy iLuv, Kate Spade, Ugreen and Nillkin",()=>{
+ for(const [sku,brand,category,name,label] of [
+  ["IUV639247745773","ILUV","Power & Cable","USB Type-C Charge Cable Black","ICB57"],
+  ["KTSKS058334","Kate Spade","Case","IP17 PRO TIED W/ A BOW MGSF","Tied With a Bow"],
+  ["UGN90480","Ugreen","Power & Cable","CABLE C TO LIGHTNING COILED 1.5M GRAY","90480"],
+  ["NKNSS.CLL.001.003","Nilkin","Case","Z Flip 6 Cam Flip Lather Purple","CamShield Flip Leather"],
+  ["PHIDLP5331CW74","PHILIPS","Charger","GAN PD 30W QC3.0 GREEN","DLP5331"],
+ ]) {
+  const match=lookup({sku,brand,category,name});
+  assert.equal(match?.level,"series",sku);assert.ok(match?.label.includes(label),sku);
+ }
+});
+
+
+test("legacy floral case and separate Machino screen glass only match identified models",()=>{
+ assert.equal(lookup({brand:"Kate Spade",category:"Casing & Protection",name:"AIRPODS PRO CASE RS-GRN-CLR-GLD",sku:"KTSKS052918-05"})?.label,"Multi Floral Rose AirPods Pro");
+ assert.equal(lookup({brand:"MACHINO",category:"Screen Protector",name:"IP17 TPGLASS CLEAR",sku:"MHO6977248568613"})?.label,"Clear Tempered Glass iPhone 17 (seri)");
+ assert.notEqual(lookup({brand:"MACHINO",category:"Case",name:"IP17 TPGLASS CLEAR",sku:"MHO6977248568613"})?.label,"Clear Tempered Glass iPhone 17 (seri)");
+});
+
+
+test("legacy Micropack distributor catalog exact models avoid different Ethernet-free variants",()=>{
+ for(const [sku,category,name,label] of [
+  ["MOKMDC-4HP","Connector","USB-C TO HDMI 4K, FHD AND HD","MDC-4HP USB-C HDMI Hub"],
+  ["MOKMDC-3AE.GRY","Connector","USB-C TO USB-A HUB W/ ETHERNET","MDC-3AE USB-C Ethernet Hub"],
+  ["MOKPB-10000Q3BLACK","Powerbank","PB WITH QUICK CHARGE 3 BLK","PB-10000 Q3"],
+  ["MOKPB-10KLPD-BKGY","Power & Cable","POWERBANK 10000KLPD","Discovery Supermulti PB-10KLPD"],
+ ]) assert.equal(lookup({brand:"MICROPACK",sku,category,name})?.label,label);
+ assert.notEqual(lookup({brand:"MICROPACK",sku:"MOKMDC-3AE.GRY",category:"Connector",name:"USB-C TO 4 USB-A PORTS"})?.label,"MDC-3AE USB-C Ethernet Hub");
+});
+
+test("Micropack official shop and SFI legacy exact cases and VGA adapter",()=>{
+ for(const [sku,category,name,label] of [
+  ["MOKMCS-IP18P-CLR","Case","MICROPACK SNAP IP18/17 PRO CLEAR","Snap Clear iPhone 18/17 Pro dan Pro Max"],
+  ["MOKMCS-IP18PM-CLR","Case","MICROPACK SNAP IP18/17 PRO MAX CLEAR","Snap Clear iPhone 18/17 Pro dan Pro Max"],
+  ["MOKMCS-IP-CLR","Casing & Protection","MPC CASE IP 13/14/15/16e/17e SNAP CLEAR","MCS-IP-CLR Snap Clear iPhone 13/14/15/16e/17e"],
+  ["MOKMDC-351","Connector","MINI DISPLAY TO VGA WHITE","MDC-351 Mini DisplayPort to VGA"],
+ ]) assert.equal(lookup({brand:"MICROPACK",sku,category,name})?.label,label);
+ assert.notEqual(lookup({brand:"MICROPACK",sku:"MOKMCS-IP18P-CLR",category:"Case",name:"MICROPACK SNAP IP18/17 PRO BLACK"})?.label,"Snap Clear iPhone 18/17 Pro dan Pro Max");
 });
