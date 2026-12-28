@@ -222,7 +222,7 @@ function canonicalProductName(name:string,brand:string,group:string):string {
       else if(/\b(?:MOD BCKL|MD BKL|MD BCKL|MODERN BCKLE|MDNBK)\b/.test(n))n+=" LEGACY LEATHER MODERN BUCKLE";
       else if(/^WATCH N /.test(n)&&/\b(?:SL|SPRT LOOP|SPTLP)\b/.test(n))n+=" NIKE SPORT LOOP";
       else if(/^WATCH N /.test(n)&&/\b(?:SP|SPORT)\b/.test(n))n+=" NIKE SPORT BAND";
-      else if(/\b(?:SPRT LOOP|SPTLP)\b/.test(n))n+=" SPORT LOOP";
+      else if(/\b(?:SPORT LOOP|SPRT LOOP|SPTLP)\b/.test(n))n+=" SPORT LOOP";
       else if(/\bSPORT\b/.test(n))n+=" SPORT BAND";
     }
     if(group==="BAND"&&/\bAPPLE WATCH 44 .* LTL\b/.test(n))n+=" LEATHER LOOP";
@@ -486,7 +486,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     const mpCode=brandKey(brand)==="MICROPACK"&&sku?sku.trim().toUpperCase():"";
     const mp=mpCode?mpKnown.find(([re,,,kind])=>re.test(mpCode)&&kind.test(key(name))):undefined;
     if(skuModel==="conflict")return null;
-    const group=skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
+    const appleAudio=brandKey(brand)==="APPLE"&&((sku==="APPMV7N2ID/A"&&/\bAIRPODS WITH CHRG CASE\b/.test(key(name)))||(sku==="APPMPNY3ID/A"&&/\bAIRPODS 3RD LIGHTNING CHARGING CASE\b/.test(key(name))));
+    const group=appleAudio?"EARPHONE":skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
@@ -505,6 +506,44 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       const code=sku.trim().toUpperCase(),n=key(name);
       for(const [re,g,model,kind] of philipsKnown)if(re.test(code)&&g===group&&kind.test(n)){named+=" "+model;break;}
     }
+    if(brandKey(brand)==="ESR"&&sku&&sku.trim().toUpperCase()==="ESRPB10BK2G505")return null; // recall model; master label must be verified with local distributor
+    if(brandKey(brand)==="ESR"&&group==="CASE"&&sku){
+      if(sku==="ESR1A00400101"&&/\bIP18 PRO SET CLEAR\b/.test(key(name)))named+=" CLASSIC HYBRID IP18 PRO BUNDLE";
+      if(/^ESR1A(?:86300108|86400110)$/.test(sku)&&/\bIP18 PRO(?:MAX)? CLEAR\b/.test(key(name)))named+=" CLASSIC HYBRID IP18 PRO FAMILY";
+    }
+    if(brandKey(brand)==="NILKIN"&&group==="CASE"&&sku){
+      if(/^NKNSS\.SFM\.01[012]\.00[13]$/.test(sku)&&/\bS25(?: PLUS| ULTRA)? HC PRO MAGNET\b/.test(key(name)))named+=" FROSTED SHIELD PRO MAGNETIC S25";
+      if(sku==="NKNSS.SFM.005.001"&&/\bS24 ULTRA HC PRO MAG\b/.test(key(name)))named+=" FROSTED SHIELD PRO MAGNETIC S24";
+      if(sku==="NKNSS.SFP.013.003"&&/\bS24 ULTRA HC PRO BLUE\b/.test(key(name)))named+=" FROSTED SHIELD PRO NONMAG S24";
+    }
+    if(brandKey(brand)==="AELEMENTS"&&sku){
+      if(group==="CHARGER"&&sku==="AMNAPAADX35ATHBK"&&/\bOMNIA GAN 35W\b/.test(key(name)))named+=" OMNIA X35A";
+      if(group==="CHARGER"&&sku==="AMNAPAADL35EUGY"&&/\bGAN 35W\b/.test(key(name)))named+=" ADAM L35";
+      if(group==="CHARGER"&&sku==="AMNAPAADL65EUWH"&&/\bGAN 65W\b/.test(key(name)))named+=" ADAM L65";
+      if(group==="STYLUS"&&/^AMNAACADPEN(?:BL|PK|WH|BK)$/.test(sku)&&/\bSTYLUS PEN\b/.test(key(name)))named+=" ADAM PEN IPAD STYLUS";
+    }
+    if(brandKey(brand)==="ANKER"&&sku){
+      const a=sku.match(/^ANK(A2698|A2348|A2643|A2642|A8060|A80B6)(?:L11|L21|G11|G21|H11|H21)$/);
+      if(a&&((group==="CHARGER"&&/\bCHARGER\b/.test(key(name))&&!/^A80/.test(a[1]))||(group==="CONNECTOR"&&/\bCABLE\b/.test(key(name))&&/^A80/.test(a[1]))))named+=" ANKER "+a[1];
+    }
+    if(brandKey(brand)==="UGREEN"&&sku){
+      if(group==="CHARGER"&&sku==="UGN60450"&&/\b20W\b/.test(key(name)))named+=" UGREEN 60450";
+      if(group==="CONNECTOR"&&/^UGN7042[79]$/.test(sku)&&/\bUSB C TO C ALUMINUM CASE\b/.test(key(name)))named+=" UGREEN 70427 70429";
+      if(group==="POWERBANK"&&/^UGN(?:15086|25208)$/.test(sku)&&/\bPOWERBANK\b/.test(key(name)))named+=" UGREEN "+sku.slice(3);
+    }
+    if(brandKey(brand)==="APPLE"&&sku){
+      if(group==="BAND"&&/^APP(?:MTMC2|MTMF2|MU792)FE\/A$/.test(sku)&&/\bSPORT LOOP\b/.test(key(name)))named+=" SPORT LOOP LEGACY 2018";
+      if(group==="CONNECTOR"&&sku==="APPMQKJ3ZA/A"&&/\bUSB C CHAGER 1 M\b/.test(key(name)))named+=" MQKJ3 WOVEN CABLE";
+      if(group==="KEYBOARD"&&sku==="APPMJQJ3ZA/A"&&/\bMAGIC KEYBRD IPADPRO 11\b/.test(key(name)))named+=" MAGIC KEYBOARD MJQJ3 LEGACY";
+      if(appleAudio&&sku==="APPMV7N2ID/A")named+=" AIRPODS 2ND GEN CHARGING CASE";
+    }
+    if(brandKey(brand)==="MONOCOZZI"&&sku){
+      if(group==="CASE"&&/^MZILU-MBP1320-(?:LGRY|CHA)$/i.test(sku)&&/\bMBP 13 2020 TPU BUMPER\b/.test(key(name)))named+=" LUCID HYBRID MBP13";
+      if(group==="CONNECTOR"&&/^MZIEST-(?:TC120-GRN|TC-120-CHA)$/i.test(sku)&&/\b(?:LIHGNING|LIGHTNING)\b/.test(key(name)))named+=" ESSENTIALS BRAIDED LIGHTNING 120CM";
+      if(group==="CHARGER"&&sku==="MZIESS-30W-EU"&&/\b30 W USB C USB WALL CHARGER\b/.test(key(name)))named+=" ESSENTIALS 30W PPS";
+    }
+    if(brandKey(brand)==="PITAKA"&&group==="CASE"&&sku&&/^PTAKI1501(?:PA|PMA)$/.test(sku)&&/\bIP15 PRO(?:MAX)? BLACK 600D\b/.test(key(name)))named+=" MAGEZ CASE 4 600D EXACT";
+    if(brandKey(brand)==="PIONEER"&&sku&&/^IOE8899510029(?:25|32|49)(?:-D)?$/.test(sku)&&/\bSE S3BT\b/.test(key(name)))named+=" SE S3BT";
     if(brandKey(brand)==="UNIQ"&&sku){
       if(/^UNQ489526440(?:2136|1214|2143|2167)$/.test(sku)&&/^CTU /.test(key(name)))return null; // exact duplicate CaseStudi articles, unresolved master brand
       if(group==="BACK SCREEN"&&/^UNQ888646369(?:0345|0352|0369|0376|0383|0390)$/.test(sku)&&/\bOPTIX IPH16PRO MAX CAMERA LENS\b/.test(key(name)))named+=" OPTIX ALUGUARD IPHONE 16 PRO MAX FAMILY";

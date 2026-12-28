@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1075);
+ assert.ok(parsed); assert.equal(parsed.length,1144);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -226,4 +226,18 @@ test("UNIQ lens variant and identical cross-brand article conflict are isolated"
  assert.equal(lookup({brand:"UNIQ",category:"Case",name:"OPTIX IPH16PRO/MAX CAMERA LENS BLK",sku:"UNQ8886463690345"})?.label,"Optix AluGuard iPhone 16 Pro Family");
  assert.equal(lookup({brand:"UNIQ",category:"Case",name:"CTU APP 3 GUARDIAN BLACK",sku:"UNQ4895264402143"}),null);
  assert.equal(lookup({brand:"CASESTUDI",category:"Case",name:"CTU APP 3 CAT PAW",sku:"CTU4895264402136"})?.label,"Cast Paws AirPods Pro 3");
+});
+test("ESR recall match is precise and never creates a sales benefit for model 2G505",()=>{
+ assert.equal(lookup({brand:"ESR",category:"Power & Cable",name:"Powerbank Mini Magsafe 10000mah Kstd BL",sku:"ESRPB10BK2G505"}),null);
+ assert.notEqual(lookup({brand:"ESR",category:"Power & Cable",name:"Powerbank Mini Magsafe 10000mah Black",sku:"ESR10KBK2G505A"}),null);
+ assert.equal(lookup({brand:"ESR",category:"Case",name:"IP18 PRO SET CLEAR",sku:"ESR1A00400101"})?.label,"Classic Hybrid iPhone 18 Pro bundle");
+ assert.equal(lookup({brand:"Nilkin",category:"Case",name:"S25 Ultra HC Pro Magnet Green",sku:"NKNSS.SFM.012.003"})?.label,"Super Frosted Shield Pro Magnetic S25");
+});
+test("legacy Apple models and verified portable accessory series use guarded model crosswalks",()=>{
+ assert.equal(lookup({brand:"APPLE",category:"Casing & Protection",name:"AIRPODS WITH CHRG CASE (airpods 2nd gen )",sku:"APPMV7N2ID/A"})?.label,"AirPods 2 with Charging Case");
+ assert.equal(lookup({brand:"APPLE",category:"Keyboard",name:"Magic Keybrd IpadPro 11\"/Air 4th gen WH",sku:"APPMJQJ3ZA/A"})?.label,"Magic Keyboard iPad 11 legacy");
+ assert.doesNotMatch(lookup({brand:"APPLE",category:"Keyboard",name:"Magic Keybrd IpadPro 11\"/Air 4th gen WH",sku:"APPMJQJ3ZA/A"})!.points.join(" " ),/haptik/i);
+ assert.equal(lookup({brand:"KEYBUDZ",category:"Watch Band",name:"KeyBudz Sync+ Watch Strap L - Black",sku:"KYZAW-S7L-CBK"})?.label,"Sync+ Apple Watch 44–49mm");
+ assert.equal(lookup({brand:"ANKER",category:"Power & Cable",name:"Charger 45W BK",sku:"ANKA2643G11"})?.label,"A2643 Ace 45W");
+ assert.equal(lookup({brand:"PITAKA",category:"Case",name:"IP15 ProMax Black 600D",sku:"PTAKI1501PMA"})?.label,"MagEZ Case 4 600D");
 });
