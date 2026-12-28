@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1246);
+ assert.ok(parsed); assert.equal(parsed.length,1263);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -273,4 +273,12 @@ test("Monocozzi exact shop catalog SKUs and Mutural importer series avoid unrela
  assert.notEqual(lookup({brand:"MUTUALL",category:"Case",name:"IP16 Pro Bumpy Clear Mgsf Blue",sku:"MUUM-IP16P-BC-BLU"})?.label,"Mutural Bumpy Solid MagSafe iPhone 16 (seri)");
  assert.notEqual(lookup({brand:"MUTUALL",category:"Case",name:"IP18 PRO MAX AIR SHIELD MGSF PUR",sku:"MUUMX-IP18PM-AS-XX"})?.label,"Mutural Air Shield iPhone 18 series");
  assert.equal(lookup({brand:"Raptic",category:"Case",name:"IP16 ProMax Air Magsafe - Silver",sku:"RPC403191"})?.label,"Raptic Air MagSafe iPhone 16 (seri)");
+});
+
+test("exact ITSKINS model crosswalks use verified series without extending to conflicting products",()=>{
+ assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"12/12 PRO HYB SILK DEBU", sku:"ITSAP3P-HBURN-DEBU"})?.label,"Spectrum Bold / Silk iPhone 12-12 Pro");
+ assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"IP14 PROMAX HYB CLR BK TRSP", sku:"ITS4894465137557"})?.label,"Hybrid R Clear iPhone 14 Pro Max");
+ assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"IP14 PROMAX SPR OMB MAG SMOK", sku:"ITS4894465593476"})?.label,"Supreme R Ombre MagSafe iPhone 14 Pro Max");
+ assert.equal(lookup({brand:"ITSKIN", category:"Case", name:"PERFORMANCE MESS 360 MBP/MBA 13 BLK", sku:"ITSAPMB-HEMAC-BLCK"}),null);
+ assert.notEqual(lookup({brand:"ITSKIN", category:"Case", name:"IP14 PROMAX HYB CLR BK TRSP", sku:"ITS4894465137558"})?.label,"Hybrid R Clear iPhone 14 Pro Max");
 });

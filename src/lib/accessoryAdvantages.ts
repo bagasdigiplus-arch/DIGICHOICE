@@ -429,6 +429,7 @@ function matchScore(row: AdvantageRow, productName: string): number {
   return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length*4+(token===seriesKey?1:0)+(token===seriesKey&&token===typeKey?1:0):0));
 }
 const mpKnown:Array<[RegExp,string,string,RegExp]>=[
+      [/^MOKMDC-3H-(?:SL|PK|YE|BL)$/,"CONNECTOR","MDC-3H 4K60 POWER HUB",/\bDATA CONVERTER 4 K 60 HZ 3 IN 1\b/],
       [/^MOKI-124PVC\/LE-(?:BK|RD)$/,"CONNECTOR","I-124LE",/\bCABLE USB A TO LIGHTINING 120CM\b/],
       [/^MOKMDC-4SL$/,"CONNECTOR","MDC-4SL",/\bPOWERHUB USB C TO 4A\b/],
       [/^MOKMDC-4A\.WHT$/,"CONNECTOR","MDC-4A",/\bUSB C TO 4 PORTS USB A HUB\b/],
@@ -497,7 +498,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     const mophieHub=brandKey(brand)==="MOPHIE"&&((sku==="MPI409912327"&&/\bHUB CONVERTER 3 IN 1\b/.test(key(name)))||(sku==="MPI409910268"&&/\bHUB CONVERTER 7 IN 1\b/.test(key(name))));
     const esrOverride=brandKey(brand)==="ESR"&&((sku==="ESR3132103001"&&/\bHALOLOCK WALLET BLACK\b/.test(key(name)))?"WALLET":(sku==="ESRISTG14CL"&&/\bIP14 ICE SHIELD GLASS CLEAR\b/.test(key(name)))?"CASE":(sku==="ESR6B02701"&&/\bKEYBOARD CASE DETACHABLE DARK GRAY\b/.test(key(name)))?"KEYBOARD":"");
     const casestudiDock=brandKey(brand)==="CASESTUDI"&&((sku==="CTU4895264401979"&&/\bSTAND DOCK PC GREY\b/.test(key(name)))||(sku==="CTU4895264401986"&&/\bSTAND DOCK GAME GREY\b/.test(key(name))));
-    const group=appleAudio?"EARPHONE":mophieHub?"CONNECTOR":casestudiDock?"STANDING":esrOverride||skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
+    const iluvCable=brandKey(brand)==="ILUV"&&((/^IUV639247747(?:128|135)$/.test(sku||"")&&/\bUSB C TO LIGHTNING 3FT\b/.test(key(name)))||(/^IUV639247745(?:919|926)$/.test(sku||"")&&/\b2IN1 SYNC CHARGE LIGHTNING\b/.test(key(name))));
+    const group=iluvCable?"CONNECTOR":appleAudio?"EARPHONE":mophieHub?"CONNECTOR":casestudiDock?"STANDING":esrOverride||skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
@@ -541,6 +543,8 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(sku==="NKNSS.SFP.013.003"&&/\bS24 ULTRA HC PRO BLUE\b/.test(key(name)))named+=" FROSTED SHIELD PRO NONMAG S24";
     }
     if(brandKey(brand)==="AELEMENTS"&&sku){
+      if(group==="CHARGER"&&sku==="AMNAPAADX6IUSWH"&&/\bOMNIA X6I PD COMPACT CHARGER\b/.test(key(name)))named+=" OMNIA X6I EXACT";
+      if(group==="POWERBANK"&&sku==="AMN4710343475934"&&/\bMAG 5 5 IN 1 W PB 10K MAH\b/.test(key(name)))named+=" MAG 5 5 IN 1 FAMILY";
       if(group==="CHARGER"&&sku==="AMNAPAADX35ATHBK"&&/\bOMNIA GAN 35W\b/.test(key(name)))named+=" OMNIA X35A";
       if(group==="CHARGER"&&sku==="AMNAPAADL35EUGY"&&/\bGAN 35W\b/.test(key(name)))named+=" ADAM L35";
       if(group==="CHARGER"&&sku==="AMNAPAADL65EUWH"&&/\bGAN 65W\b/.test(key(name)))named+=" ADAM L65";
@@ -606,6 +610,28 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(group==="CONNECTOR"&&sku==="VNTBMBHA"&&/\bCOTTONBRAIDED IP TO 3 5MM\b/.test(key(name)))named+=" BMBHA LIGHTNING ADAPTER";
       if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";
     }
+    if(brandKey(brand)==="ILUV"&&group==="CONNECTOR"&&sku){
+      if(/^IUV639247747(?:128|135)$/.test(sku)&&/\bUSB C TO LIGHTNING 3FT\b/.test(key(name)))named+=" ICB274 3FT FAMILY";
+      if(sku==="IUV639247743786"&&/\bLIGHTNING CABLE BLACK ICB261\b/.test(key(name)))named+=" ICB261 PREMIUM EXACT";
+      if(/^IUV639247745(?:193|179|162|186)$/.test(sku)&&/\bLIGHTNING CABLE (?:GREEN|PURPLE|RED|BLUE) ICB263\b/.test(key(name)))named+=" ICB263 HIGH QUALITY FAMILY";
+      if(/^IUV639247745(?:919|926)$/.test(sku)&&/\b2IN1 SYNC CHARGE LIGHTNING\b/.test(key(name)))named+=" ICB267 COMBO 2 IN 1 FAMILY";
+    }
+    if(brandKey(brand)==="ITSKIN"&&group==="CASE"&&sku){
+      if(sku==="ITSAP3P-HBURN-DEBU"&&/\b12 12 PRO HYB SILK DEBU\b/.test(key(name)))named+=" ITSKINS SPECTRUM BOLD IP12 EXACT";
+      if(sku==="ITS4894465137557"&&/\bIP14 PROMAX HYB CLR BK TRSP\b/.test(key(name)))named+=" ITSKINS HYBRID R CLEAR IP14PM EXACT";
+      if(sku==="ITS4894465593476"&&/\bIP14 PROMAX SPR OMB MAG SMOK\b/.test(key(name)))named+=" ITSKINS SUPREME R OMBRE IP14PM EXACT";
+    }
+    if(brandKey(brand)==="LYCUS"&&sku){
+      if(group==="EARPHONE"&&sku==="LYCDS-AE371"&&/\bLYC PRO BLAZE TWS\b/.test(key(name)))named+=" PRO BLAZE TWS EXACT";
+      if(group==="POWERBANK"&&/^LYC(?:471878589(?:2678|2722|2753)|DS-EB1202)$/.test(sku)&&/\bMAGNOFY MAGNETIC PB 10000MAH\b/.test(key(name)))named+=" MAGNOFY 10000MAH FAMILY";
+      if(group==="POWERBANK"&&sku==="LYC4718785892067"&&/\bQI2 MAGNETIC WIRLESS PB 10000\b/.test(key(name)))named+=" QI2 MAGNETIC 10000MAH FAMILY";
+      if(group==="CONNECTOR"&&sku==="LYC4718785892258"&&/\b7 IN 1 USB C HUB\b/.test(key(name)))named+=" LYCUS 7 IN 1 USB C HUB EXACT";
+    }
+    if(brandKey(brand)==="JBL"&&group==="SPEAKER"&&sku){
+      if(sku==="JBL50036399548"&&key(name)===key(sku))named+=" JBL PARTYBOX CLUB 120 EXACT";
+      if((sku==="JBL50036398664-D"&&key(name)===key(sku))||(sku==="JBLPBOTGESAS2"&&/\bJBL PB OTG ESAS2\b/.test(key(name))))named+=" JBL PARTYBOX OTG ESSENTIAL EXACT";
+    }
+    if(brandKey(brand)==="ROLLINGSQUARE"&&group==="CONNECTOR"&&sku==="RSQBCC2R"&&/\bUSB C TO USB C 60W 2 METERS\b/.test(key(name)))named+=" BCC2R 60W BRAIDED";
     if(brandKey(brand)==="RAPTIC"&&group==="CASE"&&sku){
       if(/^RPC403(?:290|191)$/.test(sku)&&/\bIP16 PRO(?:MAX)? AIR MAGSAFE SILVER\b/.test(key(name)))named+=" RAPTIC AIR MAGSAFE IP16 FAMILY";
       if(/^RPC(?:425209|441438)$/.test(sku)&&/\bIPAD (?:PRO 11|10 9) SMARTSTYLE BLACK\b/.test(key(name)))named+=" RAPTIC SMARTSTYLE IPAD FAMILY";
