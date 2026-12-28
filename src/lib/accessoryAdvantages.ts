@@ -289,6 +289,7 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     if(/\bGUARDIAN\b/.test(n))n+=" GUARDIAN AIRPODS PRO 3";
     if(/\bIMPACT\b/.test(n))n+=" IMPACT AIRPODS PRO 3";
   }
+  if(brand==="INCASE"&&group==="CASE"&&/\bIP16 PRO ASPH ICON MAG\b/.test(n))n+=" ICON MAG";
   if(brand==="ITSKIN"&&group==="CASE"){
     n=n.replace(/\bHYBR R SOL FOL\b/g,"HYBRID R SOLID FOLIO").replace(/\bMAG HYB SLING\b/g,"HYBRID R SLING");
   }
@@ -376,6 +377,7 @@ function canonicalProductName(name:string,brand:string,group:string):string {
   if(brand==="ELAGO"&&group==="CASE"){
     n=n.replace(/\bIPAD PRO11\b/g,"IPAD PRO 11").replace(/\bMAGSAFE SILICON CASE\b/g,"MAGSAFE SILICONE");
   }
+  if(brand==="INCASE"&&group==="CASE"&&/\bIP16 PRO ASPH ICON MAG\b/.test(n))n+=" ICON MAG";
   if(brand==="ITSKIN"&&group==="CASE"){
     if(/\bMAG HYB STN\b|\bMAG HY STN\b/.test(n))n+=" HYBRID R STAND MAGSAFE";
     if(/\bMAG (?:SUPRAME|SPRM) CLEAR\b|\bSPR CLR MAG\b|\bSUPREME MAGCLEAR\b/.test(n))n+=" SUPREME R CLEAR MAGSAFE";
@@ -448,6 +450,15 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       }
       if(group==="BAGS"&&code==="RIV4260403573143")named+=" 8325";
     }
+    if(brandKey(brand)==="BELKIN"&&sku){
+      const code=sku.trim().toUpperCase(),n=key(name);
+      if(group==="CONNECTOR"&&/^LKNCAB(?:0|O)03BT1M(?:WH|BK)$/.test(code)&&/\bPVC C(?: TO)? C\b/.test(n))named+=" CAB003";
+      if(group==="CONNECTOR"&&/^LKNCAA004BT1M(?:WH|BK)$/.test(code)&&/\bLIGHTNING CONNECTOR\b/.test(n))named+=" CAA004";
+      if(group==="POWERBANK"&&/^LKNBPB011BT(?:BK|BL|RG)$/.test(code)&&/\bPOWERBANK 10K MAH\b/.test(n))named+=" BPB011";
+    }
+    if(brandKey(brand)==="SPECK"&&group==="CASE"&&sku==="SEK150194-9322"&&/\bFOLIO NAVY GREY\b/.test(key(name)))named+=" BALANCE FOLIO 150194";
+    if(brandKey(brand)==="PAPERLIKE"&&group==="FRONT SCREEN"&&sku&&/^PKEPL3SS-(?:11-24|10-24|10-22|13-24)$/.test(sku)&&/^PLK SCREEN PROT IPAD/.test(key(name)))named+=" PAPERLIKE 3 SINGLE SHEET";
+    if(brandKey(brand)==="KORA"&&group==="FRONT SCREEN"&&sku&&/^KOATGF-IP15(?:PL|PM|P)?$/.test(sku)&&/^KORA FOR IPHONE 15/.test(key(name)))named+=" KORA FULL CLEAR IPHONE 15";
     const canonical=canonicalProductName(named,brandKey(brand),group);
     const ranked=options.map(row=>({row,score:matchScore(row,canonical)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
     const uniqueSeries=ranked[0]&&(!ranked[1]||ranked[0].score>ranked[1].score||ranked[0].row[4]===ranked[1].row[4]);

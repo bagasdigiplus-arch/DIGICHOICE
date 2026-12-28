@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,932);
+ assert.ok(parsed); assert.equal(parsed.length,1000);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -203,4 +203,14 @@ test("manufacturer model SKU crosswalk and related product variants",()=>{
  assert.equal(lookup({brand:"AULUMU",category:"Audio",name:"AUM A39 AirPods 3 Black"}),null);
  assert.equal(lookup({brand:"AULUMU",category:"Powerbank",name:"AUM M10 3in1 Gray"})?.label,"M10");
  assert.notEqual(lookup({brand:"ITSKIN",category:"Case",name:"IP14 PROMAX HYB CLR BK TRSP"})?.label,"Hybrid R Clear MagSafe");
+});
+test("verified new SKU families and storage variants stay distinct",()=>{
+ assert.equal(lookup({brand:"PAPERLIKE",category:"Screen Protector",name:"PLK SCREEN PROT IPAD PRO 11 CL",sku:"PKEPL3SS-11-24"})?.label,"Paperlike 3 Single Sheet");
+ assert.notEqual(lookup({brand:"PAPERLIKE",category:"Screen Protector",name:"PLK SCREEN PROT IPAD PRO 11 CL",sku:"PKEPL2SS-11-24"})?.label,"Paperlike 3 Single Sheet");
+ assert.equal(lookup({brand:"SANDISK",category:"Memory",name:"Creator Phone SSD MagSafe 1000MB/s 1TB"})?.label,"Creator Phone SSD");
+ assert.equal(lookup({brand:"SANDISK",category:"Memory",name:"Phone SSD MagSafe 1000MB/s 1TB Black"})?.label,"Phone SSD MagSafe");
+ assert.equal(lookup({brand:"Belkin",category:"Connector",name:"PVC C-C 60W 1M BK",sku:"LKNCABO03BT1MBK"})?.label,"BoostCharge USB-C CAB003");
+ assert.equal(lookup({brand:"Belkin",category:"Power & Cable",name:"POWERBANK 10K MAH BLUE",sku:"LKNBPB011BTBL"})?.label,"BoostCharge Power Bank 10K BPB011");
+ assert.equal(lookup({brand:"KORA",category:"Front screen",name:"Kora for iPhone 15 Plus",sku:"KOATGF-IP15PL"})?.label,"Tempered Glass Full Clear iPhone 15 series");
+ assert.equal(lookup({brand:"SPECK",category:"Case",name:"SEK150224-9992"})?.label,"SmartShell MacBook Pro 13 M2 150224");
 });
