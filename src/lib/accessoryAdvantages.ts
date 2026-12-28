@@ -606,6 +606,27 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(group==="CONNECTOR"&&sku==="VNTBMBHA"&&/\bCOTTONBRAIDED IP TO 3 5MM\b/.test(key(name)))named+=" BMBHA LIGHTNING ADAPTER";
       if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";
     }
+    if(brandKey(brand)==="RAPTIC"&&group==="CASE"&&sku){
+      if(/^RPC403(?:290|191)$/.test(sku)&&/\bIP16 PRO(?:MAX)? AIR MAGSAFE SILVER\b/.test(key(name)))named+=" RAPTIC AIR MAGSAFE IP16 FAMILY";
+      if(/^RPC(?:425209|441438)$/.test(sku)&&/\bIPAD (?:PRO 11|10 9) SMARTSTYLE BLACK\b/.test(key(name)))named+=" RAPTIC SMARTSTYLE IPAD FAMILY";
+    }
+    if(brandKey(brand)==="MUTUALL"&&group==="PHONE CASE"&&sku){
+      // Importer's supplier model and collection explicitly state Bumpy Solid; do not infer the Clear variant from its conflicting page title.
+      if(/^MUUM-IP16P(?:M)?-BS-(?:MB|RG|MS|SG)$/.test(sku)&&/\bBUMPY SOLID MGSF\b/.test(key(name)))named+=" MUTURAL BUMPY SOLID IP16 FAMILY";
+      if(/^MUUMX-IP18P(?:M)?-AS-(?:PUR|MBL|PU|MB)$/.test(sku)&&/\bAIR SHIELD MGSF\b/.test(key(name)))named+=" MUTURAL AIR SHIELD IP18 FAMILY";
+      if(/^MUUM-IP18P(?:M)?-GS-(?:NGB|KIW|ABB|MLO)$/.test(sku)&&/\bGRAF MGSF\b/.test(key(name)))named+=" MUTURAL GRAFFITI IP18 FAMILY";
+      if(/^MUUM-IP18(?:P|PM|MP)-THC-(?:NBL|WHT|PNK|NB|WH|PN)$/.test(sku)&&/\bCATS MGSF\b/.test(key(name)))named+=" MUTURAL THE CAT IP18 FAMILY";
+      if(/^MUUM-IP18(?:P|PM|MP)-THD-(?:NBL|WHT|PNK|NB|WH|PN)$/.test(sku)&&/\bDOGS MGSF\b/.test(key(name)))named+=" MUTURAL THE DOG IP18 FAMILY";
+      if(/^MUUM-IP18P(?:M)?-FS-(?:WHT|PNK|BLU)$/.test(sku)&&/\bFLOWERS MGSF\b/.test(key(name)))named+=" MUTURAL FLOWER IP18 FAMILY";
+      if(/^MUUM-IP17P(?:M)?-ISS-(?:GR|DB)$/.test(sku)&&/\bICESEN MGSF\b/.test(key(name)))named+=" MUTURAL ICESENSE IP17 FAMILY";
+    }
+    if(brandKey(brand)==="MONOCOZZI"&&group==="CASE"&&sku){
+      if(sku==="MZILU-MBA1321-CHA"&&/\bMBA 13 2021 BUMPER\b/.test(key(name)))named+=" LUCID LU-MBA1321-CHA";
+      if(sku==="MZILU-IPAD102-CHA"&&/\bIPAD 10 2 ORIGAMI\b/.test(key(name)))named+=" LUCID LU-IPAD102-CHA";
+      if(sku==="MZILU-6122-TRANS"&&/\bIP14 SHOCKPROOF CASE\b/.test(key(name)))named+=" LUCID LU-6122-TRANS";
+      if(sku==="MZILU-MINI6BC-CHA"&&/\bIPAD MINI 6 2021 BACK COVER\b/.test(key(name)))named+=" LUCID LU-MINI6BC-CHA";
+      if(sku==="MZILS-MBP1320-CLR"&&/\bLUCID SLIM TRANSPARANT CASE FOR MBP13\b/.test(key(name)))named+=" LUCID SLIM MBP13 FAMILY";
+    }
     if(brandKey(brand)==="TORRAS"&&group==="CASE"&&sku){
       if(/^T0RLIPH186[39]PTP1$/.test(sku)&&/\bO1S TRANSPARANT\b/.test(key(name)))named+=" O1S CLEAR IP18 FAMILY";
       if(/^T0RX00RP135A00007[0124]$|^T0RX00RP135A000069$/.test(sku)&&/\bO1S MAG STAND\b/.test(key(name)))named+=" O1S IP17 FAMILY";

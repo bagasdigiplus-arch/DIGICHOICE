@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1232);
+ assert.ok(parsed); assert.equal(parsed.length,1246);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -263,4 +263,14 @@ test("legacy manufacturer model and regional family aliases stay constrained",()
  assert.equal(lookup({brand:"UNIQ",category:"Case",name:"CTU AP 4 CAT PARTY",sku:"UNQ4895264401214"}),null);
  assert.equal(lookup({brand:"ESR",category:"Case",name:"IP15 FROSTED BLACK",sku:"ESR1A7210103"})?.level,"series");
  assert.equal(lookup({brand:"UGREEN",category:"Connector",name:"CABLE C TO LIGHTNING NYLON WHITE",sku:"UGN70523"})?.level,"series");
+});
+
+test("Monocozzi exact shop catalog SKUs and Mutural importer series avoid unrelated variants",()=>{
+ assert.equal(lookup({brand:"MONOCOZZI",category:"Casing & Protection",name:"iPad Mini 6 2021 Back Cover Charcoal",sku:"MZILU-MINI6BC-CHA"})?.label,"LUCID Hybrid iPad mini 6");
+ assert.equal(lookup({brand:"MUTUALL",category:"Case",name:"IP18 PRO MAX AIR SHIELD MGSF PUR",sku:"MUUMX-IP18PM-AS-PU"})?.label,"Mutural Air Shield iPhone 18 series");
+ assert.equal(lookup({brand:"MUTURAL",category:"Case",name:"IP18 PRO CATS MGSF WHT",sku:"MUUM-IP18P-THC-WHT"})?.label,"Mutural The Cat iPhone 18 series");
+ assert.equal(lookup({brand:"MUTUALL",category:"Case",name:"IP16 Pro Bumpy Solid Mgsf Blue",sku:"MUUM-IP16P-BS-MB"})?.label,"Mutural Bumpy Solid MagSafe iPhone 16 (seri)");
+ assert.notEqual(lookup({brand:"MUTUALL",category:"Case",name:"IP16 Pro Bumpy Clear Mgsf Blue",sku:"MUUM-IP16P-BC-BLU"})?.label,"Mutural Bumpy Solid MagSafe iPhone 16 (seri)");
+ assert.notEqual(lookup({brand:"MUTUALL",category:"Case",name:"IP18 PRO MAX AIR SHIELD MGSF PUR",sku:"MUUMX-IP18PM-AS-XX"})?.label,"Mutural Air Shield iPhone 18 series");
+ assert.equal(lookup({brand:"Raptic",category:"Case",name:"IP16 ProMax Air Magsafe - Silver",sku:"RPC403191"})?.label,"Raptic Air MagSafe iPhone 16 (seri)");
 });
