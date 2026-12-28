@@ -35,7 +35,13 @@ export default function ProductAdvantages({brand,category,name,sku,expanded=fals
   const match=lookup({brand,category,name,sku});
   const points=match?.points||[];
   if(!points.length)return expanded?<section className="rounded-xl border border-slate-200 p-3 text-left"><h4 className="text-xs font-extrabold">Keunggulan Produk</h4><p className="mt-1 text-xs text-slate-500">Belum ada referensi spesifik; cek spesifikasi SKU.</p></section>:<p className="text-[11px] text-slate-500">Keunggulan belum terverifikasi</p>;
-  const description=match?.level==="category"?"Referensi merek/kategori · fitur berbeda tiap varian.":match?.level==="series"?("Referensi seri: "+match.label+" · cek varian."):"";
-  const list=<><ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs font-medium leading-relaxed text-slate-700 dark:text-slate-200">{points.map((point,i)=><li key={i}>{point}</li>)}</ul>{description&&<p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{description}</p>}</>;
+  // A category match is not evidence of the actual SKU's features.
+  // Do not show generic bullets as product specifications.
+  if(match?.level==="category"){
+    const notice=/^APPLECARE(?:PLUS|\+)?$/.test((brand||"").replace(/\s+/g,"").toUpperCase())?"Referensi keluarga layanan; cek manfaat dan ketentuan plan yang dipilih.":"Spesifikasi seri belum terverifikasi; cek SKU sebelum memberi informasi ke pelanggan.";
+    return expanded?<section className="rounded-xl border border-slate-200 p-3 text-left"><h4 className="text-xs font-extrabold">Keunggulan Produk</h4><p className="mt-1 text-xs text-slate-500">{notice}</p></section>:<p className="text-[11px] text-slate-500">{notice}</p>;
+  }
+  const description=match?.level==="series"?("Referensi seri: "+match.label+" · cek varian."):"";
+  const list=<>{description&&<p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{description}</p>}<ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs font-medium leading-relaxed text-slate-700 dark:text-slate-200">{points.map((point,i)=><li key={i}>{point}</li>)}</ul></>;
   return expanded?<section data-testid="product-advantages" className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-left dark:border-emerald-800 dark:bg-emerald-950/30"><h4 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">Keunggulan Produk</h4>{list}</section>:<details data-testid="product-advantages" className="mt-1 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 text-left dark:border-emerald-800 dark:bg-emerald-950/30"><summary className="cursor-pointer text-xs font-bold text-emerald-800 dark:text-emerald-300">Keunggulan Produk</summary>{list}</details>;
 }

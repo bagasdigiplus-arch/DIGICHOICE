@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1196);
+ assert.ok(parsed); assert.equal(parsed.length,1232);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -250,4 +250,17 @@ test("official old ZAGG model and distinct Vention adapters use exact guarded co
   assert.notEqual(lookup({brand:"VENTION",category:"Charger",name:"Vention Dash Series 65W",sku:"VNTFCDH0-EU"})?.label,"Dash FCDH0-EU 45W");
   assert.equal(lookup({brand:"MOFT",category:"Connector",name:"DATA CONVERTER MINI 2 USB-C 4IN1 SL",sku:"MOKMDC-4V-SL"}),null);
   assert.equal(lookup({brand:"MONOCOZZI",category:"Front Screen",name:"SP MB NEO 13 PRIVACY ANTIBLUE LIGHT",sku:"MOKMPF-Neo-13"}),null);
+});
+
+test("legacy manufacturer model and regional family aliases stay constrained",()=>{
+ assert.equal(lookup({brand:"Nilkin",category:"Front Screen",name:"A57 TG Explosion CP+ Pro Black",sku:"NKNSS.CPP.059.001"})?.label,"Amazing CP+ Pro (seri)");
+ assert.equal(lookup({brand:"Nilkin",category:"Front Screen",name:"S27 Ult TG Explotion H+ Pro whi",sku:"NKNSS.XPR.001.080"})?.label,"Amazing H+ Pro (seri)");
+ assert.notEqual(lookup({brand:"Nilkin",category:"Front Screen",name:"A57 TG Explosion CP+ Pro Black",sku:"NKNSS.CPP.059.999"})?.label,"Amazing CP+ Pro (seri)");
+ assert.equal(lookup({brand:"TORRAS",category:"Case",name:"IP18 Pro O1S Transparant",sku:"T0RLIPH1863PTP1"})?.label,"Ostand O1S Clear iPhone 18 Pro series");
+ assert.equal(lookup({brand:"TORRAS",category:"Case",name:"iP17 Pro Max QPro Mag Std dark Blue",sku:"T0RX00RP147E000062"})?.label,"Ostand Q3 Pro RP147E (seri)");
+ assert.notEqual(lookup({brand:"TORRAS",category:"Case",name:"iP17 Pro Max QPro Mag Std dark Blue",sku:"T0RX00RP147E999999"})?.label,"Ostand Q3 Pro RP147E (seri)");
+ assert.equal(lookup({brand:"CASESTUDI",category:"Case",name:"CTU AP 4 CAT PARTY",sku:"CTU4895264401214"})?.label,"Cast Patterisse AirPods 4");
+ assert.equal(lookup({brand:"UNIQ",category:"Case",name:"CTU AP 4 CAT PARTY",sku:"UNQ4895264401214"}),null);
+ assert.equal(lookup({brand:"ESR",category:"Case",name:"IP15 FROSTED BLACK",sku:"ESR1A7210103"})?.level,"series");
+ assert.equal(lookup({brand:"UGREEN",category:"Connector",name:"CABLE C TO LIGHTNING NYLON WHITE",sku:"UGN70523"})?.level,"series");
 });

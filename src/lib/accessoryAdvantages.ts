@@ -494,7 +494,10 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     const mp=mpCode?mpKnown.find(([re,,,kind])=>re.test(mpCode)&&kind.test(key(name))):undefined;
     if(skuModel==="conflict")return null;
     const appleAudio=brandKey(brand)==="APPLE"&&((sku==="APPMV7N2ID/A"&&/\bAIRPODS WITH CHRG CASE\b/.test(key(name)))||(sku==="APPMPNY3ID/A"&&/\bAIRPODS 3RD LIGHTNING CHARGING CASE\b/.test(key(name))));
-    const group=appleAudio?"EARPHONE":skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
+    const mophieHub=brandKey(brand)==="MOPHIE"&&((sku==="MPI409912327"&&/\bHUB CONVERTER 3 IN 1\b/.test(key(name)))||(sku==="MPI409910268"&&/\bHUB CONVERTER 7 IN 1\b/.test(key(name))));
+    const esrOverride=brandKey(brand)==="ESR"&&((sku==="ESR3132103001"&&/\bHALOLOCK WALLET BLACK\b/.test(key(name)))?"WALLET":(sku==="ESRISTG14CL"&&/\bIP14 ICE SHIELD GLASS CLEAR\b/.test(key(name)))?"CASE":(sku==="ESR6B02701"&&/\bKEYBOARD CASE DETACHABLE DARK GRAY\b/.test(key(name)))?"KEYBOARD":"");
+    const casestudiDock=brandKey(brand)==="CASESTUDI"&&((sku==="CTU4895264401979"&&/\bSTAND DOCK PC GREY\b/.test(key(name)))||(sku==="CTU4895264401986"&&/\bSTAND DOCK GAME GREY\b/.test(key(name))));
+    const group=appleAudio?"EARPHONE":mophieHub?"CONNECTOR":casestudiDock?"STANDING":esrOverride||skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
@@ -514,11 +517,25 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       for(const [re,g,model,kind] of philipsKnown)if(re.test(code)&&g===group&&kind.test(n)){named+=" "+model;break;}
     }
     if(brandKey(brand)==="ESR"&&sku&&sku.trim().toUpperCase()==="ESRPB10BK2G505")return null; // recall model; master label must be verified with local distributor
+    if(brandKey(brand)==="ESR"&&sku){
+      if(group==="CASE"&&sku==="ESRISTG14CL"&&/\bIP14 ICE SHIELD GLASS CLEAR\b/.test(key(name)))named+=" ICE SHIELD GLASS CASE FAMILY";
+      if(group==="CASE"&&sku==="ESR1A7210103"&&/\bIP15 FROSTED BLACK\b/.test(key(name)))named+=" CLASSIC PRO HALOLOCK IPHONE 15 EXACT";
+      if(group==="FRONT SCREEN"&&sku==="ESR1D6570301"&&/\bIP15 SCREEN\b/.test(key(name)))named+=" TEMPERED GLASS IPHONE 15 FAMILY";
+      if(group==="KEYBOARD"&&sku==="ESR6B02701"&&/\bKEYBOARD CASE DETACHABLE DARK GRAY\b/.test(key(name)))named+=" SHIFT DETACHABLE IPAD AIR FAMILY";
+      if(group==="WALLET"&&sku==="ESR3132103001"&&/\bHALOLOCK WALLET BLACK\b/.test(key(name)))named+=" HALOLOCK VEGAN LEATHER WALLET STAND FAMILY";
+    }
     if(brandKey(brand)==="ESR"&&group==="CASE"&&sku){
       if(sku==="ESR1A00400101"&&/\bIP18 PRO SET CLEAR\b/.test(key(name)))named+=" CLASSIC HYBRID IP18 PRO BUNDLE";
       if(/^ESR1A(?:86300108|86400110)$/.test(sku)&&/\bIP18 PRO(?:MAX)? CLEAR\b/.test(key(name)))named+=" CLASSIC HYBRID IP18 PRO FAMILY";
     }
+    if(brandKey(brand)==="NILKIN"&&group==="FRONT SCREEN"&&sku){
+      if(/^NKNSS\.CPP\.(?:059|054|057)\.001$/.test(sku)&&/\bTG EXPLOSION CP PRO\b/.test(key(name)))named+=" AMAZING CPPLUS PRO FAMILY";
+      if(/^NKNSS\.XPR\.001\.(?:076|080|081)$/.test(sku)&&/\bTG EXPLO(?:SION|TION) H PRO\b/.test(key(name)))named+=" AMAZING HPLUS PRO FAMILY";
+    }
     if(brandKey(brand)==="NILKIN"&&group==="CASE"&&sku){
+      if(sku==="NKNSS.CPR.001.001"&&/\bS24 ULTRA CAM PROP BLACK\b/.test(key(name)))named+=" CAMSHIELD CAMPROP S24 FAMILY";
+      if(sku==="NKNSS.SFM.023.002"&&/\bS26 FE CASE FROST SHIELD TR BLK\b/.test(key(name)))named+=" FROSTED SHIELD CLEAR FAMILY";
+      if(/^NKNSS\.TPP\.(?:010|013)\.001$/.test(sku)&&/\bTPU PRO WHITE\b/.test(key(name)))named+=" NATURE TPU PRO BASIC FAMILY";
       if(/^NKNSS\.SFM\.01[012]\.00[13]$/.test(sku)&&/\bS25(?: PLUS| ULTRA)? HC PRO MAGNET\b/.test(key(name)))named+=" FROSTED SHIELD PRO MAGNETIC S25";
       if(sku==="NKNSS.SFM.005.001"&&/\bS24 ULTRA HC PRO MAG\b/.test(key(name)))named+=" FROSTED SHIELD PRO MAGNETIC S24";
       if(sku==="NKNSS.SFP.013.003"&&/\bS24 ULTRA HC PRO BLUE\b/.test(key(name)))named+=" FROSTED SHIELD PRO NONMAG S24";
@@ -534,6 +551,10 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(a&&((group==="CHARGER"&&/\bCHARGER\b/.test(key(name))&&!/^A80/.test(a[1]))||(group==="CONNECTOR"&&/\bCABLE\b/.test(key(name))&&/^A80/.test(a[1]))))named+=" ANKER "+a[1];
     }
     if(brandKey(brand)==="UGREEN"&&sku){
+      if(group==="CONNECTOR"&&/^UGN7052[35]$/.test(sku)&&/\bCABLE C TO LIGHTNING NYLON\b/.test(key(name)))named+=" US304 70523 70525 EXACT";
+      if(group==="CHARGER"&&sku==="UGN10220"&&/\b20W MINI PD FAST CHARGING\b/.test(key(name)))named+=" CD241 10220 EXACT";
+      if(group==="CHARGER"&&sku==="UGN90610"&&/\bADAPTOR 25W BLACK\b/.test(key(name)))named+=" CD250 90610 FAMILY";
+      if(group==="POWERBANK"&&sku==="UGN80917"&&/\bPOWERBANK 20W 10000MAH BLUE\b/.test(key(name)))named+=" PB172 80917 EXACT";
       if(group==="CHARGER"&&sku==="UGN60450"&&/\b20W\b/.test(key(name)))named+=" UGREEN 60450";
       if(group==="CONNECTOR"&&/^UGN7042[79]$/.test(sku)&&/\bUSB C TO C ALUMINUM CASE\b/.test(key(name)))named+=" UGREEN 70427 70429";
       if(group==="POWERBANK"&&/^UGN(?:15086|25208)$/.test(sku)&&/\bPOWERBANK\b/.test(key(name)))named+=" UGREEN "+sku.slice(3);
@@ -584,6 +605,18 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(group==="CASE"&&sku==="VNTKUAT0-10"&&/\bCASE IP 13 MAGSAFE\b/.test(key(name)))named+=" CONCISE IMPACT KUAT0-10";
       if(group==="CONNECTOR"&&sku==="VNTBMBHA"&&/\bCOTTONBRAIDED IP TO 3 5MM\b/.test(key(name)))named+=" BMBHA LIGHTNING ADAPTER";
       if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";
+    }
+    if(brandKey(brand)==="TORRAS"&&group==="CASE"&&sku){
+      if(/^T0RLIPH186[39]PTP1$/.test(sku)&&/\bO1S TRANSPARANT\b/.test(key(name)))named+=" O1S CLEAR IP18 FAMILY";
+      if(/^T0RX00RP135A00007[0124]$|^T0RX00RP135A000069$/.test(sku)&&/\bO1S MAG STAND\b/.test(key(name)))named+=" O1S IP17 FAMILY";
+      if(/^T0RAIPH186[39]PTP1$/.test(sku)&&/\bLPRO TRANSPARANT\b/.test(key(name)))named+=" LPRO CLEAR IP18 FAMILY";
+      if(/^T0RX00RP147E00006[12]$/.test(sku)&&/\bQPRO MAG (?:STD|STAND) DARK BLUE\b/.test(key(name)))named+=" QPRO RP147E FAMILY";
+    }
+    if(brandKey(brand)==="CASESTUDI"&&sku){
+      if(group==="CASE"&&/^CTUCS-WT-PRM-(?:41|45)-(?:VB|CB|CN)$/.test(sku)&&/\bAPPLE WATCH 7 CASE\b/.test(key(name)))named+=" PRISMART WATCH 41 45 FAMILY";
+      if(group==="CASE"&&sku==="CTU4895264402006"&&/\bCASESTUDI IP DUO CLR\b/.test(key(name)))named+=" EXPLORER DUO CLEAR";
+      if(group==="CASE"&&sku==="CTU4895264401214"&&/\bCTU AP 4 CAT PARTY\b/.test(key(name)))named+=" CAST PATTERISSE AIRPODS 4";
+      if(casestudiDock)named+=" STANDOCK WATCH PC GAME";
     }
     if(brandKey(brand)==="UNIQ"&&sku){
       if(group==="CASE"&&/^UNQ888646368(?:5105|5112|5273|5280|5570|5587)$/.test(sku)&&/\bAIR FENDER\b/.test(key(name)))named+=" AIR FENDER ID IPHONE 15 FAMILY";
