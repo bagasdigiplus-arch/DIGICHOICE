@@ -33,6 +33,7 @@ import type { UploadDatasetType } from "@/components/DataUploadModal";
 import {UPLOAD_MODES,type SharedUploadMode} from "@/lib/sharedUploadModes";
 import {uploadFailure,type UploadApplyResult} from "@/lib/uploadFeedback";
 import {DEFAULT_POS_PAYMENT,normalizePosPayment,validatePosPaymentCatalog} from "@/lib/posPayment";
+import {LOCAL_POS_DRAFT_ID,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosHold,usePosForAuthSession} from "@/lib/sharedPosDraft";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
@@ -672,17 +673,18 @@ export default function DigiChoiceHomePage() {
   const demoMode = usePathname() === "/qa-demo";
   const posAvailable=demoMode||process.env.NEXT_PUBLIC_DIGICHOICE_POS_MOBILE==="1";
   const [activeTab, setActiveTab] = useState<NavTab>("CHECK_PRICE");
-  const [mobilePos,setMobilePos]=useState(false);
+  const [mobilePos,setMobilePos]=useState(true);
   const [posCamera,setPosCamera]=useState(false);
-  useEffect(()=>{
-    if(!posAvailable)return;
-    let chosen:string|null=null;
-    try{chosen=localStorage.getItem("digichoice-pos-mobile-layout-v1")}catch{}
-    setMobilePos(chosen==="pos"||(chosen!=="classic"&&window.matchMedia("(max-width: 767px)").matches));
-  },[posAvailable]);
+  const layoutSessionRef=useRef("");
   const switchMobileLayout=(next:boolean)=>{
+    // When a user is viewing a saved Hold in Workspace, POS continues that
+    // exact server batch instead of starting an empty or duplicate cart.
+    if(next&&activeTab==="SIMULATOR"&&!quickSimulation&&!quickItemsRef.current.length&&!quickIdRef.current){
+      const selected=getActiveBatch(batchStateRef.current);
+      if(selected?.status==="Hold"&&selected.items.length)setWorkspaceHoldId(selected.id);
+    }
     setMobilePos(next);setPosCamera(false);
-    try{localStorage.setItem("digichoice-pos-mobile-layout-v1",next?"pos":"classic")}catch{}
+    try{if(layoutSessionRef.current)sessionStorage.setItem("digichoice-layout-session-v2-layout",next?"pos":"classic")}catch{}
     if(next&&!(["READY_ETP","COMPLETED_ETP"].includes(activeTab)))setActiveTab("CHECK_PRICE");
   };
   const [accessoriesSubTab, setAccessoriesSubTab] = useState<AccessoriesSubTab>("all");
@@ -719,6 +721,9 @@ export default function DigiChoiceHomePage() {
     quickPaymentRef.current={...quickPaymentRef.current,...patch};setQuickPayment(quickPaymentRef.current);
   };
   const [quickOpen,setQuickOpen]=useState(false);
+  const [quickSimulation,setQuickSimulation]=useState(false);
+  const [workspaceHoldId,setWorkspaceHoldId]=useState<string|null>(null);
+  const [savedHoldPendingId,setSavedHoldPendingId]=useState<string|null>(null);
   const [quickStaff,setQuickStaff]=useState("");
   const [quickMember,setQuickMember]=useState("");
   const [quickBusy,setQuickBusy]=useState(false);
@@ -846,6 +851,25 @@ export default function DigiChoiceHomePage() {
   const [isRetryingSync, setIsRetryingSync] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
+  // The first view of each authenticated session is POS on desktop and mobile.
+  // Mode switches within that same session do not affect the cart.
+  useEffect(()=>{
+    if(!posAvailable||!authUser)return;
+    const session=authUser.nik+":"+authUser.issuedAt;
+    if(layoutSessionRef.current===session)return;
+    const previous=layoutSessionRef.current;
+    if(previous&&previous!==session){
+      quickItemsRef.current=[];setQuickItems([]);quickIdRef.current="";setQuickPending(false);
+      setQuickStaff("");setQuickMember("");setQuickOpen(false);setQuickSimulation(false);setWorkspaceHoldId(null);setSavedHoldPendingId(null);resetQuickPayment();setQuickError("");setQuickReceipt("");
+    }
+    layoutSessionRef.current=session;
+    let storedSession:string|null=null,storedLayout:string|null=null;
+    try{storedSession=sessionStorage.getItem("digichoice-layout-session-v2");storedLayout=sessionStorage.getItem("digichoice-layout-session-v2-layout");}catch{}
+    const usePos=usePosForAuthSession(storedSession,session,storedLayout);
+    setMobilePos(usePos);
+    try{sessionStorage.setItem("digichoice-layout-session-v2",session);sessionStorage.setItem("digichoice-layout-session-v2-layout",usePos?"pos":"classic")}catch{}
+  },[posAvailable,authUser?.nik,authUser?.issuedAt]);
+
   const [authExpiredNotice, setAuthExpiredNotice] = useState<boolean>(false);
   const pendingPosKey = "digichoice-pos-pending-intent-v1";
   useEffect(()=>{
@@ -956,16 +980,18 @@ export default function DigiChoiceHomePage() {
   }, [pendingRevertFinishBatch]);
 
   const handleLogout = useCallback(async () => {
-    if(quickIdRef.current&&!demoMode){setQuickError("Selesaikan transaksi tertunda sebelum keluar.");return;}
+    if(quickIdRef.current||quickItemsRef.current.length||savedHoldPendingId){setQuickError("Keranjang masih aktif. Selesaikan atau kosongkan keranjang sebelum keluar.");return;}
     saveCachedStaffSession(null);
     try {
       if (!demoMode) await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
     } catch {
       // ignore network error during client signout
     }
+    try{sessionStorage.removeItem("digichoice-layout-session-v2");sessionStorage.removeItem("digichoice-layout-session-v2-layout")}catch{}
+    layoutSessionRef.current="";setWorkspaceHoldId(null);setQuickSimulation(false);setQuickStaff("");setQuickMember("");resetQuickPayment();setMobilePos(true);
     setAuthUser(null);
     setAuthExpiredNotice(false);
-  }, [demoMode]);
+  }, [demoMode,savedHoldPendingId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1177,6 +1203,18 @@ export default function DigiChoiceHomePage() {
   // Multi-Staff Batch Cart State
   const [batchState, setBatchState] = useState<BatchCartState>(EMPTY_BATCH_CART_STATE);
   const batchStateRef = useRef<BatchCartState>(EMPTY_BATCH_CART_STATE);
+  const savedPosHold=selectedPosHold(batchState.batches,workspaceHoldId,quickItems.length>0||quickPending);
+  const savedHoldPending=Boolean(savedPosHold&&savedHoldPendingId===savedPosHold.id);
+  useEffect(()=>{
+    if(!savedHoldPendingId)return;
+    const confirmed=batchState.batches.find(b=>b.id===savedHoldPendingId);
+    if(confirmed&&(isBatchInEtpQueue(confirmed.status)||confirmed.status==="etp_completed")){
+      setSavedHoldPendingId(null);setWorkspaceHoldId(null);setQuickSimulation(false);setActiveTab("CHECK_PRICE");setQuickError("");setQuickReceipt(`Antrean #${confirmed.batchNumber} sudah masuk ke kasir.`);
+    }
+  },[batchState.batches,savedHoldPendingId]);
+  const nextPosBatchNumber=nextPreviewBatchNumber(batchState);
+  const displayedPosBatchNumber=savedPosHold?.batchNumber??((storeOpsHydrated||demoMode)?nextPosBatchNumber:null);
+
   const batchSyncGuardRef = useRef<BatchSyncGuardState>(INITIAL_BATCH_SYNC_GUARD_STATE);
   const batchSyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyBatchIdsRef = useRef<Set<string>>(new Set());
@@ -2517,7 +2555,7 @@ export default function DigiChoiceHomePage() {
   }, []);
 
   // Fast consultation draft: preserve current product screens, no per-item modal.
-  const useQuickDraft = posAvailable && !customerMode && activeTab !== "SIMULATOR" && (demoMode||posMode||quickItems.length>0);
+  const useQuickDraft = posAvailable && !customerMode && !savedPosHold && (activeTab!=="SIMULATOR"||quickSimulation||quickItems.length>0||posMode);
   const denyCatalogItem=(sku:unknown)=>!catalogReady||blockedSaleItem(quarantineRef.current,sku,{...latestMasterRef.current,sohItems:sohStateRef.current.items});
   const warnQuarantine=()=>setNotice({type:"warn",text:"Master belum terverifikasi atau SKU dalam karantina. Hapus item dan perbarui pricelist."});
   const addQuickItems = (raw: AddableCartItem[]) => {
@@ -2544,7 +2582,25 @@ export default function DigiChoiceHomePage() {
     const next=quickItemsRef.current.map(i=>i.sku===sku?{...i,qty:Number(i.qty||1)-1}:i).filter(i=>Number(i.qty||0)>0);
     quickItemsRef.current=next;setQuickItems(next);setQuickError("");if(!next.length)resetQuickPayment();
   };
+  const openQuickSimulation=()=>{
+    if(quickBusyRef.current||quickIdRef.current||(!quickItemsRef.current.length&&!savedPosHold?.items.length))return;
+    setQuickSimulation(true);setQuickOpen(true);setActiveTab("SIMULATOR");
+  };
+  const clearQuickDraft=()=>{
+    if(quickBusyRef.current||quickIdRef.current)return;
+    quickItemsRef.current=[];setQuickItems([]);setQuickError("");resetQuickPayment();
+  };
+  const quickChangeById=(id:string,delta:number)=>{
+    const item=quickItemsRef.current.find(i=>i.id===id);
+    if(item)changeQuickQty(item.sku,delta);
+  };
+  const quickRemoveById=(id:string)=>{
+    if(quickBusyRef.current||quickIdRef.current)return;
+    const next=quickItemsRef.current.filter(i=>i.id!==id);quickItemsRef.current=next;setQuickItems(next);
+    if(!next.length)resetQuickPayment();
+  };
   const commitQuickDraft=async (send:boolean)=>{
+    if(!send&&!quickIdRef.current){openQuickSimulation();return;}
     if(!posAvailable||customerMode||quickBusyRef.current||guardCartLock()||!quickItemsRef.current.length)return;
     if(!quickIdRef.current&&quickItemsRef.current.some(i=>denyCatalogItem(i.sku))){setQuickError("Hapus SKU karantina dan muat ulang pricelist.");return;}
     if(quickIdRef.current)send=quickPendingSendRef.current;
@@ -2577,8 +2633,8 @@ export default function DigiChoiceHomePage() {
           setQuickError(result.error||"Penyimpanan pusat belum mengonfirmasi. Coba kirim ulang.");return;
         }
         applyServerStoreOpsState(result.state!);try{sessionStorage.removeItem(pendingPosKey)}catch{}quickIdRef.current="";setQuickPending(false);quickItemsRef.current=[];setQuickItems([]);setQuickMember("");setQuickOpen(false);resetQuickPayment();
-        if(send)setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);
-        else{updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");if(posMode)switchMobileLayout(false);setQuickReceipt("");}
+        if(send){setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);setQuickSimulation(false);setActiveTab("CHECK_PRICE");}
+        else{setWorkspaceHoldId(id);setQuickSimulation(false);updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");if(posMode)switchMobileLayout(false);setQuickReceipt("");}
         return;
       }
       let saved=before.batches.find(b=>b.id===id);
@@ -2602,8 +2658,8 @@ export default function DigiChoiceHomePage() {
         applyServerStoreOpsState(fin.state!);saved=queued;
       }
       quickIdRef.current="";setQuickPending(false);quickItemsRef.current=[];setQuickItems([]);setQuickMember("");setQuickOpen(false);resetQuickPayment();
-      if(send){setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);}
-      else{updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");if(posMode)switchMobileLayout(false);setQuickReceipt("");}
+      if(send){setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir. Siap customer berikutnya.`);setQuickSimulation(false);setActiveTab("CHECK_PRICE");}
+      else{setWorkspaceHoldId(id);setQuickSimulation(false);updateBatchState(prev=>({...prev,activeBatchId:id}),false);setActiveTab("SIMULATOR");if(posMode)switchMobileLayout(false);setQuickReceipt("");}
     }catch{setQuickPending(true);setQuickError("Koneksi belum dikonfirmasi. Coba kirim ulang transaksi yang sama.");}
     finally{quickBusyRef.current=false;setQuickBusy(false);}
   };
@@ -2613,6 +2669,7 @@ export default function DigiChoiceHomePage() {
     if (guardCartLock()) return;
     if (!Array.isArray(rawItems) || rawItems.length === 0) return;
     if(useQuickDraft){addQuickItems(rawItems);return;}
+    if(savedPosHold){addSavedPosItems(rawItems);return;}
 
     const validatedItems: AddableCartItem[] = [];
     const accumulatedPending: AddableCartItem[] = [];
@@ -2678,6 +2735,7 @@ export default function DigiChoiceHomePage() {
       return;
     }
     const chosenBatch = batchStateRef.current.batches.find((b) => b.id === batchId);
+    setWorkspaceHoldId(batchId);setQuickSimulation(false);
     updateBatchState((prev) => {
       const base =
         chosenBatch && chosenBatch.status !== "Hold"
@@ -2708,7 +2766,7 @@ export default function DigiChoiceHomePage() {
         memberMapPhone: input.memberMapPhone,
         status: "Hold",
       });
-      createdNumber = created.batch.batchNumber;
+      createdNumber = created.batch.batchNumber;setWorkspaceHoldId(created.batch.id);setQuickSimulation(false);
       return itemsToAdd.length > 0
         ? addItemsToBatch(created.state, created.batch.id, itemsToAdd)
         : created.state;
@@ -2745,6 +2803,7 @@ export default function DigiChoiceHomePage() {
         memberMapPhone: input.memberMapPhone,
         status: input.status,
       });
+      if(created.batch.status==="Hold"){setWorkspaceHoldId(created.batch.id);setQuickSimulation(false);}
       return itemsToInsert.length > 0
         ? addItemsToBatch(created.state, created.batch.id, itemsToInsert)
         : created.state;
@@ -2757,6 +2816,10 @@ export default function DigiChoiceHomePage() {
 
   const handleStartQuickBatch = (staffName: string, memberMapPhone: string) => {
     if (guardCartLock()) return;
+    if(posAvailable&&!customerMode){
+      if(quickItemsRef.current.length||quickIdRef.current){setQuickError("Selesaikan keranjang aktif terlebih dulu.");return;}
+      setWorkspaceHoldId(null);setQuickStaff(staffName);setQuickMember(memberMapPhone);setQuickSimulation(true);setActiveTab("SIMULATOR");return;
+    }
     updateBatchState((prev) =>
       createBatch(prev, { staffName, memberMapPhone, status: "Hold" }).state
     );
@@ -2781,6 +2844,8 @@ export default function DigiChoiceHomePage() {
   };
 
   const handleSelectBatch = (batchId: string) => {
+    if(quickItemsRef.current.length||quickIdRef.current||savedHoldPendingId){setQuickError("Selesaikan keranjang aktif sebelum memilih batch lain.");return;}
+    setWorkspaceHoldId(batchStateRef.current.batches.find(b=>b.id===batchId&&b.status==="Hold")?.id??null);setQuickSimulation(false);
     updateBatchState((prev) => ({ ...prev, activeBatchId: batchId }), false);
   };
 
@@ -2858,7 +2923,7 @@ export default function DigiChoiceHomePage() {
       0,
       () => storeOpsApi.setBatchStatus(pending.batchId, "Hold")
     );
-    setActiveTab("SIMULATOR");
+    setWorkspaceHoldId(pending.batchId);setQuickSimulation(false);setActiveTab("SIMULATOR");
     setNotice({
       type: "warn",
       text: `Batch #${pending.batchNumber} dikembalikan ke Simulasi dengan status Hold.`,
@@ -2957,6 +3022,62 @@ export default function DigiChoiceHomePage() {
       0,
       () => storeOpsApi.deleteBatch(batchId)
     );
+  };
+
+  const addSavedPosItems=(items:AddableCartItem[])=>{
+    const id=savedPosHold?.id;
+    if(!id||guardCartLock()||quickBusyRef.current||quickIdRef.current||savedHoldPendingId)return;
+    const batch=batchStateRef.current.batches.find(b=>b.id===id&&b.status==="Hold");
+    if(!batch)return;
+    const valid:AddableCartItem[]=[];const warnings:string[]=[];
+    for(const item of items){
+      const qty=Math.max(1,Math.floor(Number(item.qty||1)));
+      if(denyCatalogItem(item.sku)||!item.sku||!Number.isFinite(item.price)||item.price<=0){warnings.push("Harga atau SKU belum valid.");continue;}
+      const avail=getRemainingSohAvailabilityForCartAction({sku:item.sku,altSkus:resolveCatalogAltSkus(item.sku),category:item.category,sohItems:sohStateRef.current.items,batches:batchStateRef.current.batches,pendingItems:valid,sohExplicitlyCleared:sohStateRef.current.explicitlyCleared});
+      if((item.category==="Device"||item.category==="Accessory")&&(!avail.tracked||avail.availableQty<qty)){warnings.push("Stok "+item.name+" tidak mencukupi.");continue;}
+      valid.push({...item,qty});
+    }
+    if(valid.length)updateBatchState(prev=>prev.batches.some(b=>b.id===id&&b.status==="Hold")?{...addItemsToBatch(prev,id,valid),activeBatchId:id}:prev);
+    setQuickError(warnings.join(" "));
+  };
+  const addUnifiedPosItems=(items:AddableCartItem[])=>savedPosHold?addSavedPosItems(items):addQuickItems(items);
+  const changeUnifiedPosQty=(sku:string,delta:number)=>{
+    if(!savedPosHold){changeQuickQty(sku,delta);return;}
+    const item=savedPosHold.items.find(i=>i.sku===sku);
+    if(!item||quickBusyRef.current||quickPending||savedHoldPendingId)return;
+    if(delta>0){addSavedPosItems([{...item,qty:1}]);return;}
+    updateBatchState(prev=>prev.batches.some(b=>b.id===savedPosHold.id&&b.status==="Hold")?updateBatchItemQty(prev,savedPosHold.id,item.id,-1):prev);
+  };
+  const sendSavedPosHold=async()=>{
+    const id=savedPosHold?.id;
+    if(!id||quickBusyRef.current||guardCartLock())return;
+    quickBusyRef.current=true;setQuickBusy(true);setQuickError("");
+    try{
+      // Finish already-requested edits before sending an existing Hold.
+      // This does not rewrite a server batch or invent a new transaction.
+      if(batchSyncGuardRef.current.hasPendingDebounce)flushBatchSyncToServer();
+      const deadline=Date.now()+7000;
+      while((batchSyncGuardRef.current.inFlightCount>0||batchSyncGuardRef.current.hasPendingDebounce||dirtyBatchIdsRef.current.size>0)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+      if(batchSyncGuardRef.current.inFlightCount>0||batchSyncGuardRef.current.hasPendingDebounce||dirtyBatchIdsRef.current.size>0||(!demoMode&&syncStatusRef.current.lastSyncError)){
+        setQuickError("Perubahan batch belum terkonfirmasi. Tunggu sinkronisasi sebelum mengirim.");return;
+      }
+      const batch=batchStateRef.current.batches.find(b=>b.id===id&&b.status==="Hold");
+      if(!batch||!batch.items.length||batch.items.some(i=>denyCatalogItem(i.sku))){setQuickError("Periksa kembali isi batch sebelum dikirim.");return;}
+      const payment=normalizePosPayment(batch.paymentConfig);
+      if("error" in payment){setQuickError(payment.error);return;}
+      const paymentError=validatePosPaymentCatalog(payment.config,{bankPromos:safeBanks,bnplProviders:safeBnpl,tradeInDevices:safeTradeIn});
+      if(paymentError){setQuickError(paymentError);return;}
+      if(!validateMemberMapPhone(batch.memberMapPhone).valid){setQuickError("Nomor MAP tidak valid.");return;}
+      setSavedHoldPendingId(id);setQuickSimulation(true);
+      const response=await storeOpsApi.setBatchStatus(id,"finished_etp");
+      const saved=response.state?.batches.find(b=>b.id===id);
+      if(!response.ok||response.syncError||(!demoMode&&response.storageBackend!=="apps_script")||!saved||(!isBatchInEtpQueue(saved.status)&&saved.status!=="etp_completed")){
+        if(response.statusCode===409&&response.state&&saved?.status==="Hold"&&(demoMode||response.storageBackend==="apps_script"))setSavedHoldPendingId(null);
+        setQuickError(response.error||"Pengiriman belum terkonfirmasi. Periksa antrean sebelum mengulang.");return;
+      }
+      applyServerStoreOpsState(response.state!);setSavedHoldPendingId(null);setWorkspaceHoldId(null);setQuickSimulation(false);setActiveTab("CHECK_PRICE");setQuickReceipt(`Antrean #${saved.batchNumber} sudah masuk ke kasir.`);
+    }catch{setQuickError("Pengiriman belum terkonfirmasi. Periksa antrean sebelum mengulang.");}
+    finally{quickBusyRef.current=false;setQuickBusy(false);}
   };
 
   const handleAddDeviceToCart = (device: MasterDevice) => {
@@ -3164,7 +3285,10 @@ export default function DigiChoiceHomePage() {
     );
   }
 
-  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Masuk dengan perspektif Bagas (MT) termasuk akses upload. Tanpa NIK/password asli; seluruh perubahan disimpan lokal di preview, bukan database toko.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());switchMobileLayout(false);setActiveTab("CHECK_PRICE");}}>Masuk sebagai Bagas (MT Preview)</button></section></main>);
+  if (!authUser && demoMode) return (<main className="min-h-screen flex items-center justify-center bg-slate-950 p-6"><section className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl text-center"><p className="text-xs font-bold text-blue-600">DIGICHOICE • PREVIEW</p><h1 className="text-2xl font-bold mt-3">Masuk ke mode uji</h1><p className="text-sm text-slate-600 mt-3">Masuk dengan perspektif Bagas (MT) termasuk akses upload. Tanpa NIK/password asli; seluruh perubahan disimpan lokal di preview, bukan database toko.</p><button className="mt-6 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white" onClick={()=>{setAuthUser(qaUser());switchMobileLayout(true);setActiveTab("CHECK_PRICE");}}>Masuk sebagai Bagas (MT Preview)</button></section></main>);
+  if (authUser&&layoutSessionRef.current&&layoutSessionRef.current!==authUser.nik+":"+authUser.issuedAt) {
+    return <main className="min-h-screen grid place-items-center text-sm text-slate-500">Menyiapkan sesi POS...</main>;
+  }
   if (!authUser) {
     return (
       <StaffLoginGate
@@ -3323,13 +3447,28 @@ export default function DigiChoiceHomePage() {
     </>
   );
 
+  const currentUnifiedDraft=savedPosHold??makeLocalPosDraft(displayedPosBatchNumber??0,quickItems,quickStaff||authUser.name,quickMember,quickPayment);
+  const unifiedDraftSimulator=(compact:boolean)=><PaymentSimulatorView
+    posCompact={compact} draftOnly posBusy={quickBusy} posPending={quickPending||savedHoldPending} posError={quickError} hasBottomNav={!compact&&uiMode==="legacy"}
+    batches={[]} activeBatch={currentUnifiedDraft}
+    devices={sohAvailableDevices} accessories={sohAvailableAccessories} allDevices={safeDevices} allAccessories={safeAccessories} sohItems={sellableSohItems}
+    qoalaTiers={safeQoala} bankPromos={safeBanks} bnplProviders={safeBnpl} tradeInDevices={safeTradeIn} activePromos={sellablePromos}
+    staffPresets={staffPresets} sohQtyBySku={sohQtyBySku} isCartLocked={isCartLocked||quickBusy}
+    onSelectBatch={()=>{}} onOpenNewBatchModal={()=>{}} onDeleteBatch={()=>{}}
+    onSetBatchStatus={(_id,status)=>{if(status==="finished_etp"){if(savedPosHold)void sendSavedPosHold();else void commitQuickDraft(true);}}}
+    onUpdateBatchMeta={(_id,patch)=>{if(quickBusyRef.current||quickIdRef.current||savedHoldPendingId)return;if(savedPosHold)handleUpdateBatchMeta(savedPosHold.id,patch);else{if(patch.paymentConfig)updateQuickPayment(patch.paymentConfig);if(patch.staffName!==undefined)setQuickStaff(patch.staffName);if(patch.memberMapPhone!==undefined)setQuickMember(patch.memberMapPhone);}}}
+    onUpdateQty={savedPosHold?(id,delta)=>{if(!savedHoldPendingId&&!quickBusyRef.current)handleUpdateQty(id,delta)}:quickChangeById} onRemoveItem={savedPosHold?id=>{if(!savedHoldPendingId&&!quickBusyRef.current)handleRemoveItem(id)}:quickRemoveById}
+    onClearCart={savedPosHold?()=>{if(!savedHoldPendingId&&!quickBusyRef.current)handleClearCart()}:clearQuickDraft}
+    onAddDeviceToCart={handleAddDeviceToCart} onAddAccToCart={handleAddAccToCart} onAddQoalaToCart={handleAddQoalaToCart} onAddManualItem={handleAddManualItem}
+    onOpenBarcodeModal={()=>setActiveTab("CHECK_PRICE")}
+  />;
   const sharedMainViews = (
     <>
-      {posAvailable && !customerMode && !posMode && ((demoMode&&["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab))||quickItems.length>0) && (
-        <QuickCartStrip items={quickItems} staff={quickStaff||authUser.name} staffName={authUser.name} staffOptions={staffPresets}
-          member={quickMember} isOpen={quickOpen} busy={quickBusy} pending={quickPending} receipt={quickReceipt} error={quickError}
-          onOpen={setQuickOpen} onStaff={setQuickStaff} onMember={setQuickMember} onQty={changeQuickQty}
-          onSend={()=>void commitQuickDraft(true)} onSimulation={()=>void commitQuickDraft(false)} />
+      {posAvailable && !customerMode && !posMode && activeTab!=="SIMULATOR" && (["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab)||quickItems.length>0) && (
+        <QuickCartStrip batchNumber={displayedPosBatchNumber} items={currentUnifiedDraft.items} staff={currentUnifiedDraft.staffName} staffName={authUser.name} staffOptions={staffPresets}
+          member={currentUnifiedDraft.memberMapPhone} isOpen={quickOpen} busy={quickBusy} pending={quickPending||savedHoldPending} receipt={quickReceipt} error={quickError}
+          onOpen={setQuickOpen} onStaff={name=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{staffName:name})):setQuickStaff(name)} onMember={phone=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{memberMapPhone:phone})):setQuickMember(phone)} onQty={changeUnifiedPosQty}
+          onSend={()=>{if(savedHoldPending)void sendSavedPosHold();else if(quickPending)void commitQuickDraft(true);else openQuickSimulation();}} onSimulation={openQuickSimulation} />
       )}
       {activeTab === "CHECK_PRICE" && !posMode && (
         <BarcodeModal
@@ -3449,7 +3588,10 @@ export default function DigiChoiceHomePage() {
         />
       )}
 
-      {activeTab === "SIMULATOR" && (
+      {activeTab === "SIMULATOR" && (quickSimulation||quickItems.length>0) && posAvailable && !customerMode && (
+        <><div className="flex items-center justify-between gap-2 mb-3"><span className="text-xs text-slate-500">Keranjang masih aktif · belum dikirim</span><button type="button" disabled={quickBusy||quickPending||savedHoldPending} onClick={()=>setActiveTab("CHECK_PRICE")} className="min-h-10 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs">+ Tambah produk</button></div>{unifiedDraftSimulator(false)}</>
+      )}
+      {activeTab === "SIMULATOR" && !((quickSimulation||quickItems.length>0)&&posAvailable&&!customerMode) && (
         <PaymentSimulatorView
           batches={batchState.batches}
           activeBatch={activeBatch}
@@ -3743,19 +3885,15 @@ export default function DigiChoiceHomePage() {
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(visibleEtpBatches)} completed={getCompletedEtpBatches(batchState.batches)}
           onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpCompleting={etpCompleting} etpError={etpError}
           stock={pickerStock}
-          items={quickItems} staff={quickStaff||authUser.name} staffOptions={staffPresets} member={quickMember} locked={isCartLocked} busy={quickBusy} pending={quickPending} error={quickError} receipt={quickReceipt}
-          onAdd={addQuickItems} onQty={changeQuickQty} onStaff={setQuickStaff} onMember={setQuickMember} onSend={()=>void commitQuickDraft(true)}
-          simulation={<PaymentSimulatorView
-            posCompact posBusy={quickBusy} posPending={quickPending} posError={quickError} hasBottomNav={false}
-            batches={[]} activeBatch={{id:"POS-DRAFT",batchNumber:0,staffName:quickStaff||authUser.name,memberMapPhone:quickMember,status:"Hold",items:quickItems.map(i=>({...i,qty:Number(i.qty||1)})),createdAt:"",updatedAt:"",paymentConfig:quickPayment}}
-            allDevices={safeDevices} allAccessories={safeAccessories} sohItems={sellableSohItems}
-            bankPromos={safeBanks} bnplProviders={safeBnpl} tradeInDevices={safeTradeIn} activePromos={sellablePromos} isCartLocked={isCartLocked}
-            onSelectBatch={()=>{}} onOpenNewBatchModal={()=>{}} onDeleteBatch={()=>{}} onSetBatchStatus={(_id,status)=>{if(status==="finished_etp")void commitQuickDraft(true)}}
-            onUpdateBatchMeta={(_id,patch)=>{if(patch.paymentConfig)updateQuickPayment(patch.paymentConfig)}}
-            onUpdateQty={()=>{}} onRemoveItem={()=>{}} onClearCart={()=>{}} onAddDeviceToCart={()=>{}} onAddAccToCart={()=>{}} onAddQoalaToCart={()=>{}} onAddManualItem={()=>{}} onOpenBarcodeModal={()=>{}}
-          />}
+          batchNumber={displayedPosBatchNumber} batchNumberProvisional={!savedPosHold}
+          items={currentUnifiedDraft.items} staff={currentUnifiedDraft.staffName} staffOptions={staffPresets} member={currentUnifiedDraft.memberMapPhone} locked={isCartLocked} busy={quickBusy} pending={quickPending||savedHoldPending} error={quickError} receipt={quickReceipt}
+          onAdd={addUnifiedPosItems} onQty={changeUnifiedPosQty}
+          onStaff={name=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{staffName:name})):setQuickStaff(name)}
+          onMember={phone=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{memberMapPhone:phone})):setQuickMember(phone)}
+          onSend={()=>{if(savedPosHold)void sendSavedPosHold();else void commitQuickDraft(true);}}
+          simulation={unifiedDraftSimulator(true)}
           onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
-        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addQuickItems(items);setPosCamera(false)}}/>}
+        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addUnifiedPosItems(items);setPosCamera(false)}}/>}
       </> : uiMode === "new" ? (
         <NewSidebarShell
           layoutToggle={posAvailable&&!customerMode?<button type="button" data-testid="layout-pos" title="Tampilan POS" aria-label="Ganti ke Tampilan POS" onClick={()=>switchMobileLayout(true)} className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200"><LayoutPanelLeft size={18}/><span className="text-[10px] font-bold">POS</span></button>:null}
@@ -3782,14 +3920,14 @@ export default function DigiChoiceHomePage() {
           authUser={authUser}
           onLogout={handleLogout}
           activeBatchItemCount={posAvailable && !customerMode && quickItems.length ? quickItems.reduce((s,i)=>s+Number(i.qty||1),0):activeBatchItemCount}
-          activeBatchNumber={activeBatch?.batchNumber ?? null}
+          activeBatchNumber={posAvailable&&!customerMode&&quickItems.length?displayedPosBatchNumber:activeBatch?.batchNumber??null}
           readyEtpCount={readyEtpCount}
           completedEtpCount={completedEtpCount}
           isCartLocked={isCartLocked}
           onOpenBatchDrawer={() => {
             if (customerMode) {
               setActiveTab("SIMULATOR");
-            } else if(posAvailable && (quickItems.length || (demoMode&&activeTab==="CHECK_PRICE"))){
+            } else if(posAvailable && (quickItems.length || savedPosHold || ["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab))){
               setQuickOpen(true);if(!["CHECK_PRICE","COMPARISON","ACCESSORIES","PRICELIST"].includes(activeTab))setActiveTab("CHECK_PRICE");
               window.setTimeout(()=>document.getElementById("quick-cart")?.scrollIntoView({behavior:"smooth",block:"start"}),60);
             } else {

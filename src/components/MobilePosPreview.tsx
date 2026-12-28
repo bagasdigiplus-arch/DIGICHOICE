@@ -1,6 +1,7 @@
 "use client";
 import {InstallDigiChoice} from "./PwaInstall";
 import BestSellerBadge from "./BestSellerBadge";
+import {formatPosBatchNumber} from "@/lib/sharedPosDraft";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Camera, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, Headphones, LayoutGrid, ScanBarcode, Search, ShieldCheck, ShoppingCart, Smartphone, UserRound, X } from "lucide-react";
@@ -17,6 +18,7 @@ type Category = "Device" | "Accessory" | "VAS";
 type Product = { item: AddableCartItem; label: string; subtitle: string; fields: string[]; kind: Category; filter: string; };
 type Props = {
  demo:boolean;
+ batchNumber:number|null; batchNumberProvisional?:boolean;
  devices: MasterDevice[]; accessories: AccessoryItem[]; vas: MasterVasItem[]; qoala: QoalaTier[];
  stock: (item: AddableCartItem) => number | null; sohQtyBySku: Map<string,number>;
  items: AddableCartItem[]; staff: string; staffOptions: string[]; member: string;
@@ -91,7 +93,7 @@ export default function MobilePosPreview(p:Props){
  <header className="header"><div className="brand"><div className="brandmark"><img src="/assets/digichoice-logo-256.png" width={36} height={36} alt="Logo DigiChoice"/></div><div><strong>DigiChoice</strong><span className="small">Tampilan POS</span></div></div><div className="right-controls"><button className="counter" aria-label={"Lihat antrean "+q} onClick={()=>{close();p.onTab("READY_ETP")}}><ClipboardCheck/><span>Antrean</span><span className="badge">{q}</span></button><button className="layout-icon" data-testid="layout-classic" title="Sales Workspace" aria-label="Ganti ke Sales Workspace" onClick={p.onClassic}><LayoutGrid/><small>Sales Workspace</small></button></div></header>
  {p.demo&&<div className="demo">DIGICHOICE · MODE PREVIEW · DATA SIMULASI</div>}
  <main className="content">
- {isSale?<><div className="card"><div className="orderhead"><div><div className="eyebrow">Sesi penjualan</div><h1>Transaksi baru</h1></div><span className="pill">{p.locked?"BOD belum aktif":"• Siap jualan"}</span></div><div className="customer"><button disabled={disabled} onClick={()=>setPanel("staff")}><span className="ico"><UserRound/></span><span><span className="small">Sales code</span><b>{p.staff}</b></span><ChevronRight/></button><button disabled={disabled} onClick={()=>setPanel("member")}><span className="ico"><CreditCard/></span><span><span className="small">Member MAP</span><b>{p.member?"•••"+p.member.slice(-4):"Tambah member"}</b></span><ChevronRight/></button></div></div>
+ {isSale?<><div className="card"><div className="orderhead"><div><div className="eyebrow">Sesi penjualan</div><h1 data-testid="pos-batch-number" title={p.batchNumberProvisional?"Nomor sementara, dikonfirmasi ketika transaksi dikirim ke kasir":undefined}>{formatPosBatchNumber(p.batchNumber)}</h1></div><span className="pill">{p.locked?"BOD belum aktif":"• Siap jualan"}</span></div><div className="customer"><button disabled={disabled} onClick={()=>setPanel("staff")}><span className="ico"><UserRound/></span><span><span className="small">Sales code</span><b>{p.staff}</b></span><ChevronRight/></button><button disabled={disabled} onClick={()=>setPanel("member")}><span className="ico"><CreditCard/></span><span><span className="small">Member MAP</span><b>{p.member?"•••"+p.member.slice(-4):"Tambah member"}</b></span><ChevronRight/></button></div></div>
  {p.locked&&<button className="mutedbtn" onClick={p.onStartBod}>Mulai hari (BOD)</button>}
  <button className="scan" disabled={disabled} onClick={()=>{setBarcode("");setScanError("");setPanel("scan")}}><span className="scanico"><ScanBarcode/></span><span><b>Scan barcode</b><small>Scan barang atau masukkan artikel</small></span><span className="arrow"><ChevronRight/></span></button>
  <div className="sectiontitle"><h2>Tambah produk</h2><span className="sub">Pilih kategori</span></div>
@@ -127,7 +129,7 @@ export default function MobilePosPreview(p:Props){
  </section></div>}</div>
  {simulationOpen&&count>0&&<div role="dialog" aria-modal="true" aria-label="Simulasi pembayaran POS" data-testid="pos-simulation" className="fixed inset-0 z-[95] flex justify-center bg-slate-900/60">
  <section className="h-[100dvh] w-full max-w-[480px] flex flex-col bg-slate-50 text-slate-900">
- <header className="shrink-0 flex items-center gap-3 border-b bg-white px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"><button type="button" disabled={p.busy} onClick={()=>{setSimulationOpen(false);setReview(true)}} className="min-h-11 rounded-xl border px-3 text-sm font-bold">‹ Kembali</button><div><h2 className="font-extrabold">Simulasi pembayaran</h2><p className="text-xs text-slate-500">Tampilan POS · verifikasi akhir di kasir</p></div></header>
+ <header className="shrink-0 flex items-center gap-3 border-b bg-white px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"><button type="button" disabled={p.busy} onClick={()=>{setSimulationOpen(false);setReview(true)}} className="min-h-11 rounded-xl border px-3 text-sm font-bold">‹ Kembali</button><div><h2 className="font-extrabold">Simulasi pembayaran</h2><p className="text-xs text-slate-500">Keranjang tetap aktif</p></div><button type="button" disabled={p.busy||p.pending} onClick={()=>{setSimulationOpen(false);close();}} className="ml-auto min-h-10 shrink-0 rounded-xl bg-blue-50 px-3 text-xs font-bold text-blue-700">+ Produk</button></header>
  <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">{p.error&&<p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{p.error}</p>}{p.simulation}</div>
  </section></div>}
  </>;

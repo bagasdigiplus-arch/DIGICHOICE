@@ -95,6 +95,7 @@ interface PaymentSimulatorViewProps {
   customerMode?: boolean;
   hasBottomNav?: boolean;
   posCompact?: boolean;
+  draftOnly?: boolean;
   posBusy?: boolean;
   posPending?: boolean;
   posError?: string;
@@ -152,6 +153,7 @@ export default function PaymentSimulatorView({
   customerMode = false,
   hasBottomNav = true,
   posCompact = false,
+  draftOnly = false,
   posBusy = false,
   posPending = false,
   posError = "",
@@ -739,8 +741,9 @@ export default function PaymentSimulatorView({
         </div>
       </section>
 
+      {draftOnly&&!posCompact&&posError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{posError}</p>}
       {/* PANEL ANTREAN BATCH MULTI-STAF */}
-      {!posCompact && !customerMode && (
+      {!posCompact && !draftOnly && !customerMode && (
       <section
         aria-label="Antrean Batch Keranjang Multi-Staf"
         className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-5 shadow-sm space-y-2.5 sm:space-y-3"
@@ -1099,11 +1102,12 @@ export default function PaymentSimulatorView({
                   <button
                     type="button"
                     data-testid="simulator-finish-etp-top-btn"
-                    disabled={cart.length === 0 || activeBatchCompletedEtp || (activeBatchSentToEtp && !activeBatchNeedsResync)}
+                    disabled={(draftOnly&&(posBusy||isCartLocked))||cart.length === 0 || activeBatchCompletedEtp || (activeBatchSentToEtp && !activeBatchNeedsResync)}
                     onClick={() => {
                       if (hasPendingManualCommitRef.current) {
                         flushManualTradeInDraft(currentBatchId);
                       }
+                      if(draftOnly&&!posPending)updatePaymentCfg({tenor:cfg.paymentMethod==="FULL"?cfg.tenor:effectiveTenor,...(cfg.paymentMethod==="BNPL"?{selectedBnplId:selectedBnplProgramId,selectedBnplProgramId}:{})});
                       onSetBatchStatus(activeBatch.id, "finished_etp");
                     }}
                     className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition ${
@@ -1894,7 +1898,7 @@ export default function PaymentSimulatorView({
                       if (manualTradeInTimerRef.current) {
                         clearTimeout(manualTradeInTimerRef.current);
                       }
-                      if(posCompact){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
+                      if(posCompact||draftOnly){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
                         flushManualTradeInDraft(currentBatchId);
                       }, 160);
                       requestAnimationFrame(() => {
@@ -1920,7 +1924,7 @@ export default function PaymentSimulatorView({
                     if (manualTradeInTimerRef.current) {
                       clearTimeout(manualTradeInTimerRef.current);
                     }
-                    if(posCompact){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
+                    if(posCompact||draftOnly){hasPendingManualCommitRef.current=false;updatePaymentCfg({tradeInManualPrice:amount,tradeInBonus:0});}else manualTradeInTimerRef.current = setTimeout(() => {
                       flushManualTradeInDraft(currentBatchId);
                     }, 160);
                     requestAnimationFrame(() => {
@@ -2763,10 +2767,12 @@ export default function PaymentSimulatorView({
                   <button
                     type="button"
                     data-testid="simulator-finish-etp-footer-btn"
+                    disabled={draftOnly&&(posBusy||isCartLocked||cart.length===0)}
                     onClick={() => {
                       if (hasPendingManualCommitRef.current) {
                         flushManualTradeInDraft(currentBatchId);
                       }
+                      if(draftOnly&&!posPending)updatePaymentCfg({tenor:cfg.paymentMethod==="FULL"?cfg.tenor:effectiveTenor,...(cfg.paymentMethod==="BNPL"?{selectedBnplId:selectedBnplProgramId,selectedBnplProgramId}:{})});
                       onSetBatchStatus(activeBatch.id, "finished_etp");
                     }}
                     className="w-full min-h-[44px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
@@ -2783,7 +2789,8 @@ export default function PaymentSimulatorView({
                           if (hasPendingManualCommitRef.current) {
                             flushManualTradeInDraft(currentBatchId);
                           }
-                          onSetBatchStatus(activeBatch.id, "finished_etp");
+                          if(draftOnly&&!posPending)updatePaymentCfg({tenor:cfg.paymentMethod==="FULL"?cfg.tenor:effectiveTenor,...(cfg.paymentMethod==="BNPL"?{selectedBnplId:selectedBnplProgramId,selectedBnplProgramId}:{})});
+                      onSetBatchStatus(activeBatch.id, "finished_etp");
                         }}
                         className="w-full min-h-[44px] py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                       >

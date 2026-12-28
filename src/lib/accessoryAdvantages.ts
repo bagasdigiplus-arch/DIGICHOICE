@@ -618,6 +618,20 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(/^IUV639247745(?:193|179|162|186)$/.test(sku)&&/\bLIGHTNING CABLE (?:GREEN|PURPLE|RED|BLUE) ICB263\b/.test(key(name)))named+=" ICB263 HIGH QUALITY FAMILY";
       if(/^IUV639247745(?:919|926)$/.test(sku)&&/\b2IN1 SYNC CHARGE LIGHTNING\b/.test(key(name)))named+=" ICB267 COMBO 2 IN 1 FAMILY";
     }
+    if(brandKey(brand)==="PHILIPS"&&group==="CHARGER"&&sku){
+      if(sku==="PHIDLP5313NB"&&/\bWALL CHARGER DLP5313NB BLACK 45W\b/.test(key(name)))named+=" PHILIPS DLP5313NB EXACT";
+      if((sku==="PHIDLP5521C"&&/\bCAR CHARGER 30W\b/.test(key(name)))||(sku==="PHIDLP5521CC"&&/\bCAR CHARGER C TO C\b/.test(key(name))))named+=" PHILIPS DLP5521 CAR FAMILY";
+      if(sku==="PHIDLP4525ND"&&/\bULTRA FAST DUAL USB TRAVEL CHARGER\b/.test(key(name)))named+=" PHILIPS DLP4525ND EXACT";
+      if(sku==="PHIDLP2557"&&/\bCAR CHARGER PD65W\b/.test(key(name)))named+=" PHILIPS DLP2557 EXACT";
+      if(sku==="PHIDLP8310CB"&&/\b3 IN 1 WIRELESS CHARGING\b/.test(key(name)))named+=" PHILIPS DLP8310CB EXACT";
+      if(/^PHISPN3351[BW]K$/.test(sku)&&/\bTRAVEL EXT SOCKET FAST CHARGE 20W\b/.test(key(name)))named+=" PHILIPS SPN3351 FAMILY";
+      if(sku==="PHIDLP9714CB"&&/\bPD GAN CHARGER 140W\b/.test(key(name)))named+=" PHILIPS DLP9714CB EXACT";
+    }
+    if(brandKey(brand)==="NODX"&&group==="CONNECTOR"&&sku){
+      if((sku==="NOXH03050"&&/\b5 IN 1 MULTI PORT HUB\b/.test(key(name)))||(sku==="NOXH03051"&&/\bXPORT LITE USB HUB 5 IN 1\b/.test(key(name))))named+=" NODX XPORT LITE H0305 FAMILY";
+      if(sku==="NOXH04060"&&/\b6 IN 1 MULTI PORT HUB\b/.test(key(name)))named+=" NODX XPORT PLUS H04060 EXACT";
+      if(sku==="NOXH05110"&&/\b11 IN 1 MULTI PORT HUB\b/.test(key(name)))named+=" NODX XPORT PRO H05110 EXACT";
+    }
     if(brandKey(brand)==="ITSKIN"&&group==="CASE"&&sku){
       if(sku==="ITSAP3P-HBURN-DEBU"&&/\b12 12 PRO HYB SILK DEBU\b/.test(key(name)))named+=" ITSKINS SPECTRUM BOLD IP12 EXACT";
       if(sku==="ITS4894465137557"&&/\bIP14 PROMAX HYB CLR BK TRSP\b/.test(key(name)))named+=" ITSKINS HYBRID R CLEAR IP14PM EXACT";
