@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,650);
+ assert.ok(parsed); assert.equal(parsed.length,708);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -142,4 +142,23 @@ test("official model references added for broader catalog",()=>{
  ];
  for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
  assert.doesNotMatch(lookup({brand:"AULUMU",category:"Case",name:"AUM A17 AF IP17 Pro"})!.points.join(" "),/silikon/i);
+});
+test("legacy AppleCare Protection Plan is not mixed up with accidental-damage coverage",()=>{
+ const legacy=lookup({brand:"Apple Care Plus",category:"Proteksi",name:"APP FOR 13-INCH MACBOOK PRO M2-RSAE"});
+ assert.equal(legacy?.level,"category");
+ assert.match(legacy!.label,/Protection Plan Mac/);
+ assert.doesNotMatch(legacy!.points.join(" "),/biaya layanan per kejadian|kerusakan tak disengaja/i);
+});
+test("power and connector model aliases retain exact wattage, distinguish suffixes",()=>{
+ const cases=[
+ ["Belkin","Power & Cable","4-Port GaN Charger 108W","BoostCharge Pro 108W"],
+ ["Ugreen","Charger","NEXODE GAN 65W GRAY","Nexode GaN 65W"],
+ ["AUKEY","Power & Cable","PA-C1 30W WALL CHARGER USB-C GRAY","PA-C1"],
+ ["AUKEY","Powerbank","AUKEY PB-MS07 5000mAh Qi2 MINT BLUE","PB-MS07"],
+ ["A.ELEMENTS","Connector","ADAM ELEMENTS MAG 360 QI2 3IN1 GY","Mag 360 Qi2"],
+ ["A.ELEMENTS","Power & Cable","CABLE MAGNETIC 100W ILNIO C100 BK","iLinio C100"],
+ ["A.ELEMENTS","IOT","TRACKER CARD AVISTAR C02 BLACK","Avistar C02"]
+ ];
+ for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
+ assert.notEqual(lookup({brand:"AUKEY",category:"Powerbank",name:"PB-MS07A 5000mAh Qi2 CCC GOLD"})?.label,"PB-MS07");
 });

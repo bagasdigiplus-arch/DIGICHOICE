@@ -73,6 +73,9 @@ function categoryGroup(category: string, name: string, brand: string): string {
   // Certain source categories are broad or incorrect. Strong product-name evidence takes
   // precedence only for known brands/families; never infer active audio from an AirPods case.
   if (b==="APPLECAREPLUS") {
+    if(/^APP(?: |$)/.test(n)||/APPLECARE PROTECTION PLAN/.test(n)){
+      return /\b(?:MAC|MACBOOK|IMAC|MB PRO|MB AIR)\b/.test(n)?"PROTEKSI LEGACY MAC":"PROTEKSI LEGACY";
+    }
     if (/\b(?:AIRPODS|HEADPHONES|BEATS|AUDIO)\b/.test(n)) return "PROTEKSI AUDIO AIRPODS";
     for (const product of ["IPHONE","IPAD","MAC","APPLE WATCH"]) {
       if(n.includes(product))return "PROTEKSI "+product;
@@ -102,6 +105,7 @@ function categoryGroup(category: string, name: string, brand: string): string {
   if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
   if(b==="MONOCOZZI"&&/\b(?:ROPE PHONE STRAP|PHONE STRAP)\b/.test(n))return "CROSSBODY";
   if(b==="UGREEN"&&/\bUSB C TO C\b/.test(n))return "CONNECTOR";
+  if(b==="AELEMENTS"&&/\b(?:MAG 360 QI2|MODEL A 5 IN 1|OMNIA M3)\b/.test(n))return "CHARGER";
   if(b==="SONY"&&/\bTWS\b/.test(n))return "EARPHONE";
   if (c === "POWER CABLE" || c === "ADAPTER KABEL" || c === "ADAPTER AND CABLE") {
     if(b==="IBACKS"&&/\b(?:\d+ WATT|\d+W)\b/.test(n)&&/\b(?:CHARGER|TRAVEL|PORT)\b/.test(n))return "CHARGER";
@@ -178,6 +182,26 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     }
     if(group==="KEYBOARD"&&/\bIPAD\b/.test(n)&&/\bMAGIC KEYBOARD\b/.test(n)&&!/\bFOLIO\b/.test(n))n+=" MAGIC KEYBOARD FOR IPAD";
   }
+  if(brand==="BELKIN"){
+    if(group==="CHARGER"){
+      if(/\b25W\b/.test(n)&&/\bPPS\b/.test(n))n+=" BOOSTCHARGE 25W PPS";
+      if(/\b30W\b/.test(n)&&/\bPPS\b/.test(n))n+=" BOOSTCHARGE 30W PPS";
+      if(/\b140W\b/.test(n)&&/\bPPS\b/.test(n))n+=" BOOSTCHARGE PRO 140W";
+      if(/\b108W\b/.test(n)&&/\b4 PORT GAN\b/.test(n))n+=" BOOSTCHARGE PRO 108W";
+      if(/\bDUAL WALL CHARGER 65W\b/.test(n))n+=" BOOSTCHARGE PRO DUAL 65W";
+      if(/\b60W USB C WALL CHARGER\b/.test(n))n+=" BOOSTCHARGE PRO 60W";
+    }
+    if(group==="POWERBANK"&&/\b(?:MAGSAFE|MAGSAVE) 5K MAH STAND\b/.test(n))n+=" BOOSTCHARGE 5K MAGNETIC STAND";
+  }
+  if(brand==="UGREEN"&&group==="CHARGER"){
+    if(/\b(?:USB C GAN FAST CHARGER 30W|30W USB C PD GAN FAST CHARGER)\b/.test(n))n+=" NEXODE GAN 30W";
+    if(/\b20W USB C GAN FAST CHARGER\b/.test(n))n+=" NEXODE GAN 20W";
+  }
+  if(brand==="AUKEY"){
+    if(group==="POWERBANK"&&/\bPOWER BANK MS03\b/.test(n))n+=" PB MS03";
+    if(group==="CONNECTOR"&&/\bDCC242\b/.test(n))n+=" CB DCC242";
+  }
+  if(brand==="AELEMENTS"&&group==="CONNECTOR")n=n.replace(/\bILNIO C100\b/g,"ILINIO C100");
   if(brand==="BASEUS"&&group==="CONNECTOR"){
     if(/\bTUNGSTEN\b/.test(n))n+=" TUNGSTEN GOLD";
     if(/\bFREE2PULL\b/.test(n)&&/\b100W\b/.test(n))n+=" FREE2PULL 100W";
@@ -220,6 +244,10 @@ function canonicalProductName(name:string,brand:string,group:string):string {
   if(brand==="ELAGO"&&group==="CASE"&&/\bMAGNETIC SILICONE\b/.test(n))n+=" MAGSAFE SILICONE";
   if(brand==="UNIQ"&&group==="BAND"){
     n=n.replace(/\bREVIXEVO\b/g,"REVIX EVO").replace(/\bREV IV\b/g,"REVIX IV");
+  }
+  if(brand==="MICROPACK"&&group==="CONNECTOR"){
+    if(/\b60W SOFT SILICONE C TO C\b|\bUSB C TO C 60W SILICONE\b/.test(n))n+=" MC C60L 60W";
+    n=n.replace(/\bI100\b/g,"I 100").replace(/\bI201\b/g,"I 201");
   }
   if(brand==="MICROPACK"&&group==="CHARGER"){
     if(/\b35W GAN USB C USB A TRAVEL\b/.test(n))n+=" 35W UNIVERSAL DUAL PORT";

@@ -5198,5 +5198,469 @@
   "Omnia C1+",
   "• Charger mobil 45W total\n• USB-C 27W dan USB-A 18W\n• PD dan QC",
   "Omnia C1+"
+ ],
+ [
+  "MICROPACK",
+  "Band",
+  "MWS-01",
+  "MWS-01",
+  "• Tali fluorine rubber elastis\n• Tahan air dan keringat\n• Kompatibilitas ukuran Apple Watch sesuai varian",
+  "MWS-01"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "MC-C60L 60W",
+  "MC-C60L 60W",
+  "• USB-C ke USB-C\n• Pengisian cepat hingga 60W\n• Kabel silikon lembut",
+  "MC-C60L 60W"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "I-100",
+  "I-100",
+  "• USB-A ke Lightning\n• Pengisian hingga 2,4A\n• Anyaman PET diperkuat serat Kevlar",
+  "I-100"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "I-201",
+  "I-201",
+  "• USB-A ke Micro USB atau Lightning\n• Pengisian hingga 2,4A\n• Kabel anyaman diperkuat",
+  "I-201"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "12W USB Power Adapter",
+  "12W USB Power Adapter",
+  "• Daya 12W melalui USB-A\n• Menggunakan kabel pengisian yang sesuai perangkat",
+  "12W USB Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "5W USB Power Adapter",
+  "5W USB Power Adapter",
+  "• Daya 5W melalui USB-A\n• Desain adaptor kompak untuk perangkat kompatibel",
+  "5W USB Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "87W USB-C Power Adapter",
+  "87W USB-C Power Adapter",
+  "• Daya hingga 87W melalui USB-C\n• Direkomendasikan Apple untuk MacBook Pro 15 inci generasi tertentu",
+  "87W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "67W USB-C Power Adapter",
+  "67W USB-C Power Adapter",
+  "• Daya hingga 67W melalui USB-C\n• Untuk perangkat yang mendukung USB Power Delivery",
+  "67W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Crossbody",
+  "Crossbody Strap",
+  "Crossbody Strap",
+  "• Benang PET daur ulang\n• Magnet fleksibel dan pengatur panjang stainless steel\n• Untuk casing Apple yang mendukung tali",
+  "Crossbody Strap"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi Legacy",
+  "AppleCare Protection Plan",
+  "",
+  "• Layanan perangkat keras dan dukungan teknis sesuai plan\n• Periksa perangkat, masa berlaku dan syarat perlindungan; tidak disamakan dengan AppleCare+",
+  "AppleCare Protection Plan"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi Legacy Mac",
+  "AppleCare Protection Plan Mac",
+  "",
+  "• Layanan atas cacat material/pengerjaan perangkat yang tercakup\n• Dukungan teknis Apple sesuai masa berlaku plan\n• Cek ketentuan plan; bukan janji perlindungan kerusakan tidak disengaja",
+  "AppleCare Protection Plan Mac"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge 25W PPS",
+  "BoostCharge 25W PPS",
+  "• Daya USB-C hingga 25W\n• Pengaturan daya PPS untuk perangkat kompatibel\n• Desain ringkas",
+  "BoostCharge 25W PPS"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge 30W PPS",
+  "BoostCharge 30W PPS",
+  "• Daya USB-C hingga 30W\n• Power Delivery dan PPS\n• Pengisian cepat perangkat kompatibel",
+  "BoostCharge 30W PPS"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge Pro 140W",
+  "BoostCharge Pro 140W",
+  "• Daya USB-C hingga 140W pada port tunggal yang mendukung\n• USB-C PD 3.1\n• Teknologi GaN",
+  "BoostCharge Pro 140W"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge Pro 108W",
+  "BoostCharge Pro 108W",
+  "• Total daya hingga 108W\n• Dua USB-C dan dua USB-A\n• Teknologi GaN dan USB-C PD",
+  "BoostCharge Pro 108W"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge Pro Dual 65W",
+  "BoostCharge Pro Dual 65W",
+  "• Dua port USB-C\n• Daya hingga 65W\n• GaN, PD dan PPS untuk perangkat kompatibel",
+  "BoostCharge Pro Dual 65W"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "BoostCharge Pro 60W",
+  "BoostCharge Pro 60W",
+  "• Pengisian cepat USB-C hingga 60W\n• Dukungan perangkat USB-C PD",
+  "BoostCharge Pro 60W"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "USB-C 4-in-1 Core Hub",
+  "4 IN 1 HUB",
+  "• Empat koneksi dalam satu adaptor\n• Mendukung layar dan perangkat periferal\n• Desain ringkas",
+  "USB-C 4-in-1 Core Hub"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "USB-C 5-in-1 Multiport Hub",
+  "5 IN 1 HUB",
+  "• Lima port untuk laptop USB-C\n• HDMI, pembaca SD/microSD dan USB-A\n• Desain portabel",
+  "USB-C 5-in-1 Multiport Hub"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "USB-C 7-in-1 Multiport Hub",
+  "USB C 7 IN 1 MULTIPORT",
+  "• Tujuh port dalam satu koneksi USB-C\n• Mendukung layar HDMI hingga 4K\n• Port data dan pembaca kartu",
+  "USB-C 7-in-1 Multiport Hub"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "USB-C 11-in-1 Multiport Dock",
+  "USB-C 11-in-1 Multiport Dock",
+  "• Sebelas port untuk monitor, penyimpanan dan periferal\n• Pass-through USB-C PD hingga 100W\n• Transfer data hingga 5 Gbps",
+  "USB-C 11-in-1 Multiport Dock"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "USB-C to VGA + Charge",
+  "C TO VGA PD",
+  "• Koneksi layar VGA melalui USB-C\n• Video HD hingga 60Hz\n• Pass-through USB-C PD hingga 60W",
+  "USB-C to VGA + Charge"
+ ],
+ [
+  "Belkin",
+  "Earphone",
+  "SoundForm Wired USB-C",
+  "EARPHONE USB C",
+  "• Earbud berkabel USB-C tanpa baterai\n• Mikrofon terintegrasi\n• Ear tips silikon untuk isolasi suara",
+  "SoundForm Wired USB-C"
+ ],
+ [
+  "Belkin",
+  "Powerbank",
+  "BoostCharge 5K Magnetic Stand",
+  "BoostCharge 5K Magnetic Stand",
+  "• Kapasitas 5.000 mAh\n• Pemasangan magnetik nirkabel\n• Kickstand lipat untuk penggunaan hands-free",
+  "BoostCharge 5K Magnetic Stand"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode GaN 20W",
+  "Nexode GaN 20W",
+  "• Pengisian USB-C hingga 20W\n• Teknologi GaN ringkas\n• Dukungan USB Power Delivery untuk perangkat kompatibel",
+  "Nexode GaN 20W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode GaN 30W",
+  "Nexode GaN 30W",
+  "• Pengisian USB-C hingga 30W\n• Teknologi GaN ringkas\n• Dukungan USB Power Delivery untuk perangkat kompatibel",
+  "Nexode GaN 30W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode GaN 45W",
+  "Nexode GaN 45W",
+  "• Pengisian USB-C hingga 45W\n• Teknologi GaN ringkas\n• Dukungan USB Power Delivery untuk perangkat kompatibel",
+  "Nexode GaN 45W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode GaN 65W",
+  "Nexode GaN 65W",
+  "• Pengisian USB-C hingga 65W\n• Teknologi GaN ringkas\n• Dukungan USB Power Delivery untuk perangkat kompatibel",
+  "Nexode GaN 65W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode GaN 100W",
+  "Nexode GaN 100W",
+  "• Pengisian USB-C hingga 100W\n• Teknologi GaN ringkas\n• Dukungan USB Power Delivery untuk perangkat kompatibel",
+  "Nexode GaN 100W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode Pro Dual USB-C 45W",
+  "45W DUAL USB C GAN FAST CHARGER",
+  "• Dua port USB-C\n• Total daya hingga 45W\n• GaN II serta PD/PPS",
+  "Nexode Pro Dual USB-C 45W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "USB-C Car Charger 69W",
+  "CAR CHARGER 69W",
+  "• Daya total hingga 69W\n• Port USB-C dan USB-A untuk pengisian cepat\n• Pembagian daya sesuai perangkat terhubung",
+  "USB-C Car Charger 69W"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "USB-C Nylon 240W",
+  "CABLE C TO C 240W NYLON",
+  "• USB-C ke USB-C, daya hingga 240W\n• Konektor aluminium dan anyaman nilon\n• Chip E-Marker untuk negosiasi daya",
+  "USB-C Nylon 240W"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "USB-C 7-in-1 Hub",
+  "HUB TYPE C 7 IN 1",
+  "• Tujuh koneksi tambahan melalui USB-C\n• Dukungan output monitor pada perangkat kompatibel\n• Port data dan pengisian",
+  "USB-C 7-in-1 Hub"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "USB-C 10-in-1 Hub",
+  "HUB TYPE C 10 IN 1",
+  "• Sepuluh koneksi tambahan melalui USB-C\n• Dukungan monitor dan perangkat periferal\n• Port data dan pengisian",
+  "USB-C 10-in-1 Hub"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "PA-C1",
+  "PA-C1",
+  "• USB-C PD hingga 30W\n• Teknologi GaN\n• Desain ringkas",
+  "PA-C1"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "PA-B1T",
+  "PA-B1T",
+  "• Pengisian USB-C PD hingga 20W\n• Desain mini portabel",
+  "PA-B1T"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "PA-C2",
+  "PA-C2",
+  "• USB-C PD hingga 45W\n• Teknologi GaN\n• Desain ringkas",
+  "PA-C2"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "PA-C6",
+  "PA-C6",
+  "• Pengisian hingga 140W\n• Tiga USB-C dan satu USB-A\n• Teknologi GaN",
+  "PA-C6"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "LC-MC311A",
+  "LC-MC311A",
+  "• Stasiun wireless 3-in-1\n• Qi2 hingga 15W nirkabel\n• Sistem pendinginan aktif",
+  "LC-MC311A"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "LC-MC312P",
+  "LC-MC312P",
+  "• Stasiun wireless 3-in-1\n• Qi2.2 hingga 25W\n• Desain lipat perjalanan",
+  "LC-MC312P"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-MS03",
+  "PB-MS03",
+  "• Kapasitas 5.000 mAh\n• Pengisian nirkabel hingga 15W dan USB-C hingga 20W\n• Desain tipis magnetik",
+  "PB-MS03"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-MS04",
+  "PB-MS04",
+  "• Kapasitas 10.000 mAh\n• Nirkabel hingga 15W dan kabel hingga 20W\n• Desain magnetik portabel",
+  "PB-MS04"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-MS06",
+  "PB-MS06",
+  "• Kapasitas 10.000 mAh\n• Qi2 hingga 15W dan kabel hingga 30W\n• Kickstand lipat",
+  "PB-MS06"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-MS07",
+  "PB-MS07",
+  "• Kapasitas 5.000 mAh\n• Qi2 hingga 15W dan kabel hingga 20W\n• Desain magnetik tipis",
+  "PB-MS07"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-MS08",
+  "PB-MS08",
+  "• Kapasitas 10.000 mAh\n• Qi2 hingga 15W dan kabel hingga 20W\n• Desain magnetik tipis",
+  "PB-MS08"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "PB-N83S",
+  "PB-N83S",
+  "• Kapasitas 10.000 mAh\n• USB-C PD 20W dan USB-A hingga 22,5W\n• Dukungan pass-through charging",
+  "PB-N83S"
+ ],
+ [
+  "AUKEY",
+  "Connector",
+  "CB-DCC242",
+  "CB-DCC242",
+  "• USB-C ke USB-C hingga 240W\n• Transfer data hingga 480 Mbps\n• Anyaman lembut anti-kusut",
+  "CB-DCC242"
+ ],
+ [
+  "AUKEY",
+  "IOT",
+  "TM-10 Track Mate 1",
+  "TM 10",
+  "• Pelacak barang Bluetooth\n• Bentuk portabel untuk barang keseharian",
+  "TM-10 Track Mate 1"
+ ],
+ [
+  "AUKEY",
+  "IOT",
+  "TM-21 Track Mate 3",
+  "TM 21",
+  "• Pelacak barang Bluetooth\n• Desain ringkas untuk kebutuhan pelacakan barang",
+  "TM-21 Track Mate 3"
+ ],
+ [
+  "A.ELEMENTS",
+  "Charger",
+  "Omnia M3+",
+  "OMNIA M3",
+  "• Stasiun pengisian magnetik 3-in-1\n• Input USB-C\n• Proteksi tegangan dan sirkuit",
+  "Omnia M3+"
+ ],
+ [
+  "A.ELEMENTS",
+  "Charger",
+  "Mag 360 Qi2",
+  "MAG 360 QI2",
+  "• Stasiun pengisian 3-in-1 lipat\n• Qi2 magnetik hingga 15W\n• Dudukan putar untuk mengatur posisi",
+  "Mag 360 Qi2"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "EVE II",
+  "EVE II",
+  "• Bluetooth transmitter dan receiver\n• Konektor audio 3,5 mm\n• Bluetooth 5.3 untuk perangkat audio kompatibel",
+  "EVE II"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "Mag M Pro",
+  "Mag M Pro",
+  "• Dudukan iPad magnetik 8-in-1\n• USB-C PD input hingga 60W\n• Panel silikon anti-slip",
+  "Mag M Pro"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "iLinio C100",
+  "iLinio C100",
+  "• Kabel USB-C hingga 100W\n• Kabel magnetik mudah dirapikan\n• Transfer USB 2.0 hingga 480 Mbps",
+  "iLinio C100"
+ ],
+ [
+  "A.ELEMENTS",
+  "IOT",
+  "Avistar C01",
+  "Avistar C01",
+  "• Pelacak barang dengan desain keychain\n• Mendukung Find My atau Google Find Hub\n• Pengisian nirkabel dan bunyi pelacak",
+  "Avistar C01"
+ ],
+ [
+  "A.ELEMENTS",
+  "IOT",
+  "Avistar C02",
+  "Avistar C02",
+  "• Pelacak berbentuk kartu\n• Terhubung ke aplikasi Find My\n• Baterai isi ulang nirkabel",
+  "Avistar C02"
+ ],
+ [
+  "A.ELEMENTS",
+  "Keyboard",
+  "Matrix 11",
+  "Matrix 11",
+  "• Keyboard iPad dengan pemasangan magnetik\n• Trackpad multi-touch dan shortcut\n• Auto sleep/wake",
+  "Matrix 11"
+ ],
+ [
+  "A.ELEMENTS",
+  "Stylus",
+  "Pen II",
+  "Pen II",
+  "• Stylus iPad berbahan aluminium\n• Pengisian USB-C\n• Pemasangan melalui Bluetooth untuk model kompatibel",
+  "Pen II"
  ]
 ]
