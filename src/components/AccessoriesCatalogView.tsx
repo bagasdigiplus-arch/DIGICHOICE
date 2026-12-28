@@ -2,6 +2,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import BestSellerBadge from "./BestSellerBadge";
 import dynamic from 'next/dynamic';
 const ProductAdvantages = dynamic(() => import('./ProductAdvantages'), {ssr:false});
 import {
@@ -15,7 +16,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Star,
   X,
 } from 'lucide-react';
@@ -961,10 +961,7 @@ export default function AccessoriesCatalogView({
                             {acc.brand}
                           </span>
                           {isBest && (
-                            <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
-                              <Sparkles className="w-2.5 h-2.5" />
-                              BEST SELLER
-                            </span>
+                            <BestSellerBadge />
                           )}
                         </div>
                         {!customerMode && (
@@ -1476,10 +1473,7 @@ export default function AccessoriesCatalogView({
                           {item.brand} • {item.kategori}
                         </span>
                         {isBest && (
-                          <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
-                            <Sparkles className="w-2.5 h-2.5" />
-                            BEST SELLER
-                          </span>
+                          <BestSellerBadge />
                         )}
                       </div>
 
@@ -1827,9 +1821,7 @@ export default function AccessoriesCatalogView({
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
-                                    ★ BEST SELLER
-                                  </span>
+                                  <BestSellerBadge />
                                 )}
                               </div>
                               <ProductAdvantages sku={opt.sku} brand={opt.brand} name={opt.name} category={accessories.find(a=>a.sku===opt.sku)?.kategori||opt.categoryLabel} />

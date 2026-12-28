@@ -1,5 +1,6 @@
 "use client";
 
+import BestSellerBadge from "./BestSellerBadge";
 import dynamic from "next/dynamic";
 const ProductAdvantages=dynamic(()=>import("./ProductAdvantages"),{ssr:false});
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -2013,9 +2014,7 @@ export default function BarcodeModal({
                                             {opt.brand}
                                           </span>
                                           {opt.isBestSeller && (
-                                            <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
-                                              ★ BEST SELLER
-                                            </span>
+                                            <BestSellerBadge />
                                           )}
                                           {pwp && (
                                             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950">

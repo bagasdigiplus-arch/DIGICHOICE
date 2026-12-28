@@ -45,3 +45,26 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* A compact, high-contrast label that fits beside product metadata. */
+.dc-best-seller-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid #d97706;
+  border-radius: 4px;
+  background: #fde68a;
+  color: #78350f;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 12px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.dc-best-seller-badge svg {
+  width: 9px;
+  height: 9px;
+  flex: none;
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import BestSellerBadge from "./BestSellerBadge";
 import dynamic from "next/dynamic";
 const ProductAdvantages=dynamic(()=>import("./ProductAdvantages"),{ssr:false});
 import {
@@ -2132,9 +2133,7 @@ export default function ComparisonMatrixView({
                                   {opt.brand}
                                 </span>
                                 {opt.isBestSeller && (
-                                  <span className="inline-flex items-center gap-1 text-xs font-black px-2 py-1 rounded-md bg-amber-300 text-amber-950 border border-amber-600">
-                                    ★ BEST SELLER
-                                  </span>
+                                  <BestSellerBadge />
                                 )}
                                 {pwp && (
                                   <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950">
