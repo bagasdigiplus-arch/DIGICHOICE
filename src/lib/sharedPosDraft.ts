@@ -9,7 +9,7 @@ export function nextPreviewBatchNumber(state: Pick<BatchCartState,"nextBatchNumb
 export function formatPosBatchNumber(number: number|null): string {
   return number&&number>0?`Batch #${String(number).padStart(3,"0")}`:"Batch #—";
 }
-export function usePosForAuthSession(storedSession:string|null, currentSession:string, storedLayout:string|null):boolean {
+export function shouldDefaultToPosForAuthSession(storedSession:string|null, currentSession:string, storedLayout:string|null):boolean {
   return !currentSession||storedSession!==currentSession||storedLayout!=="classic";
 }
 export function makeLocalPosDraft(number:number,items:readonly AddableCartItem[],staffName:string,memberMapPhone:string,paymentConfig:BatchPaymentConfig):CartBatch {

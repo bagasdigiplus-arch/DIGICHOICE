@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DEFAULT_POS_PAYMENT} from "./posPayment";
-import {formatPosBatchNumber,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosHold,usePosForAuthSession} from "./sharedPosDraft";
+import {formatPosBatchNumber,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosHold,shouldDefaultToPosForAuthSession} from "./sharedPosDraft";
 
 test("first login defaults to POS on any screen; selected mode remains in the same session",()=>{
- assert.equal(usePosForAuthSession(null,"staff:1",null),true);
- assert.equal(usePosForAuthSession("staff:1","staff:1","classic"),false);
- assert.equal(usePosForAuthSession("staff:1","staff:2","classic"),true);
- assert.equal(usePosForAuthSession("staff:1","staff:1","pos"),true);
+ assert.equal(shouldDefaultToPosForAuthSession(null,"staff:1",null),true);
+ assert.equal(shouldDefaultToPosForAuthSession("staff:1","staff:1","classic"),false);
+ assert.equal(shouldDefaultToPosForAuthSession("staff:1","staff:2","classic"),true);
+ assert.equal(shouldDefaultToPosForAuthSession("staff:1","staff:1","pos"),true);
 });
 test("number and local cart metadata survive a view change; only an actual server Hold can be selected",()=>{
  const items=[{id:"test",sku:"A",name:"Product",category:"Accessory" as const,price:1000,qty:2}];

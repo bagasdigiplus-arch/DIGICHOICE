@@ -33,7 +33,7 @@ import type { UploadDatasetType } from "@/components/DataUploadModal";
 import {UPLOAD_MODES,type SharedUploadMode} from "@/lib/sharedUploadModes";
 import {uploadFailure,type UploadApplyResult} from "@/lib/uploadFeedback";
 import {DEFAULT_POS_PAYMENT,normalizePosPayment,validatePosPaymentCatalog} from "@/lib/posPayment";
-import {LOCAL_POS_DRAFT_ID,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosHold,usePosForAuthSession} from "@/lib/sharedPosDraft";
+import {LOCAL_POS_DRAFT_ID,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosHold,shouldDefaultToPosForAuthSession} from "@/lib/sharedPosDraft";
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
@@ -865,7 +865,7 @@ export default function DigiChoiceHomePage() {
     layoutSessionRef.current=session;
     let storedSession:string|null=null,storedLayout:string|null=null;
     try{storedSession=sessionStorage.getItem("digichoice-layout-session-v2");storedLayout=sessionStorage.getItem("digichoice-layout-session-v2-layout");}catch{}
-    const usePos=usePosForAuthSession(storedSession,session,storedLayout);
+    const usePos=shouldDefaultToPosForAuthSession(storedSession,session,storedLayout);
     setMobilePos(usePos);
     try{sessionStorage.setItem("digichoice-layout-session-v2",session);sessionStorage.setItem("digichoice-layout-session-v2-layout",usePos?"pos":"classic")}catch{}
   },[posAvailable,authUser?.nik,authUser?.issuedAt]);
