@@ -37,7 +37,7 @@ const makeAcc = (sku:string,name:string,category:AccessoryItem["Kategori_Aksesor
   Acc_ID:sku,SAP_Article:sku,Barcode_EAN:sku,Kategori_Aksesoris:category,LOB_Target:"Universal",Tier_Casing:"Universal",Merek:"QA Demo",Nama_Produk:name,
   Label_Best_Seller:"Regular",Tag_Value_Utama:[],Kompatibilitas_Segmen:"Universal",Harga_Normal:price,Harga_Promo:price,Material_Proteksi:"Demo",Status_SKU:"Active"
 });
-export const QA_ACCESSORIES=[{...makeAcc("QA-ACC-USB","USB-C 20W Adapter (Simulasi)","Adapter & Kabel",499000),Label_Best_Seller:"BEST SELLER" as const,isBestSeller:true},makeAcc("QA-ACC-CASE","iPhone 18 Pro Max Clear Case (Simulasi)","Casing",399000),makeAcc("QA-ACC-GLASS","iPhone 18 Pro Max Screen Protector (Simulasi)","Screen Protector",299000)];
+export const QA_ACCESSORIES=[{...makeAcc("QA-ACC-USB","USB-C 20W Adapter (Simulasi)","Adapter & Kabel",499000),Merek:"Apple",Label_Best_Seller:"BEST SELLER" as const,isBestSeller:true},{...makeAcc("QA-ACC-CASE","iPhone 18 Pro Max Clear Case (Simulasi)","Casing",399000),Merek:"IBACKS",Label_Best_Seller:"BEST SELLER" as const,isBestSeller:true},{...makeAcc("QA-ACC-GLASS","iPhone 18 Pro Max Screen Protector (Simulasi)","Screen Protector",299000),Merek:"UNIQ"}];
 export const QA_QOALA:QoalaTier[]=[{Tier_ID:"QA-QOALA",Kode_Tier:"KLAPLATINUM",Nama_Paket:"Proteksi Demo",Min_Harga:0,Max_Harga:50000000,Premi_12_Bln:1499000,Premi_18_Bln:1999000,Premi_24_Bln:2645000,SKU_12_Bln:"QA-VAS12",SKU_18_Bln:"QA-VAS18",SKU_24_Bln:"QA-VAS24",Deductible:"Simulasi",Cakupan:"Contoh bukan penawaran aktual"}];
 export function qaMaster():Record<string,unknown> {
   if(!isQaDemo()) return {};

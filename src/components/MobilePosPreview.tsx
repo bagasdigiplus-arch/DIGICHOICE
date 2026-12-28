@@ -31,7 +31,7 @@ type Props = {
 
 };
 const rp=(n:number)=>"Rp"+Number(n).toLocaleString("id-ID");
-const bestsellerBadge=()=> <span className="bestseller-badge"><Star aria-hidden="true" fill="currentColor"/>Best Seller</span>;
+const bestsellerBadge=()=> <span className="bestseller-badge"><Star aria-hidden="true" fill="currentColor"/>BEST SELLER</span>;
 
 const exactCode=(query:string,fields:string[])=>{
  const keys=buildBarcodeLookupVariants(query).compactKeys;
@@ -115,7 +115,7 @@ export default function MobilePosPreview(p:Props){
  {focused&&<div className="bundle-focus"><strong>{focused.name}</strong><small>{rp(focused.price)}</small></div>}
  {recommended&&recommended.groups.map(g=>{
   const products=g.options.map(o=>({o,x:productBySku.get("Accessory:"+normalizeSkuKey(o.sku))})).filter(y=>y.x&&available(y.x));
-  return products.length?<section key={g.key} className="bundle-group"><h3>{g.label}</h3><p className="sub">{g.description}</p>{products.map(({o,x})=>x&&<div key={o.sku} className="bundle-row"><div><b>{o.name}</b>{o.isBestSeller&&bestsellerBadge()}<small>{o.brand} · Stok {stockByProduct.get(x.item.sku)||0}</small><strong>{rp(x.item.price)}</strong>{x.accessoryCategory&&<ProductAdvantages brand={x.item.brand||x.filter} category={x.accessoryCategory} name={x.label}/>} {p.items.some(i=>i.sku===x.item.sku)&&<small className="text-emerald-700">Di keranjang: {p.items.filter(i=>i.sku===x.item.sku).reduce((n,i)=>n+Number(i.qty||1),0)}</small>}</div><button type="button" className="bundle-add" disabled={disabled||!available(x)} onClick={()=>p.onAdd([x.item])} aria-label={"Tambah "+o.name}>+ Tambah</button></div>)}</section>:null;
+  return products.length?<section key={g.key} className="bundle-group"><h3>{g.label}</h3><p className="sub">{g.description}</p>{products.map(({o,x})=>x&&<div key={o.sku} className="bundle-row"><div>{o.isBestSeller&&bestsellerBadge()}<b>{o.name}</b><small>{o.brand} · Stok {stockByProduct.get(x.item.sku)||0}</small><strong>{rp(x.item.price)}</strong>{x.accessoryCategory&&<ProductAdvantages brand={x.item.brand||x.filter} category={x.accessoryCategory} name={x.label}/>} {p.items.some(i=>i.sku===x.item.sku)&&<small className="text-emerald-700">Di keranjang: {p.items.filter(i=>i.sku===x.item.sku).reduce((n,i)=>n+Number(i.qty||1),0)}</small>}</div><button type="button" className="bundle-add" disabled={disabled||!available(x)} onClick={()=>p.onAdd([x.item])} aria-label={"Tambah "+o.name}>+ Tambah</button></div>)}</section>:null;
  })}
  <section className="bundle-group"><h3>Proteksi Qoala</h3>{!singleDevice?<p className="sub">Proteksi per device: pilih satu unit device terlebih dahulu agar tier tepat.</p>:purchasedQoala?<p className="sub">Proteksi sudah ada di keranjang. Ubah dari keranjang jika perlu.</p>:recommended?.qoalaOptions?.map(o=>{
   const x=productBySku.get("Qoala:"+normalizeSkuKey(o.sku));return x&&available(x)?<div key={o.sku} className="bundle-row"><div><b>{o.name}</b><small>{o.duration} bulan · {o.rangeLabel}{o.isRecommended?" · Rekomendasi":""}</small><strong>{rp(x.item.price)}</strong></div><button className="bundle-add" disabled={disabled} onClick={()=>p.onAdd([x.item])}>+ Tambah</button></div>:null;
