@@ -2,6 +2,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+const ProductAdvantages = dynamic(() => import('./ProductAdvantages'), {ssr:false});
 import {
   CheckCircle2,
   GitCompare,
@@ -869,6 +871,7 @@ export default function AccessoriesCatalogView({
                       <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                         {item.namaProduk}
                       </h4>
+                      <ProductAdvantages brand={item.brand} category={item.kategori} name={item.namaProduk} />
                       <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
                         <p>
                           Kompatibilitas:{' '}
@@ -983,6 +986,8 @@ export default function AccessoriesCatalogView({
                           {acc.kompatibilitas}
                         </span>
                       </div>
+
+                      <ProductAdvantages brand={acc.brand} category={acc.kategori} name={acc.namaProduk} />
 
                       {!customerMode && (acc.serialNumber || (sohQtyBySku && sohQtyBySku.has(normalizeSkuKey(acc.sku)))) && (
                         <div className="flex flex-wrap gap-1 text-[10px] font-mono text-slate-500">
@@ -1449,12 +1454,7 @@ export default function AccessoriesCatalogView({
                     ? Math.round((item.nominalDiskon / item.hargaNormal) * 100)
                     : 0;
                 const readyQty = sohQtyBySku?.get(normalizeSkuKey(item.sku));
-                const highlights = item.tagValue
-                  ? item.tagValue
-                      .split(/[•|,;]/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  : [];
+
 
                 return (
                   <div
@@ -1498,30 +1498,15 @@ export default function AccessoriesCatalogView({
                         </div>
                       )}
 
-                      {/* Keunggulan Produk */}
-                      <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 p-3 space-y-1.5">
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          Keunggulan Produk
+                      {/* Keunggulan Produk dari Master Database, bukan klaim generik SKU. */}
+                      <ProductAdvantages expanded brand={item.brand} category={item.kategori} name={item.namaProduk} />
+                      {(item.keteranganPromo || discPct > 0) && (
+                        <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                          {item.keteranganPromo
+                            ? `Promo: ${item.keteranganPromo}`
+                            : `Hemat ${discPct}% (${formatRupiah(item.nominalDiskon)})`}
                         </div>
-                        {highlights.length > 0 ? (
-                          <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-200 list-disc list-inside">
-                            {highlights.slice(0, 4).map((hl, i) => (
-                              <li key={i}>{hl}</li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-xs text-slate-700 dark:text-slate-300">
-                            {item.kategori} resmi {item.brand} yang dirancang optimal untuk {item.kompatibilitas}.
-                          </p>
-                        )}
-                        {(item.keteranganPromo || discPct > 0) && (
-                          <div className="pt-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                            {item.keteranganPromo
-                              ? `Promo: ${item.keteranganPromo}`
-                              : `Hemat ${discPct}% (${formatRupiah(item.nominalDiskon)})`}
-                          </div>
-                        )}
-                      </div>
+                      )}
 
                       {/* Spesifikasi Singkat */}
                       <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-1.5 text-xs">
@@ -1847,6 +1832,7 @@ export default function AccessoriesCatalogView({
                                   </span>
                                 )}
                               </div>
+                              <ProductAdvantages brand={opt.brand} name={opt.name} category={accessories.find(a=>a.sku===opt.sku)?.kategori||opt.categoryLabel} />
                               <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-teal-200/75">
                                 <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                                   {formatRupiah(opt.price)}

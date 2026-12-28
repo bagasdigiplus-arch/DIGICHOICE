@@ -1,8 +1,10 @@
 "use client";
 import {InstallDigiChoice} from "./PwaInstall";
+import dynamic from "next/dynamic";
+const ProductAdvantages=dynamic(()=>import("./ProductAdvantages"),{ssr:false});
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Camera, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, Headphones, LayoutGrid, ScanBarcode, Search, ShieldCheck, ShoppingCart, Smartphone, UserRound, X } from "lucide-react";
+import { Camera, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, Headphones, LayoutGrid, ScanBarcode, Search, ShieldCheck, ShoppingCart, Smartphone, Star, UserRound, X } from "lucide-react";
 import type { AddableCartItem } from "@/lib/batchCart";
 import type { MasterDevice, AccessoryItem, MasterVasItem, QoalaTier, CartBatch } from "@/types/ascg";
 import { buildBarcodeLookupVariants } from "@/lib/barcodeScanner";
@@ -13,7 +15,7 @@ import { getEtpChecklistProgress, getEtpChecklistKey } from "@/lib/uiShell";
 import "./mobilePosPreview.css";
 
 type Category = "Device" | "Accessory" | "VAS";
-type Product = { item: AddableCartItem; label: string; subtitle: string; fields: string[]; kind: Category; filter: string; };
+type Product = { item: AddableCartItem; label: string; subtitle: string; fields: string[]; kind: Category; filter: string; accessoryCategory?:string; };
 type Props = {
  demo:boolean;
  devices: MasterDevice[]; accessories: AccessoryItem[]; vas: MasterVasItem[]; qoala: QoalaTier[];
@@ -29,6 +31,7 @@ type Props = {
 
 };
 const rp=(n:number)=>"Rp"+Number(n).toLocaleString("id-ID");
+const bestsellerBadge=()=> <span className="bestseller-badge"><Star aria-hidden="true" fill="currentColor"/>Best Seller</span>;
 
 const exactCode=(query:string,fields:string[])=>{
  const keys=buildBarcodeLookupVariants(query).compactKeys;
@@ -47,7 +50,7 @@ export default function MobilePosPreview(p:Props){
  const purchasedQoala=p.items.some(x=>x.category==="Qoala");
  const physical=useMemo<Product[]>(()=>[
   ...p.devices.map(d=>({kind:"Device" as const,label:d.Model_Varian,subtitle:[d.Storage,d.Warna,d.SAP_Article].filter(Boolean).join(" · "),filter:d.Kategori,fields:[d.SAP_Article,d.Device_ID,d.Barcode_EAN,d.UPC||""],item:{id:d.Device_ID,sku:d.SAP_Article,name:[d.Model_Varian,d.Warna&&!d.Model_Varian.toLowerCase().includes(d.Warna.toLowerCase())?d.Warna:""].filter(Boolean).join(" · "),category:"Device" as const,brand:"Apple",segmen:d.Segmen_Target,price:d.Harga_SRP_Promo,qty:1}})),
-  ...p.accessories.map(a=>({kind:"Accessory" as const,label:a.Nama_Produk,subtitle:[a.Merek,a.Varian,a.SAP_Article].filter(Boolean).join(" · "),filter:a.Merek,fields:[a.SAP_Article,a.Acc_ID,a.Barcode_EAN,a.Serial_Number||""],item:{id:a.Acc_ID,sku:a.SAP_Article,name:[a.Merek,a.Nama_Produk].filter(Boolean).join(" · "),category:"Accessory" as const,brand:a.Merek,price:a.Harga_Promo,qty:1}}))
+  ...p.accessories.map(a=>({kind:"Accessory" as const,label:a.Nama_Produk,subtitle:[a.Merek,a.Varian,a.SAP_Article].filter(Boolean).join(" · "),filter:a.Merek,accessoryCategory:a.Kategori_Aksesoris,fields:[a.SAP_Article,a.Acc_ID,a.Barcode_EAN,a.Serial_Number||""],item:{id:a.Acc_ID,sku:a.SAP_Article,name:[a.Merek,a.Nama_Produk].filter(Boolean).join(" · "),category:"Accessory" as const,brand:a.Merek,price:a.Harga_Promo,qty:1}}))
  ].filter(a=>a.item.sku&&Number.isFinite(a.item.price)&&a.item.price>0),[p.devices,p.accessories]);
  const services=useMemo<Product[]>(()=>[
   ...p.vas.map(v=>({kind:"VAS" as const,filter:"Provider",label:v.namaLayananVas,subtitle:[v.provider,v.durasiTenor,v.sku].filter(Boolean).join(" · "),fields:[v.sku,v.articleMapemall],item:{id:"VAS-"+v.sku,sku:v.sku||v.articleMapemall,name:[v.provider,v.namaLayananVas].filter(Boolean).join(" · "),category:"VAS" as const,brand:v.provider,price:getVasEffectivePricing(v).activePrice,qty:1}})),
@@ -73,7 +76,7 @@ export default function MobilePosPreview(p:Props){
  const [limit,setLimit]=useState(30);
  const filtered=useMemo(()=>results?results.filter(x=>x.kind==="VAS"||(stockByProduct.get(x.item.sku)??0)>0):selected.filter(x=>(filter==="Semua"||x.filter===filter)&&(!query||[x.label,x.subtitle,...x.fields].join(" ").toLowerCase().includes(query.toLowerCase()))),[results,selected,filter,query,stockByProduct]);
  const visible=filtered.filter(available).slice(0,limit);
- const recommendations=recommended?.groups.flatMap(g=>g.options.slice(0,1)).map(x=>physical.find(y=>normalizeSkuKey(y.item.sku)===normalizeSkuKey(x.sku))).filter((x):x is Product=>Boolean(x&&available(x)&&!p.items.some(i=>i.sku===x.item.sku))).slice(0,2)||[];
+ const recommendations=recommended?.groups.flatMap(g=>g.options.slice(0,1)).flatMap(option=>{const x=physical.find(y=>y.kind==="Accessory"&&normalizeSkuKey(y.item.sku)===normalizeSkuKey(option.sku));return x&&available(x)&&!p.items.some(i=>i.sku===x.item.sku)?[{...x,bestSeller:option.isBestSeller}]:[]}).slice(0,2)||[];
  const qoalaRec=services.find(x=>x.item.category==="Qoala"&&x.item.sku===recommended?.qoala24?.sku&&available(x));
  const rowCount=(b:CartBatch)=>b.items.reduce((n,i)=>n+i.qty,0);
  const batchTotal=(b:CartBatch)=>b.items.reduce((n,i)=>n+i.price*i.qty,0);
@@ -85,7 +88,7 @@ export default function MobilePosPreview(p:Props){
  function close(){setPicker(null);setResults(null);setPanel(null);setReview(false);setDetail(null);setScanError("");}
  const thumb=(type:AddableCartItem["category"]|Category)=> <span className={"thumb "+(type==="Device"?"device":type==="Accessory"?"acc":"vas")}>{type==="Device"?<Smartphone/>:type==="Accessory"?<Headphones/>:<ShieldCheck/>}</span>;
  const cartRow=(i:AddableCartItem)=>{const prod=catalog.find(x=>x.item.sku===i.sku);return <div className="cartrow" key={i.category+":"+i.sku}>{thumb(i.category)}<div><h3>{prod?.label||i.name}</h3><p>{prod?.subtitle||i.sku}</p><p>{i.category==="Accessory"?"Aksesoris":i.category} · {rp(i.price)} / unit</p></div><div><div className="price">{rp(i.price*Number(i.qty||1))}</div><div className="qty"><button aria-label={"Kurangi "+i.name} disabled={disabled} onClick={()=>p.onQty(i.sku,-1)}>−</button><span>{i.qty||1}</span><button aria-label={"Tambah "+i.name} disabled={disabled||((i.category==="Device"||i.category==="Accessory")&&(p.stock(i)??0)<1)} onClick={()=>p.onQty(i.sku,1)}>+</button></div></div></div>};
- const pickerRow=(x:Product)=> <button key={x.item.category+":"+x.item.sku} className="pickerrow" disabled={disabled||!available(x)} onClick={()=>add(x)}>{thumb(x.kind)}<span className="info"><b>{x.label}</b><small>{x.subtitle}</small><small className="stock">{x.kind==="VAS"?"Layanan tersedia":"Stok "+(stockByProduct.get(x.item.sku)||0)}</small></span><span><strong>{rp(x.item.price)}</strong></span><span className="addbtn">+</span></button>;
+ const pickerRow=(x:Product)=> <div key={x.item.category+":"+x.item.sku}><button className="pickerrow" disabled={disabled||!available(x)} onClick={()=>add(x)}>{thumb(x.kind)}<span className="info"><b>{x.label}</b><small>{x.subtitle}</small><small className="stock">{x.kind==="VAS"?"Layanan tersedia":"Stok "+(stockByProduct.get(x.item.sku)||0)}</small></span><span><strong>{rp(x.item.price)}</strong></span><span className="addbtn">+</span></button>{x.kind==="Accessory"&&x.accessoryCategory&&<ProductAdvantages brand={x.item.brand||x.filter} category={x.accessoryCategory} name={x.label}/>}</div>;
  return <><div className="dc-pos" data-testid="mobile-pos"><div className="shell">
  <header className="header"><div className="brand"><div className="brandmark"><img src="/assets/digichoice-logo-256.png" width={36} height={36} alt="Logo DigiChoice"/></div><div><strong>DigiChoice</strong><span className="small">Tampilan POS</span></div></div><div className="right-controls"><button className="counter" aria-label={"Lihat antrean "+q} onClick={()=>{close();p.onTab("READY_ETP")}}><ClipboardCheck/><span>Antrean</span><span className="badge">{q}</span></button><button className="layout-icon" data-testid="layout-classic" title="Sales Workspace" aria-label="Ganti ke Sales Workspace" onClick={p.onClassic}><LayoutGrid/><small>Sales Workspace</small></button></div></header>
  {p.demo&&<div className="demo">DIGICHOICE · MODE PREVIEW · DATA SIMULASI</div>}
@@ -96,7 +99,7 @@ export default function MobilePosPreview(p:Props){
  <div className="sectiontitle"><h2>Tambah produk</h2><span className="sub">Pilih kategori</span></div>
  <div className="tiles">{([{key:"Device",label:"Device",desc:"Unit Apple",Icon:Smartphone},{key:"Accessory",label:"Aksesoris",desc:"Cari & pilih",Icon:Headphones},{key:"VAS",label:"VAS & Qoala",desc:"Proteksi / provider",Icon:ShieldCheck}] as const).map(({key,label,desc,Icon})=><button className="tile" key={key} disabled={disabled} onClick={()=>open(key)}><div className="ticon"><Icon/></div><b>{label}</b><small>{desc}</small></button>)}</div>
  <div className="sectiontitle"><h2>Keranjang <span className="sub">({count})</span></h2><span className="sub">{p.demo?"Harga demo":"Harga pricelist"}</span></div><div className="card">{p.items.length?p.items.map(cartRow):<div className="cartempty"><ShoppingCart style={{margin:"0 auto"}}/><p>Belum ada barang. Scan atau pilih produk.</p></div>}</div>
- {focused&&<><div className="sectiontitle"><h2>Tambahan yang cocok</h2><button type="button" disabled={disabled} className="bundle-link" onClick={()=>{close();setVasLimit(15);setPanel("bundles")}}>Lihat semua <ChevronRight/></button></div><div className="rec">{[...recommendations,...(qoalaRec?[qoalaRec]:[])].map(x=><button className="recbtn" disabled={disabled} key={x.item.sku} onClick={()=>add(x)}><small>{x.kind==="Accessory"?"Aksesoris":"VAS & Qoala"}</small><b>{x.label}</b><small>{x.subtitle}</small><strong>{rp(x.item.price)}</strong><span className="addmini">+ Tambah</span></button>)}</div></>}
+ {focused&&<><div className="sectiontitle"><h2>Tambahan yang cocok</h2><button type="button" disabled={disabled} className="bundle-link" onClick={()=>{close();setVasLimit(15);setPanel("bundles")}}>Lihat semua <ChevronRight/></button></div><div className="rec">{[...recommendations,...(qoalaRec?[{...qoalaRec,bestSeller:false}]:[])].map(x=><button className="recbtn" disabled={disabled} key={x.item.sku} onClick={()=>add(x)}><small>{x.kind==="Accessory"?"Aksesoris":"VAS & Qoala"}</small>{x.bestSeller&&bestsellerBadge()}<b>{x.label}</b><small>{x.subtitle}</small><strong>{rp(x.item.price)}</strong><span className="addmini">+ Tambah</span></button>)}</div></>}
  {p.receipt&&<div role="status" className="card" style={{padding:12,marginTop:10,color:"#077957",fontSize:13}}>{p.receipt}</div>}
  {p.error&&<p role="alert" className="card" style={{padding:12,marginTop:10,color:"#b91c1c",fontSize:13}}>{p.error}</p>}
  </>:<><div className="metric"><div className="eyebrow" style={{color:"#b6c8e5"}}>{isQueue?"Antrean kasir":"Transaksi selesai"}</div><b>{rows.length}</b><p>{isQueue?"Customer siap diverifikasi":p.demo?"Transaksi demo sudah dicek":"Transaksi selesai dicek"}</p></div><div className="sectiontitle"><h2>{isQueue?"Menunggu input POS":"Riwayat selesai"}</h2><span className="sub">{p.demo?"Hari ini · demo":"Hari ini"}</span></div>{rows.length?rows.map(b=><button key={b.id} className="card qcard" style={{width:"100%",textAlign:"left"}} onClick={()=>setDetail(b.id)}><div><strong>#{String(b.batchNumber).padStart(3,"0")}</strong><div className="sub">{b.staffName} · {rowCount(b)} item</div><div className="sub">{batchPayment(b)}</div></div><div className="amount">{rp(batchTotal(b))}<div className="sub">{isQueue?getEtpChecklistProgress(b).checked+"/"+b.items.length+" dicek":"Selesai"}</div></div><div className="detail"><span>{isQueue?"Buka checklist kasir":"Lihat ringkasan"}</span><span>›</span></div></button>):<div className="card cartempty">Belum ada transaksi.</div>}{isQueue&&<button className="mutedbtn" onClick={()=>p.onTab("CHECK_PRICE")}>Kembali ke penjualan</button>}</>}
@@ -112,7 +115,7 @@ export default function MobilePosPreview(p:Props){
  {focused&&<div className="bundle-focus"><strong>{focused.name}</strong><small>{rp(focused.price)}</small></div>}
  {recommended&&recommended.groups.map(g=>{
   const products=g.options.map(o=>({o,x:productBySku.get("Accessory:"+normalizeSkuKey(o.sku))})).filter(y=>y.x&&available(y.x));
-  return products.length?<section key={g.key} className="bundle-group"><h3>{g.label}</h3><p className="sub">{g.description}</p>{products.map(({o,x})=>x&&<div key={o.sku} className="bundle-row"><div><b>{o.name}</b><small>{o.brand}{o.isBestSeller?" · Best Seller":""} · Stok {stockByProduct.get(x.item.sku)||0}</small><strong>{rp(x.item.price)}</strong>{p.items.some(i=>i.sku===x.item.sku)&&<small className="text-emerald-700">Di keranjang: {p.items.filter(i=>i.sku===x.item.sku).reduce((n,i)=>n+Number(i.qty||1),0)}</small>}</div><button type="button" className="bundle-add" disabled={disabled||!available(x)} onClick={()=>p.onAdd([x.item])} aria-label={"Tambah "+o.name}>+ Tambah</button></div>)}</section>:null;
+  return products.length?<section key={g.key} className="bundle-group"><h3>{g.label}</h3><p className="sub">{g.description}</p>{products.map(({o,x})=>x&&<div key={o.sku} className="bundle-row"><div><b>{o.name}</b>{o.isBestSeller&&bestsellerBadge()}<small>{o.brand} · Stok {stockByProduct.get(x.item.sku)||0}</small><strong>{rp(x.item.price)}</strong>{x.accessoryCategory&&<ProductAdvantages brand={x.item.brand||x.filter} category={x.accessoryCategory} name={x.label}/>} {p.items.some(i=>i.sku===x.item.sku)&&<small className="text-emerald-700">Di keranjang: {p.items.filter(i=>i.sku===x.item.sku).reduce((n,i)=>n+Number(i.qty||1),0)}</small>}</div><button type="button" className="bundle-add" disabled={disabled||!available(x)} onClick={()=>p.onAdd([x.item])} aria-label={"Tambah "+o.name}>+ Tambah</button></div>)}</section>:null;
  })}
  <section className="bundle-group"><h3>Proteksi Qoala</h3>{!singleDevice?<p className="sub">Proteksi per device: pilih satu unit device terlebih dahulu agar tier tepat.</p>:purchasedQoala?<p className="sub">Proteksi sudah ada di keranjang. Ubah dari keranjang jika perlu.</p>:recommended?.qoalaOptions?.map(o=>{
   const x=productBySku.get("Qoala:"+normalizeSkuKey(o.sku));return x&&available(x)?<div key={o.sku} className="bundle-row"><div><b>{o.name}</b><small>{o.duration} bulan · {o.rangeLabel}{o.isRecommended?" · Rekomendasi":""}</small><strong>{rp(x.item.price)}</strong></div><button className="bundle-add" disabled={disabled} onClick={()=>p.onAdd([x.item])}>+ Tambah</button></div>:null;

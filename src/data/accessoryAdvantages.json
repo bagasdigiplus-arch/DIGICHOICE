@@ -1,0 +1,4018 @@
+[
+ [
+  "A.ELEMENTS",
+  "Charger",
+  "Charger",
+  "",
+  "Adaptor pengisian cepat GaN dengan desain ringkas, distribusi daya cerdas multi-port, dan proteksi suhu berlebih untuk perangkat Apple & USB-C.",
+  "GaN Fast Charging / Smart Power Distribution"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "USB-C multiport hub dengan bodi aluminium pembuang panas, mendukung output layar 4K HDMI, transfer data berkecepatan tinggi, dan PD passthrough.",
+  "Multi-Port USB-C Hub / 4K HDMI"
+ ],
+ [
+  "A.ELEMENTS",
+  "IOT",
+  "IoT (Tracker)",
+  "",
+  "Pelacak barang pintar kompatibel penuh dengan jaringan Apple Find My tanpa aplikasi tambahan, dilengkapi speaker peringatan bawaan dan baterai tahan lama.",
+  "Apple Find My Certified / Smart Tag"
+ ],
+ [
+  "A.ELEMENTS",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Keyboard nirkabel ultra-tipis ergonomis dengan tata letak tombol nyaman untuk produktivitas iPad dan MacBook.",
+  "Wireless Slim Keyboard"
+ ],
+ [
+  "A.ELEMENTS",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik MagSafe dan USB-C PD berprofil tipis dengan pengisian nirkabel stabil serta indikator daya presisi.",
+  "Magnetic Wireless PD / Slim Alloy"
+ ],
+ [
+  "A.ELEMENTS",
+  "Standing",
+  "Standing",
+  "",
+  "Dudukan meja aluminium kokoh dengan sudut kemiringan fleksibel dan manajemen kabel rapi untuk iPhone, iPad, dan MacBook.",
+  "Ergonomic Alloy Stand"
+ ],
+ [
+  "A.ELEMENTS",
+  "Stylus",
+  "Stylus",
+  "",
+  "Stylus presisi tinggi untuk iPad dengan fitur palm rejection, sensitivitas kemiringan, dan pengisian daya magnetik/USB-C praktis.",
+  "Palm Rejection / Tilt Sensitivity"
+ ],
+ [
+  "ANKER",
+  "Charger",
+  "Charger",
+  "",
+  "Teknologi GaNPrime generasi terbaru dengan ukuran jauh lebih kecil dari charger bawaan, pemantauan suhu aktif ActiveShield 3.0, dan distribusi daya otomatis PowerIQ 4.0.",
+  "GaNPrime / Nano / PowerIQ 4.0 / ActiveShield 3.0"
+ ],
+ [
+  "ANKER",
+  "Connector",
+  "Connector/Cable",
+  "",
+  "Kabel berdaya tahan ekstrem teruji hingga puluhan ribu tekukan (Bio-Braided / PowerLine III Flow), mendukung fast charging hingga 240W dengan sertifikasi MFi/USB-IF.",
+  "PowerLine III Flow / Bio-Braided / MFi"
+ ],
+ [
+  "ANKER",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS Soundcore dengan teknologi peredam bising adaptif real-time (Adaptive ANC), driver akustik kustom (ACAA), dan profil suara personal HearID.",
+  "Soundcore Liberty / Space / Adaptive ANC / HearID"
+ ],
+ [
+  "ANKER",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone over-ear Soundcore berdaya tahan baterai hingga 50-60 jam, sertifikasi Hi-Res Audio Wireless (LDAC), dan peredam bising aktif multi-mode.",
+  "Soundcore Space One / Q-Series / LDAC Hi-Res"
+ ],
+ [
+  "ANKER",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank berkapasitas tinggi dengan layar digital pintar (Prime/MagGo), pengisian nirkabel Qi2 15W bersertifikasi untuk iPhone, serta pengisian ulang super cepat.",
+  "Anker Prime / MagGo Qi2 15W / ActiveShield"
+ ],
+ [
+  "ANKER",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker Bluetooth portabel Soundcore dengan teknologi BassUp penguat frekuensi rendah, sertifikasi tahan air IPX7/IP67, dan fitur PartyCast multi-speaker.",
+  "Soundcore Motion / Boom / BassUp / IP67"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch presisi dengan sistem pengunci cepat tanpa celah, pilihan material Fluoroelastomer lembut, anyaman nilon, hingga Titanium Milanese Loop.",
+  "Sport Band / Sport Loop / Milanese Loop"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "Case",
+  "",
+  "Casing original yang dirancang presisi bersama iPhone & iPad dengan magnet MagSafe terkalibrasi, lapisan dalam mikrofiber lembut, serta dukungan tombol Camera Control.",
+  "Silicone / Clear / FineWoven / Smart Folio"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "Charger",
+  "",
+  "Adaptor USB-C dan MagSafe Charger resmi bersertifikasi Qi2 hingga 25W (dengan adaptor 30W) untuk pengisian nirkabel tercepat, aman, dan menjaga kesehatan baterai.",
+  "MagSafe Charger 25W / USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Connector",
+  "Connector/Adapter",
+  "",
+  "Kabel anyaman USB-C, Thunderbolt 4/5 berkecepatan transfer hingga 40-120Gbps, dan adaptor AV digital resmi dengan kompatibilitas penuh ekosistem Apple.",
+  "Thunderbolt 4 / USB-C Woven / Digital AV"
+ ],
+ [
+  "APPLE",
+  "Crossbody",
+  "Crossbody/Wrist Strap",
+  "",
+  "Tali selempang dan pergelangan tangan resmi dengan konektor presisi yang terintegrasi rapi untuk mobilitas perangkat iPhone dan casing.",
+  "Apple Strap Accessories"
+ ],
+ [
+  "APPLE",
+  "Cushion",
+  "Cushion",
+  "",
+  "Bantalan telinga magnetik AirPods Max dengan busa memori akustik yang menciptakan segel kedap suara optimal dan kenyamanan pemakaian jangka panjang.",
+  "AirPods Max Ear Cushions"
+ ],
+ [
+  "APPLE",
+  "Earphone",
+  "Earphone",
+  "",
+  "AirPods & Beats dengan chip H2, Adaptive Audio, Active Noise Cancellation kelas industri, Personalized Spatial Audio, dan perpindahan otomatis antar-perangkat Apple.",
+  "AirPods Pro / AirPods 4 / Chip H2 / Beats"
+ ],
+ [
+  "APPLE",
+  "Headphone",
+  "Headphone",
+  "",
+  "AirPods Max & Beats Studio Pro dengan driver dinamis rancangan Apple, Computational Audio, Transparency Mode natural, serta lossless audio via USB-C.",
+  "AirPods Max / Beats Studio Pro"
+ ],
+ [
+  "APPLE",
+  "IOT",
+  "IoT (AirTag)",
+  "",
+  "Pelacak pintar dengan chip Ultra Wideband (U1) untuk fitur Precision Finding arah dan jarak akurat hingga sentimeter melalui jaringan Find My global.",
+  "AirTag / Ultra Wideband Precision Finding"
+ ],
+ [
+  "APPLE",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Magic Keyboard untuk iPad dan Mac dengan desain kantilever melayang, trackpad kaca multi-touch berumpan balik haptik, dan pengisian daya passthrough.",
+  "Magic Keyboard / Touch ID"
+ ],
+ [
+  "APPLE",
+  "Media Player",
+  "Media Player",
+  "",
+  "Apple TV 4K dengan chip seri A berkinerja tinggi, dukungan Dolby Vision, HDR10+, Dolby Atmos, dan pusat kendali rumah pintar Thread/Matter.",
+  "Apple TV 4K / Dolby Vision & Atmos"
+ ],
+ [
+  "APPLE",
+  "Mouse",
+  "Mouse",
+  "",
+  "Magic Mouse nirkabel isi ulang dengan permukaan Multi-Touch penuh untuk gestur menggulir dan menggeser mulus di macOS.",
+  "Magic Mouse Multi-Touch"
+ ],
+ [
+  "APPLE",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "MagSafe Battery Pack yang terintegrasi langsung dengan iOS untuk menampilkan status baterai di widget serta manajemen pengisian daya cerdas.",
+  "MagSafe Battery Pack"
+ ],
+ [
+  "APPLE",
+  "Stylus",
+  "Stylus",
+  "",
+  "Apple Pencil Pro & USB-C dengan latensi nyaris nol, sensitivitas tekanan, gestur peras (Squeeze), sensor giroskop Barrel Roll, dan dukungan Find My.",
+  "Apple Pencil Pro / Barrel Roll / Squeeze"
+ ],
+ [
+  "APPLE",
+  "Trackpad",
+  "Trackpad",
+  "",
+  "Magic Trackpad dengan sensor Force Touch pendeteksi tekanan jari dan permukaan kaca luas untuk kontrol gestur penuh di Mac dan iPad.",
+  "Magic Trackpad Force Touch"
+ ],
+ [
+  "ARC Pulse",
+  "Case",
+  "Case",
+  "",
+  "Desain bumper minimalis tanpa menutupi bodi asli iPhone, terbuat dari aluminium aerospace-grade 7075 dengan lapisan dalam elastomer peredam benturan.",
+  "Aerospace Aluminum 7075 / Zero-Bulk Bumper"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN seri Omnia dan Comet dengan ukuran kompak, dukungan protokol PD 3.0 & PPS, serta sistem perlindungan suhu dan arus berlebih.",
+  "Omnia II GaN / Comet / Dynamic Detect"
+ ],
+ [
+  "AUKEY",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel data dan pengisian daya USB-C dengan lapisan anyaman nilon tahan kusut dan konektor diperkuat untuk transfer data serta fast charging stabil.",
+  "Impulse Braided / USB-C PD Cable"
+ ],
+ [
+  "AUKEY",
+  "IOT",
+  "IoT (Smart Tag)",
+  "",
+  "Smart Tracker bersertifikasi Apple Find My yang ringan dan tahan percikan air untuk melacak kunci, tas, atau koper langsung dari aplikasi Lacak.",
+  "Track Mate / Apple Find My"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank seri Basix dan MagFusion dengan pengisian nirkabel magnetik, kickstand lipat, serta dukungan fast charging PD dua arah.",
+  "MagFusion / Basix / Sprint X"
+ ],
+ [
+  "AULUMU",
+  "Band",
+  "Band",
+  "",
+  "Strap Apple Watch bergaya urban-tech dengan pengunci magnetik cepat (Mag Buckle) serta material fluoroelastomer atau titanium ringan.",
+  "C03 Titanium / A11 Mag Buckle"
+ ],
+ [
+  "AULUMU",
+  "Case",
+  "Case",
+  "",
+  "Casing ikonik berdesain futuristik dengan jendela pendingin CPU aluminium (Cooling Window), material Aramid Fiber ultra-tipis, serta aksen glow-in-the-dark.",
+  "A16/A17/A18 Aramid Fiber / Cooling Window"
+ ],
+ [
+  "AULUMU",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel USB-C berdaya hingga 240W dengan kepala konektor aluminium kokoh dan kabel berbahan silikon lembut anti-kusut untuk transfer data dan daya tinggi.",
+  "M07 240W Hi-Speed Cable"
+ ],
+ [
+  "AULUMU",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Stasiun pengisian lipat 4-in-1 dan powerbank magnetik multi-perangkat (iPhone, Apple Watch, AirPods) dengan bodi logam presisi dan indikator LED termal.",
+  "M01 4-in-1 / M10 Dual-Mag Power Bank"
+ ],
+ [
+  "AULUMU",
+  "Standing",
+  "Stand",
+  "",
+  "Stand magnetik aluminium 3-sumbu (3-Axis Rotation) yang tipis dan kokoh untuk rotasi layar 360 derajat maupun fungsi pembuka kemasan multi-fungsi.",
+  "G09 Infinite 360° / G05 Kickstand"
+ ],
+ [
+  "AULUMU",
+  "Wallet",
+  "Wallet",
+  "",
+  "Dompet kartu magnetik MagSafe berbahan metal dengan mekanisme akses kartu cepat, perlindungan RFID, dan fungsi stand terintegrasi.",
+  "G03 Multi-Tool Magnetic Metal Wallet"
+ ],
+ [
+  "AVANA",
+  "Case",
+  "Case",
+  "",
+  "Casing bergaya modern yang dibuat dari material daur ulang bersertifikat (recycled materials), dirancang presisi dengan kompatibilitas MagSafe dan tekstur lembut.",
+  "Avana Creations Recycled / Velvet / Glim"
+ ],
+ [
+  "Baseus",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN5 Pro / GaN6 Pro berteknologi pendingin BCT (Baseus Cooling Technology) dengan efisiensi konversi daya tinggi dan ukuran ringkas.",
+  "GaN5 Pro / GaN6 Pro / BCT Cooling"
+ ],
+ [
+  "Baseus",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat dengan chip pintar E-Marker pengatur voltase otomatis, layar tampilan daya digital (Watt), serta lapisan anyaman berkepadatan tinggi.",
+  "Tungsten Gold / Glimmer / E-Marker"
+ ],
+ [
+  "Baseus",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS seri Bowie dengan teknologi Baseus Immersive Spatial Acoustics, latensi rendah untuk gaming, pengisian cepat BRC, dan peredam bising aktif.",
+  "Bowie Series / Spatial Acoustics / BRC"
+ ],
+ [
+  "Baseus",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone nirkabel ANC berdaya tahan baterai puluhan jam dengan bantalan telinga lembut dan dukungan audio spasial.",
+  "Bowie H1 / D05 Spatial ANC"
+ ],
+ [
+  "Baseus",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik MagPro dan Blade berprofil sangat tipis dengan tampilan persentase baterai digital serta pengisian cepat PD dua arah.",
+  "Blade / MagPro / EnerGeek"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "Charger",
+  "",
+  "Mitra resmi aksesori Apple dengan teknologi GaN BoostCharge Pro, sertifikasi Qi2 15W/25W, dan garansi perlindungan peralatan terhubung (CEW).",
+  "BoostCharge Pro / Qi2 / GaN / CEW"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Docking station Thunderbolt dan USB-C Hub kelas profesional dengan distribusi daya passthrough stabil hingga 100W dan kompatibilitas penuh macOS/iPadOS.",
+  "Connect Pro / Thunderbolt Dock / USB-C Hub"
+ ],
+ [
+  "Belkin",
+  "Earphone",
+  "Earphone",
+  "",
+  "Earbuds SoundForm dengan profil suara seimbang Signature Sound, daya tahan baterai panjang, dan ketahanan keringat/percikan air IPX5.",
+  "SoundForm Pulse / Rise / Signature Sound"
+ ],
+ [
+  "Belkin",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank BoostCharge bersertifikasi keselamatan tinggi dengan pengisian magnetik Qi2, kickstand terintegrasi, dan perlindungan arus berlebih.",
+  "BoostCharge Pro Magnetic Qi2"
+ ],
+ [
+  "BELLROY",
+  "Case",
+  "Case",
+  "",
+  "Casing kulit ramah lingkungan bersertifikasi LWG (Leather Working Group) dengan desain ramping, tepi polimer tahan benturan, dan kompatibilitas MagSafe.",
+  "Eco-Tanned Leather / MagSafe / Polymer Bumper"
+ ],
+ [
+  "CARE",
+  "Case",
+  "Case",
+  "",
+  "Sub-brand PanzerGlass dari material 100% plastik daur ulang dengan perlindungan jatuh hingga 3.6-4.8 meter, jaminan anti-menguning, dan kompatibilitas MagSafe.",
+  "CARE by PanzerGlass / Urban Combat / Anti-Yellowing"
+ ],
+ [
+  "CASESTUDI",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch bergaya kasual dan sporty dengan material silikon lembut tahan keringat dan pengunci logam aman untuk aktivitas harian.",
+  "Eiger / Silicone Watch Band"
+ ],
+ [
+  "CASESTUDI",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung iPhone, iPad, dan AirPods dengan desain grafis ekspresif, konstruksi hybrid tahan benturan, serta dukungan pengisian nirkabel MagSafe.",
+  "Prismart / Explorer / Mag+ / Cast Case"
+ ],
+ [
+  "CASESTUDI",
+  "Charger",
+  "Charger",
+  "",
+  "Charging dock dan wireless pad bergaya ringkas seperti Standock untuk mengisi daya Apple Watch dan iPhone secara rapi di meja.",
+  "Standock / Libre Wireless Charger"
+ ],
+ [
+  "CASESTUDI",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat USB-C dan MFi berbalut nilon Ballistic atau silikon Jelly fleksibel yang tahan tekukan.",
+  "Ballistic Braided / Jelly Cable"
+ ],
+ [
+  "CASESTUDI",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank portabel berdesain modern dengan pengisian nirkabel magnetik dan ukuran saku yang praktis dibawa bepergian.",
+  "Magnetic Portable Powerbank"
+ ],
+ [
+  "CASEMATE",
+  "Case",
+  "Case",
+  "",
+  "Casing ikonik bergaya fashion dengan perlindungan jatuh hingga 10-12 kaki (3-3.6 meter), lapisan anti-gores, dan aksen kristal/kilau tahan lama.",
+  "Twinkle / Karat / Tough Clear / 12ft Drop"
+ ],
+ [
+  "Cygnett",
+  "Case",
+  "Case",
+  "",
+  "Merek asal Australia dengan casing transparan anti-menguning AeroShield dan perlindungan benturan berlapis dengan kompatibilitas penuh MagSafe.",
+  "AeroShield / MagSlim / Shock Absorbent"
+ ],
+ [
+  "Cygnett",
+  "Charger",
+  "Charger",
+  "",
+  "Charger dinding GaN PowerPlus dengan output USB-C PD cepat dan desain colokan ringkas untuk pengisian aman perangkat Apple.",
+  "PowerPlus GaN / USB-C PD"
+ ],
+ [
+  "Cygnett",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel Armoured berinti serat DuPont Kevlar yang dirancang tahan tarikan ekstrem dan pengisian cepat bersertifikasi.",
+  "Armoured Cable / DuPont Kevlar"
+ ],
+ [
+  "DEFUNC",
+  "Earphone",
+  "Earphone",
+  "",
+  "Merek audio asal Swedia dengan desain earbud ergonomi MultiTip untuk kenyamanan telinga sepanjang hari, aplikasi kustom EQ, dan ketahanan air IPX4.",
+  "True Audio / True Lite / MultiTip Design"
+ ],
+ [
+  "DIVOOM",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker Bluetooth retro dengan layar piksel LED RGB yang dapat dikustomisasi animasinya via aplikasi, sekaligus berfungsi sebagai jam meja dan alarm pintar.",
+  "Ditoo-Pro / TimeBox-Evo / Pixel Art LED"
+ ],
+ [
+  "ELAGO",
+  "Case",
+  "Case",
+  "",
+  "Casing berbahan silikon cair premium (Liquid Silicone) dengan desain minimalis dan nostalgia ikonik (seperti gaya klasik Apple/konsol) yang lembut digenggam.",
+  "Liquid Silicone / Nostalgic Classic Design"
+ ],
+ [
+  "ELAGO",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve pelindung MacBook dan iPad berbahan felt/kulit sintetis ramping dengan lapisan dalam lembut pencegah goresan.",
+  "Minimalist Felt & Vegan Leather Sleeve"
+ ],
+ [
+  "ESR",
+  "Case",
+  "Case",
+  "",
+  "Casing dengan cincin magnet HaloLock berkekuatan tarik 1.500g dan penyangga tersembunyi Stash Stand pada bingkai kamera yang tetap rata saat diletakkan.",
+  "HaloLock 1500g / Stash Stand / Cloud Soft"
+ ],
+ [
+  "ESR",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass Armorite yang mampu menahan tekanan hingga 110 lbs, dilengkapi bingkai pemasangan UltraFit tray anti-debu dan anti-miring.",
+  "Armorite Tempered Glass / UltraFit Tray"
+ ],
+ [
+  "ESR",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Keyboard case magnetik melayang (Rebound / Ascend) untuk iPad dengan trackpad multi-touch presisi dan engsel penyangga yang kokoh.",
+  "Rebound Magnetic / Ascend Keyboard Case"
+ ],
+ [
+  "ESR",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank MagSafe bersertifikasi Qi2 dengan teknologi pendingin aktif CryoBoost untuk menjaga suhu tetap dingin dan pengisian nirkabel tetap maksimal.",
+  "CryoBoost Cooling / HaloLock Qi2"
+ ],
+ [
+  "ESR",
+  "Stylus",
+  "Stylus",
+  "",
+  "Digital Pencil untuk iPad dengan pengisian daya magnetik nirkabel langsung di sisi iPad, fitur tilt sensitivity, dan palm rejection.",
+  "Geo Digital Pencil / Magnetic Wireless Charge"
+ ],
+ [
+  "First Champion",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Adaptor multiport USB-C 4-in-1 hingga 8-in-1 berbahan aluminium ringkas untuk ekspansi port HDMI, USB 3.1, dan PD charging pada MacBook dan iPad.",
+  "USB-C Multiport Hub / 4K HDMI / USB 3.1"
+ ],
+ [
+  "FLAUNT",
+  "Case",
+  "Case",
+  "",
+  "Casing berbentuk sudut kotak ikonik (SQUARE) dengan bantalan sudut pelindung benturan, pegangan lebih mantap, dan dukungan MagSafe.",
+  "SQUARE Corners / Shock-Absorbing Cushion"
+ ],
+ [
+  "GEAR4",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch yang diperkuat material peredam benturan D3O sehingga tangguh untuk olahraga ekstrem namun tetap nyaman di pergelangan tangan.",
+  "D3O Impact Protection Watch Strap"
+ ],
+ [
+  "GEAR4",
+  "Case",
+  "Case",
+  "",
+  "Casing ramping dengan teknologi material D3O (dipakai pada perlindungan militer/olahraga) yang mampu meredam benturan jatuh hingga 4-5 meter.",
+  "Crystal Palace / Santa Cruz / D3O Material"
+ ],
+ [
+  "Harman Kardon",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS premium dengan akustik khas Harman Kardon Signature Sound, desain ergonomis beraksen logam, dan peredam bising adaptif.",
+  "Fly TWS / Harman Kardon Signature Sound"
+ ],
+ [
+  "Harman Kardon",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker rumah ikonik seperti Aura Studio dan Onyx Studio dengan desain transparan artistik, suara 360 derajat, dan bass dalam bertenaga.",
+  "Aura Studio / Onyx Studio / Go + Play"
+ ],
+ [
+  "Ibacks",
+  "Back Screen",
+  "Back Screen (Lens Protector)",
+  "",
+  "Pelindung lensa kamera berbingkai metal presisi (Nanometer Glass) dengan install cover praktis untuk menjaga kejernihan foto tanpa flare.",
+  "Premium Frame Lens Protector / Nanometer Glass"
+ ],
+ [
+  "Ibacks",
+  "Case",
+  "Case",
+  "",
+  "Casing magnetik bening kristal dan hybrid shockproof yang presisi untuk perangkat Apple dengan aktivasi garansi resmi online.",
+  "Mark 3 Crystal / Z1 MagSafe"
+ ],
+ [
+  "Ibacks",
+  "Charger",
+  "Charger",
+  "",
+  "Travel charger fast charging seri Helios berdesain ringkas dengan dukungan USB-C Power Delivery untuk pengisian cepat iPhone dan iPad.",
+  "Helios Fast Travel Charger"
+ ],
+ [
+  "Ibacks",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat dan transfer data dengan konektor kokoh yang kompatibel penuh dengan standar fast charging perangkat Apple.",
+  "Fast Charging USB-C / Lightning Cable"
+ ],
+ [
+  "Ibacks",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik wireless ringkas yang menempel kuat di punggung iPhone untuk pengisian praktis tanpa kabel saat mobilitas tinggi.",
+  "Magnetic Wireless Powerbank"
+ ],
+ [
+  "Ibacks",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Tas sleeve pelindung MacBook berprofil ramping dengan bantalan busa peredam benturan dan lapisan anti-percikan air.",
+  "Slim Protective Laptop Sleeve"
+ ],
+ [
+  "IFROGZ",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung terjangkau dari keluarga ZAGG dengan desain ramping, grip anti-selip, dan perlindungan benturan harian.",
+  "Defence / Airtight / ZAGG Family"
+ ],
+ [
+  "ILUV",
+  "Charger,Connector",
+  "Charger/Cable",
+  "",
+  "Kabel dan charger bersertifikasi MFi dengan desain ringkas dan warna menarik untuk pengisian daya harian yang aman.",
+  "MFi Certified Charging Cable & Adapter"
+ ],
+ [
+  "INCASE",
+  "Case",
+  "Case",
+  "",
+  "Mitra lama ekosistem Mac dengan casing Hardshell berbahan Makrolon polikarbonat ringan, presisi, dan berventilasi untuk pembuangan panas MacBook.",
+  "Hardshell Makrolon / Dots / Textured"
+ ],
+ [
+  "INCASE",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve MacBook ikonik dengan lapisan bulu sintetis plush faux-fur di bagian dalam dan material Woolenex tahan abrasi serta cuaca.",
+  "Icon Sleeve / Woolenex / Faux-Fur Lining"
+ ],
+ [
+  "INTELIAMOR",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Adaptor dan USB-C hub ringkas untuk konektivitas tambahan port data dan tampilan pada laptop serta tablet USB-C.",
+  "USB-C Multiport Adapter"
+ ],
+ [
+  "ITSKIN",
+  "Band,Sleeve",
+  "Band/Sleeve",
+  "",
+  "Aksesori pelindung dan tali Apple Watch yang dirancang di Australia dengan material tahan keringat, ringan, dan ramah lingkungan.",
+  "Australian Design / Eco-Friendly Materials"
+ ],
+ [
+  "ITSKIN",
+  "Case",
+  "Case",
+  "",
+  "Casing bersertifikasi drop-test hingga 3-4.5 meter berkat teknologi HEXOTEK sarang lebah peredam benturan dan lapisan antimikroba.",
+  "Spectrum / Supreme / HEXOTEK Impact"
+ ],
+ [
+  "JBL",
+  "Charger",
+  "Charger/Speaker",
+  "",
+  "Perangkat audio portabel multifungsi dengan baterai berkapasitas besar yang sekaligus dapat mengisi daya perangkat lain (Powerbank feature).",
+  "JBL Charge Series / Built-in Powerbank"
+ ],
+ [
+  "JBL",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS seri Tune, Live, dan Tour dengan JBL Pure Bass Sound, True Adaptive Noise Cancelling, serta fitur Smart Ambient.",
+  "Tune / Live / Tour Pro / JBL Pure Bass"
+ ],
+ [
+  "JBL",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone over-ear dan on-ear berdaya tahan baterai hingga 50-70 jam dengan konektivitas multi-point dan suara khas JBL.",
+  "Tune 770NC / Live 770NC / Tour One"
+ ],
+ [
+  "JBL",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker Bluetooth tahan air dan debu bersertifikasi IP67 (Go, Clip, Flip, Charge, Xtreme) dengan fitur Auracast untuk menghubungkan banyak speaker.",
+  "Flip / Charge / Clip / IP67 / Auracast"
+ ],
+ [
+  "Kaizen",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass jernih berketahanan gores tinggi dengan respons sentuhan halus dan pemasangan presisi.",
+  "HD Clear Tempered Glass"
+ ],
+ [
+  "Kate Spade",
+  "Case",
+  "Case",
+  "",
+  "Casing desainer ikonik New York dengan motif floral dan warna khas yang memadukan estetika fashion mewah dengan perlindungan benturan 10 kaki.",
+  "Protective Hardshell / Designer Prints / MagSafe"
+ ],
+ [
+  "KEYBUDZ",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch seri Elevate dan sport yang dirancang tahan keringat, ringan, dan nyaman untuk aktivitas harian maupun olahraga.",
+  "Elevate Series Watch Band"
+ ],
+ [
+  "KEYBUDZ",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung khusus AirPods dan AirTag termasuk seri ElementProof tahan air/debu bersertifikasi IP68 dan carabiner pengunci kokoh.",
+  "ElementProof IP68 / HybridShell / Artisan"
+ ],
+ [
+  "KEYBUDZ",
+  "Life Care",
+  "Life Care",
+  "",
+  "Kit pembersih presisi khusus AirPods dan perangkat elektronik (AirCare) untuk membersihkan kotoran di kisi speaker dan port pengisian dengan aman.",
+  "AirCare Cleaning Kit"
+ ],
+ [
+  "KORA",
+  "Front Screen",
+  "Front Screen / Screen Protector",
+  "",
+  "Pelindung layar tempered glass 2.5D bening penuh (Full Clear) dengan sensitivitas sentuh optimal dan ketahanan terhadap goresan harian.",
+  "Full 2.5D Clear Tempered Glass"
+ ],
+ [
+  "KRATOS",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung harian dengan desain ramping dan perlindungan sudut terhadap benturan ringan serta goresan.",
+  "Slim Shockproof Case"
+ ],
+ [
+  "KRATOS",
+  "Charger",
+  "Charger",
+  "",
+  "Adaptor pengisian cepat PD dan QC dengan sistem proteksi arus pendek dan stabilitas daya untuk smartphone maupun tablet.",
+  "PD / QC Fast Wall Charger"
+ ],
+ [
+  "KRATOS",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat Type-C dan Lightning yang kokoh untuk transfer data dan pengisian daya harian.",
+  "Fast Charging Data Cable"
+ ],
+ [
+  "KRATOS",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank bersertifikasi keamanan BIS dengan pengisian cepat dua arah 22.5W-35W PD serta opsi MagSafe wireless 15W.",
+  "Legend Champ / MagSafe 15W / BIS Certified"
+ ],
+ [
+  "LEVEL UP",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass jernih dengan tingkat kejernihan optik tinggi, pemasangan mudah, dan sensitivitas sentuh penuh untuk iPhone.",
+  "HD Tempered Glass Screen Protector"
+ ],
+ [
+  "LUMENIQ",
+  "Charger",
+  "Charger",
+  "",
+  "Adaptor dinding USB-C Power Delivery berdesain ringkas untuk pengisian daya cepat dan efisien pada perangkat iOS maupun Android.",
+  "USB-C PD Compact Charger"
+ ],
+ [
+  "LUMENIQ",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian daya dan sinkronisasi data tahan lama dengan konektor presisi untuk pengisian stabil.",
+  "Fast Charge USB-C / Lightning Cable"
+ ],
+ [
+  "LYCUS",
+  "Charger",
+  "Charger",
+  "",
+  "Wireless charger multi-perangkat (3-in-1 dan 5-in-1) untuk mengisi daya iPhone, Apple Watch, dan AirPods secara bersamaan di satu dock.",
+  "3-in-1 & 5-in-1 Wireless Charging Dock"
+ ],
+ [
+  "LYCUS",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel data dan pengisian cepat berdaya tahan tinggi yang mendukung distribusi daya stabil untuk perangkat mobile.",
+  "High-Speed Charging Cable"
+ ],
+ [
+  "LYCUS",
+  "Earphone",
+  "Earphone",
+  "",
+  "Earphone nirkabel ergonomis dengan koneksi Bluetooth stabil dan kenyamanan penggunaan harian.",
+  "Wireless Earbuds"
+ ],
+ [
+  "LYCUS",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik wireless dengan kickstand bawaan untuk mengisi daya sekaligus menyangga ponsel secara praktis.",
+  "Magnetic Stand Wireless Powerbank"
+ ],
+ [
+  "MACHINO",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch bergaya modern asal Jepang dengan pengunci nyaman dan material tahan air untuk pemakaian sehari-hari.",
+  "MC-WS Series Watch Band"
+ ],
+ [
+  "MACHINO",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung iPhone dan iPad dengan desain fungsional, kickstand terintegrasi, dan perlindungan sudut tahan benturan.",
+  "Kickstand & Shockproof Case"
+ ],
+ [
+  "MICROPACK",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch berbahan silikon lembut dan nilon breathable yang nyaman dipakai seharian serta tahan keringat.",
+  "Silicone & Nylon Sport Strap"
+ ],
+ [
+  "MICROPACK",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung smartphone dan tablet dengan desain tipis, anti-selip, serta perlindungan sudut terhadap benturan ringan.",
+  "Slim Protective Case"
+ ],
+ [
+  "MICROPACK",
+  "Charger",
+  "Charger",
+  "",
+  "Wall charger dan car charger GaN dengan teknologi fast charging USB-C PD dan QC untuk pengisian daya cepat yang aman.",
+  "GaN Fast Wall & Car Charger"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "Connector",
+  "",
+  "USB-C Hub multiport dan kabel data berkecepatan tinggi untuk ekspansi konektivitas laptop, iPad, serta transfer file stabil.",
+  "USB-C Multiport Hub & Cable"
+ ],
+ [
+  "MICROPACK",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass jernih dengan tingkat kekerasan 9H dan lapisan oleophobic anti-sidik jari.",
+  "9H Tempered Glass Protector"
+ ],
+ [
+  "MICROPACK",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Keyboard nirkabel Bluetooth multi-device dan mekanikal kompak yang senyap untuk kenyamanan mengetik di Mac, iPad, dan PC.",
+  "Wireless Multi-Device & Mechanical Keyboard"
+ ],
+ [
+  "MICROPACK",
+  "Media Player",
+  "Media Player",
+  "",
+  "Perangkat presentasi dan penerima tampilan nirkabel (wireless display receiver) untuk proyeksi layar tanpa kabel di ruang kerja.",
+  "Wireless Display Receiver"
+ ],
+ [
+  "MICROPACK",
+  "Mouse",
+  "Mouse",
+  "",
+  "Mouse nirkabel Bluetooth dan 2.4GHz ergonomis dengan klik senyap (silent click) dan sensor optik presisi di berbagai permukaan.",
+  "Silent Wireless & Bluetooth Mouse"
+ ],
+ [
+  "MICROPACK",
+  "Pointer",
+  "Pointer",
+  "",
+  "Wireless presenter pointer dengan jangkauan sinyal jauh, laser merah/digital, dan tombol navigasi slide intuitif.",
+  "Wireless Presenter Pointer"
+ ],
+ [
+  "MICROPACK",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank berkapasitas besar dengan dukungan PD fast charging, tampilan indikator daya, dan proteksi keamanan multi-lapis.",
+  "PD Fast Charging Powerbank"
+ ],
+ [
+  "MICROPACK",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Tas sleeve laptop anti-air dengan kompartemen aksesori dan bantalan empuk untuk mobilitas harian.",
+  "Water-Resistant Laptop Sleeve"
+ ],
+ [
+  "Microsoft",
+  "Mouse",
+  "Mouse",
+  "",
+  "Mouse ergonomis dan ultra-tipis seperti Arc Mouse (yang dapat dilipat rata saat disimpan) dan Surface Mobile Mouse dengan konektivitas Bluetooth mulus.",
+  "Surface Arc Mouse / Bluetooth Ergonomic"
+ ],
+ [
+  "MOFT",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Ekosistem aksesori lipat origami ultra-tipis dengan material vegan leather MOVAS lembut yang menggabungkan stand, dompet MagSafe, dan hub secara ringkas.",
+  "MOVAS Vegan Leather / Snap-On Stand & Wallet"
+ ],
+ [
+  "MONOCOZZI",
+  "Case",
+  "Case",
+  "",
+  "Casing transparan anti-menguning (Essentials Crystal) dan hybrid airbag dengan cincin penyangga putar (rotatable ring) serta perlindungan jatuh hingga 8.5 kaki.",
+  "Essentials Crystal / Lucid / SafeProtect"
+ ],
+ [
+  "MONOCOZZI",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN kompak seri Voltique dengan desain modern dan distribusi daya PD cepat untuk perangkat Apple.",
+  "Voltique GaN Charger"
+ ],
+ [
+  "MONOCOZZI",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat USB-C dan Lightning berbalut nilon anyam tahan lama dengan pilihan warna estetik.",
+  "Braided Fast Charge Cable"
+ ],
+ [
+  "MONOCOZZI",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass jernih dan anti-spy dengan pemasangan presisi serta lapisan anti-sidik jari.",
+  "Crystal & Privacy Tempered Glass"
+ ],
+ [
+  "MONOCOZZI",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve MacBook berdesain ramping (Essentials Tight Fit & SafeProtect) dengan lapisan tahan percikan air dan interior pelindung benturan.",
+  "Essentials Tight Fit / SafeProtect Sleeve"
+ ],
+ [
+  "MONOCOZZI",
+  "Standing",
+  "Standing",
+  "",
+  "Stand magnetik dan dudukan meja ringkas dengan sudut pandang ergonomis untuk iPhone dan iPad.",
+  "Magnetic Card Stand / Desktop Stand"
+ ],
+ [
+  "MONOCOZZI",
+  "Crossbody",
+  "Strap",
+  "",
+  "Tali selempang ponsel anyaman tubular (Prismatica Braided Neck Strap) dengan panjang yang dapat disesuaikan dan pengait kokoh.",
+  "Prismatica Braided Neck Strap"
+ ],
+ [
+  "MOPHIE",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian daya PRO berbalut anyaman nilon tahan ekstrem dengan konektor anodisasi kokoh dan sertifikasi MFi.",
+  "Mophie PRO Braided Cable"
+ ],
+ [
+  "MOPHIE",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Pelopor solusi daya portabel dengan seri Powerstation dan Snap+ MagSafe bersertifikasi Qi2 untuk pengisian nirkabel dan kabel berkecepatan tinggi.",
+  "Powerstation / Snap+ Qi2 Wireless"
+ ],
+ [
+  "MUTUALL",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch ergonomis berbahan silikon lembut dan nyaman dipakai untuk aktivitas kerja maupun olahraga.",
+  "Silicone Sport Watch Band"
+ ],
+ [
+  "MUTUALL",
+  "Case",
+  "Case",
+  "",
+  "Casing iPad dengan slot penyimpanan Apple Pencil terintegrasi, penutup lipat magnetik multi-sudut (trifold/Y-fold), serta bagian belakang transparan kokoh.",
+  "iPad Folio Case w/ Pencil Slot"
+ ],
+ [
+  "MUTUALL",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Tas sleeve laptop dan iPad berprofil tipis dengan busa peredam benturan dan lapisan luar tahan percikan air.",
+  "Protective Laptop & Tablet Sleeve"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "Case",
+  "",
+  "Casing ikonik dengan penutup geser pelindung lensa kamera (CamShield Pro) serta tekstur serat karbon/kulit anti-sidik jari yang presisi.",
+  "CamShield Pro / Super Frosted Shield"
+ ],
+ [
+  "Nilkin",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Tempered glass seri Amazing H+ Pro dengan kaca AGC Jepang ultra-tipis, sudut 2.5D halus, dan kejernihan optik tinggi.",
+  "Amazing H+ Pro / CP+ Pro AGC Glass"
+ ],
+ [
+  "Nilkin",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Keyboard case Bluetooth lipat dan keyboard pelindung untuk iPad dengan tombol responsif serta trackpad terintegrasi.",
+  "Bumper Combo Keyboard Case"
+ ],
+ [
+  "NODX",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN seri Spark Prime 65W-100W dengan dual/multi port USB-C PD & PPS yang mampu mengisi daya MacBook dan iPhone sekaligus.",
+  "Spark Prime GaN PD / PPS"
+ ],
+ [
+  "NODX",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Kabel data USB-C 3.2 Gen2 berkecepatan transfer hingga 10Gbps dan adaptor hub multiport untuk konektivitas perangkat kerja modern.",
+  "USB-C 3.2 Gen2 10Gbps / Multiport Hub"
+ ],
+ [
+  "NOMAD",
+  "Case",
+  "Case",
+  "",
+  "Casing kulit asli Horween Amerika yang membentuk patina unik seiring waktu serta seri Rugged/Sport dengan bumper TPE pelindung jatuh 8-10 kaki.",
+  "Modern Leather (Horween) / Sport / Rugged Case"
+ ],
+ [
+  "OPTIMUZ",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung harian yang ringan dan presisi untuk melindungi bodi smartphone dari goresan serta benturan ringan.",
+  "Slim Protective Phone Case"
+ ],
+ [
+  "OTTERBOX",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch tangguh dengan material silikon antimikroba tahan keringat yang dirancang untuk aktivitas luar ruangan.",
+  "All Day Comfort Watch Band"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "Case",
+  "",
+  "Standar emas ketahanan jatuh dengan sertifikasi DROP+ (3x hingga 5x standar militer MIL-STD-810G) pada seri Defender, Symmetry, dan Lumen.",
+  "Defender / Symmetry / Lumen / DROP+ Certified"
+ ],
+ [
+  "OTTERBOX",
+  "Charger",
+  "Charger",
+  "",
+  "Charger dinding dan mobil GaN fast charging yang telah diuji ketahanan suhu serta keamanannya untuk perangkat Apple.",
+  "Fast Charge Wall & Car Charger"
+ ],
+ [
+  "OTTERBOX",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat berbalut anyaman nilon dengan penahan tegangan diperkuat (reinforced strain relief) yang tahan ribuan tekukan.",
+  "Premium Fast Charge Cable"
+ ],
+ [
+  "PANZERGLASS",
+  "Front Screen",
+  "Front Screen / Lens Protector",
+  "",
+  "Pelindung layar dan kamera asal Denmark dengan kaca ultra-lebar (Ultra-Wide Fit) tahan benturan ekstrem, lapisan anti-reflektif, serta bingkai pemasangan EasyAligner.",
+  "Ultra-Wide Fit / PicturePerfect / EasyAligner"
+ ],
+ [
+  "PAPERLIKE",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar khusus iPad dengan teknologi permukaan mikro-manik Nanodots yang menghadirkan sensasi menulis dan menggambar persis seperti di atas kertas asli.",
+  "Nanodots Surface Technology"
+ ],
+ [
+  "PHILIPS",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung praktis berstandar kualitas Philips untuk perlindungan goresan dan benturan sehari-hari.",
+  "Protective Smartphone Case"
+ ],
+ [
+  "PHILIPS",
+  "Charger",
+  "Charger",
+  "",
+  "Adaptor dinding dan car charger dengan teknologi pengisian cepat PD/QC serta sistem keamanan cerdas pencegah panas berlebih dan korsleting.",
+  "DLP Fast Charger / Smart Protection"
+ ],
+ [
+  "PHILIPS",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian daya dan audio/video berstandar internasional dengan konektor tahan korosi untuk transmisi sinyal stabil.",
+  "High-Durability Charging & AV Cable"
+ ],
+ [
+  "PHILIPS",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS seri TAT dengan profil suara hangat khas Philips Fidelio/Sound, desain ergonomis ringan, dan daya tahan baterai handal.",
+  "TAT True Wireless Series"
+ ],
+ [
+  "PHILIPS",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone over-ear dan on-ear berteknologi Active Noise Cancelling dan driver akustik jernih untuk kenyamanan mendengarkan jangka panjang.",
+  "TAH / Fidelio Over-Ear Headphones"
+ ],
+ [
+  "PHILIPS",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank seri DLP dengan sel baterai lithium-polymer berkeamanan tinggi, port USB-C PD, dan proteksi pengisian multi-lapis.",
+  "DLP Slim PD Powerbank"
+ ],
+ [
+  "PIONEER",
+  "Headphone",
+  "Headphone",
+  "",
+  "Warisan audio DJ dan studio Jepang dengan driver bertenaga, reproduksi bass akurat, dan konstruksi engsel kokoh untuk pemakaian intensif.",
+  "DJ & Studio Monitoring Headphones"
+ ],
+ [
+  "PITAKA",
+  "Case",
+  "Case",
+  "",
+  "Pelopor casing serat aramid kelas dirgantara (600D/1500D Aramid Fiber) yang sangat tipis (mulai ~0.88mm) dan ringan dengan teknologi magnetik Amber Magnet Film.",
+  "MagEZ Case / Aramid Fiber / Amber Magnet Film"
+ ],
+ [
+  "Powersupport",
+  "Case",
+  "Case",
+  "",
+  "Merek asal Jepang yang terkenal dengan seri Air Jacket ultra-tipis dan sangat presisi, mempertahankan bentuk asli iPhone dengan lapisan pelindung gores mandiri.",
+  "Air Jacket / Kiriko / Made in Japan Precision"
+ ],
+ [
+  "QCY",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS dengan rasio performa-harga unggul, dukungan aplikasi kustomisasi EQ, koneksi Bluetooth mutakhir, dan mode latensi rendah.",
+  "Melobuds / HT05 / T13 ANC"
+ ],
+ [
+  "QCY",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone nirkabel over-ear seri H dengan peredam bising aktif (Hybrid ANC), dukungan audio Hi-Res, dan baterai hingga 60 jam.",
+  "H3 / H4 Hybrid ANC Headphones"
+ ],
+ [
+  "Raptic",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch tangguh dengan desain sport/taktis dan pengunci kokoh untuk ketahanan aktivitas luar ruangan.",
+  "Tactical & Sport Watch Strap"
+ ],
+ [
+  "Raptic",
+  "Case",
+  "Case",
+  "",
+  "Casing berbingkai aluminium CNC mesin (Defense Shield) yang teruji tahan jatuh hingga 3 meter dengan kanal akustik pengarah suara ke depan.",
+  "Defense Shield / Machined Aluminum Frame"
+ ],
+ [
+  "Raptic",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank saku ringkas dengan kabel USB-C pipih terintegrasi (built-in flat cable) sehingga praktis mengisi daya tanpa membawa kabel terpisah.",
+  "Compact Powerbank w/ Built-in Flat Cable"
+ ],
+ [
+  "Raptic",
+  "Standing",
+  "Standing",
+  "",
+  "Dudukan ponsel dan tablet kokoh dengan pengaturan sudut fleksibel untuk kebutuhan meja kerja.",
+  "Adjustable Desktop Stand"
+ ],
+ [
+  "RIVACASE",
+  "Bags",
+  "Bags",
+  "",
+  "Tas ransel dan tas selempang laptop bergaya Eropa dengan bahan poliester tahan air, kompartemen empuk, dan tata ruang terorganisir untuk komuter/bisnis.",
+  "Alpendorf / Tiergarten / Water-Resistant Bags"
+ ],
+ [
+  "RIVACASE",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve laptop dan tablet berprofil ramping dengan ritsleting ganda asimetris untuk akses cepat serta bantalan busa memori pelindung benturan.",
+  "Suzuka / Torrens Protective Sleeves"
+ ],
+ [
+  "Rollingsquare",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN mini (Supertiny) berukuran sangat kecil untuk dibawa bepergian namun mampu menyalurkan daya cepat USB-C PD.",
+  "Supertiny GaN Charger"
+ ],
+ [
+  "Rollingsquare",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel modular serbaguna ikonik (inCharge X / XL) dengan 6 kombinasi konektor (USB-C, Lightning, USB-A, Micro) dan daya hingga 100W-240W dalam ukuran gantungan kunci.",
+  "inCharge X / 6-in-1 Keyring Cable"
+ ],
+ [
+  "Rollingsquare",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank ultra-kompak gantungan kunci (TAU 2) dengan kabel terintegrasi untuk pengisian darurat praktis kapan saja.",
+  "TAU 2 Keyring Powerbank"
+ ],
+ [
+  "SANDISK",
+  "Memory",
+  "Memory (SSD / Flash Drive)",
+  "",
+  "Penyimpanan eksternal berkecepatan tinggi seperti Extreme Portable SSD (hingga 1050MB/s, tahan air/debu IP65) dan iXpand Flash Drive untuk pencadangan langsung iPhone/Mac.",
+  "Extreme Portable SSD / iXpand / Ultra Dual Drive"
+ ],
+ [
+  "SATECHI",
+  "Charger",
+  "Charger",
+  "",
+  "Charger desktop dan travel GaN berdaya tinggi (hingga 145W-200W) dan dock pengisian 3-in-1 Qi2 dengan desain aluminium modern senada produk Apple.",
+  "OntheGo Qi2 / 145W GaN Travel Charger"
+ ],
+ [
+  "SATECHI",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Hub USB-C Pro Hub dan adaptor multiport aluminium Space Gray/Silver yang dirancang menyatu dengan bodi MacBook dan iPad untuk ekspansi 4K/8K HDMI dan Ethernet.",
+  "Pro Hub Mini / Slim Multi-Port Adapter"
+ ],
+ [
+  "SATECHI",
+  "Keyboard",
+  "Keyboard",
+  "",
+  "Keyboard nirkabel Bluetooth Slim X1/X3 dan SM1 Mechanical dengan tombol backlit khusus tata letak macOS dan koneksi hingga 3-4 perangkat sekaligus.",
+  "Slim X1/X3 Backlit / SM1 Mechanical"
+ ],
+ [
+  "SONY",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS seri WF-1000XM5 dan LinkBuds dengan prosesor peredam bising terbaik di kelasnya, kualitas audio Hi-Res LDAC, serta fitur Speak-to-Chat pintar.",
+  "WF-1000XM5 / LinkBuds / LDAC / Industry-Leading ANC"
+ ],
+ [
+  "SONY",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone WH-1000XM5 / ULT WEAR dengan peredam bising multi-mikrofon terdepan, kenyamanan bantalan ringan, dan baterai hingga 30-50 jam.",
+  "WH-1000XM5 / WH-CH720N / ULT WEAR"
+ ],
+ [
+  "SONY",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker nirkabel seri ULT Field dan SRS-XB dengan tombol penguat bass bertenaga, ketahanan air/debu/karat IP67, dan baterai tahan seharian.",
+  "ULT Field / SRS-XB / IP67 Waterproof"
+ ],
+ [
+  "SPECK",
+  "Case",
+  "Case",
+  "",
+  "Casing Presidio2 dengan teknologi kapsul udara Armor Cloud yang meredam benturan jatuh hingga 13 kaki (4 meter), grip anti-selip, serta lapisan antimikroba Microban.",
+  "Presidio2 Pro / Grip / Armor Cloud / Microban"
+ ],
+ [
+  "STM",
+  "Bags",
+  "Bags",
+  "",
+  "Tas ransel laptop inovatif asal Australia dengan sistem suspensi pelindung SlingTech yang menjaga sudut laptop menggantung aman dari benturan lantai.",
+  "Myth / Dux / SlingTech Laptop Suspension"
+ ],
+ [
+  "STM",
+  "Case",
+  "Case",
+  "",
+  "Casing iPad Dux bersertifikasi uji jatuh standar militer AS dengan penutup belakang transparan untuk pemindaian aset dan penyimpanan Apple Pencil terintegrasi.",
+  "Dux Shell / Studio / Military-Spec Drop"
+ ],
+ [
+  "STM",
+  "Charger",
+  "Charger",
+  "",
+  "Stasiun pengisian daya nirkabel magnetik (ChargeTree) yang dapat melipat ringkas untuk mengisi iPhone, Apple Watch, dan AirPods sekaligus.",
+  "ChargeTree Swing / MagPod"
+ ],
+ [
+  "STM",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat dan adaptor multi-konektivitas tangguh untuk mendukung ekosistem perangkat mobile dan laptop.",
+  "Rugged Charging & Data Cable"
+ ],
+ [
+  "STM",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank nirkabel magnetik MagPod dengan penyangga lipat terintegrasi untuk penggunaan mode potret maupun lanskap saat mengisi daya.",
+  "MagPod Wireless Powerbank Stand"
+ ],
+ [
+  "STM",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve laptop dengan konstruksi bantalan kepadatan tinggi dan resleting tahan cuaca untuk perlindungan ekstra di dalam tas.",
+  "Myth / Blazer Laptop Sleeve"
+ ],
+ [
+  "STM",
+  "Standing",
+  "Standing",
+  "",
+  "Dudukan tablet dan ponsel ergonomis berbahan aluminium kokoh untuk kenyamanan mengetik maupun panggilan video.",
+  "Adjustable Tablet & Phone Stand"
+ ],
+ [
+  "STM",
+  "Stylus",
+  "Stylus",
+  "",
+  "Stylus presisi untuk iPad dengan ujung halus, fitur palm rejection, dan pengisian daya praktis.",
+  "Precision Digital Stylus"
+ ],
+ [
+  "SUDIO",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS desain minimalis Skandinavia asal Swedia (seri N2, E3, A1) dengan peredam bising aktif, pengisian nirkabel, dan tahan percikan air IPX4.",
+  "Sudio E3 / N2 Pro / Scandinavian Design"
+ ],
+ [
+  "SUDIO",
+  "Headphone",
+  "Headphone",
+  "",
+  "Headphone over-ear nirkabel seri K2 dengan desain Nordik bersih, Hybrid ANC, dan bantalan empuk untuk kenyamanan pemakaian lama.",
+  "Sudio K2 Hybrid ANC"
+ ],
+ [
+  "SUDIO",
+  "Speaker",
+  "Speaker",
+  "",
+  "Speaker Bluetooth portabel seri F2 dengan sertifikasi tahan air IPX7 dan kemampuan menghubungkan hingga 100 speaker secara bersamaan.",
+  "Sudio F2 / IPX7 / Multi-Speaker Broadcast"
+ ],
+ [
+  "TECH21",
+  "Case",
+  "Case",
+  "",
+  "Pelopor sains perlindungan benturan dengan material eksklusif FlexShock dan Bio-Spice biodegradable yang mampu menyerap benturan jatuh hingga 12-16 kaki.",
+  "Evo Check / Evo Clear / FlexShock"
+ ],
+ [
+  "TORRAS",
+  "Case",
+  "Case",
+  "",
+  "Pionir casing dengan penyangga cincin magnetik terintegrasi Ostand (putaran 360 derajat rata bodi) dan magnet N52 kuat untuk kemudahan menonton dan MagSafe.",
+  "Ostand Q3 Spin / Ostand Air / N52 Magnet"
+ ],
+ [
+  "TUCANO",
+  "Bags",
+  "Bags",
+  "",
+  "Tas laptop desain Italia dengan sistem Anti-Shock dan sudut pengaman internal untuk menjaga perangkat tetap stabil saat mobilitas kerja.",
+  "Smilza / Work Out / Italian Design"
+ ],
+ [
+  "TUCANO",
+  "Case",
+  "Case",
+  "",
+  "Casing folio iPad berdesain elegan asal Milan dengan fungsi wake/sleep otomatis, penyangga lipat multi-sudut, dan slot Apple Pencil.",
+  "Gala / Metal / Up Plus iPad Folio"
+ ],
+ [
+  "TUCANO",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Pelopor sleeve neoprene dengan sistem paten Anti-Slip System (pita elastis internal yang mencegah laptop tergelincir keluar saat resleting dibuka).",
+  "Second Skin / Anti-Slip System"
+ ],
+ [
+  "UAG",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch berkarakter tangguh (Civilian, Scout, Active) dengan material silikon antimikroba atau nilon berkekuatan tinggi dan pengunci stainless steel.",
+  "Civilian / Scout / Active Watch Strap"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung berdesain armor ikonik yang memenuhi standar uji jatuh militer MIL-STD 810G (hingga 18-25 kaki pada seri Monarch Pro/Pathfinder) dengan bobot ringan.",
+  "Monarch Pro / Pathfinder / Metropolis / MIL-STD"
+ ],
+ [
+  "UAG",
+  "Connector",
+  "Connector",
+  "",
+  "Kabel pengisian cepat rugged berbalut anyaman Kevlar/nilon tebal dengan rumah konektor kokoh untuk ketahanan luar ruangan.",
+  "Rugged Kevlar Braided Cable"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN seri Nexode Pro / Uno dengan teknologi GaNInfinity efisiensi tinggi, kontrol suhu Thermal Guard, dan ukuran super ringkas.",
+  "Nexode Pro / Uno / GaNInfinity / Thermal Guard"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "Connector/Hub",
+  "",
+  "Revodok USB-C Hub dan kabel fast charging bersertifikasi MFi/USB-IF dengan dukungan tampilan hingga 4K/8K dan kecepatan transfer data tinggi.",
+  "Revodok USB-C Hub / 240W Braided Cable"
+ ],
+ [
+  "Ugreen",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank seri Nexode dan Uno dengan output daya besar hingga 100W-145W (mampu mengisi MacBook Pro) serta pengisian magnetik Qi2 untuk iPhone.",
+  "Nexode Powerbank 100W-145W / Uno Qi2"
+ ],
+ [
+  "ULE",
+  "Speaker",
+  "Speaker",
+  "",
+  "Ultimate Ears (ULE) terkenal dengan speaker Bluetooth 360 derajat tahan air dan tahan banting (WONDERBOOM, BOOM, MEGABOOM) yang mengapung di air bersertifikasi IP67.",
+  "WONDERBOOM / BOOM / MEGABOOM / 360 Sound"
+ ],
+ [
+  "UNIQ",
+  "Back Screen",
+  "Back Screen",
+  "",
+  "Pelindung lensa kamera Optix aluminium dan kaca safir 9H anti-reflektif yang melindungi modul kamera tanpa mengurangi ketajaman hasil foto.",
+  "Optix Aluminum / Sapphire Lens Protector"
+ ],
+ [
+  "UNIQ",
+  "Band",
+  "Band",
+  "",
+  "Tali Apple Watch bergaya modern dan aktif (Straden, Revix reversible magnetik dua sisi, dan lini Coehl elegan) berbahan silikon/kulit sintetis premium.",
+  "Revix Reversible / Straden / Coehl"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Case",
+  "",
+  "Casing dengan teknologi perlindungan benturan hingga 8-13 kaki (Combat, LifePro Xtreme, Hybrid) serta lini desain feminin artistik Coehl untuk iPhone, iPad, dan AirPods.",
+  "Combat / LifePro Xtreme / Coehl / Heldro"
+ ],
+ [
+  "UNIQ",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN ringkas dan wireless charging stand lipat seperti Aereo/Cube untuk pengisian daya cepat dan rapi di meja maupun saat traveling.",
+  "Cube GaN / Aereo Wireless Charger"
+ ],
+ [
+  "UNIQ",
+  "Crossbody",
+  "Crossbody/Lanyard",
+  "",
+  "Tali selempang ponsel ergonomis (Dante / Lino) dengan pengait logam kokoh untuk membawa iPhone secara hands-free dan aman.",
+  "Dante / Lino Crossbody Strap"
+ ],
+ [
+  "UNIQ",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar kaca tempered Optix (Clear, Matte, Privacy) yang dilengkapi bingkai pemasangan presisi bebas debu.",
+  "Optix Clear / Privacy / Matte Glass"
+ ],
+ [
+  "UNIQ",
+  "Sleeve",
+  "Sleeve",
+  "",
+  "Sleeve MacBook multifungsi seperti seri Oslo dan Vienna yang dapat dilipat menjadi dudukan ergonomis (integrated stand) saat bekerja.",
+  "Oslo 2-in-1 Sleeve Stand / Vienna"
+ ],
+ [
+  "UNIQ",
+  "Wallet",
+  "Wallet",
+  "",
+  "Dompet kartu magnetik MagSafe ramping (Lyft / Flix) yang sekaligus berfungsi sebagai stand ponsel dalam posisi potret maupun lanskap.",
+  "Lyft Magnetic Card Holder & Stand"
+ ],
+ [
+  "VENTION",
+  "Case",
+  "Case",
+  "",
+  "Casing pelindung bening dan magnetik dengan lapisan anti-menguning dan bantalan sudut pelindung benturan harian.",
+  "Crystal Magnetic Shockproof Case"
+ ],
+ [
+  "VENTION",
+  "Charger",
+  "Charger",
+  "",
+  "Charger GaN multi-port dengan dukungan protokol pengisian cepat PD 3.0, PPS, dan QC untuk pengisian efisien berbagai perangkat.",
+  "GaN Multi-Port Fast Charger"
+ ],
+ [
+  "VENTION",
+  "Connector",
+  "Connector",
+  "",
+  "Spesialis kabel dan adaptor konektivitas (USB-C, HDMI 2.1, DisplayPort, Hub) dengan pelindung interferensi berlapis dan konektor berlapis emas.",
+  "USB-C Hub / HDMI 2.1 / Braided PD Cable"
+ ],
+ [
+  "VENTION",
+  "Earphone",
+  "Earphone",
+  "",
+  "TWS nirkabel ergonomis dengan koneksi Bluetooth stabil, kontrol sentuh responsif, dan latensi rendah untuk penggunaan harian.",
+  "Elf / Echo True Wireless Earbuds"
+ ],
+ [
+  "VENTION",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik wireless dan kabel PD dengan tampilan indikator daya LED dan proteksi keamanan baterai lengkap.",
+  "Magnetic Wireless & PD Powerbank"
+ ],
+ [
+  "VERBATIM",
+  "Charger",
+  "Charger",
+  "",
+  "Merek penyimpanan dan aksesori global dengan charger travel GaN universal (multi-negara) berdaya tinggi hingga 65W-200W untuk kebutuhan perjalanan internasional.",
+  "Universal Travel GaN Charger"
+ ],
+ [
+  "VERBATIM",
+  "Connector",
+  "Connector",
+  "",
+  "USB-C Hub multiport dan kabel Sinkronisasi/Pengisian cepat Sync & Charge berbalut Kevlar/nilon yang andal untuk transfer data profesional.",
+  "Sync & Charge Kevlar / USB-C Pro Hub"
+ ],
+ [
+  "VERBATIM",
+  "Powerbank",
+  "Powerbank",
+  "",
+  "Powerbank magnetik Charge 'n' Go Qi2 dengan bodi logam ramping, pengisian cepat PD, dan standar keamanan baterai global Verbatim.",
+  "Charge 'n' Go Qi2 Magnetic Powerbank"
+ ],
+ [
+  "VERBATIM",
+  "Memory",
+  "Storage",
+  "",
+  "Solusi penyimpanan data tepercaya (Pocket SSD, Dual USB-C Flash Drive, Memory Card) berkecepatan baca/tulis tinggi untuk ekspansi memori MacBook dan iPhone.",
+  "Pocket SSD / Store 'n' Go Dual Flash Drive"
+ ],
+ [
+  "Xtrem",
+  "Case",
+  "Case",
+  "",
+  "Casing ponsel modern dengan fokus pada kustomisasi visual, desain tipis ringan, dan kompatibilitas pengisian nirkabel MagSafe.",
+  "XTREM Custom & Slim MagSafe Case"
+ ],
+ [
+  "ZAGG",
+  "Back Screen",
+  "Back Screen",
+  "",
+  "Pelindung lensa kamera Glass Elite dengan kaca aluminosilikat ultra-kuat 5x lebih tahan benturan dan lapisan anti-reflektif.",
+  "Glass Elite Camera Lens Protector"
+ ],
+ [
+  "ZAGG",
+  "Case",
+  "Case",
+  "",
+  "Casing seri Crystal Palace, Santa Cruz, dan Denali yang diperkuat material Graphene (salah satu material terkuat di dunia) untuk perlindungan jatuh hingga 13-16 kaki.",
+  "Crystal Palace / Denali / Graphene Reinforced"
+ ],
+ [
+  "ZAGG",
+  "Stylus",
+  "Stylus",
+  "",
+  "Stylus Pro Stylus 2 untuk iPad dengan ujung ganda (ujung aktif presisi dan ujung kapasitif), pengisian daya magnetik nirkabel, dan pengenalan kemiringan.",
+  "Pro Stylus 2 / Magnetic Wireless Charging"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi iPhone",
+  "Proteksi iPhone",
+  "",
+  "Perlindungan tambahan resmi dari Apple untuk iPhone yang mencakup garansi perangkat keras dan baterai (termasuk penggantian baterai bila kapasitas turun di bawah 80%), perlindungan kerusakan tak disengaja (seperti layar retak atau terkena cairan dengan biaya layanan per kejadian), layanan Express Replacement, serta dukungan teknis prioritas Apple.",
+  "AppleCare+ for iPhone"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi iPad",
+  "Proteksi iPad",
+  "",
+  "Perlindungan tambahan resmi dari Apple untuk iPad dan Apple Pencil/keyboard yang terhubung, mencakup garansi perangkat keras, penggantian baterai jika kapasitas di bawah 80%, perlindungan kerusakan tak disengaja dengan biaya layanan per kejadian, layanan Express Replacement, dan dukungan teknis prioritas Apple.",
+  "AppleCare+ for iPad"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi Mac",
+  "Proteksi Mac",
+  "",
+  "Perlindungan tambahan resmi dari Apple untuk MacBook/Mac mencakup garansi perangkat keras, adaptor & baterai (bila kapasitas di bawah 80%), perlindungan kerusakan tak disengaja (layar/cairan/bodi) dengan biaya layanan per kejadian, layanan perbaikan resmi global, dan dukungan teknis prioritas macOS.",
+  "AppleCare+ for Mac"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi Apple Watch",
+  "Proteksi Apple Watch",
+  "",
+  "Perlindungan tambahan resmi dari Apple untuk Apple Watch yang mencakup garansi perangkat keras, penggantian baterai bila kapasitas turun di bawah 80%, perlindungan kerusakan tak disengaja dengan biaya layanan per kejadian, layanan Express Replacement, serta dukungan teknis prioritas watchOS.",
+  "AppleCare+ for Apple Watch"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi Audio / AirPods",
+  "Proteksi Audio / AirPods",
+  "",
+  "Perlindungan tambahan resmi dari Apple untuk AirPods, AirPods Max, atau Beats mencakup garansi perangkat keras & casing pengisi daya, penggantian baterai jika kapasitas di bawah 80%, perlindungan kerusakan tak disengaja dengan biaya layanan per kejadian, dan dukungan teknis prioritas Apple.",
+  "AppleCare+ for Headphones"
+ ],
+ [
+  "Apple Care Plus",
+  "Proteksi",
+  "Proteksi",
+  "",
+  "Paket perlindungan tambahan resmi dari Apple mencakup perpanjangan jaminan perangkat keras & baterai, perlindungan kerusakan akibat ketidaksengajaan (dengan biaya layanan per kejadian), layanan penggantian resmi, serta akses dukungan teknis prioritas Apple.",
+  "AppleCare+ Protection Plan"
+ ],
+ [
+  "Microsoft",
+  "Software",
+  "Software",
+  "",
+  "Paket aplikasi produktivitas resmi Microsoft (Word, Excel, PowerPoint, Outlook, OneNote) lengkap dengan penyimpanan cloud OneDrive, sinkronisasi lintas perangkat (Mac, iPad, iPhone, dan PC), serta pembaruan fitur dan keamanan berkelanjutan.",
+  "Microsoft 365 / Office POSA"
+ ],
+ [
+  "APPLE",
+  "Wallet",
+  "Wallet",
+  "",
+  "Dompet magnetik MagSafe resmi Apple yang menempel kuat di bagian belakang iPhone, dilengkapi pelindung kartu terintegrasi dan dukungan fitur Find My untuk melihat lokasi terakhir dompet jika terlepas.",
+  "FineWoven Wallet with MagSafe"
+ ],
+ [
+  "MOFT",
+  "Case",
+  "Case",
+  "",
+  "Casing magnetik ramping dengan material ramah lingkungan dan kompatibilitas penuh ekosistem MagSafe untuk perlindungan harian serta kenyamanan genggaman.",
+  "MOVAS Leather Case"
+ ],
+ [
+  "MOFT",
+  "Standing",
+  "Stand",
+  "",
+  "Stand dan tripod ponsel lipat origami ultra-tipis berbahan vegan leather MOVAS yang mudah berubah sudut pandang untuk kerja, panggilan video, maupun pembuatan konten.",
+  "Invisible Phone Tripod / Snap-On Stand"
+ ],
+ [
+  "MOFT",
+  "Wallet",
+  "Wallet",
+  "",
+  "Dompet kartu magnetik MagSafe multifungsi (Snap-On Stand & Wallet) berdesain origami tipis dengan penyimpanan kartu aman dan dudukan instan mode potret maupun lanskap.",
+  "Snap-On Phone Stand & Wallet"
+ ],
+ [
+  "PANZERGLASS",
+  "Back Screen",
+  "Back Screen",
+  "",
+  "Pelindung lensa kamera (PicturePerfect / Hoops) dengan kaca tahan gores dan benturan serta lapisan anti-reflektif untuk melindungi modul kamera tanpa menurunkan ketajaman foto.",
+  "PicturePerfect / Hoops Lens Protector"
+ ],
+ [
+  "MACHINO",
+  "Front Screen",
+  "Front Screen",
+  "",
+  "Pelindung layar tempered glass (TPGLASS) bening yang dirancang presisi untuk membantu melindungi layar perangkat dari goresan dan benturan ringan harian dengan respons sentuhan tetap nyaman.",
+  "TPGLASS Tempered Glass"
+ ],
+ [
+  "APPLE",
+  "Sleeve",
+  "Leather Sleeve",
+  "",
+  "Sleeve kulit Eropa berkualitas tinggi dengan lapisan dalam mikrofiber lembut yang melindungi iPad Pro dan MacBook secara presisi dari goresan saat dibawa bepergian.",
+  "Apple Leather Sleeve"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "20W USB-C Power Adapter",
+  "20W USB-C",
+  "Output tunggal USB-C PD 20W ringkas; mengisi daya cepat iPhone (0–50% dalam ±30 menit) dan seluruh model iPad.",
+  "20W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "30W USB-C Power Adapter",
+  "30W USB-C",
+  "Output tunggal USB-C PD 30W; daya optimal untuk MacBook Air 13\" serta pengisian cepat iPad Pro dan iPhone.",
+  "30W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "35W Dual USB-C Power Adapter",
+  "35W Dual USB-C",
+  "2 port USB-C simultan dengan pembagian daya dinamis (hingga 17.5W+17.5W atau 27.5W+7.5W) untuk mengisi MacBook Air dan iPhone/Apple Watch bersamaan dari satu stopkontak.",
+  "35W Dual USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "60W/67W/70W USB-C Power Adapter",
+  "60W-70W USB-C",
+  "Output tunggal USB-C daya tinggi (40W–70W); mendukung fast charging 0–50% dalam ±30 menit untuk MacBook Air 13\"/15\" (M2–M4) dan daya penuh MacBook Pro 13\"/14\".",
+  "60W / 67W / 70W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "96W USB-C Power Adapter",
+  "96W USB-C",
+  "Output tunggal USB-C PD 96W (serta lini 85W–87W); mendukung pengisian cepat penuh untuk MacBook Pro 14\" dan beban kerja intensif.",
+  "96W USB-C Power Adapter"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "140W USB-C Power Adapter",
+  "140W USB-C",
+  "Adaptor GaN pertama Apple dengan standar USB-C PD 3.1; mendukung fast charging 0–50% dalam ±30 menit pada MacBook Pro 16\" via kabel USB-C to MagSafe 3.",
+  "140W USB-C GaN PD 3.1"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "MagSafe Charger",
+  "MagSafe Charger",
+  "Pengisian nirkabel magnetik presisi untuk iPhone; generasi terbaru mendukung daya nirkabel Qi2 hingga 25W (dengan adaptor 30W+).",
+  "MagSafe Charger 15W / 25W Qi2"
+ ],
+ [
+  "APPLE",
+  "Charger",
+  "Apple Watch Magnetic Charger",
+  "Watch Charger",
+  "Kabel pengisian magnetik khusus Apple Watch dengan dukungan fast charging USB-C untuk mengisi daya seri terbaru secara cepat dan aman.",
+  "Apple Watch Magnetic Fast Charger"
+ ],
+ [
+  "APPLE",
+  "Stylus",
+  "Apple Pencil Pro",
+  "Pencil Pro",
+  "Fitur terlengkap dengan sensor Squeeze (peras), Barrel Roll (giroskop untuk rotasi kuas), umpan balik haptic, Apple Pencil Hover, pengisian & pairing magnetik, serta integrasi Find My (kompatibel iPad Pro M4 & iPad Air M2/M3).",
+  "Apple Pencil Pro / Squeeze / Barrel Roll"
+ ],
+ [
+  "APPLE",
+  "Stylus",
+  "Apple Pencil (USB-C)",
+  "Pencil USB-C",
+  "Presisi tingkat piksel, latensi rendah, tilt sensitivity, dan Hover, menggunakan pairing & pengisian kabel USB-C (tanpa sensitivitas tekanan; kompatibel luas dengan seluruh iPad berport USB-C termasuk iPad Gen 10/A16).",
+  "Apple Pencil (USB-C)"
+ ],
+ [
+  "APPLE",
+  "Stylus",
+  "Apple Pencil (2nd Generation)",
+  "Pencil 2nd Gen",
+  "Sensitivitas tekanan dan kemiringan, gestur double-tap ganti alat, serta pengisian magnetik tanpa kabel untuk iPad Pro/Air/mini generasi sebelumnya.",
+  "Apple Pencil (2nd Gen) / Double-Tap"
+ ],
+ [
+  "APPLE",
+  "Stylus",
+  "Apple Pencil (1st Generation)",
+  "Pencil 1st Gen",
+  "Sensitivitas tekanan dan kemiringan dengan konektor Lightning (menggunakan adaptor USB-C ke Apple Pencil untuk iPad Gen 10/A16).",
+  "Apple Pencil (1st Gen)"
+ ],
+ [
+  "APPLE",
+  "Earphone",
+  "AirPods 4 (Standard)",
+  "AirPods 4 Standard",
+  "Desain open-ear baru dengan chip H2, Personalized Spatial Audio, Voice Isolation, dan casing pengisi daya USB-C ringkas.",
+  "AirPods 4 / Chip H2 / Spatial Audio"
+ ],
+ [
+  "APPLE",
+  "Earphone",
+  "AirPods 4 with ANC",
+  "AirPods 4 ANC",
+  "Desain open-ear pertama Apple dengan Active Noise Cancellation (ANC), Adaptive Audio, Transparency Mode, serta casing pengisi daya nirkabel (Qi/Apple Watch) dengan speaker Find My.",
+  "AirPods 4 ANC / Adaptive Audio"
+ ],
+ [
+  "APPLE",
+  "Earphone",
+  "AirPods Pro",
+  "AirPods Pro",
+  "Desain in-ear dengan ear tip silikon, peredam bising aktif (ANC) hingga 2x lebih efektif, Adaptive Transparency, kontrol sentuh volume pada tangkai, chip H2, dan MagSafe Charging Case USB-C tahan debu/keringat (IP54).",
+  "AirPods Pro (2nd / 3rd Gen) / H2 / IP54"
+ ],
+ [
+  "APPLE",
+  "Earphone",
+  "EarPods",
+  "EarPods",
+  "Earphone berkabel (USB-C / Lightning / 3.5mm) dengan mikrofon terintegrasi, kontrol remote in-line, dan audio lossless tanpa perlu pengisian baterai.",
+  "EarPods Wired Lossless"
+ ],
+ [
+  "APPLE",
+  "Headphone",
+  "AirPods Max",
+  "AirPods Max",
+  "Headphone over-ear premium dengan kanopi jaring breathable, bantalan memory foam, driver dinamis rancangan Apple, ANC tingkat studio, Digital Crown, dan Spatial Audio dengan pelacakan kepala dinamis.",
+  "AirPods Max / Studio ANC / Spatial Audio"
+ ],
+ [
+  "APPLE",
+  "Headphone",
+  "Beats Over-Ear",
+  "Beats Headphone",
+  "Headphone nirkabel Beats dengan akustik bertenaga, konektivitas mulus ke perangkat Apple dan Android, serta bantalan telinga nyaman untuk pemakaian harian.",
+  "Beats 360 / Studio"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Sport Band",
+  "Sport Band",
+  "Tali Apple Watch berbahan Fluoroelastomer padat yang halus, tahan air/keringat, dan pengunci pin-and-tuck yang rapi untuk olahraga maupun harian.",
+  "Sport Band / Fluoroelastomer"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Sport Loop",
+  "Sport Loop",
+  "Tali anyaman nilon dua lapis yang lembut, breathable, dan ringan dengan pengikat hook-and-loop yang mudah disesuaikan di pergelangan tangan.",
+  "Sport Loop / Breathable Nylon"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Milanese Loop",
+  "Milanese Loop",
+  "Jaring baja tahan karat atau Titanium anyaman halus bergaya elegan dengan pengunci magnetik presisi tanpa celah.",
+  "Milanese Loop / Stainless & Titanium"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Alpine / Trail / Ocean Band",
+  "Ultra Band",
+  "Tali khusus Apple Watch Ultra (49mm): Alpine Loop tahan banting dengan kait G-hook titanium, Trail Loop tipis elastis, dan Ocean Band untuk olahraga air ekstrem.",
+  "Alpine / Trail / Ocean Band (Ultra)"
+ ],
+ [
+  "APPLE",
+  "Band",
+  "Magnetic Link / Modern Buckle",
+  "Formal Band",
+  "Tali FineWoven atau kulit bergaya formal dengan pengunci magnetik tersembunyi atau gesper modern yang elegan untuk acara kasual hingga resmi.",
+  "Magnetic Link / Modern Buckle"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "Silicone Case",
+  "Silicone Case",
+  "Casing silikon lembut dengan lapisan dalam mikrofiber halus, magnet MagSafe presisi, dan dukungan penuh tombol Camera Control.",
+  "Apple Silicone Case MagSafe"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "Clear Case",
+  "Clear Case",
+  "Casing polikarbonat bening optik dengan lapisan anti-menguning yang menonjolkan warna asli iPhone serta mendukung pengisian MagSafe.",
+  "Apple Clear Case MagSafe"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "FineWoven / TechWoven / Leather Case",
+  "Woven/Leather Case",
+  "Casing berbahan tekstil microtwill atau kulit premium dengan tekstur lembut mewah dan magnet MagSafe terintegrasi.",
+  "FineWoven / TechWoven / Leather Case"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "iPad Smart Folio / Cover",
+  "iPad Folio",
+  "Penutup lipat magnetik tipis untuk iPad yang melindungi sisi depan-belakang sekaligus berfungsi sebagai stand mengetik dan menonton.",
+  "iPad Smart Folio / Smart Cover"
+ ],
+ [
+  "APPLE",
+  "Case",
+  "AirTag & AirPods Case",
+  "AirTag/AirPods Case",
+  "Gantungan kunci/loop resmi AirTag (Leather/FineWoven) serta casing pengisi daya pengganti resmi untuk AirPods.",
+  "AirTag Loop / AirPods Charging Case"
+ ],
+ [
+  "APPLE",
+  "Connector",
+  "Thunderbolt Pro Cable",
+  "Thunderbolt Cable",
+  "Kabel anyaman hitam kelas profesional dengan kecepatan transfer data hingga 40–120Gbps, output display 6K/8K, dan daya hingga 100W–240W.",
+  "Thunderbolt 4 / 5 Pro Cable"
+ ],
+ [
+  "APPLE",
+  "Connector",
+  "USB-C Charge Cable",
+  "USB-C Cable",
+  "Kabel pengisian daya anyaman resmi (60W/240W USB-C serta MagSafe 3) untuk pengisian cepat dan aman iPhone, iPad, dan MacBook.",
+  "USB-C Woven / MagSafe 3 Cable"
+ ],
+ [
+  "APPLE",
+  "Connector",
+  "Lightning Cable",
+  "Lightning Cable",
+  "Kabel konektor Lightning resmi untuk pengisian daya cepat dan sinkronisasi data iPhone, iPad, serta aksesori generasi sebelumnya.",
+  "USB-C to Lightning / USB-A Cable"
+ ],
+ [
+  "APPLE",
+  "Connector",
+  "Multiport & AV Adapter",
+  "Adapter/Hub",
+  "Adaptor konverter resmi Apple untuk output layar HDMI/VGA, audio 3.5mm lossless, koneksi USB-A, serta adaptor Apple Pencil.",
+  "Digital AV / VGA / Audio Adapter"
+ ],
+ [
+  "APPLE",
+  "Keyboard",
+  "Magic Keyboard for iPad",
+  "iPad Keyboard",
+  "Keyboard iPad dengan desain kantilever melayang, trackpad kaca multi-touch berumpan balik haptik, dan port USB-C passthrough.",
+  "iPad Magic Keyboard / Folio"
+ ],
+ [
+  "APPLE",
+  "Keyboard",
+  "Magic Keyboard for Mac",
+  "Mac Keyboard",
+  "Keyboard nirkabel isi ulang untuk Mac dengan mekanisme gunting stabil, opsi Touch ID biometrik, dan baterai tahan sebulan lebih.",
+  "Mac Magic Keyboard / Touch ID"
+ ],
+ [
+  "ANKER",
+  "Charger",
+  "Anker Nano Series",
+  "Anker Nano",
+  "Lini charger ultra-ringkas seukuran saku dengan teknologi GaN; dirancang untuk portabilitas harian pengisian cepat iPhone dan tablet (20W–45W).",
+  "Anker Nano GaN (20W–45W)"
+ ],
+ [
+  "ANKER",
+  "Charger",
+  "Anker Zolo Series",
+  "Anker Zolo",
+  "Lini charger harian modern dengan dukungan PD 3.0 & GaN yang ringkas, efisien, dan aman untuk pengisian cepat iPhone maupun iPad.",
+  "Anker Zolo PD 3.0 / GaN"
+ ],
+ [
+  "ANKER",
+  "Charger",
+  "Anker PowerPort Series",
+  "Anker PowerPort",
+  "Lini charger klasik berteknologi PowerIQ untuk pengisian stabil 1–2 port USB-C/USB-A pada perangkat harian.",
+  "Anker PowerPort / Atom"
+ ],
+ [
+  "ANKER",
+  "Connector",
+  "PowerLine Series",
+  "PowerLine",
+  "Kabel ikonik berdaya tahan tekukan ekstrem (silikon lembut Flow atau TPE/nilon) yang mendukung fast charging hingga 240W dengan sertifikasi MFi/USB-IF.",
+  "PowerLine II / III Flow"
+ ],
+ [
+  "ANKER",
+  "Connector",
+  "Bio-Nylon Cable",
+  "Bio-Nylon",
+  "Kabel ramah lingkungan berbahan nilon berbasis nabati (bio-based) yang tetap kuat dan mendukung fast charging stabil.",
+  "Bio-Nylon Eco Cable"
+ ],
+ [
+  "ANKER",
+  "Powerbank",
+  "Anker MagGo Series",
+  "Anker MagGo",
+  "Lini magnetik bersertifikasi Qi2 15W yang menempel presisi pada iPhone MagSafe tanpa kabel tambahan, ideal untuk mobilitas praktis.",
+  "Anker MagGo Qi2 15W"
+ ],
+ [
+  "ANKER",
+  "Powerbank",
+  "Anker Zolo Powerbank",
+  "Anker Zolo",
+  "Lini powerbank harian berkapasitas 10.000mAh dengan pengisian cepat 30W dan opsi kabel USB-C terintegrasi.",
+  "Anker Zolo 10K 30W"
+ ],
+ [
+  "ANKER",
+  "Powerbank",
+  "Anker PowerCore Magnetic",
+  "Anker PowerCore",
+  "Powerbank magnetik kompak 5.000mAh yang ringan dan mudah dibawa untuk pengisian darurat harian.",
+  "PowerCore Magnetic 5K"
+ ],
+ [
+  "ANKER",
+  "Earphone",
+  "Soundcore Liberty Series",
+  "Soundcore Liberty",
+  "TWS flagship Soundcore dengan driver akustik koaksial/ACAA, Adaptive ANC kelas atas, Hi-Res LDAC, dan profil suara HearID.",
+  "Soundcore Liberty / ACAA / LDAC"
+ ],
+ [
+  "ANKER",
+  "Earphone",
+  "Soundcore AeroFit Series",
+  "Soundcore AeroFit",
+  "TWS open-ear sport dengan pengait telinga ergonomis agar tetap sadar lingkungan sekitar saat berlari atau berolahraga.",
+  "Soundcore AeroFit Open-Ear"
+ ],
+ [
+  "ANKER",
+  "Earphone",
+  "Soundcore Life / R50i / A25i",
+  "Soundcore Value",
+  "TWS harian dengan bass bertenaga (BassUp), daya tahan baterai panjang, dan opsi peredam bising aktif (NC) yang ekonomis.",
+  "Soundcore R50i / Life / A25i"
+ ],
+ [
+  "ANKER",
+  "Speaker",
+  "Soundcore Boom Series",
+  "Soundcore Boom",
+  "Speaker outdoor bertenaga besar dengan BassUp, daya tahan air IPX7/mengapung, dan pegangan portabel untuk acara luar ruang.",
+  "Soundcore Boom 2 SE"
+ ],
+ [
+  "ANKER",
+  "Speaker",
+  "Soundcore Select Series",
+  "Soundcore Select",
+  "Speaker mini ultra-portabel tahan air/debu IP67 dengan tali gantung praktis untuk mobilitas harian.",
+  "Soundcore Select 4 Go"
+ ],
+ [
+  "A.ELEMENTS",
+  "Charger",
+  "Omnia GaN Wall Charger",
+  "Wall Charger GaN",
+  "Adaptor dinding GaN ringkas 35W–67W multi-port untuk pengisian cepat MacBook Air, iPad, dan iPhone via kabel.",
+  "Omnia GaN Wall Charger"
+ ],
+ [
+  "A.ELEMENTS",
+  "Charger",
+  "Mag / Model A Wireless Station",
+  "Wireless Station",
+  "Stasiun pengisian nirkabel magnetik multi-perangkat (3-in-1 / 5-in-1 / Qi2) untuk mengisi iPhone, Apple Watch, dan AirPods bersamaan.",
+  "Mag 3 / Model A Wireless Qi2"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "CASA Multiport Hub",
+  "CASA Hub",
+  "Hub USB-C aluminium (4-in-1 hingga 8-in-1) dengan output layar 4K HDMI, transfer data cepat, dan PD passthrough untuk MacBook/iPad.",
+  "CASA Hub Multiport / Stand"
+ ],
+ [
+  "A.ELEMENTS",
+  "Connector",
+  "CASA / Ilnio High-Watt Cable",
+  "USB-C Cable",
+  "Kabel USB-C to USB-C berdaya 60W–240W dengan opsi magnetik anti-kusut untuk pengisian cepat dan transfer data stabil.",
+  "CASA / Ilnio 240W Cable"
+ ],
+ [
+  "A.ELEMENTS",
+  "Powerbank",
+  "Vionta Series",
+  "Vionta",
+  "Powerbank portabel tipis dan travel (opsi 5K/10K ultra-slim, kabel bawaan, dan Qi2) untuk pengisian harian yang ringkas.",
+  "Vionta Slim / Qi2 Series"
+ ],
+ [
+  "A.ELEMENTS",
+  "Powerbank",
+  "Gravity Series",
+  "Gravity",
+  "Powerbank magnetik & multi-port berdaya hingga 30W termasuk model 5-in-1 15.000mAh dengan layar LED untuk banyak perangkat.",
+  "Gravity 30W / X5 5-in-1"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "Omnia / Comet GaN Wall Charger",
+  "Wall Charger GaN",
+  "Adaptor dinding GaN ringkas dari 20W hingga 140W PD untuk pengisian cepat iPhone hingga MacBook Pro.",
+  "Omnia / PA-Series GaN"
+ ],
+ [
+  "AUKEY",
+  "Charger",
+  "MagFusion 3-in-1 Wireless",
+  "Wireless Station",
+  "Dock pengisian nirkabel 3-in-1 (termasuk model lipat Qi2.2 25W & kipas pendingin) untuk iPhone, Apple Watch, dan AirPods.",
+  "MagFusion 3-in-1 Qi2"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "MagFusion / Qi2 Magnetic",
+  "Magnetic Qi2",
+  "Powerbank magnetik MagSafe/Qi2 (5.000mAh–10.000mAh, hingga 30W) dengan pengisian nirkabel 15W presisi.",
+  "MagFusion Qi2 5K/10K"
+ ],
+ [
+  "AUKEY",
+  "Powerbank",
+  "Basix / Sprint Wired PD",
+  "Wired PD",
+  "Powerbank kabel kompak 22.5W PD (5.000mAh–10.000mAh) untuk pengisian cepat via port USB-C/USB-A.",
+  "Basix / Sprint 22.5W PD"
+ ],
+ [
+  "AULUMU",
+  "Case",
+  "Aramid Fiber Series",
+  "Aramid Fiber",
+  "Casing serat aramid ultra-tipis dan ringan dengan jendela pendingin aluminium (Cooling Window) dan perlindungan kamera metal.",
+  "A17 Aramid Fiber / Cooling Window"
+ ],
+ [
+  "AULUMU",
+  "Case",
+  "Vegan Leather / TPU / Shockproof",
+  "Urban Tech Case",
+  "Casing kulit vegan atau TPU bertekstur urban-tech dengan indikator termal dan perlindungan sudut tahan benturan.",
+  "A17 Vegan Leather / TPU"
+ ],
+ [
+  "AULUMU",
+  "Case",
+  "AirPods Armor Case",
+  "AirPods Case",
+  "Casing pelindung AirPods bergaya mekanikal futuristik dengan kunci pengaman penutup agar tidak mudah terbuka saat jatuh.",
+  "A29 / A39 AirPods Case"
+ ],
+ [
+  "Baseus",
+  "Charger",
+  "GaN5 / FE11 / FN22 Series",
+  "GaN Series",
+  "Charger GaN generasi terbaru dengan pendingin BCT untuk efisiensi tinggi dari 30W hingga 100W multi-port.",
+  "GaN5 / FE11 100W / BCT"
+ ],
+ [
+  "Baseus",
+  "Charger",
+  "Super Si Compact",
+  "Super Si",
+  "Charger kompak berteknologi Super Si 30W yang hemat tempat dan stabil untuk pengisian harian iPhone/iPad.",
+  "Super Si 30W"
+ ],
+ [
+  "Baseus",
+  "Earphone",
+  "Inspire Series",
+  "Inspire",
+  "TWS kelas atas Baseus dengan akustik imersif dan peredam bising canggih untuk kualitas suara detail.",
+  "Baseus Inspire XC1 / XP1"
+ ],
+ [
+  "Baseus",
+  "Earphone",
+  "BP1 / Bowie Series",
+  "Bowie/BP",
+  "TWS harian dengan suara jernih, peredam bising aktif, dan daya tahan baterai panjang.",
+  "Baseus BP1 Pro / Bowie"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "Compact PD (25W-30W)",
+  "Compact PD",
+  "Charger 1-port PPS ringkas 25W–30W untuk pengisian cepat dan aman iPhone/iPad dengan perlindungan CEW.",
+  "BoostCharge PPS 25W-30W"
+ ],
+ [
+  "Belkin",
+  "Charger",
+  "High-Power GaN (60W-140W)",
+  "High-Power GaN",
+  "Charger GaN berdaya besar 60W–140W multi-port untuk mengisi MacBook Pro dan banyak perangkat sekaligus.",
+  "BoostCharge Pro GaN 65W-140W"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "Braided / PVC Cable",
+  "Charging Cable",
+  "Kabel pengisian cepat 60W–240W berlapis anyaman nilon/PVC tahan tekukan dengan sertifikasi keselamatan USB-IF/MFi.",
+  "BoostCharge 60W-240W Cable"
+ ],
+ [
+  "Belkin",
+  "Connector",
+  "Multiport Hub & Dock",
+  "Multiport Hub",
+  "Hub dan docking station profesional (4-in-1 hingga 11-in-1) untuk ekspansi 4K HDMI, Ethernet, dan PD passthrough pada MacBook/iPad.",
+  "Connect Multiport Hub & Dock"
+ ],
+ [
+  "Belkin",
+  "Powerbank",
+  "Magnetic Stand 5K",
+  "Magnetic 5K",
+  "Powerbank magnetik MagSafe 5.000mAh dengan kickstand lipat terintegrasi untuk penggunaan iPhone secara praktis.",
+  "BoostCharge Magnetic 5K Stand"
+ ],
+ [
+  "Belkin",
+  "Powerbank",
+  "Wired 10K Powerbank",
+  "Wired 10K",
+  "Powerbank kabel berkapasitas 10.000mAh untuk pengisian daya harian lebih lama pada smartphone dan tablet.",
+  "BoostCharge 10K Powerbank"
+ ],
+ [
+  "BELLROY",
+  "Case",
+  "Leather Case",
+  "Leather Case",
+  "Casing kulit asli ramah lingkungan bersertifikasi LWG dengan profil ramping, lapisan mikrofiber, dan kompatibilitas MagSafe.",
+  "Eco-Tanned Leather Case"
+ ],
+ [
+  "BELLROY",
+  "Case",
+  "Venture Case",
+  "Venture Case",
+  "Casing polimer tangguh tahan benturan dengan tekstur grip antiselip untuk perlindungan ekstra saat aktivitas luar ruangan.",
+  "Venture Protective Case"
+ ],
+ [
+  "CARE",
+  "Case",
+  "Urban Combat / Kickstand",
+  "Urban Combat",
+  "Casing tangguh daur ulang dengan perlindungan jatuh hingga 4.8 meter dan opsi kickstand terintegrasi.",
+  "Urban Combat / Kickstand"
+ ],
+ [
+  "CARE",
+  "Case",
+  "Flagship / SL1M / Samba",
+  "Slim/Flagship",
+  "Casing tipis transparan/berwarna dengan jaminan anti-menguning dan dukungan penuh pengisian MagSafe.",
+  "Flagship / SL1M / Samba"
+ ],
+ [
+  "CASESTUDI",
+  "Band",
+  "Eiger Silicone Band",
+  "Eiger",
+  "Tali Apple Watch berbahan silikon lembut tahan keringat untuk kenyamanan olahraga dan aktivitas harian.",
+  "Eiger Silicone Band"
+ ],
+ [
+  "CASESTUDI",
+  "Band",
+  "Rovers Rugged Band",
+  "Rovers",
+  "Tali Apple Watch bergaya tangguh dengan pengunci kokoh untuk aktivitas luar ruangan.",
+  "Rovers Watch Band"
+ ],
+ [
+  "CASESTUDI",
+  "Case",
+  "iPhone Graphic / Mag+ Case",
+  "iPhone Case",
+  "Casing iPhone dengan desain grafis ekspresif (Cast/Gala/Cat) atau perlindungan benturan MagSafe.",
+  "Rover / Cast / Gala / Mag+"
+ ],
+ [
+  "CASESTUDI",
+  "Case",
+  "AirPods Impact / Waterproof",
+  "AirPods Case",
+  "Casing pelindung AirPods termasuk seri Waterproof tahan air dan Impact tahan banting dengan carabiner.",
+  "Waterproof / Impact / Guardian"
+ ],
+ [
+  "CASESTUDI",
+  "Case",
+  "iPad / Watch Protective Case",
+  "iPad/Watch Case",
+  "Casing pelindung khusus iPad seri Impact dan bumper pelindung Apple Watch.",
+  "Impact iPad / Watch Case"
+ ],
+ [
+  "DIVOOM",
+  "Speaker",
+  "Ditoo / Tiivoo Pixel Art",
+  "Pixel Art",
+  "Speaker Bluetooth retro dengan layar piksel LED animasi yang dapat dikustomisasi dan tombol mekanikal ikonik.",
+  "Ditoo-5M / DitooMic / Tiivoo-2"
+ ],
+ [
+  "DIVOOM",
+  "Speaker",
+  "Songbird / Fairy / Flowtoo",
+  "Modern/Karaoke",
+  "Speaker Bluetooth gaya modern/karaoke portabel dengan kualitas vokal jernih dan desain elegan.",
+  "Songbird / Fairy-2 / Flowtoo"
+ ],
+ [
+  "DIVOOM",
+  "Speaker",
+  "Times Gate Display",
+  "Times Gate",
+  "Dekorasi meja layar piksel Wi-Fi 5-layar untuk menampilkan jam, notifikasi, dan info cuaca secara artistik.",
+  "Times Gate Cyber Display"
+ ],
+ [
+  "ELAGO",
+  "Case",
+  "iPhone Silicone / Hybrid / Glide",
+  "iPhone Case",
+  "Casing iPhone berbahan silikon cair lembut atau hybrid bening dengan magnet MagSafe terintegrasi.",
+  "Liquid Silicone / Hybrid / Glide"
+ ],
+ [
+  "ELAGO",
+  "Case",
+  "AirPods & Pencil Classic",
+  "AirPods/Pencil Case",
+  "Casing unik bergaya nostalgia (Pager, Ice Cream, Monami) berbahan silikon pelindung untuk AirPods dan Apple Pencil.",
+  "Pager / Ice Cream / Clear Hang"
+ ],
+ [
+  "ELAGO",
+  "Case",
+  "iPad Magnetic Folio",
+  "iPad Case",
+  "Casing folio magnetik ramping dengan sudut lipat ergonomis untuk iPad Pro.",
+  "Elago iPad Magnetic Case"
+ ],
+ [
+  "ESR",
+  "Case",
+  "Classic / AirArmor Clear",
+  "Classic Clear",
+  "Casing bening tahan menguning dengan sudut Air-Guard penyerap benturan dan cincin magnet HaloLock 1.500g.",
+  "Classic / AirArmor / Krystec"
+ ],
+ [
+  "ESR",
+  "Case",
+  "Stash Stand / Kickstand",
+  "Stash Stand",
+  "Casing dengan penyangga tersembunyi di bingkai kamera (Stash Stand) yang tetap rata saat diletakkan dan kokoh di berbagai sudut.",
+  "Stash Stand / Boost Kickstand"
+ ],
+ [
+  "ESR",
+  "Case",
+  "iPad Rebound / Ascend Folio",
+  "iPad Case",
+  "Casing pelindung iPad dengan slot Apple Pencil terintegrasi atau penutup magnetik lepas-pasang.",
+  "Rebound / Ascend iPad Case"
+ ],
+ [
+  "ESR",
+  "Powerbank",
+  "Mini MagSafe 5K",
+  "MagSafe 5K",
+  "Powerbank MagSafe tipis 5.000mAh untuk pengisian ringkas satu tangan tanpa menambah tebal iPhone.",
+  "HaloLock Mini 5.000mAh"
+ ],
+ [
+  "ESR",
+  "Powerbank",
+  "Qi2 MagSafe 10K Stand",
+  "MagSafe 10K",
+  "Powerbank MagSafe Qi2 10.000mAh berkapasitas lebih besar dengan penyangga lipat untuk pengisian seharian.",
+  "HaloLock Qi2 10.000mAh"
+ ],
+ [
+  "Ibacks",
+  "Case",
+  "Mark 3 / Hexom iPhone Case",
+  "iPhone Case",
+  "Casing iPhone magnetik bening kristal dengan bingkai penyangga kamera (Stand Frame) dan garansi resmi online.",
+  "Mark 3 Stand Frame / Hexom"
+ ],
+ [
+  "Ibacks",
+  "Case",
+  "Macshell / Rugged Mac Case",
+  "MacBook Case",
+  "Casing hardshell tipis dan rugged pelindung bodi MacBook dari goresan serta benturan ringan.",
+  "Macshell / Rugged MacBook"
+ ],
+ [
+  "Ibacks",
+  "Case",
+  "Eggshell AirPods Case",
+  "AirPods Case",
+  "Casing pelindung AirPods seri Eggshell yang ringan dan pas melindungi casing pengisi daya.",
+  "Eggshell AirPods Case"
+ ],
+ [
+  "Ibacks",
+  "Charger",
+  "Helios / Voltix (20W-35W)",
+  "Compact 20W-35W",
+  "Travel charger ringkas 20W–35W untuk pengisian cepat harian iPhone dan iPad.",
+  "Helios / Voltix 20W-35W"
+ ],
+ [
+  "Ibacks",
+  "Charger",
+  "65W GaN / Universal Travel",
+  "High-Power 65W",
+  "Charger GaN berdaya tinggi 65W multi-port dan travel adaptor universal untuk laptop serta multi-perangkat.",
+  "65W GaN / Minimag / Universal"
+ ],
+ [
+  "Ibacks",
+  "Charger",
+  "Ligno 3-in-1 Wireless",
+  "Wireless 3-in-1",
+  "Wireless charger 3-in-1 lipat untuk mengisi iPhone, Apple Watch, dan AirPods secara rapi di meja.",
+  "Ligno 3-in-1 Wireless"
+ ],
+ [
+  "Ibacks",
+  "Powerbank",
+  "Magnetic Wireless 5K",
+  "Magnetic 5K",
+  "Powerbank magnetik tipis 5.000mAh untuk mobilitas ringan dan pengisian darurat tanpa kabel.",
+  "Magna / Magnoom 5.000mAh"
+ ],
+ [
+  "Ibacks",
+  "Powerbank",
+  "Magxen / Magnoom 10K",
+  "Magnetic 10K",
+  "Powerbank magnetik 10.000mAh berkapasitas ganda untuk pengisian penuh berulang sepanjang hari.",
+  "Magxen / Magnoom 10.000mAh"
+ ],
+ [
+  "ITSKIN",
+  "Case",
+  "Hybrid / Supreme iPhone",
+  "iPhone Case",
+  "Casing iPhone bersertifikasi drop-test dengan teknologi HEXOTEK sarang lebah peredam benturan.",
+  "Hybrid R / Supreme HEXOTEK"
+ ],
+ [
+  "ITSKIN",
+  "Case",
+  "Hybrid Solid iPad Folio",
+  "iPad Case",
+  "Casing folio iPad tahan benturan dengan slot Apple Pencil dan penutup magnetik pelindung layar.",
+  "Hybrid Solid iPad Folio"
+ ],
+ [
+  "ITSKIN",
+  "Case",
+  "AirPods & Watch Case",
+  "AirPods/Watch Case",
+  "Casing pelindung AirPods seri Spectrum/Frost dan bumper pelindung Apple Watch tahan benturan.",
+  "Spectrum AirPods / Watch Case"
+ ],
+ [
+  "JBL",
+  "Earphone",
+  "Tour Pro / Live Series",
+  "Tour/Live",
+  "TWS kelas atas dengan Smart Charging Case layar sentuh (Tour Pro), True Adaptive ANC, dan JBL Spatial Sound.",
+  "Tour Pro / Live Beam / Live Buds"
+ ],
+ [
+  "JBL",
+  "Earphone",
+  "Tune / Wave Series",
+  "Tune/Wave",
+  "TWS harian dengan JBL Pure Bass Sound, daya tahan baterai panjang, dan desain ergonomis ringan.",
+  "Tune / Wave Beam & Buds"
+ ],
+ [
+  "JBL",
+  "Earphone",
+  "Endurance / Reflect Sport",
+  "Sport",
+  "TWS olahraga tahan air/keringat IP68 dengan pengait telinga ergonomis agar tetap kokoh saat bergerak aktif.",
+  "Endurance / Reflect Aero"
+ ],
+ [
+  "JBL",
+  "Headphone",
+  "Tour One / Live NC",
+  "Tour/Live NC",
+  "Headphone kelas atas & menengah dengan True Adaptive Noise Cancelling, Spatial Sound, dan baterai hingga 50–65 jam.",
+  "Tour One / Live 670NC / 770NC"
+ ],
+ [
+  "JBL",
+  "Headphone",
+  "Tune Wireless Series",
+  "Tune",
+  "Headphone ringan lipat dengan JBL Pure Bass Sound dan baterai tahan lama untuk penggunaan harian.",
+  "Tune 510BT / 520BT / 660NC"
+ ],
+ [
+  "JBL",
+  "Speaker",
+  "Go & Clip Ultra-Portable",
+  "Go/Clip",
+  "Speaker mini saku tahan air IP67 dengan tali/carabiner terintegrasi untuk mobilitas ke mana saja.",
+  "JBL Go / Clip Series"
+ ],
+ [
+  "JBL",
+  "Speaker",
+  "Flip, Charge & Pulse",
+  "Flip/Charge/Pulse",
+  "Speaker portabel bertenaga besar dengan bass dalam, lampu LED 360° (Pulse), atau fungsi powerbank (Charge).",
+  "JBL Flip / Charge / Pulse"
+ ],
+ [
+  "JBL",
+  "Speaker",
+  "Xtreme & Boombox Party",
+  "Xtreme/Boombox",
+  "Speaker outdoor/party berdaya ekstrem dengan tali bahu atau pegangan kokoh serta dentuman bass maksimal.",
+  "JBL Xtreme / Boombox / PartyBox"
+ ],
+ [
+  "JBL",
+  "Speaker",
+  "Authentics Home Series",
+  "Authentics",
+  "Speaker meja bergaya retro-klasik berbalut kulit sintetis dengan suara stereo bertenaga dan kontrol knob analog.",
+  "JBL Authentics 200 / 300 / 500"
+ ],
+ [
+  "Kate Spade",
+  "Case",
+  "iPhone Designer MagSafe",
+  "iPhone Case",
+  "Casing desainer ikonik New York dengan motif floral/glitter khas, dukungan MagSafe, dan perlindungan jatuh 10 kaki.",
+  "Designer Print / Glitter MagSafe"
+ ],
+ [
+  "Kate Spade",
+  "Case",
+  "AirPods Designer Case",
+  "AirPods Case",
+  "Casing pelindung AirPods Pro bergaya fashion dengan aksen motif dan klip gantungan emas.",
+  "Kate Spade AirPods Case"
+ ],
+ [
+  "KEYBUDZ",
+  "Case",
+  "ElementProof IP68",
+  "ElementProof",
+  "Casing AirPods tahan air dan debu ekstrem bersertifikasi IP68 dengan pengunci rapat serta carabiner kokoh.",
+  "ElementProof IP68"
+ ],
+ [
+  "KEYBUDZ",
+  "Case",
+  "Jelly Protective Case",
+  "Jelly Case",
+  "Casing AirPods fleksibel warna cerah yang ringan dan melindungi dari goresan harian.",
+  "Jelly Case AirPods"
+ ],
+ [
+  "KORA",
+  "Front Screen",
+  "Tempered Glass 2.5D / Privacy",
+  "Tempered Glass",
+  "Pelindung layar kaca tempered 2.5D bening penuh atau anti-spy (Privacy) untuk iPhone dan iPad.",
+  "2.5D Clear / Privacy Glass"
+ ],
+ [
+  "KORA",
+  "Front Screen",
+  "Paperlike / MacBook Screen",
+  "Paperlike/Mac",
+  "Pelindung layar matte bertekstur kertas untuk iPad atau pelindung layar khusus laptop MacBook.",
+  "Paperlike / MacBook Screen"
+ ],
+ [
+  "KRATOS",
+  "Case",
+  "PureGuard Clear",
+  "PureGuard",
+  "Casing transparan ramping anti-menguning dengan perlindungan sudut untuk penggunaan harian.",
+  "PureGuard Clear"
+ ],
+ [
+  "KRATOS",
+  "Case",
+  "Krystallo Stand",
+  "Krystallo",
+  "Casing bening dengan cincin/penyangga lipat terintegrasi untuk menonton hands-free dengan nyaman.",
+  "Krystallo Stand"
+ ],
+ [
+  "KRATOS",
+  "Powerbank",
+  "AirMag Wireless 5K",
+  "AirMag 5K",
+  "Powerbank magnetik wireless 5.000mAh yang tipis dan praktis menempel di iPhone.",
+  "AirMag Wireless 5K"
+ ],
+ [
+  "KRATOS",
+  "Powerbank",
+  "PowerGO 10K",
+  "PowerGO 10K",
+  "Powerbank berkapasitas 10.000mAh untuk pengisian daya berulang sepanjang hari.",
+  "PowerGO 10K"
+ ],
+ [
+  "MACHINO",
+  "Band",
+  "Silicone Magnetic Band",
+  "Silicone Magnetic",
+  "Tali Apple Watch berbahan silikon lembut dengan pengunci magnetik cepat dan nyaman dipakai harian.",
+  "Silicone Magnetic Band"
+ ],
+ [
+  "MACHINO",
+  "Band",
+  "Nylon Woven Band",
+  "Nylon Woven",
+  "Tali Apple Watch anyaman nilon breathable yang ringan dan sejuk untuk aktivitas aktif.",
+  "Nylon Woven Band"
+ ],
+ [
+  "MACHINO",
+  "Case",
+  "Luggage / CastiShock",
+  "Luggage/Casti",
+  "Casing bergaya modern industrial (desain koper Luggage atau tahan benturan CastiShock) dengan dukungan MagSafe.",
+  "Luggage / CastiShock / Zark"
+ ],
+ [
+  "MACHINO",
+  "Case",
+  "Matrix / Vertex / Winsted",
+  "Matrix/Vertex",
+  "Casing dengan cincin stand putar (Vertex Ring) atau desain transparan/neon MagSafe yang stylish.",
+  "Matrix / Vertex Ring / Winsted"
+ ],
+ [
+  "MICROPACK",
+  "Case",
+  "iPhone & MacBook Case",
+  "iPhone/Mac Case",
+  "Casing transparan MagSafe untuk iPhone dan hardshell warna-warni untuk melindungi bodi MacBook.",
+  "Snap Clear / Mac Neo Case"
+ ],
+ [
+  "MICROPACK",
+  "Case",
+  "AirPods Protective Case",
+  "AirPods Case",
+  "Casing pelindung AirPods seri MAC 01/02 dengan desain ringkas dan gantungan praktis.",
+  "MAC 01 / MAC 02 AirPods Case"
+ ],
+ [
+  "MICROPACK",
+  "Charger",
+  "Compact GaN (20W-45W)",
+  "Compact 20W-45W",
+  "Charger GaN ringkas 1–2 port (20W–45W) untuk pengisian cepat smartphone dan tablet sehari-hari.",
+  "GaN Essence / 20W-45W"
+ ],
+ [
+  "MICROPACK",
+  "Charger",
+  "High-Power GaN (65W-100W)",
+  "High-Power 65W-100W",
+  "Charger GaN berdaya tinggi 65W–100W dan adaptor travel universal untuk laptop serta multi-perangkat.",
+  "GaN 65W-100W / Traveller 100"
+ ],
+ [
+  "MICROPACK",
+  "Charger",
+  "Wireless & Car Charger",
+  "Wireless/Car",
+  "Wireless charger 3-in-1 meja dan car charger cepat magnetik untuk kenyamanan berkendara.",
+  "WCP-315 / PowerMotor Car"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "USB-C Multiport Hub",
+  "Multiport Hub",
+  "Hub USB-C 3-in-1 hingga 8-in-1 dengan output 4K HDMI, Ethernet, dan ekspansi port untuk MacBook/iPad.",
+  "Expand / Flash Multiport Hub"
+ ],
+ [
+  "MICROPACK",
+  "Connector",
+  "Fast Charging Cable",
+  "Charging Cable",
+  "Kabel pengisian cepat (60W–240W, silikon lembut atau nilon anyam, serta MFi Lightning) yang tahan tekukan.",
+  "60W-240W Silicone/Braided Cable"
+ ],
+ [
+  "MICROPACK",
+  "Keyboard",
+  "iPad Bluetooth Keyboard",
+  "iPad Keyboard",
+  "Keyboard Bluetooth khusus iPad Pro/Air dengan tata letak ergonomis untuk produktivitas tablet.",
+  "MTK 01 iPad Keyboard"
+ ],
+ [
+  "MICROPACK",
+  "Keyboard",
+  "Wireless & Mechanical Desktop",
+  "Desktop Keyboard",
+  "Keyboard nirkabel multi-device dan mekanikal 3-mode dengan tombol senyap untuk Mac dan PC.",
+  "3-Mode Mechanical / Silent Combo"
+ ],
+ [
+  "MICROPACK",
+  "Powerbank",
+  "Magnetic Slim 5K",
+  "Magnetic 5K",
+  "Powerbank magnetik tipis 5.000mAh yang menempel rapi di belakang iPhone untuk mobilitas ringan.",
+  "Wireless Magnetic Slim 5K"
+ ],
+ [
+  "MICROPACK",
+  "Powerbank",
+  "10K Magnetic / Stand / Cable",
+  "10K Series",
+  "Powerbank 10.000mAh dengan fitur pengisian nirkabel magnetik, stand lipat, atau kabel USB-C bawaan.",
+  "10K Magnetic / C10 Built-in"
+ ],
+ [
+  "MICROPACK",
+  "Powerbank",
+  "High-Capacity 15K-20K (65W)",
+  "High-Cap 15K-20K",
+  "Powerbank berkapasitas besar 15.000–20.000mAh berdaya hingga 65W yang sanggup mengisi daya MacBook dan tablet.",
+  "20K 65W / Qi2 15K Series"
+ ],
+ [
+  "MONOCOZZI",
+  "Case",
+  "Essentials / Lucid iPhone",
+  "iPhone Case",
+  "Casing iPhone transparan anti-menguning, cincin putar (SafeProtect), atau dudukan lensa (Lucid Magcase).",
+  "Essentials / Lucid / SafeProtect"
+ ],
+ [
+  "MONOCOZZI",
+  "Case",
+  "iPad Origami Folio",
+  "iPad Case",
+  "Casing folio iPad ringan dengan lipatan origami multi-sudut dan slot penyimpanan Apple Pencil.",
+  "Lucid / Origami iPad Folio"
+ ],
+ [
+  "MONOCOZZI",
+  "Case",
+  "MacBook Slim & Bumper",
+  "MacBook Case",
+  "Casing hardshell tipis transparan dan bumper TPU pelindung sudut bodi MacBook.",
+  "Lucid Slim / Bumper MacBook"
+ ],
+ [
+  "MONOCOZZI",
+  "Case",
+  "AirPods & AirTag Case",
+  "AirPods/AirTag",
+  "Casing pelindung debu transparan atau kulit elegan untuk AirPods dan AirTag.",
+  "Dust Proof / Leather AirPods"
+ ],
+ [
+  "MONOCOZZI",
+  "Charger",
+  "Compact & Travel (20W-45W)",
+  "Compact 20W-45W",
+  "Charger PD ringkas 20W–45W dan travel adaptor multi-port untuk pengisian daya saat bepergian.",
+  "Voltique 20W-45W / Travel"
+ ],
+ [
+  "MONOCOZZI",
+  "Charger",
+  "High-Power GaN (65W-120W)",
+  "High-Power GaN",
+  "Charger GaN berdaya tinggi 65W–120W multi-port untuk mengisi MacBook dan smartphone sekaligus.",
+  "Voltique GaN 65W-120W"
+ ],
+ [
+  "MONOCOZZI",
+  "Connector",
+  "Essentials USB-C Hub",
+  "USB-C Hub",
+  "Hub USB-C multiport 4-in-1 hingga 7-in-1 ringkas untuk ekspansi port laptop dan iPad.",
+  "Essentials 4-in-1 / 7-in-1 Hub"
+ ],
+ [
+  "MONOCOZZI",
+  "Connector",
+  "240W / 40Gbps Pro Cable",
+  "Pro Cable",
+  "Kabel pengisian cepat 240W dan transfer data super cepat 20Gbps–40Gbps berbalut nilon anyam tahan lama.",
+  "240W 40Gbps Braided Cable"
+ ],
+ [
+  "MUTUALL",
+  "Band",
+  "Color Pulse Sport",
+  "Color Pulse",
+  "Tali Apple Watch silikon dual-color bergaya sporty yang lembut dan tahan keringat.",
+  "Color Pulse Sport Band"
+ ],
+ [
+  "MUTUALL",
+  "Band",
+  "Alpine & Wild Loop",
+  "Alpine/Wild",
+  "Tali Apple Watch nilon anyaman tangguh untuk aktivitas luar ruangan dan kenyamanan sepanjang hari.",
+  "Alpine Loop / Wild Series"
+ ],
+ [
+  "MUTUALL",
+  "Case",
+  "iPhone MagSafe Series",
+  "iPhone Case",
+  "Casing iPhone MagSafe dengan beragam gaya dari transparan Ice/Aqua hingga motif artistik dan perlindungan Airbag/Armor.",
+  "Ice / Air Shield / Morandi / Armor"
+ ],
+ [
+  "MUTUALL",
+  "Case",
+  "iPad & AirPods Case",
+  "iPad/AirPods",
+  "Casing pelindung iPad transparan kokoh dan casing pelindung AirPods seri JG.",
+  "Clear Pro iPad / JG AirPods"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "CamShield Pro",
+  "CamShield",
+  "Casing ikonik dengan penutup geser pelindung lensa kamera untuk keamanan goresan dan privasi.",
+  "CamShield Pro / Cam Flip"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "Super Frosted Shield",
+  "Frosted Shield",
+  "Casing keras bertekstur titik mikro anti-sidik jari dan anti-selip dengan sudut pelindung kokoh.",
+  "Super Frosted Shield Mag"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "Nature TPU Pro / Iceblade",
+  "Nature/Iceblade",
+  "Casing bening tipis/hybrid magnetik dengan transparansi tinggi dan ketahanan menguning.",
+  "Nature TPU Pro / Iceblade"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "Qin Pro / Aoge / Flex Pure",
+  "Leather/Silicone",
+  "Casing kulit elegan atau silikon cair lembut (termasuk varian dengan slot S Pen).",
+  "Qin Pro / Aoge / Flex Pure"
+ ],
+ [
+  "Nilkin",
+  "Case",
+  "iPad Keyboard Case",
+  "iPad Keyboard",
+  "Casing pelindung iPad dengan keyboard Bluetooth dan trackpad terintegrasi untuk kerja mobile.",
+  "Bumper Combo Keyboard Case"
+ ],
+ [
+  "NODX",
+  "Charger",
+  "Spark / Lite (20W-30W)",
+  "Spark 20W-30W",
+  "Charger GaN ringkas 20W–30W untuk pengisian cepat harian smartphone dan tablet.",
+  "Spark 30W / 20W GaN"
+ ],
+ [
+  "NODX",
+  "Charger",
+  "Spark Prime (65W-100W)",
+  "Spark Prime",
+  "Charger GaN berdaya tinggi 65W–100W untuk laptop MacBook dan pengisian cepat multi-perangkat.",
+  "Spark Prime 65W-100W GaN"
+ ],
+ [
+  "NODX",
+  "Connector",
+  "MagVolta / 240W Cable",
+  "Charging Cable",
+  "Kabel USB-C 240W dan kabel magnetik MagVolta yang rapi dan tahan lama.",
+  "MagVolta / 240W Braided"
+ ],
+ [
+  "NODX",
+  "Connector",
+  "Xport Multiport Hub",
+  "Xport Hub",
+  "Hub USB-C 5-in-1 hingga 11-in-1 untuk ekspansi layar HDMI, Ethernet, dan data profesional.",
+  "Xport 5-in-1 / 11-in-1 Hub"
+ ],
+ [
+  "NOMAD",
+  "Case",
+  "Modern / Trad Leather",
+  "Leather Case",
+  "Casing kulit Horween asli berkarakter klasik yang membentuk patina alami, dipadukan bingkai TPE pelindung benturan.",
+  "Modern / Trad Horween Leather"
+ ],
+ [
+  "NOMAD",
+  "Case",
+  "Clear Leather",
+  "Clear Leather",
+  "Casing transparan beraksen kulit yang menonjolkan desain asli iPhone sekaligus tetap terasa mewah.",
+  "Clear Leather Case"
+ ],
+ [
+  "OTTERBOX",
+  "Band",
+  "Cactus Leather Band",
+  "Cactus Leather",
+  "Tali Apple Watch ramah lingkungan berbahan kulit kaktus alternatif yang lembut dan elegan.",
+  "Cactus Leather Watch Band"
+ ],
+ [
+  "OTTERBOX",
+  "Band",
+  "Sport / Everyday Band",
+  "Sport/Everyday",
+  "Tali Apple Watch silikon tahan keringat yang ringan dan nyaman untuk aktivitas harian maupun olahraga.",
+  "Pavement / Fine Timing Band"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "Defender Series",
+  "Defender",
+  "Perlindungan multi-layer paling tangguh dengan rangka dalam kokoh, lapisan luar penyerap benturan, serta penutup port anti-debu.",
+  "OtterBox Defender DROP+"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "Symmetry Series",
+  "Symmetry",
+  "Profil ramping satu bagian yang mudah masuk saku dengan perlindungan jatuh standar militer DROP+ dan magnet MagSafe terintegrasi.",
+  "OtterBox Symmetry MagSafe"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "React Series",
+  "React",
+  "Casing ultra-tipis satu bagian yang ringan dan tahan banting untuk perlindungan harian praktis pada iPhone dan iPad.",
+  "OtterBox React / Folio"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "Cactus Leather Case",
+  "Cactus Leather",
+  "Casing ramah lingkungan berbahan kulit kaktus alternatif yang lembut, tahan noda, dan mendukung MagSafe.",
+  "OtterBox Cactus Leather"
+ ],
+ [
+  "OTTERBOX",
+  "Case",
+  "AirPods & Watch Bumper",
+  "Watch/AirPods",
+  "Casing pelindung AirPods seri Taffy dan bumper pelindung tepi Apple Watch (Exo Edge).",
+  "Exo Edge / AirPods Case"
+ ],
+ [
+  "PANZERGLASS",
+  "Back Screen",
+  "Hoops / Fender Lens",
+  "Lens Protector",
+  "Pelindung cincin lensa kamera (Hoops & Fender) tahan gores dan benturan tanpa menurunkan ketajaman foto.",
+  "Hoops / Fender Lens Protector"
+ ],
+ [
+  "PANZERGLASS",
+  "Front Screen",
+  "Ultra-Wide Fit / Privacy / AR",
+  "Screen Protector",
+  "Pelindung layar kaca Ultra-Wide Fit dengan pilihan Privacy anti-spy, Matte anti-reflektif, dan bingkai pasang FastFit.",
+  "Ultra-Wide Fit / Matte AR / Privacy"
+ ],
+ [
+  "PHILIPS",
+  "Charger",
+  "Compact PD / Wireless (20W-45W)",
+  "Compact 20W-45W",
+  "Charger dinding, car charger 30W–45W, dan wireless charger 3-in-1 lipat untuk kebutuhan pengisian harian.",
+  "DLP 20W-45W / 3-in-1 Wireless"
+ ],
+ [
+  "PHILIPS",
+  "Charger",
+  "High-Power GaN (65W-140W)",
+  "High-Power GaN",
+  "Charger GaN berdaya besar 65W–140W multi-port untuk mengisi laptop dan multi-perangkat secara bersamaan.",
+  "GaN 65W-140W Multi-Port"
+ ],
+ [
+  "PHILIPS",
+  "Earphone",
+  "TAT / TAQ True Wireless",
+  "TWS",
+  "TWS ergonomis dengan suara seimbang, opsi ANC/OWS (TAT4759), dan ketahanan keringat untuk olahraga.",
+  "TAT / TAQ True Wireless"
+ ],
+ [
+  "PHILIPS",
+  "Earphone",
+  "TAE Wired USB-C",
+  "Wired USB-C",
+  "Earphone kabel USB-C Hi-Res dengan mikrofon jernih tanpa perlu pengisian baterai.",
+  "TAE Wired USB-C Hi-Res"
+ ],
+ [
+  "PHILIPS",
+  "Headphone",
+  "TAH7508 ANC",
+  "TAH ANC",
+  "Headphone over-ear dengan Active Noise Cancelling untuk meredam kebisingan sekitar saat bekerja atau bepergian.",
+  "TAH7508 Active Noise Cancelling"
+ ],
+ [
+  "PHILIPS",
+  "Headphone",
+  "TAH Bluetooth Series",
+  "TAH Bluetooth",
+  "Headphone Bluetooth ringan dengan Dynamic Bass dan baterai awet hingga puluhan jam untuk penggunaan kasual.",
+  "TAH2300 / TAH4209 / TAH5209"
+ ],
+ [
+  "PHILIPS",
+  "Powerbank",
+  "Magnetic Wireless 5K",
+  "Magnetic 5K",
+  "Powerbank magnetik nirkabel ringkas 5.000mAh yang praktis dibawa bepergian.",
+  "MagSafe Wireless 5.000mAh"
+ ],
+ [
+  "PHILIPS",
+  "Powerbank",
+  "10K PD / Magnetic",
+  "10K Series",
+  "Powerbank 10.000mAh dengan pengisian cepat 22.5W PD atau opsi nirkabel magnetik untuk pengisian seharian.",
+  "DLP 10.000mAh 22.5W PD"
+ ],
+ [
+  "PITAKA",
+  "Case",
+  "600D Ultra-Slim",
+  "600D Ultra-Slim",
+  "Tenunan serat aramid 600D paling halus, tipis (~0.88mm), dan ringan untuk sensasi genggaman seperti tanpa casing.",
+  "MagEZ Case 600D Aramid"
+ ],
+ [
+  "PITAKA",
+  "Case",
+  "1500D / MagEZ Pro",
+  "1500D/Pro",
+  "Tenunan serat aramid 1500D atau struktur MagEZ Pro 4 yang lebih kokoh dengan perlindungan tepi dan sudut ekstra.",
+  "MagEZ Pro 4 / 1500D Aramid"
+ ],
+ [
+  "QCY",
+  "Earphone",
+  "Melobuds / HT ANC",
+  "Melobuds/HT ANC",
+  "TWS peredam bising aktif (ANC) dengan dukungan aplikasi kustomisasi EQ dan suara detail.",
+  "Melobuds / HT08 / HT10 ANC"
+ ],
+ [
+  "QCY",
+  "Earphone",
+  "Crossky Open-Ear",
+  "Crossky Open-Ear",
+  "TWS open-ear model clip-on yang nyaman dipakai lama tanpa menyumbat saluran telinga.",
+  "Crossky C30 Open-Ear"
+ ],
+ [
+  "Raptic",
+  "Case",
+  "AirClear / ClearVue",
+  "Clear/AirClear",
+  "Casing transparan ramping dengan perlindungan sudut benturan dan cincin magnet MagSafe.",
+  "AirClear / ClearVue / Crystal"
+ ],
+ [
+  "Raptic",
+  "Case",
+  "Shield / Aramid / Armor",
+  "Shield/Armor",
+  "Casing berbingkai aluminium CNC (Shield) atau serat aramid/armor tangguh untuk proteksi benturan ekstra.",
+  "Shield / Aramid / Armor"
+ ],
+ [
+  "Raptic",
+  "Case",
+  "iPad Folio / Spin",
+  "iPad Case",
+  "Casing iPad dengan penutup lipat transparan atau mekanisme lepas-pasang putar 360 derajat.",
+  "Clear Folio / Spin Detachable"
+ ],
+ [
+  "Raptic",
+  "Case",
+  "AirPods Trek Case",
+  "AirPods Case",
+  "Casing pelindung AirPods tahan banting dengan pengait carabiner untuk mobilitas luar ruang.",
+  "Trek AirPods Case"
+ ],
+ [
+  "Raptic",
+  "Powerbank",
+  "MagSafe 5K",
+  "MagSafe 5K",
+  "Powerbank magnetik 15W 5.000mAh yang tipis dan ringan untuk pengisian darurat harian.",
+  "Raptic MagSafe 5K 15W"
+ ],
+ [
+  "Raptic",
+  "Powerbank",
+  "MagSafe / MagStand 10K",
+  "MagSafe 10K",
+  "Powerbank magnetik 10.000mAh berkapasitas ganda dengan opsi kickstand bawaan.",
+  "Raptic MagStand / 10K 15W"
+ ],
+ [
+  "RIVACASE",
+  "Bags",
+  "Laptop Bag & Backpack",
+  "Laptop Bag",
+  "Tas laptop bergaya Eropa dengan bahan poliester tahan air dan kompartemen empuk untuk komuter.",
+  "8221 / 8231 / 8720 Laptop Bag"
+ ],
+ [
+  "RIVACASE",
+  "Bags",
+  "Travel Organizer",
+  "Travel Organizer",
+  "Tas organizer ringkas dengan sekat rapi untuk menyimpan kabel, charger, dan aksesori kerja saat bepergian.",
+  "5632 Travel Organizer"
+ ],
+ [
+  "Rollingsquare",
+  "Charger",
+  "Supertiny 65W GaN",
+  "Supertiny 65W",
+  "Charger GaN ultra-kecil berdaya 65W yang muat di saku namun mampu mengisi daya laptop dan smartphone.",
+  "Supertiny 65W GaN"
+ ],
+ [
+  "Rollingsquare",
+  "Charger",
+  "Pocket Travel 30W",
+  "Travel 30W",
+  "Adaptor travel saku 30W ringkas dengan colokan multi-negara untuk mobilitas internasional.",
+  "Pocket Travel 30W"
+ ],
+ [
+  "Rollingsquare",
+  "Connector",
+  "inCharge 6 Keyring",
+  "inCharge 6",
+  "Kabel gantungan kunci 6-in-1 ultra-kompak untuk pengisian darurat harian lintas konektor.",
+  "inCharge 6"
+ ],
+ [
+  "Rollingsquare",
+  "Connector",
+  "inCharge X / XL (100W)",
+  "inCharge X/XL",
+  "Kabel modular 6-in-1 dengan dukungan fast charging hingga 100W untuk laptop, tablet, dan smartphone.",
+  "inCharge X / XL 100W"
+ ],
+ [
+  "SANDISK",
+  "Memory",
+  "Creator Portable SSD (2000MB/s)",
+  "Pro SSD 2000MB/s",
+  "SSD eksternal kelas profesional berkecepatan baca/tulis hingga 2000MB/s untuk workflow video 4K/ProRes dan file besar.",
+  "Creator Portable SSD 2000MB/s"
+ ],
+ [
+  "SANDISK",
+  "Memory",
+  "MagSafe Phone SSD (1000MB/s)",
+  "MagSafe SSD",
+  "SSD magnetik MagSafe berkecepatan 1000MB/s yang menempel langsung di belakang iPhone untuk rekaman video langsung ke SSD.",
+  "Creator Phone SSD MagSafe"
+ ],
+ [
+  "SANDISK",
+  "Memory",
+  "Portable Drive & Flash Drive",
+  "Portable/Flash",
+  "Drive portabel kompak 600MB/s dan flash drive USB-C dual-connector untuk pencadangan data harian yang praktis.",
+  "Portable Drive / Creator USB-C"
+ ],
+ [
+  "SATECHI",
+  "Connector",
+  "USB-C Multiport Hub",
+  "Multiport Hub",
+  "Hub aluminium ekspansi 4K HDMI, USB-A, SD card, dan PD passthrough untuk MacBook dan iPad.",
+  "5-in-1 / 7-in-1 Multiport Hub"
+ ],
+ [
+  "SATECHI",
+  "Connector",
+  "Thunderbolt 4 / USB-C Cable",
+  "Pro Cable",
+  "Kabel data dan daya kelas pro (Thunderbolt 4 / USB-C 2m) untuk transfer kecepatan tinggi dan tampilan 6K/8K.",
+  "Thunderbolt 4 Pro / USB-C Cable"
+ ],
+ [
+  "SONY",
+  "Earphone",
+  "WF-1000XM Series",
+  "WF-1000XM",
+  "TWS flagship Sony dengan prosesor ANC terbaik di kelasnya, kualitas audio Hi-Res LDAC, dan Speak-to-Chat pintar.",
+  "WF-1000XM6 / Flagship ANC"
+ ],
+ [
+  "SONY",
+  "Earphone",
+  "LinkBuds / Floatrun",
+  "LinkBuds/Sport",
+  "Earphone desain terbuka/sport ringan untuk kenyamanan sepanjang hari sambil tetap mendengar suara sekitar.",
+  "LinkBuds / Floatrun"
+ ],
+ [
+  "SONY",
+  "Earphone",
+  "WF-C Series (C510 / C710)",
+  "WF-C Series",
+  "TWS ringkas harian dengan suara seimbang DSEE, opsi ANC (C710), dan daya tahan baterai panjang.",
+  "WF-C710 / WF-C510"
+ ],
+ [
+  "SONY",
+  "Headphone",
+  "WH-1000XM Series",
+  "WH-1000XM",
+  "Headphone over-ear flagship dengan ANC multi-mikrofon terdepan, bantalan empuk, dan dukungan Hi-Res LDAC.",
+  "WH-1000XM4 / XM6 Flagship"
+ ],
+ [
+  "SONY",
+  "Headphone",
+  "WH-CH730N / NC Series",
+  "WH-CH730N",
+  "Headphone over-ear ANC ringan dengan baterai hingga 35–50 jam untuk kenyamanan kerja dan perjalanan.",
+  "WH-CH730N Noise Cancelling"
+ ],
+ [
+  "SONY",
+  "Headphone",
+  "WH-CH520 On-Ear",
+  "WH-CH520",
+  "Headphone on-ear ringkas dengan baterai hingga 50 jam dan pengisian cepat untuk penggunaan kasual sehari-hari.",
+  "WH-CH520 On-Ear"
+ ],
+ [
+  "SONY",
+  "Speaker",
+  "ULT Field 3",
+  "Field 3",
+  "Speaker Bluetooth kompak tahan air/debu IP67 dengan tombol penguat bass bertenaga untuk dibawa bepergian.",
+  "ULT Field 3 Compact"
+ ],
+ [
+  "SONY",
+  "Speaker",
+  "ULT Field 5",
+  "Field 5",
+  "Speaker Bluetooth berdaya suara dan bass lebih besar untuk mengisi ruangan luas atau acara outdoor.",
+  "ULT Field 5 High-Power"
+ ],
+ [
+  "SPECK",
+  "Case",
+  "Presidio2 / Perfect Clear",
+  "Presidio",
+  "Casing Presidio dengan kapsul udara Armor Cloud tahan jatuh hingga 4m, grip antiselip, dan perlindungan Microban.",
+  "Presidio2 Grip / Perfect Clear"
+ ],
+ [
+  "SPECK",
+  "Case",
+  "CandyShell Series",
+  "CandyShell",
+  "Casing klasik dual-layer ramping dengan perlindungan benturan harian dan profil pas di saku.",
+  "CandyShell"
+ ],
+ [
+  "SPECK",
+  "Case",
+  "BalanceFolio iPad",
+  "BalanceFolio",
+  "Casing folio pelindung iPad dengan pengunci magnetik dan penyangga multi-sudut yang kokoh.",
+  "BalanceFolio iPad"
+ ],
+ [
+  "STM",
+  "Case",
+  "Dux Military-Spec",
+  "Dux Series",
+  "Casing bersertifikasi uji jatuh standar militer dengan penutup belakang transparan dan slot Apple Pencil.",
+  "Dux / Dux Plus / Dux Ultra"
+ ],
+ [
+  "STM",
+  "Case",
+  "Studio / OPP iPad",
+  "Studio/OPP",
+  "Casing iPad ramping dan ringan dengan penutup lipat magnetik untuk mobilitas harian.",
+  "Studio / OPP Slim Case"
+ ],
+ [
+  "STM",
+  "Case",
+  "Reawaken / Relax iPhone",
+  "Reawaken/Relax",
+  "Casing iPhone ramping dan transparan ramah lingkungan dengan dukungan pengisian MagSafe.",
+  "Reawaken / Relax MagSafe"
+ ],
+ [
+  "STM",
+  "Charger",
+  "ChargeTree Wireless Station",
+  "ChargeTree",
+  "Stasiun pengisian nirkabel magnetik 3-in-1 yang dapat dilipat ringkas untuk iPhone, Apple Watch, dan AirPods.",
+  "ChargeTree Mag / Go"
+ ],
+ [
+  "STM",
+  "Charger",
+  "65W GaN Travel Charger",
+  "Travel GaN 65W",
+  "Adaptor dinding GaN 65W untuk pengisian cepat MacBook, iPad, dan iPhone saat bepergian.",
+  "STM 65W GaN Travel"
+ ],
+ [
+  "STM",
+  "Sleeve",
+  "Myth / Blazer Suspension",
+  "Myth/Blazer",
+  "Sleeve laptop dengan bantalan kepadatan tinggi dan proteksi sudut ekstra untuk keamanan di dalam tas.",
+  "Myth / Blazer Sleeve"
+ ],
+ [
+  "STM",
+  "Sleeve",
+  "Origin / Kin / Grace",
+  "Origin/Kin/Grace",
+  "Sleeve laptop berprofil tipis dan ringan dengan warna modern untuk mobilitas kasual sehari-hari.",
+  "Origin / Kin / Grace Sleeve"
+ ],
+ [
+  "SUDIO",
+  "Earphone",
+  "E3 / N3 Pro / N2 Pro ANC",
+  "ANC TWS",
+  "TWS desain Skandinavia dengan Active Noise Cancelling dan pengisian nirkabel untuk komuter harian.",
+  "E3 / N3 Pro / N2 Pro"
+ ],
+ [
+  "SUDIO",
+  "Earphone",
+  "B1 / B2 Bone Conduction",
+  "Bone Conduction",
+  "Earphone konduksi tulang (open-ear) untuk olahraga agar telinga tetap terbuka mendengar suara sekitar.",
+  "Sudio B1 / B2 Bone Conduction"
+ ],
+ [
+  "SUDIO",
+  "Earphone",
+  "A3 Pro / V3 Everyday",
+  "A3/V3",
+  "TWS/earphone harian ringkas dengan suara jernih dan desain minimalis Nordik.",
+  "Sudio A3 Pro / V3"
+ ],
+ [
+  "SUDIO",
+  "Headphone",
+  "K2 / K2 Pro Hybrid ANC",
+  "K2 Series",
+  "Headphone over-ear dengan desain Nordik bersih, Hybrid ANC, dan bantalan empuk nyaman dipakai lama.",
+  "Sudio K2 / K2 Pro"
+ ],
+ [
+  "SUDIO",
+  "Headphone",
+  "K3 Pro Studio ANC",
+  "K3 Series",
+  "Headphone over-ear generasi terbaru dengan peningkatan akustik, ANC adaptif, dan daya tahan baterai lebih panjang.",
+  "Sudio K3 Pro"
+ ],
+ [
+  "TECH21",
+  "Case",
+  "EvoCrystal / FlexQuartz",
+  "EvoCrystal/FlexQuartz",
+  "Casing bening anti-menguning dengan material FlexShock/FlexQuartz tahan jatuh ekstrem hingga 4.9m dan MagSafe.",
+  "EvoCrystal / FlexQuartz"
+ ],
+ [
+  "TECH21",
+  "Case",
+  "EvoLite Slim",
+  "EvoLite",
+  "Casing tipis ringan untuk perlindungan jatuh harian tanpa menambah ketebalan bodi iPhone.",
+  "EvoLite"
+ ],
+ [
+  "TORRAS",
+  "Case",
+  "Ostand Magnetic Ring",
+  "Ostand",
+  "Casing dengan cincin stand magnetik Ostand (putaran 360° rata bodi, varian tipis Q3air hingga tangguh Q3Rugg) dan magnet N52 kuat.",
+  "Ostand Q3 / O1S / O3L"
+ ],
+ [
+  "TORRAS",
+  "Case",
+  "i3Muse / Crystal Clear",
+  "Slim/Crystal",
+  "Casing minimalis ramping MagSafe tanpa cincin stand untuk tampilan bersih yang menonjolkan desain iPhone.",
+  "i3Muse / MagSafe Crystal"
+ ],
+ [
+  "TUCANO",
+  "Sleeve",
+  "Second Skin Neoprene",
+  "Second Skin",
+  "Sleeve neoprene elastis dengan sistem paten Anti-Slip yang mencegah laptop tergelincir keluar saat resleting dibuka.",
+  "Second Skin Anti-Slip"
+ ],
+ [
+  "TUCANO",
+  "Sleeve",
+  "Gommo / WO4 Slim Bag",
+  "Gommo/Slim",
+  "Sleeve/tas tipis berlapis karet tahan air (Gommo) atau tas komuter ramping dengan bantalan anti-kejut.",
+  "Gommo / Slim Bag WO4"
+ ],
+ [
+  "UAG",
+  "Band",
+  "Scout Silicone Band",
+  "Scout",
+  "Tali Apple Watch berbahan silikon antimikroba yang ringan dan tahan keringat untuk olahraga serta harian.",
+  "UAG Scout Watch Strap"
+ ],
+ [
+  "UAG",
+  "Band",
+  "Civilian / Active Band",
+  "Civilian/Tactical",
+  "Tali Apple Watch berkarakter tangguh dengan kombinasi material tahan lama dan pengunci logam kokoh.",
+  "Civilian / Trestlest / Torquay"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Monarch Pro Series",
+  "Monarch Pro",
+  "Konstruksi proteksi 5-lapis premium (serat karbon/kulit, rangka polikarbonat, inti tahan benturan, perangkat keras logam) dengan modul MagSafe.",
+  "Monarch Pro 5-Layer"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Pathfinder Series",
+  "Pathfinder",
+  "Rangka armor komposit ultra-ringan dengan inti lunak penyerap kejut dan sudut berlapis pelindung untuk aktivitas luar ruang.",
+  "Pathfinder Armor"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Plasma XTE Series",
+  "Plasma XTE",
+  "Casing transparan berdesain armor dengan kickstand terintegrasi dan modul MagSafe untuk proteksi dan kemudahan menonton.",
+  "Plasma XTE Kickstand"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Plyo Translucent",
+  "Plyo",
+  "Casing transparan anti-menguning dengan bantalan sudut udara (air-soft corners) yang ramping namun berstandar militer.",
+  "Plyo Air-Soft Corners"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Essential Armor / Mouve",
+  "Essential Armor",
+  "Casing tipis ergonomis dengan pola heksagonal peredam kejut dan modul MagSafe untuk penggunaan harian.",
+  "Essential Armor / Mouve"
+ ],
+ [
+  "UAG",
+  "Case",
+  "Metropolis / iPad & AirPods",
+  "iPad/AirPods",
+  "Casing folio iPad tahan banting standar militer atau casing pelindung AirPods seri Scout/Metropolis.",
+  "Metropolis / Scout iPad & AirPods"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Compact GaN (20W-30W)",
+  "Compact 20W-30W",
+  "Charger GaN mini 1-port (20W–30W) untuk pengisian cepat iPhone dan iPad dengan kontrol suhu Thermal Guard.",
+  "Nexode Mini 20W-30W"
+ ],
+ [
+  "Ugreen",
+  "Charger",
+  "Nexode Multi-Port (45W-100W)",
+  "Nexode 45W-100W",
+  "Charger Nexode GaN berdaya besar (45W–100W) multi-port untuk mengisi MacBook dan banyak perangkat sekaligus.",
+  "Nexode GaN 45W-100W"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "Braided / 240W Cable",
+  "Charging Cable",
+  "Kabel USB-C 240W atau Lightning MFi berlapis nilon anyam/aluminium yang tahan tekukan dan transfer stabil.",
+  "240W Nylon / Aluminum Cable"
+ ],
+ [
+  "Ugreen",
+  "Connector",
+  "Revodok Multiport Hub",
+  "Multiport Hub",
+  "Hub USB-C 7-in-1 / 10-in-1 dengan output HDMI 4K, Ethernet, dan pembaca kartu SD untuk MacBook dan iPad.",
+  "Revodok 7-in-1 / 10-in-1 Hub"
+ ],
+ [
+  "ULE",
+  "Speaker",
+  "Miniroll Ultra-Portable",
+  "Miniroll",
+  "Speaker mini ultra-ringkas tahan air IP67 dengan tali silikon untuk digantung di tas atau sepeda.",
+  "UE Miniroll IP67"
+ ],
+ [
+  "ULE",
+  "Speaker",
+  "Wonderboom 360°",
+  "Wonderboom",
+  "Speaker 360° kompak yang mengapung di air bersertifikasi IP67 dengan mode Outdoor Boost.",
+  "UE Wonderboom 2 / 4"
+ ],
+ [
+  "ULE",
+  "Speaker",
+  "Everboom High-Power",
+  "Everboom",
+  "Speaker besar bertenaga tinggi untuk acara luar ruang dengan jangkauan Bluetooth ekstra jauh dan suara lantang.",
+  "UE Everboom"
+ ],
+ [
+  "UNIQ",
+  "Band",
+  "Revix Reversible Magnetic",
+  "Revix Reversible",
+  "Tali Apple Watch magnetik dua sisi (reversible) yang bisa dibalik warnanya dalam sekejap untuk dua tampilan berbeda.",
+  "Revix Reversible Magnetic"
+ ],
+ [
+  "UNIQ",
+  "Band",
+  "Stride / Alton / Linus Sport",
+  "Sport/Everyday",
+  "Tali sport fluoroelastomer atau nilon anyaman yang breathable dan tahan keringat untuk aktivitas harian maupun olahraga.",
+  "Stride / Alton / Linus / Aspen"
+ ],
+ [
+  "UNIQ",
+  "Band",
+  "Coehl Designer Band",
+  "Coehl",
+  "Tali Apple Watch desain feminin elegan dengan pengait ramping dan dompet magnetik senada.",
+  "Coehl Mirelle"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Combat 3-Layer",
+  "Combat",
+  "Perlindungan benturan 3-lapis hingga 13 kaki dengan teknologi ShockSorb dan kompatibilitas MagSafe.",
+  "UNIQ Combat ShockSorb"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "LifePro / AirSuit / Heldro",
+  "LifePro/Heldro",
+  "Casing ramping bening/hybrid dengan pengait jari (Heldro) atau cincin putar (Swivix) untuk pegangan aman.",
+  "LifePro Xtreme / Heldro / AirSuit"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Coehl / Iridescia / Vela",
+  "Coehl/Iridescia",
+  "Lini desain feminin artistik dengan motif elegan, lanyard/tali opsional, dan kilau iridescent.",
+  "Coehl / Iridescia / Vela"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Moven / Ryze / Camden iPad",
+  "iPad Case",
+  "Casing folio iPad multifungsi dengan dudukan multi-sudut 360° (Ryze) dan slot Apple Pencil terintegrasi.",
+  "Moven / Ryze / Camden iPad"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Claro / Vero / Husk MacBook",
+  "MacBook Case",
+  "Casing hardshell tipis dan matte yang presisi untuk melindungi bodi MacBook tanpa menambah beban.",
+  "Claro / Vero / Husk MacBook"
+ ],
+ [
+  "UNIQ",
+  "Case",
+  "Glase / Clyde / Garde Audio & Watch",
+  "AirPods/Watch",
+  "Casing pelindung AirPods (termasuk pengunci Clyde/Terra) dan bumper pelindung Apple Watch (Garde/Valencia/Voute).",
+  "Glase / Clyde / Garde / Valencia"
+ ],
+ [
+  "UNIQ",
+  "Front Screen",
+  "Covex 3D Curved",
+  "Covex",
+  "Kaca tempered melengkung 3D tepi-ke-tepi dengan pilihan Privacy dan Anti-Glare yang mulus di tepi layar.",
+  "Optix Covex 3D"
+ ],
+ [
+  "UNIQ",
+  "Front Screen",
+  "Xenon Clear / Privacy",
+  "Xenon",
+  "Kaca tempered datar bening kristal berketahanan gores tinggi dengan bingkai pemasangan presisi.",
+  "Optix Xenon"
+ ],
+ [
+  "UNIQ",
+  "Sleeve",
+  "Oslo 2-in-1 Stand Sleeve",
+  "Oslo Stand",
+  "Sleeve MacBook multifungsi yang dapat dilipat menjadi dudukan laptop ergonomis saat bekerja di mana saja.",
+  "Oslo 2-in-1 Sleeve Stand"
+ ],
+ [
+  "UNIQ",
+  "Sleeve",
+  "Vienna / Lyon / Bergen / Cyprus",
+  "Slim Sleeve",
+  "Sleeve laptop ramping tahan percikan air dengan bantalan pelindung benturan untuk mobilitas harian.",
+  "Vienna / Lyon / Bergen / Cyprus"
+ ],
+ [
+  "VENTION",
+  "Charger",
+  "Dash Series (30W-45W)",
+  "Dash 30W-45W",
+  "Charger GaN ringkas 30W–45W untuk pengisian cepat harian smartphone dan tablet.",
+  "Vention Dash 30W-45W"
+ ],
+ [
+  "VENTION",
+  "Charger",
+  "GanDash (70W-100W)",
+  "GanDash 70W-100W",
+  "Charger GaN multi-port berdaya tinggi 70W–100W untuk mengisi daya laptop MacBook dan smartphone sekaligus.",
+  "GanDash 70W-100W"
+ ],
+ [
+  "VENTION",
+  "Powerbank",
+  "H-Duo 5K",
+  "5K Mini",
+  "Powerbank mini 5.000mAh 20W yang ringkas untuk pengisian darurat harian.",
+  "VNT H-Duo 5.000mAh"
+ ],
+ [
+  "VENTION",
+  "Powerbank",
+  "Dash / Qi2 10K",
+  "10K Series",
+  "Powerbank 10.000mAh dengan pengisian cepat 35W atau Qi2 wireless untuk mobilitas harian.",
+  "Dash 10K 35W / Qi2"
+ ],
+ [
+  "VENTION",
+  "Powerbank",
+  "Dash 20K (45W-65W)",
+  "20K High-Power",
+  "Powerbank berkapasitas besar 20.000mAh berdaya hingga 65W yang mampu mengisi daya laptop dan tablet.",
+  "Dash 20K 45W-65W"
+ ],
+ [
+  "VERBATIM",
+  "Charger",
+  "35W GaN Travel Charger",
+  "35W GaN",
+  "Charger travel GaN ringkas 35W untuk pengisian cepat smartphone dan tablet saat bepergian.",
+  "Verbatim 35W GaN Travel"
+ ],
+ [
+  "VERBATIM",
+  "Charger",
+  "65W GaN Retractable",
+  "65W Retractable",
+  "Charger travel GaN 65W dengan kabel USB-C gulung terintegrasi yang rapi untuk laptop dan multi-perangkat.",
+  "Verbatim 65W GaN Retractable"
+ ],
+ [
+  "VERBATIM",
+  "Memory",
+  "Pocket SSD Keyring",
+  "Pocket SSD",
+  "SSD eksternal super kompak seukuran gantungan kunci berkapasitas 1TB dengan kecepatan baca/tulis tinggi.",
+  "Pocket SSD Keyring 1TB"
+ ],
+ [
+  "VERBATIM",
+  "Memory",
+  "Plectra USB-C Flash Drive",
+  "Flash Drive",
+  "Flash drive USB-C ringkas untuk transfer dan pencadangan file cepat antar perangkat Mac, iPad, dan iPhone.",
+  "Plectra USB-C 256GB"
+ ],
+ [
+  "ZAGG",
+  "Case",
+  "Crystal Palace Graphene",
+  "Crystal Palace",
+  "Casing transparan anti-menguning yang diperkuat Graphene dengan perlindungan jatuh hingga 13 kaki dan MagSafe.",
+  "Crystal Palace Graphene"
+ ],
+ [
+  "ZAGG",
+  "Case",
+  "Santa Cruz Graphene",
+  "Santa Cruz",
+  "Casing bening beraksen warna di sekeliling MagSafe dan tepi bertekstur grip yang diperkuat Graphene.",
+  "Santa Cruz Graphene"
+ ],
+ [
+  "ZAGG",
+  "Case",
+  "Sedona / Rainier / Milan",
+  "Sedona/Rainier/Milan",
+  "Casing bertekstur grip atau motif artistik dengan penguatan Graphene dan kickstand terintegrasi (Sedona/Rainier).",
+  "Sedona / Rainier / Milan"
+ ],
+ [
+  "ZAGG",
+  "Case",
+  "Hampton / Essential",
+  "Hampton/Essential",
+  "Casing folio iPad ramping (Hampton) atau casing snap minimalis untuk perlindungan harian.",
+  "Hampton Folio / Essential"
+ ]
+]
