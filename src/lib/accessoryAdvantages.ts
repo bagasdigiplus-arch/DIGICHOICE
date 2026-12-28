@@ -148,6 +148,7 @@ function categoryGroup(category: string, name: string, brand: string): string {
   if(b==="RIVACASE"&&/\bMESSENGER\b/.test(n))return "BAGS";
   if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|TAQ\d+[A-Z]*|TAT\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
   if(b==="PHILIPS"&&/\bTAH\d+[A-Z]*\b/.test(n))return "HEADPHONE";
+  if(b==="PHILIPS"&&/\bUSB C MALE TO USB 3 0 FEMALE ADAPTER\b/.test(n))return "CONNECTOR";
   if(b==="MONOCOZZI"&&/\b(?:ROPE PHONE STRAP|PHONE STRAP)\b/.test(n))return "CROSSBODY";
   if(b==="UGREEN"&&/\bUSB C TO C\b/.test(n))return "CONNECTOR";
   if(b==="AELEMENTS"&&/\b(?:MAG 360 QI2|MODEL A 5 IN 1|OMNIA M3)\b/.test(n))return "CHARGER";
@@ -325,7 +326,7 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     if(/\bOPTIX FRAMEGUARD IP17\b/.test(n))n+=" OPTIX CLEARSHIELD FRAMEGUARD";
     else if(/\bOPTIX IP DUO (?:BLU|SV)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE DUO";
     else if(/\bOPTIX\b/.test(n)&&/\bIP17\b/.test(n)&&/\b(?:STERLING|SLATE|DEEP NV|SUNSET|IRDCNT|MIDNIGHT|ECLIPSE|STARLIGHT)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 17";
-    else if(/\bOPTIX\b/.test(n)&&/\b(?:IP16|IPH16)\b/.test(n)&&/\bCAMERA LENS\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 16";
+    else if(/\bOPTIX\b/.test(n)&&/\b(?:IP16|IPH16)(?:PRO)?\b/.test(n)&&/\bCAMERA LENS\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 16";
     else if(/\bIP18 P PM OPTIX LENPRT (?:BLACK|SILVER|BLUE|BURG|IRI)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 18";
   }
   if(brand==="UNIQ"&&group==="CASE")n=n.replace(/\bCOMBATDUO\b/g,"COMBAT DUO");
@@ -352,7 +353,7 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     if(group==="POWERBANK"&&/\bMAGSAVE WIRELESS CHARGER PB ?10 000MAH\b/.test(n))n+=" MAGNETIC WIRELESS 10000MAH";
   }
   if(brand==="CASESTUDI"&&group==="CASE"){
-    n=n.replace(/\bAIRPODSPRO\b/g,"AIRPODS PRO ").replace(/\bIMPMGSFE CASE\b/g,"IMP MAGSAFE CASE");
+    n=n.replace(/\bAIRPODSPRO(?=\d|\b)/g,"AIRPODS PRO ").replace(/\bIMPMGSFE CASE\b/g,"IMP MAGSAFE CASE");
   }
   if(brand==="MICROPACK"&&group==="CONNECTOR"){
     if(/\b60W SOFT SILICONE C TO C\b|\bUSB C TO C 60W SILICONE\b/.test(n))n+=" MC C60L 60W";
@@ -425,6 +426,54 @@ function matchScore(row: AdvantageRow, productName: string): number {
   const seriesKey=phrase(row[3]).trim(), typeKey=phrase(row[2]).trim();
   return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length*4+(token===seriesKey?1:0)+(token===seriesKey&&token===typeKey?1:0):0));
 }
+const mpKnown:Array<[RegExp,string,string,RegExp]>=[
+      [/^MOKMSP-T01-WH$/,"STYLUS","MSP-T01",/\bSTYLUS PEN\b/],
+      [/^MOKMWC-265PD-BK(?:-D)?$/,"CHARGER","MWC-265PD",/\bWALL CHARGER\b/],
+      [/^MOKMWC-233PD-WH-EU$/,"CHARGER","MWC-233PD",/\bWALL CHARGER\b/],
+      [/^MOKMWC-218PD-BK-EU$/,"CHARGER","MWC-218PD",/\bWALL CHARGER\b/],
+      [/^MOKMWC-220PD-BK-EU$/,"CHARGER","MWC-220PD",/\bWALL CHARGER\b/],
+      [/^MOKMWC-3100-TI$/,"CHARGER","MWC-3100 100W",/\b100W GAN\b/],
+      [/^MOKMC-C240-BK$/,"CONNECTOR","MC-C240",/\b240W\b/],
+      [/^MOKMC-C100-BK$/,"CONNECTOR","MC-C100",/\b100W\b/],
+      [/^MOKMDC-N6T$/,"CONNECTOR","MDC-N6T",/\b6 IN 1\b/],
+      [/^MOKI-130CL-BK$/,"CONNECTOR","I-130CL",/\bLIGHTINING\b/],
+      [/^MOKMC-310C\.(?:BLK|GLD)$/,"CONNECTOR","MC-310C",/\bCABLE CHARGING DATA\b/],
+      [/^MOKMC-AC13(?:BK|RD)$/,"CONNECTOR","MC-AC13",/\bMICRO USB\b/],
+      [/^MOKMC-CC23BK$/,"CONNECTOR","MC-CC23",/\bUSB C TO USB C\b/],
+      [/^MOKMDC-N8T$/,"CONNECTOR","MDC-N8T",/\b8 IN 1\b/],
+      [/^MOKK-310W-EN-GY$/,"KEYBOARD","K-310W",/\bKEYBOARD\b/],
+      [/^MOKKM-269W-EN-(?:OR|RD)$/,"KEYBOARD","KM-269W",/\bKEYBOARD MOUSE COMBO\b/],
+      [/^MOKMPJ-02(?:-D)?$/,"MEDIA PLAYER","MPJ-02",/\bPROJECTOR\b/],
+      [/^MOKMP-735B-(?:WH|BL|YE|PK)$/,"MOUSE","MP-735B",/\bMOUSE\b/],
+      [/^MOKMP-746WDUALBLK$/,"MOUSE","MP-746W",/\bMOUSE\b/],
+      [/^MOKMP-771W\.ST\.BK$/,"MOUSE","MP-771W",/\bMOUSE\b/],
+      [/^MOKWPM-09G-BK$/,"POINTER","WPM-09G",/\bPRESENTER POINTER\b/],
+      [/^MOKWPB-10-(?:PL|BK|PK)$/,"POWERBANK","WPB-10",/\bWIRELESS MAGNETIC\b/],
+      [/^MOKPB-10S-(?:BK|TI)(?:-D)?$/,"POWERBANK","PB-10S",/\bPOWERBANK 10000 MAH\b/],
+      [/^MOKWPB-310-(?:GY|PL)$/,"POWERBANK","WPB-310",/\bMAGNETIC WIRELESS PB\b/],
+      [/^MOKPB-10KL-BK$/,"POWERBANK","PB-10KL",/\bBLAZER LITE\b/],
+      [/^MOKWPB-1015M-GY$/,"POWERBANK","WPB-1015M",/\bPOWERWAVEIII\b/]
+    ];
+const philipsKnown:Array<[RegExp,string,string,RegExp]>=[
+        [/^PHITAT4759(?:BK|DB|WT)(?:-D)?$/,"EARPHONE","TAT4759",/\b(?:TAT4759|EARPHONE|OWS)\b/],
+        [/^PHITAE1018(?:BK|WT)(?:-D)?$/,"EARPHONE","TAE1018",/\b(?:WIRED|IN EAR|EARPHONES?|TAE1018)\b/],
+        [/^PHITAE2146BK(?:-D)?$/,"EARPHONE","TAE2146",/\b(?:IN EAR|EARPHONES?|TAE2146)\b/],
+        [/^PHITAT1138BK(?:-D)?$/,"EARPHONE","TAT1138",/\bTRUE WIRELESS\b/],
+        [/^PHITAT1207(?:BK|BL|WT|YL)(?:-D)?$/,"EARPHONE","TAT1207",/\bTRUE WIRELESS\b/],
+        [/^PHITAH1205BK(?:-D)?$/,"HEADPHONE","TAH1205",/\b(?:ONEAR|ON EAR)\b/],
+        [/^PHITAH4205(?:BK|BL|WT|RD)(?:-D)?$/,"HEADPHONE","TAH4205",/\bBASS HEADPHONE\b/],
+        [/^PHIDLP5312CW$/,"CHARGER","DLP5312CW",/\bWALL CHARGER\b/],
+        [/^PHIDLP6335CB$/,"CHARGER","DLP6335CB",/\bWALL CHARGER\b/],
+        [/^PHIDLP5329CW$/,"CHARGER","DLP5329CW",/\bWALL CHARGER\b/],
+        [/^PHIDLC5130C$/,"CONNECTOR","DLC5130C",/\bCABLE\b/],
+        [/^PHIDLC8631(?:B|P|V|W)$/,"CONNECTOR","DLC8631",/\bLIGHTNING\b/],
+        [/^PHIDLC9530C$/,"CONNECTOR","DLC9530C",/\bUSB C TO C\b/],
+        [/^PHISWA3080$/,"CONNECTOR","SWA3080",/\bADAPTER\b/],
+        [/^PHIDLP8330CB$/,"CHARGER","DLP8330CB",/\bWIRELESS CHARGER\b/],
+        [/^PHIDLC5541$/,"CONNECTOR","DLC5541",/\bLIGHTNING\b/],
+        [/^PHIDLP7790HB$/,"POWERBANK","DLP7790HB",/\b10 000MAH\b/],
+        [/^PHIDLP8612EB$/,"POWERBANK","DLP8612EB",/\bPOWERBANK\b/]
+      ];
 export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
   const byBrandAndGroup=new Map<string,AdvantageRow[]>();
   for(const row of rows) for (const g of row[1].split(",")) {
@@ -434,12 +483,14 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
   }
   return ({brand,category,name,sku}:AdvantageInput):AdvantageMatch|null=>{
     const skuModel=sonySkuModel(brand,name,sku);
+    const mpCode=brandKey(brand)==="MICROPACK"&&sku?sku.trim().toUpperCase():"";
+    const mp=mpCode?mpKnown.find(([re,,,kind])=>re.test(mpCode)&&kind.test(key(name))):undefined;
     if(skuModel==="conflict")return null;
-    const group=skuModel?.group||categoryGroup(category,name,brand);
+    const group=skuModel?.group||mp?.[1]||categoryGroup(category,name,brand);
     if(!group)return null;
     const options=byBrandAndGroup.get(brandKey(brand)+":"+group)||[];
     if(!options.length)return null;
-    let named=skuModel?name+" "+skuModel.model:name;
+    let named=skuModel?name+" "+skuModel.model:mp?name+" "+mp[2]:name;
     if(brandKey(brand)==="RIVACASE"&&sku){
       const code=sku.trim().toUpperCase();
       if(group==="SLEEVE"){
@@ -450,6 +501,17 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       }
       if(group==="BAGS"&&code==="RIV4260403573143")named+=" 8325";
     }
+    if(brandKey(brand)==="PHILIPS"&&sku){
+      const code=sku.trim().toUpperCase(),n=key(name);
+      for(const [re,g,model,kind] of philipsKnown)if(re.test(code)&&g===group&&kind.test(n)){named+=" "+model;break;}
+    }
+    if(brandKey(brand)==="UNIQ"&&sku){
+      if(/^UNQ489526440(?:2136|1214|2143|2167)$/.test(sku)&&/^CTU /.test(key(name)))return null; // exact duplicate CaseStudi articles, unresolved master brand
+      if(group==="BACK SCREEN"&&/^UNQ888646369(?:0345|0352|0369|0376|0383|0390)$/.test(sku)&&/\bOPTIX IPH16PRO MAX CAMERA LENS\b/.test(key(name)))named+=" OPTIX ALUGUARD IPHONE 16 PRO MAX FAMILY";
+      if(group==="BAND"&&/^UNQ(?:40|44)MM-ASP(?:GRN|GRY|OBLU|PNK)$/.test(sku)&&/\bBRAIDED STRAP\b/.test(key(name)))named+=" ASPEN BRAIDED LOOP";
+      if(group==="CASE"&&sku==="UNQPDM6-CAMPUR"&&/\bIPAD MINI LAVENDER\b/.test(key(name)))named+=" CAMDEN IPAD MINI";
+    }
+    if(brandKey(brand)==="VENTION"&&group==="CONNECTOR"&&sku&&/^VNTTAAH[DF]$/.test(sku)&&/\bCOTTON BRAIDED C TO C\b/.test(key(name)))named+=" TAA USB C 3 1";
     if(brandKey(brand)==="BELKIN"&&sku){
       const code=sku.trim().toUpperCase(),n=key(name);
       if(group==="CONNECTOR"&&/^LKNCAB(?:0|O)03BT1M(?:WH|BK)$/.test(code)&&/\bPVC C(?: TO)? C\b/.test(n))named+=" CAB003";

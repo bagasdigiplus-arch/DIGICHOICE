@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1000);
+ assert.ok(parsed); assert.equal(parsed.length,1075);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -213,4 +213,17 @@ test("verified new SKU families and storage variants stay distinct",()=>{
  assert.equal(lookup({brand:"Belkin",category:"Power & Cable",name:"POWERBANK 10K MAH BLUE",sku:"LKNBPB011BTBL"})?.label,"BoostCharge Power Bank 10K BPB011");
  assert.equal(lookup({brand:"KORA",category:"Front screen",name:"Kora for iPhone 15 Plus",sku:"KOATGF-IP15PL"})?.label,"Tempered Glass Full Clear iPhone 15 series");
  assert.equal(lookup({brand:"SPECK",category:"Case",name:"SEK150224-9992"})?.label,"SmartShell MacBook Pro 13 M2 150224");
+});
+test("Micropack and Philips model code crosswalk requires compatible product name",()=>{
+ assert.equal(lookup({brand:"MICROPACK",category:"Case",name:"MOK STYLUS PEN - WHITE",sku:"MOKMSP-T01-WH"})?.label,"MSP-T01");
+ assert.equal(lookup({brand:"MICROPACK",category:"Power & Cable",name:"WALL CHARGER DUAL PORTS P65",sku:"MOKMWC-265PD-BK"})?.label,"MWC-265PD");
+ assert.notEqual(lookup({brand:"MICROPACK",category:"Power & Cable",name:"POWER BANK 10000MAH",sku:"MOKMWC-265PD-BK"})?.label,"MWC-265PD");
+ assert.equal(lookup({brand:"PHILIPS",category:"Audio",name:"True Wireless Headphones Blue",sku:"PHITAT1207BL-D"})?.label,"TAT1207");
+ assert.equal(lookup({brand:"PHILIPS",category:"Audio",name:"USB-C Connection Earphone In Ear White",sku:"PHITAE1018WT"})?.label,"TAE1018");
+ assert.equal(lookup({brand:"VENTION",category:"Connector",name:"Cotton Braided C to C 0.5m Gray",sku:"VNTTAAHD"})?.label,"TAA USB-C 3.1");
+});
+test("UNIQ lens variant and identical cross-brand article conflict are isolated",()=>{
+ assert.equal(lookup({brand:"UNIQ",category:"Case",name:"OPTIX IPH16PRO/MAX CAMERA LENS BLK",sku:"UNQ8886463690345"})?.label,"Optix AluGuard iPhone 16 Pro Family");
+ assert.equal(lookup({brand:"UNIQ",category:"Case",name:"CTU APP 3 GUARDIAN BLACK",sku:"UNQ4895264402143"}),null);
+ assert.equal(lookup({brand:"CASESTUDI",category:"Case",name:"CTU APP 3 CAT PAW",sku:"CTU4895264402136"})?.label,"Cast Paws AirPods Pro 3");
 });
