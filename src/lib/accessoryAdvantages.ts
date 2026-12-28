@@ -145,6 +145,7 @@ function categoryGroup(category: string, name: string, brand: string): string {
   if(b==="AULUMU"&&/\bA39 AIRPODS 3\b/.test(n)&&!/\bAIRPODS PRO 3\b/.test(n))return "";
   if(b==="ANKER"&&/\bSOUNDCORE WAKEY\b/.test(n))return "SPEAKER";
   if(b==="PANZERGLASS"&&/\bFENDER\b/.test(n))return "BACK SCREEN";
+  if(b==="RAPTIC"&&/\bPB AIR MAGSTAND 10000MAH\b/.test(n))return "POWERBANK";
   if(b==="RIVACASE"&&/\bMESSENGER\b/.test(n))return "BAGS";
   if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|TAQ\d+[A-Z]*|TAT\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
   if(b==="PHILIPS"&&/\bTAH\d+[A-Z]*\b/.test(n))return "HEADPHONE";
@@ -405,6 +406,7 @@ function matchScore(row: AdvantageRow, productName: string): number {
   if(brandKey(row[0])==="QCY"&&key(row[3])==="MELOBUDS HT ANC"&&/\b(?:MELOBUDS NEO|T31)\b/.test(key(productName)))return 0;
   if(brandKey(row[0])==="QCY"&&key(row[3])==="H3"&&/\bH3 PRO\b/.test(key(productName)))return 0;
   const b=brandKey(row[0]);
+  if(b==="PHILIPS"&&key(row[2])==="TAT1138"&&/algoritma AI/i.test(row[4]))return 0; // superseded by exact manufacturer driver record, retain original sheet row
   if(b==="UNIQ"&&key(row[3])==="REVIX"&&/\bREVIX PE\b/.test(productName))return 0;
   if(b==="MUTUALL"&&/MAGSAFE/.test(key(row[3]))&&/\bNON MAGSAFE\b/.test(key(productName)))return 0;
   if(b==="IBACKS"&&/MAGXEN|MAGNOOM/.test(key(row[3]))&&/\bV2\b/.test(key(productName))&&!/\bV2\b/.test(key(row[3])))return 0;
@@ -427,6 +429,11 @@ function matchScore(row: AdvantageRow, productName: string): number {
   return Math.max(0,...Array.from(candidates,token=>product.includes(" "+token+" ")?token.length*4+(token===seriesKey?1:0)+(token===seriesKey&&token===typeKey?1:0):0));
 }
 const mpKnown:Array<[RegExp,string,string,RegExp]>=[
+      [/^MOKI-124PVC\/LE-(?:BK|RD)$/,"CONNECTOR","I-124LE",/\bCABLE USB A TO LIGHTINING 120CM\b/],
+      [/^MOKMDC-4SL$/,"CONNECTOR","MDC-4SL",/\bPOWERHUB USB C TO 4A\b/],
+      [/^MOKMDC-4A\.WHT$/,"CONNECTOR","MDC-4A",/\bUSB C TO 4 PORTS USB A HUB\b/],
+      [/^MOKMDC-6-GY$/,"CONNECTOR","MDC-6 FLASH",/\bFLASH 6 USB C 6 IN 1\b/],
+      [/^MOKMDC-8-GY$/,"CONNECTOR","MDC-8 FLASH",/\bFLASH 8 USB C 8 IN 1\b/],
       [/^MOKMSP-T01-WH$/,"STYLUS","MSP-T01",/\bSTYLUS PEN\b/],
       [/^MOKMWC-265PD-BK(?:-D)?$/,"CHARGER","MWC-265PD",/\bWALL CHARGER\b/],
       [/^MOKMWC-233PD-WH-EU$/,"CHARGER","MWC-233PD",/\bWALL CHARGER\b/],
@@ -523,7 +530,7 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
       if(group==="STYLUS"&&/^AMNAACADPEN(?:BL|PK|WH|BK)$/.test(sku)&&/\bSTYLUS PEN\b/.test(key(name)))named+=" ADAM PEN IPAD STYLUS";
     }
     if(brandKey(brand)==="ANKER"&&sku){
-      const a=sku.match(/^ANK(A2698|A2348|A2643|A2642|A8060|A80B6)(?:L11|L21|G11|G21|H11|H21)$/);
+      const a=sku.match(/^ANK(A2699|A2698|A2348|A2643|A2642|A8060|A80B6)(?:L11|L21|G11|G21|H11|H21)$/);
       if(a&&((group==="CHARGER"&&/\bCHARGER\b/.test(key(name))&&!/^A80/.test(a[1]))||(group==="CONNECTOR"&&/\bCABLE\b/.test(key(name))&&/^A80/.test(a[1]))))named+=" ANKER "+a[1];
     }
     if(brandKey(brand)==="UGREEN"&&sku){
@@ -544,7 +551,44 @@ export function makeAccessoryAdvantagesLookup(rows: AdvantageRow[]) {
     }
     if(brandKey(brand)==="PITAKA"&&group==="CASE"&&sku&&/^PTAKI1501(?:PA|PMA)$/.test(sku)&&/\bIP15 PRO(?:MAX)? BLACK 600D\b/.test(key(name)))named+=" MAGEZ CASE 4 600D EXACT";
     if(brandKey(brand)==="PIONEER"&&sku&&/^IOE8899510029(?:25|32|49)(?:-D)?$/.test(sku)&&/\bSE S3BT\b/.test(key(name)))named+=" SE S3BT";
+    if(brandKey(brand)==="AELEMENTS"&&sku==="AMN4710343472506"&&/\bHUB STAND 7IN1\b/.test(key(name)))return null; // manufacturer EAN is 5-in-1; discrepancy held
+    if(brandKey(brand)==="ITSKIN"&&sku==="ITSAPMB-HEMAC-BLCK"&&/\bPERFORMANCE MESS 360\b/.test(key(name)))return null; // official SKU is Hybrid Sleeve, not Performance 360
+    if(brandKey(brand)==="FIRSTCHAMPION"&&group==="CONNECTOR"&&sku==="FSCFC-TC2CE-NP120"&&/\bUSB C TO C CABLE 120CM\b/.test(key(name)))named+=" TC2CE NP120 MODEL";
+    if(brandKey(brand)==="AVANA"&&group==="CASE"&&/\bPROCOSMIC FROST MAG\b/.test(key(name)))named+=" COSMIC FROST MAG";
+    if(brandKey(brand)==="UGREEN"&&group==="CHARGER"&&sku==="UGNCD294"&&/\b45W ADAPTER FAST CHARGER\b/.test(key(name)))named+=" UGREEN CD294";
+    if(brandKey(brand)==="XTREM"&&group==="CASE"&&sku&&/^XEMXTM-IP17P(?:M)?-(?:BLK|WHT|ORG)$/.test(sku)&&name.trim().toUpperCase()===sku)named+=" XTREM INSTANT CASE IP17";
+    if(brandKey(brand)==="IBACKS"&&group==="BACK SCREEN"&&sku&&/^IBSIP202598[4567]$/i.test(sku)&&/\bIP17(?: AIR| PRO(?: MAX)?)? CAMERA LENS PROTECTOR\b/.test(key(name)))named+=" IP17 LENS PROTECTOR FAMILY";
+    if(brandKey(brand)==="MOFT"&&sku==="MOKMDC-4V-SL"&&/\bDATA CONVERTER MINI\b/.test(key(name)))return null;
+    if(brandKey(brand)==="MONOCOZZI"&&sku?.toUpperCase()==="MOKMPF-NEO-13"&&/\bPRIVACY ANTIBLUE LIGHT\b/.test(key(name)))return null;
+    if(brandKey(brand)==="KATESPADE"&&group==="CASE"&&sku){
+      if(/^KTSKS057(?:260|334)$/.test(sku)&&/\bICON PERF BEI MGSF\b/.test(key(name)))named+=" ICON PERFECT BEIGE MAGSAFE";
+      if(sku==="KTSKS052916-05"&&/\bAIRPODS PRO CASE BLK WHT GLD\b/.test(key(name)))named+=" MULTI FLORAL BLACK WHITE AIRPODS PRO";
+    }
+    if(brandKey(brand)==="MONOCOZZI"&&group==="CASE"&&sku&&/^MZILU-10922P-(?:CHA|TAN)$/.test(sku)&&/\bIPAD 10 9 CASE 2022\b/.test(key(name)))named+=" LUCID FOLIO IPAD 10.9 2022 FAMILY";
+    if(brandKey(brand)==="ZAGG"&&group==="STYLUS"&&sku==="ZAG840056135482"&&/\bSTYLUS PENCIL GRAY\b/.test(key(name)))named+=" PRO STYLUS 109907068";
+    if(brandKey(brand)==="ZAGG"&&group==="CASE"&&sku){
+      if(sku==="ZAG840056172210"&&key(name)==="IP14 CLEAR")named+=" CLEAR IPHONE 14 FAMILY";
+      if(sku==="ZAG840056172258"&&key(name)==="IP14 CLEAR SNAP")named+=" CLEAR SNAP IPHONE 14 FAMILY";
+      if(sku==="ZAG840056172296"&&key(name)==="IP14 IRIDESCENT")named+=" MATTE IRIDESCENT IPHONE 14 FAMILY";
+      if(sku==="ZAG702312513"&&/\bIP15 PROMAX CLEAR SNP WHITE\b/.test(key(name)))named+=" ESNTL CLEAR SNAP IPHONE 15 FAMILY";
+      if(/^ZAG70231631[12]$/.test(sku)&&/\bESS HAMP SNAP LITE\b/.test(key(name)))named+=" HAMPTON SNAP LITE IPHONE 16 EXACT";
+      if(/^ZAG7023163(?:39|40)$/.test(sku)&&/\bSANT(?:A)? CRU[Z]? SNRKS? FOG BLU[E]?\b/.test(key(name)))named+=" SANTA CRUZ SNAP RKS IPHONE 16 EXACT";
+      if(sku==="ZAG702312643"&&/\bIP15 PROMAX ST CRZ SNP BLUE\b/.test(key(name)))named+=" SANTA CRUZ SNAP IPHONE 15 FAMILY";
+    }
+    if(brandKey(brand)==="IBACKS"&&group==="SLEEVE"&&sku){
+      if(sku.toUpperCase()==="IBSIP2021853"&&/\bLAVIER SLEEVE FOR MBP MBA 14\b/.test(key(name)))named+=" LAVIER SLEEVE 14 ORIGINAL";
+      if(sku.toUpperCase()==="IBSIP1713181"&&/\bLAVIER SLEEVE FOR MACBOOK PRO AIR 13\b/.test(key(name)))named+=" LAVIER SLEEVE 13 FAMILY";
+    }
+    if(brandKey(brand)==="ZAGG"&&group==="BACK SCREEN"&&sku==="ZAG100115477"&&/\bLENS PRTCR 16 PRO PRO MAX LUX IRID\b/.test(key(name)))named+=" LUXURY LENS IPHONE 16 PRO FAMILY";
+    if(brandKey(brand)==="VENTION"&&sku){
+      if(group==="CASE"&&sku==="VNTKUAT0-10"&&/\bCASE IP 13 MAGSAFE\b/.test(key(name)))named+=" CONCISE IMPACT KUAT0-10";
+      if(group==="CONNECTOR"&&sku==="VNTBMBHA"&&/\bCOTTONBRAIDED IP TO 3 5MM\b/.test(key(name)))named+=" BMBHA LIGHTNING ADAPTER";
+      if(group==="CHARGER"&&sku==="VNTFCDH0-EU"&&/\bDASH SERIES 45W\b/.test(key(name)))named+=" DASH FCDH0-EU 45W";
+    }
     if(brandKey(brand)==="UNIQ"&&sku){
+      if(group==="CASE"&&/^UNQ888646368(?:5105|5112|5273|5280|5570|5587)$/.test(sku)&&/\bAIR FENDER\b/.test(key(name)))named+=" AIR FENDER ID IPHONE 15 FAMILY";
+      if(group==="CASE"&&(/^(?:UNQMP13PR|UNQMA13AR|UNQMP14|UNQMP16)-VENFGRY$/.test(sku)||sku==="UNQ8886463683248")&&/\b(?:VENTURE|MBP|MBA13)\b/.test(key(name)))named+=" VENTURE HYBRID MACBOOK FAMILY";
+
       if(/^UNQ489526440(?:2136|1214|2143|2167)$/.test(sku)&&/^CTU /.test(key(name)))return null; // exact duplicate CaseStudi articles, unresolved master brand
       if(group==="BACK SCREEN"&&/^UNQ888646369(?:0345|0352|0369|0376|0383|0390)$/.test(sku)&&/\bOPTIX IPH16PRO MAX CAMERA LENS\b/.test(key(name)))named+=" OPTIX ALUGUARD IPHONE 16 PRO MAX FAMILY";
       if(group==="BAND"&&/^UNQ(?:40|44)MM-ASP(?:GRN|GRY|OBLU|PNK)$/.test(sku)&&/\bBRAIDED STRAP\b/.test(key(name)))named+=" ASPEN BRAIDED LOOP";

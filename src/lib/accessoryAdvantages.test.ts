@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,1144);
+ assert.ok(parsed); assert.equal(parsed.length,1196);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -240,4 +240,14 @@ test("legacy Apple models and verified portable accessory series use guarded mod
  assert.equal(lookup({brand:"KEYBUDZ",category:"Watch Band",name:"KeyBudz Sync+ Watch Strap L - Black",sku:"KYZAW-S7L-CBK"})?.label,"Sync+ Apple Watch 44–49mm");
  assert.equal(lookup({brand:"ANKER",category:"Power & Cable",name:"Charger 45W BK",sku:"ANKA2643G11"})?.label,"A2643 Ace 45W");
  assert.equal(lookup({brand:"PITAKA",category:"Case",name:"IP15 ProMax Black 600D",sku:"PTAKI1501PMA"})?.label,"MagEZ Case 4 600D");
+});
+
+test("official old ZAGG model and distinct Vention adapters use exact guarded codes",()=>{
+  const z=lookup({brand:"ZAGG",category:"Stylus",name:"STYLUS PENCIL GRAY",sku:"ZAG840056135482"});
+  assert.equal(z?.label,"Pro Stylus 109907068");
+  assert.equal(lookup({brand:"ZAGG",category:"Case",name:"IP16 ProMax ZAG SANT CRU SNRK FOG BLU",sku:"ZAG702316340"})?.label,"Santa Cruz Snap RKS iPhone 16");
+  assert.equal(lookup({brand:"VENTION",category:"Charger",name:"Vention Dash Series 45W",sku:"VNTFCDH0-EU"})?.label,"Dash FCDH0-EU 45W");
+  assert.notEqual(lookup({brand:"VENTION",category:"Charger",name:"Vention Dash Series 65W",sku:"VNTFCDH0-EU"})?.label,"Dash FCDH0-EU 45W");
+  assert.equal(lookup({brand:"MOFT",category:"Connector",name:"DATA CONVERTER MINI 2 USB-C 4IN1 SL",sku:"MOKMDC-4V-SL"}),null);
+  assert.equal(lookup({brand:"MONOCOZZI",category:"Front Screen",name:"SP MB NEO 13 PRIVACY ANTIBLUE LIGHT",sku:"MOKMPF-Neo-13"}),null);
 });
