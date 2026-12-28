@@ -85,7 +85,9 @@ function categoryGroup(category: string, name: string, brand: string): string {
     if(/\b(?:IPAD|TABLET)\b/.test(n))return "CASE";
     if(/\b(?:IP(?:HONE)? ?\d+|IPHONE)\b/.test(n)&&/CASE|CASING|PROTECTION/.test(c))return "PHONE CASE";
   }
-  if(b==="UNIQ"&&/\bCOVEX\b/.test(n))return "FRONT SCREEN";
+  if(b==="UNIQ"&&/\b(?:COVEX|XENON)\b/.test(n))return "FRONT SCREEN";
+  if(b==="UNIQ"&&/\bOPTIX\b/.test(n)&&/\b(?:LENPRT|CAMLENS|LENS)\b/.test(n))return "BACK SCREEN";
+  if(b==="PANZERGLASS"&&/\bHOOPS\b/.test(n))return "BACK SCREEN";
   if(b==="JBL"&&/\bCHARGE 6\b/.test(n))return "SPEAKER";
   if(b==="JBL"&&/\bTOUR ONE\b/.test(n))return "HEADPHONE";
   if(b==="APPLE"){
@@ -176,20 +178,46 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     }
     if(group==="KEYBOARD"&&/\bIPAD\b/.test(n)&&/\bMAGIC KEYBOARD\b/.test(n)&&!/\bFOLIO\b/.test(n))n+=" MAGIC KEYBOARD FOR IPAD";
   }
+  if(brand==="BASEUS"&&group==="CONNECTOR"){
+    if(/\bTUNGSTEN\b/.test(n))n+=" TUNGSTEN GOLD";
+    if(/\bFREE2PULL\b/.test(n)&&/\b100W\b/.test(n))n+=" FREE2PULL 100W";
+  }
+  if(brand==="AELEMENTS"&&group==="CHARGER"&&/\bOMNIA GAN 65W 3PORT\b/.test(n))n+=" OMNIA X65";
+  if(brand==="CASESTUDI"&&group==="CASE"&&/\b(?:APP 3|AIRPODS PRO 3)\b/.test(n)){
+    if(/\bGUARDIAN\b/.test(n))n+=" GUARDIAN AIRPODS PRO 3";
+    if(/\bIMPACT\b/.test(n))n+=" IMPACT AIRPODS PRO 3";
+  }
+  if(brand==="ITSKIN"&&group==="CASE"){
+    n=n.replace(/\bHYBR R SOL FOL\b/g,"HYBRID R SOLID FOLIO").replace(/\bMAG HYB SLING\b/g,"HYBRID R SLING");
+  }
+  if(brand==="MONOCOZZI"&&group==="CASE"){
+    if(/\bLUCID MAGCASE LENS STAND\b/.test(n))n+=" LUCID LENS STAND";
+    if(/\bLUCID SLIM\b/.test(n)&&/\b(?:MBA|MBP|MACBOOK)\b/.test(n))n+=" LUCID SLIM MACBOOK";
+    if(/\bIPAD\b/.test(n)&&/\bDROP PROOF\b/.test(n))n+=" SAFEPROTECT IPAD DROP PROOF";
+  }
+  if(brand==="CARE"&&group==="CASE"&&/\bFEATURE KS\b/.test(n))n+=" FEATURE KICKSTAND";
+  if(brand==="NILKIN"&&group==="CASE"&&/\bSUPER FROSTED MAGNETIC\b/.test(n))n+=" SUPER FROSTED SHIELD MAGNETIC";
+  if(brand==="DIVOOM"&&group==="SPEAKER")n=n.replace(/\bDITOOMIC\b/g,"DITOO MIC");
+  if(brand==="UNIQ"&&group==="CASE")n=n.replace(/\bCAM CLICK\b/g,"CAMDEN CLICK").replace(/\bLOFEPRO\b/g,"LIFEPRO");
   if(brand==="UNIQ"&&group==="CASE"&&/\b(?:IP|IPHONE) DUO\b/.test(n)){
     if(/\bVELIX\b/.test(n))n+=" VELIX DUO";
     if(/\bELIX\b/.test(n))n+=" ELIX DUO";
+    if(/\bLPXTREM\b/.test(n))n+=" LIFEPRO XTREME DUO";
   }
   if(brand==="UNIQ"&&group==="FRONT SCREEN"&&/\bCOVEX\b/.test(n)){
     if(/\b(?:PRIV|PRIVACY)\b/.test(n))n+=" COVEX PRIVACY";
     else if(/\b(?:CLR|CLEAR)\b/.test(n))n+=" COVEX CLEAR";
   }
-  if(brand==="ARCPULSE"&&group==="CASE"&&/\bARC PULSE\b/.test(n))n+=" ARC PULSE";
+  if(brand==="UNIQ"&&group==="FRONT SCREEN"&&/\bXENON\b/.test(n)&&/\b(?:CLR|CLEAR)\b/.test(n))n+=" XENON CLEAR";
+  if(brand==="UNIQ"&&group==="BACK SCREEN"&&/\bOPTIX\b/.test(n)&&/\bCAMLENS\b/.test(n))n+=" OPTIX ALUMINIUM LENS";
+  if(brand==="ARCPULSE"&&group==="CASE"&&/\b(?:ARC PULSE|IP(?:HONE)? ?\d+)\b/.test(n))n+=" ARC PULSE";
   if(brand==="MONOCOZZI"&&group==="CASE"&&/\bIPAD\b/.test(n)&&/\bLUCID REFINED\b/.test(n)&&!/\bRAISE\b/.test(n))n+=" LUCID REFINED IPAD FOLIO";
   if(brand==="ZAGG"&&group==="CASE"){
-    n=n.replace(/\bCRYSTL PALACE\b/g,"CRYSTAL PALACE");
+    n=n.replace(/\b(?:CRYSTL PALACE|CRYS PALACE|CRY PAL)\b/g,"CRYSTAL PALACE").replace(/\bSANTACRUZ\b/g,"SANTA CRUZ");
+    if(/\bCRYSTAL PALACE SNAP KS\b/.test(n))n+=" CRYSTAL PALACE SNAP KICKSTAND";
     if(/\bIRIDESCENT SNAP\b/.test(n))n+=" MILAN SNAP IRIDESCENT";
   }
+  if(brand==="ELAGO"&&group==="CASE"&&/\bMAGNETIC SILICONE\b/.test(n))n+=" MAGSAFE SILICONE";
   if(brand==="UNIQ"&&group==="BAND"){
     n=n.replace(/\bREVIXEVO\b/g,"REVIX EVO").replace(/\bREV IV\b/g,"REVIX IV");
   }
@@ -198,11 +226,13 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     if(/\b70W GAN 3 PORT W TRAVEL\b/.test(n))n+=" 70W UNIVERSAL TRAVEL";
     if(/\b33W GAN ESSENCE\b/.test(n))n+=" ESSENCE 33W";
     if(/\b65W GAN ESSENCE\b/.test(n))n+=" ESSENCE 65W";
+    if(/\b35W USB C UNIVERSAL\b/.test(n))n+=" MWC 135 35W";
+    if(/\bTRAVEL WALL CHARGER MINI 4IN1 100W GAN\b/.test(n))n+=" MWC 3100 100W";
   }
   if(brand==="SONY"){
     n=n.replace(/\bWF ?1000XM6\b/g,"WF 1000XM6").replace(/\bWF ?C710N?\b/g,"WF C710N").replace(/\bWF ?C510\b/g,"WF C510").replace(/\b(?:WH )?CH730N\b/g,"WH CH730N").replace(/\bWH ?1000XM6[PSBL]?\b/g,"WH 1000XM6").replace(/\bFIELD3\b/g,"FIELD 3").replace(/\bFIELD5\b/g,"FIELD 5");
   }
-  if(brand==="JBL")n=n.replace(/\bENDUPACE\b/g,"ENDURANCE PACE").replace(/\bENDUZONE\b/g,"ENDURANCE ZONE").replace(/\bENDURPEAK 3\b/g,"ENDURANCE PEAK 3").replace(/\bTBEAM\b/g,"TUNE BEAM").replace(/\bTBUDS\b/g,"TUNE BUDS").replace(/\bWBEAM\b/g,"WAVE BEAM").replace(/\bWBUDS\b/g,"WAVE BUDS").replace(/\bLIVE ?670 ?NC\b/g,"LIVE 670NC").replace(/\bLIVE ?770 ?NC\b/g,"LIVE 770NC");
+  if(brand==="JBL")n=n.replace(/\bAUTH (200|300|500)\b/g,"AUTHENTICS $1").replace(/\bENDUPACE\b/g,"ENDURANCE PACE").replace(/\bENDUZONE\b/g,"ENDURANCE ZONE").replace(/\bENDURPEAK 3\b/g,"ENDURANCE PEAK 3").replace(/\bTBEAM\b/g,"TUNE BEAM").replace(/\bTBUDS\b/g,"TUNE BUDS").replace(/\bWBEAM\b/g,"WAVE BEAM").replace(/\bWBUDS\b/g,"WAVE BUDS").replace(/\bLIVE ?670 ?NC\b/g,"LIVE 670NC").replace(/\bLIVE ?770 ?NC\b/g,"LIVE 770NC");
   if(brand==="TORRAS")n=n.replace(/\bQ3AIR\b/g,"Q3 AIR").replace(/\bQ3RUGG\b/g,"Q3 RUGGED").replace(/\bO3L\b/g,"O3 LIGHT");
   return n;
 }
@@ -226,7 +256,7 @@ function matchScore(row: AdvantageRow, productName: string): number {
     let value=phrase(alternative).trim().replace(/\bSERIES\b/g,"").trim();
     if(value.startsWith(brand+" "))value=value.slice(brand.length+1).trim();
     value=value.replace(/\s+/g," ");
-    if ((value.length<3&&!(brandKey(row[0])==="QCY"&&value==="H3"&&key(row[3])==="H3"))||/^(?:CASE|CASING|CABLE|CHARGER|POWERBANK|USB C|HEADPHONE|EARPHONE|STAND|SLEEVE|ADAPTER|BAND|MAGSAFE|PD|GAN|\d+W|\d+K|STANDARD|OTHER|APPLE)$/.test(value)) continue;
+    if ((value.length<3&&!((brandKey(row[0])==="QCY"&&value==="H3"&&key(row[3])==="H3")||(brandKey(row[0])==="SUDIO"&&["V3","K2","E3","F2"].includes(value)&&key(row[3])===value)))||/^(?:CASE|CASING|CABLE|CHARGER|POWERBANK|USB C|HEADPHONE|EARPHONE|STAND|SLEEVE|ADAPTER|BAND|MAGSAFE|PD|GAN|\d+W|\d+K|STANDARD|OTHER|APPLE)$/.test(value)) continue;
     candidates.add(value);
   }
   // An explicit series key beats a combined family on equal-length matches.

@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,587);
+ assert.ok(parsed); assert.equal(parsed.length,650);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -127,4 +127,19 @@ test("additional family aliases preserve exact model distinctions",()=>{
  ];
  for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
  assert.doesNotMatch(lookup({brand:"JBL",category:"Earphone",name:"JBL WBUDS BEG"})!.points.join(" "),/ANC|noise cancelling/i);
+});
+test("official model references added for broader catalog",()=>{
+ const cases=[
+ ["CASESTUDI","Case","IP18 ProMax ROVER BLK","Rover"],
+ ["ITSKIN","Case","IPAD AIR 13 1ST GEN 24 HYBR R SOL FOL","Hybrid R Solid Folio"],
+ ["MONOCOZZI","Casing & Protection","IP17 Pro Lucid Magcase Lens Stand - Cha","Lucid Lens Stand"],
+ ["DIVOOM","Speaker","TIIVOO-2 PINK","Tiivoo-2"],
+ ["AULUMU","Case","AUM A17 AF IP17 Pro","A17 Aramid Fiber"],
+ ["AULUMU","Case","AUM A17 RG IP 17 Pro","A17 Rugged Outdoor"],
+ ["SUDIO","Audio","Sudio K2 Pro Wireless Headphone - Black","K2 Pro"],
+ ["SUDIO","Audio","Sudio K2 Wireless Headphone - White","K2"],
+ ["Baseus","Headphone","INSPIRE XH1 COSBLACK","Inspire XH1"]
+ ];
+ for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
+ assert.doesNotMatch(lookup({brand:"AULUMU",category:"Case",name:"AUM A17 AF IP17 Pro"})!.points.join(" "),/silikon/i);
 });
