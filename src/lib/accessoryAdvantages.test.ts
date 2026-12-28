@@ -5,7 +5,7 @@ import { makeAccessoryAdvantagesLookup, normalizeBenefitPoints, validateAdvantag
 
 test("valid real master snapshot and no omitted data",()=>{
  const parsed=validateAdvantageRows(source);
- assert.ok(parsed); assert.equal(parsed.length,708);
+ assert.ok(parsed); assert.equal(parsed.length,825);
  for(const row of parsed) assert.ok(normalizeBenefitPoints(row[4],row[5]).length>0);
 });
 test("benefits preserve decimal, qualifiers, and a multi-device list",()=>{
@@ -28,7 +28,9 @@ test("unmatched variant gets explicitly category-level reference, not a differen
 });
 test("Apple AirPods 4 explicit ANC series not silently assigned to unspecified SKU",()=>{
  assert.equal(lookup({brand:"APPLE",category:"Earphone",name:"AirPods 4 with ANC"} )?.level,"series");
- assert.notEqual(lookup({brand:"APPLE",category:"Earphone",name:"AirPods 4"})?.level,"series");
+ const plain=lookup({brand:"APPLE",category:"Earphone",name:"AirPods 4"});
+ assert.equal(plain?.label,"AirPods 4 (varian ANC belum dipastikan)");
+ assert.doesNotMatch(plain!.points.join(" "),/Active Noise Cancellation kelas industri|ANC aktif/i);
 });
 test("malformed dynamic payload is rejected",()=>{
  assert.equal(validateAdvantageRows([["x"]]),null);
@@ -161,4 +163,26 @@ test("power and connector model aliases retain exact wattage, distinguish suffix
  ];
  for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
  assert.notEqual(lookup({brand:"AUKEY",category:"Powerbank",name:"PB-MS07A 5000mAh Qi2 CCC GOLD"})?.label,"PB-MS07");
+});
+test("Apple common vs variant-specific audio and legacy band",()=>{
+ assert.equal(lookup({brand:"APPLE",category:"Audio",name:"AIRPODS 5 (WC)"})?.label,"AirPods 5 Wireless Charging");
+ assert.equal(lookup({brand:"APPLE",category:"Audio",name:"AIRPODS 5"})?.label,"AirPods 5 USB-C");
+ assert.equal(lookup({brand:"APPLE",category:"Band",name:"WATCH 40MM FRST GRN MOD BCKL S-FAE"})?.label,"Legacy Leather Modern Buckle");
+ assert.equal(lookup({brand:"APPLE",category:"Power & Cable",name:"APPLE WATCH MAG FAST CHARGER USBC 1M-AME"})?.label,"Apple Watch Magnetic Fast Charger");
+});
+test("specific accessories across abbreviated master names and explicit cross-brand conflicts",()=>{
+ const cases=[
+ ["MICROPACK","Watch Band","STRAP WATCH MAG REVERSIB MWS 03 BK","MWS-03"],
+ ["MICROPACK","Powerbank","MOK PB WL MAG 1035 10K mAh 35W 3IN1 BK","WPB-1035"],
+ ["UNIQ","Back Screen","IP18 P/PM OPTIX LENPRT IRI","Optix AluGuard iPhone 18"],
+ ["UNIQ","Case","CYPRUS RE 14 SKY BLUE","Cyprus Ridge Edition"],
+ ["UNIQ","Sleeve","VERO MACBOOK NEO - TINTED CITRUS","Vero MacBook Neo"],
+ ["PHILIPS","Audio","HEADPHONE BLUETOOTH TAH5209BK","TAH5209"],
+ ["PHILIPS","Earphone","TRULY WIRELESS TAT3559WT","TAT3559"],
+ ["MONOCOZZI","Connector","USB-C To USB-C 40gbps 240W - Charcoal","Essentials 240W 40Gbps"],
+ ["CASESTUDI","Casing & Protection","CaseStudi AirPodsPro 2 Wtrproof Black","Waterproof AirPods Pro"]
+ ];
+ for(const [brand,category,name,label] of cases)assert.equal(lookup({brand,category,name})?.label,label,name);
+ for (const brand of ["ARC Pulse","Ibacks","MACHINO","PHILIPS"])assert.equal(lookup({brand,category:"Case",name:"IP16 PRO PRESIDIO PERFECT CLEAR GRIP"}),null);
+ assert.equal(lookup({brand:"MONOCOZZI",category:"Power & Cable",name:"MICROPACK WALL CHARGER 2 PORTS 33W GaN"}),null);
 });

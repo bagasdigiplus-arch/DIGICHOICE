@@ -82,32 +82,48 @@ function categoryGroup(category: string, name: string, brand: string): string {
     }
     return "PROTEKSI";
   }
-  if(b==="IBACKS"&&/\bPRESIDIO\b/.test(n))return ""; // conflicting product family
+  // Identifiable Speck range or explicit cross-brand text cannot be attributed to another brand.
+  if(b!=="SPECK"&&/\bPRESIDIO PERFECT CLEAR GRIP\b/.test(n))return "";
+  if(b==="MONOCOZZI"&&/^MICROPACK WALL CHARGER\b/.test(n))return "";
+  if(b==="IBACKS"&&/\bPRESIDIO\b/.test(n))return "";
   if(b==="MUTUALL"){
     if(/\bAIRPODS\b/.test(n))return "EARBUD CASE";
     if(/\b(?:IPAD|TABLET)\b/.test(n))return "CASE";
     if(/\b(?:IP(?:HONE)? ?\d+|IPHONE)\b/.test(n)&&/CASE|CASING|PROTECTION/.test(c))return "PHONE CASE";
   }
   if(b==="UNIQ"&&/\b(?:COVEX|XENON)\b/.test(n))return "FRONT SCREEN";
-  if(b==="UNIQ"&&/\bOPTIX\b/.test(n)&&/\b(?:LENPRT|CAMLENS|LENS)\b/.test(n))return "BACK SCREEN";
+  if(b==="UNIQ"&&/\bOPTIX\b/.test(n)&&/\b(?:LENPRT|CAMLENS|LENS|FRAMEGUARD)\b/.test(n))return "BACK SCREEN";
+  if(b==="UNIQ"){
+    if(/\bCYPRUS RE\b/.test(n))return "SLEEVE";
+    if(/\b(?:CLARO|VERO) MACBOOK NEO\b/.test(n))return "CASE";
+    if(/\bSTOCKHOLM MESSENGER\b/.test(n))return "BAGS";
+  }
+  if(b==="MICROPACK"&&/\bMMW 01\b/.test(n))return "WALLET";
+  if(b==="MICROPACK"&&/\bCASE MAC NEO TRANS\b/.test(n))return "CASE";
+  if(b==="MONOCOZZI"&&/\bLUCID MAGNETIC WALLET\b/.test(n))return "WALLET";
   if(b==="PANZERGLASS"&&/\bHOOPS\b/.test(n))return "BACK SCREEN";
   if(b==="JBL"&&/\bCHARGE 6\b/.test(n))return "SPEAKER";
   if(b==="JBL"&&/\bTOUR ONE\b/.test(n))return "HEADPHONE";
   if(b==="APPLE"){
     if(/\b(?:CROSSBODY|WRIST) STRAP\b/.test(n))return "CROSSBODY";
+    if(/\bEARPODS\b/.test(n))return "EARPHONE";
+    if(/\b(?:APPLE WATCH|AW) (?:MAG|MAGNETIC|CHARGE)\b/.test(n)&&/\b(?:CHARGER|CHARGING|CHARGE)\b/.test(n))return "CHARGER";
+    if(/\b(?:THUNDERBOLT [45]|USB C TO MAGSAFE 3|USB C TO APPLE PENCIL|LIGHTNING (?:TO )?DIGITAL AV|USB C DIGITAL AV|USB C VGA|USB C TO USB ADAPTER|USB C TO LIGHTNING ADAPTER|USB C TO 3 5 ?MM|LIGHTNING 3 5 MM|LIGHTNING TO USB CABLE)\b/.test(n))return "CONNECTOR";
     if(/\bWALLET\b/.test(n))return "WALLET";
-    if(/\b(?:MAGIC|SMART) KEYBOARD\b/.test(n))return "KEYBOARD";
+    if(/\b(?:MAGIC|SMART) KEYB(?:OARD|RD)\b/.test(n))return "KEYBOARD";
   }
   if(b==="UNIQ"&&/\bCASESTUDI\b/.test(n))return ""; // master brand conflict; no cross-brand substitution
   if(b==="ELAGO"&&/\b(?:EARBUDS? HOOK|EAR HOOKS?)\b/.test(n))return "EAR HOOK";
   if(b==="STM"&&/\bMAGADAPTER\b/.test(n))return "MAGNETIC RING";
   if(b==="QCY"&&/\b(?:MELOBUDS|T31)\b/.test(n))return "EARPHONE";
-  if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
+  if(b==="PHILIPS"&&/\b(?:TAE\d+[A-Z]*|TAQ\d+[A-Z]*|TAT\d+[A-Z]*|HEADSET NECKBAND)\b/.test(n))return "EARPHONE";
+  if(b==="PHILIPS"&&/\bTAH\d+[A-Z]*\b/.test(n))return "HEADPHONE";
   if(b==="MONOCOZZI"&&/\b(?:ROPE PHONE STRAP|PHONE STRAP)\b/.test(n))return "CROSSBODY";
   if(b==="UGREEN"&&/\bUSB C TO C\b/.test(n))return "CONNECTOR";
   if(b==="AELEMENTS"&&/\b(?:MAG 360 QI2|MODEL A 5 IN 1|OMNIA M3)\b/.test(n))return "CHARGER";
   if(b==="SONY"&&/\bTWS\b/.test(n))return "EARPHONE";
   if (c === "POWER CABLE" || c === "ADAPTER KABEL" || c === "ADAPTER AND CABLE") {
+    if(b==="PHILIPS"&&/\bPB ?(?:5|10) 000MAH\b/.test(n))return "POWERBANK";
     if(b==="IBACKS"&&/\b(?:\d+ WATT|\d+W)\b/.test(n)&&/\b(?:CHARGER|TRAVEL|PORT)\b/.test(n))return "CHARGER";
     if (/\b(?:POWER ?BANK|PB\d*(?:MAH)?)\b/.test(n)||b==="ANKER"&&/\bPOWERCORE\b/.test(n)||b==="AELEMENTS"&&/\bVIONTA\b/.test(n)||b==="STM"&&/\bPOWERKICK\b/.test(n)||b==="MICROPACK"&&/\bPOWERWAVE\w*\b/.test(n)&&/\b(?:\d+MAH|\d+ MAH)\b/.test(n)) return "POWERBANK";
     if (/\b(?:POWERLINE\w*|POWERHUB|CABLE|HUB|MULTIPORT|USB ADAPTER|DONGLE)\b/.test(n)) return "CONNECTOR";
@@ -170,6 +186,15 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     n=n.replace(/\bMGSF\b/g,"MAGSAFE").replace(/\bCLR PULSE\b/g,"COLOR PULSE").replace(/\bALP LOOP\b/g,"ALPINE LOOP").replace(/\bWILD SRS\b/g,"WILD");
   }
   if(brand==="APPLE"){
+    if(group==="BAND"&&/^WATCH (?:N )?(?:40|41|42|44|45|46|49)(?:MM)?\b/.test(n)){
+      if(/\b(?:LTHR LOOP|LTR LOOP|LEATHER LOOP|LTHLP)\b/.test(n))n+=" LEATHER LOOP";
+      else if(/\b(?:MOD BCKL|MD BKL|MD BCKL|MODERN BCKLE|MDNBK)\b/.test(n))n+=" LEGACY LEATHER MODERN BUCKLE";
+      else if(/^WATCH N /.test(n)&&/\b(?:SL|SPRT LOOP|SPTLP)\b/.test(n))n+=" NIKE SPORT LOOP";
+      else if(/^WATCH N /.test(n)&&/\b(?:SP|SPORT)\b/.test(n))n+=" NIKE SPORT BAND";
+      else if(/\b(?:SPRT LOOP|SPTLP)\b/.test(n))n+=" SPORT LOOP";
+      else if(/\bSPORT\b/.test(n))n+=" SPORT BAND";
+    }
+    if(group==="BAND"&&/\bAPPLE WATCH 44 .* LTL\b/.test(n))n+=" LEATHER LOOP";
     if(group==="BAND"&&/\b(?:APPLE WATCH|AW BAND)\b/.test(n)){
       const aliases:[RegExp,string][]=[[/\b(?:NSB|NS)\b/,"NIKE SPORT BAND"],[/\b(?:NSL|NL)\b/,"NIKE SPORT LOOP"],[/\b(?:SB|SP|SPORT)\b/,"SPORT BAND"],[/\bSL\b/,"SPORT LOOP"],[/\bMG\b/,"MAGNETIC LINK"],[/\b(?:MB|MBK)\b/,"MODERN BUCKLE"],[/\bALP\b/,"ALPINE LOOP"],[/\bTL\b/,"TRAIL LOOP"],[/\bOB\b/,"OCEAN BAND"]];
       let matched=false;
@@ -177,10 +202,33 @@ function canonicalProductName(name:string,brand:string,group:string):string {
       if(!matched&&/\b(?:GOLD|GRAPHITE|SILVER|TITANIUM|TI|BLACK) ML(?: FAE)?$/.test(n))n+=" MILANESE LOOP";
     }
     if(group==="CASE"){
+      if(/\bIPHONE (?:13|14)\b/.test(n)&&/\bLE CASE\b/.test(n))n+=" IPHONE LEATHER CASE";
+      if(/\bIPAD\b/.test(n)&&/\bLEATHER SMRT CVR\b/.test(n))n+=" LEATHER SMART COVER";
       n=n.replace(/\bSI CASE\b/g,"SILICONE CASE").replace(/\bCL CASE\b/g,"CLEAR CASE").replace(/\bTE CASE\b/g,"TECHWOVEN CASE");
       if(/\bIPAD\b/.test(n)&&/\bSMART (?:FOLIO|COVER)\b/.test(n))n+=" IPAD SMART FOLIO";
     }
-    if(group==="KEYBOARD"&&/\bIPAD\b/.test(n)&&/\bMAGIC KEYBOARD\b/.test(n)&&!/\bFOLIO\b/.test(n))n+=" MAGIC KEYBOARD FOR IPAD";
+    if(group==="WALLET"&&/\bIPHONE LE WALLET\b/.test(n))n+=" IPHONE LEATHER WALLET";
+    if(group==="CHARGER"){
+      n=n.replace(/\bAPPLE(45|60)W MAGSAFE2 PADPTR\b/g,"$1W MAGSAFE 2 POWER ADAPTER");
+      if(/\bAPPLE WATCH MAG FAST CHARGER\b/.test(n))n+=" APPLE WATCH MAGNETIC FAST CHARGER";
+      if(/\bAW MAGNETIC CHARGING CABLE\b/.test(n)||/\bAPPLE WATCH CHARGE CABLE USB C\b/.test(n))n+=" APPLE WATCH MAGNETIC CHARGING CABLE";
+    }
+    if(group==="CONNECTOR"){
+      if(/\bTHUNDERBOLT (4|5) USB C PRO CABLE\b/.test(n))n=n.replace(/\bTHUNDERBOLT (4|5) USB C PRO CABLE\b/g,"THUNDERBOLT $1 PRO CABLE");
+      if(/\bLIGHTNING TO DIGITAL AV ADAPTER\b/.test(n))n+=" LIGHTNING DIGITAL AV ADAPTER";
+      if(/\bUSB C TO 3 5MM HEADPHONE JACK ADAPTER\b/.test(n))n+=" USB C TO 3 5 MM HEADPHONE ADAPTER";
+    }
+    if(group==="EARPHONE"){
+      n=n.replace(/\bEARPODS WITH LIGHTNING CONNECTOR\b/g,"EARPODS LIGHTNING CONNECTOR");
+      if(n==="AIRPODS 5")n+=" USB C";
+    }
+    if(group==="KEYBOARD"){
+      n=n.replace(/\bMAGIC KEYBRD\b/g,"MAGIC KEYBOARD");
+      if(/\bIPAD\b/.test(n)&&/\bMAGIC KEYBOARD\b/.test(n)&&!/\bFOLIO\b/.test(n))n+=" MAGIC KEYBOARD FOR IPAD";
+      else if(/\bMAGIC KEYBOARD\b/.test(n)&&!/\b(?:TOUCH ID|FOLIO|IPAD|IPADPRO|AIR|NUM)\b/.test(n))n+=" MAGIC KEYBOARD MAC";
+    }
+    if(group==="STYLUS"&&/\bAPPLE PENCIL IPAD PRO 2ND GEN\b/.test(n))n+=" PENCIL 2ND GEN";
+    else if(group==="STYLUS"&&n==="APPLE PENCIL IPAD PRO")n+=" PENCIL 1ST GEN";
   }
   if(brand==="BELKIN"){
     if(group==="CHARGER"){
@@ -242,8 +290,38 @@ function canonicalProductName(name:string,brand:string,group:string):string {
     if(/\bIRIDESCENT SNAP\b/.test(n))n+=" MILAN SNAP IRIDESCENT";
   }
   if(brand==="ELAGO"&&group==="CASE"&&/\bMAGNETIC SILICONE\b/.test(n))n+=" MAGSAFE SILICONE";
+  if(brand==="UNIQ"&&group==="BACK SCREEN"){
+    if(/\bOPTIX FRAMEGUARD IP17\b/.test(n))n+=" OPTIX CLEARSHIELD FRAMEGUARD";
+    else if(/\bOPTIX IP DUO (?:BLU|SV)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE DUO";
+    else if(/\bOPTIX\b/.test(n)&&/\bIP17\b/.test(n)&&/\b(?:STERLING|SLATE|DEEP NV|SUNSET|IRDCNT|MIDNIGHT|ECLIPSE|STARLIGHT)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 17";
+    else if(/\bOPTIX\b/.test(n)&&/\b(?:IP16|IPH16)\b/.test(n)&&/\bCAMERA LENS\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 16";
+    else if(/\bIP18 P PM OPTIX LENPRT (?:BLACK|SILVER|BLUE|BURG|IRI)\b/.test(n))n+=" OPTIX ALUGUARD IPHONE 18";
+  }
+  if(brand==="UNIQ"&&group==="CASE")n=n.replace(/\bCOMBATDUO\b/g,"COMBAT DUO");
   if(brand==="UNIQ"&&group==="BAND"){
+    if(/\bREV COL STRAP\b/.test(n)&&/\b(?:TRBLU|LSBLU)\b/.test(n))n+=" REVIX IV";
     n=n.replace(/\bREVIXEVO\b/g,"REVIX EVO").replace(/\bREV IV\b/g,"REVIX IV");
+  }
+  if(brand==="MICROPACK"){
+    if(group==="CASE"&&/\bCASE MAC NEO TRANS\b/.test(n))n+=" MPC NEO";
+    if(group==="FRONT SCREEN"&&/\b(?:MB NEO 13 PRIVACY ANTIBLUE|MBK AIR 13 PRIVACY|MBK PRO 14 PRIVACY)\b/.test(n))n+=" MPF PRIVACY SCREEN FILTER";
+    if(group==="KEYBOARD"&&/\bKEYBOARD WL 3 MODES MECHANICAL\b/.test(n))n+=" K 168WM";
+    if(group==="POWERBANK"){
+      if(/\bMAG 1035 10K MAH 35W 3IN1\b/.test(n))n+=" WPB 1035";
+      if(/\bMAG 2100 15K MAH 15W QI2\b/.test(n))n+=" WPB 2100";
+      if(/\bWPB MAGNETIC W WATCH 10K 4IN1 USB C\b/.test(n))n+=" WPB W10";
+      if(/\bWIRELESS MAGNETIC 5000 MAH SLIM\b/.test(n))n+=" WPB 5S";
+      if(/\b1035C\b/.test(n))n+=" PB 1035C";
+      if(/\b2065C\b/.test(n))n+=" PB 2065C";
+    }
+  }
+  if(brand==="PHILIPS"){
+    n=n.replace(/\b((?:TAH|TAQ|TAT|TAE)\d{4})(?:BK|WT|BL|PK|DB)\b/g,"$1");
+    if(group==="POWERBANK"&&/\bMAGSAVE WIRELESS CHARGER PB ?5 000MAH\b/.test(n))n+=" MAGNETIC WIRELESS 5000MAH";
+    if(group==="POWERBANK"&&/\bMAGSAVE WIRELESS CHARGER PB ?10 000MAH\b/.test(n))n+=" MAGNETIC WIRELESS 10000MAH";
+  }
+  if(brand==="CASESTUDI"&&group==="CASE"){
+    n=n.replace(/\bAIRPODSPRO\b/g,"AIRPODS PRO ").replace(/\bIMPMGSFE CASE\b/g,"IMP MAGSAFE CASE");
   }
   if(brand==="MICROPACK"&&group==="CONNECTOR"){
     if(/\b60W SOFT SILICONE C TO C\b|\bUSB C TO C 60W SILICONE\b/.test(n))n+=" MC C60L 60W";
