@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Smartphone,
   Tag,
-  Trash2,
   Upload,
 } from "lucide-react";
 import type { ActivePromoRule, PromoCcBnplTable } from "@/types/ascg";
@@ -41,7 +40,6 @@ interface PromoBerjalanViewProps {
   accessories?: PromoCatalogAccessory[];
   onTogglePromo: (id: string) => void;
   onOpenUploadPromo: (preset?: "PROMO" | "PROMO_VAS" | "BNPL") => void;
-  onClearPromos: () => void;
   selectedScope?: PromoSubTab;
   onSelectedScopeChange?: (scope: PromoSubTab) => void;
   hideInternalTabs?: boolean;
@@ -477,7 +475,6 @@ export default function PromoBerjalanView({
   accessories = [],
   onTogglePromo,
   onOpenUploadPromo,
-  onClearPromos,
   selectedScope: controlledSelectedScope,
   onSelectedScopeChange,
   hideInternalTabs = false,
@@ -494,7 +491,6 @@ export default function PromoBerjalanView({
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedBankBnpl, setSelectedBankBnpl] = useState("Semua");
   const [selectedTenor, setSelectedTenor] = useState("Semua");
-  const [confirmClear, setConfirmClear] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(24);
@@ -781,38 +777,7 @@ export default function PromoBerjalanView({
             </>
           )}
 
-          {!confirmClear ? (
-            <button
-              type="button"
-              disabled={activePromos.length === 0}
-              onClick={() => setConfirmClear(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 px-3 py-1.5 sm:py-2 text-xs font-bold text-rose-700 whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Clear Data Promo
-            </button>
-          ) : (
-            <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-300 rounded-xl px-2.5 py-1">
-              <span className="text-[11px] font-bold text-rose-700">Hapus semua promo?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearPromos();
-                  setConfirmClear(false);
-                }}
-                className="rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
-              >
-                Ya, Hapus
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClear(false)}
-                className="rounded-lg bg-white border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
+
         </div>
       </div>
 
@@ -957,7 +922,7 @@ export default function PromoBerjalanView({
                   : "Tidak ada skema CC & BNPL yang cocok dengan filter saat ini."}
               </p>
               <p className="text-xs text-slate-500">
-                Klik tombol &ldquo;Sync Sheets&rdquo; di Master Pricelist untuk menarik data terbaru dari tab 11 Promo CC BNPL.
+                Buka Upload &amp; Sync di sidebar, lalu Sync Google Sheet, untuk menarik data terbaru dari tab 11 Promo CC BNPL.
               </p>
             </div>
           ) : (
@@ -1124,7 +1089,7 @@ export default function PromoBerjalanView({
               </p>
               <p className="text-xs text-slate-500">
                 {hideUploadButtons
-                  ? "Gunakan menu Upload Data di sidebar untuk mengunggah daftar promo terbaru."
+                  ? "Gunakan menu Upload & Sync di sidebar untuk mengunggah daftar promo terbaru."
                   : `Klik ${selectedScope === "VAS" ? '"Upload Promo VAS"' : '"Upload Promo Device & Acc"'} untuk mengunggah daftar promo terbaru.`}
               </p>
             </div>

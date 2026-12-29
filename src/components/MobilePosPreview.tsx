@@ -73,11 +73,11 @@ export default function MobilePosPreview(p:Props){
  function add(x:Product){if(disabled||!available(x))return;p.onAdd([x.item]);setPicker(null);setResults(null);setPanel(null);setScanError("");}
  function scan(e:React.FormEvent){e.preventDefault();if(disabled||!barcode.trim())return; const matches=catalog.filter(x=>exactCode(barcode,x.fields)); if(matches.length===1){if(available(matches[0])){add(matches[0]);setBarcode("");}else setScanError("Produk ditemukan, tetapi stok tidak tersedia.");}else if(matches.length>1){setLimit(30);setResults(matches);setPicker(null);setPanel(null);setScanError("Pilih produk yang tepat.");}else {setScanError("Kode belum cocok. Coba pencarian produk atau scanner lanjutan.");}}
  const selected=useMemo(()=>picker?availableCatalog.filter(x=>x.kind===picker):[],[picker,availableCatalog]);
- const filters=Array.from(new Set(["Semua",...selected.map(x=>x.filter)])).filter(Boolean);
+ const filters=useMemo(()=>Array.from(new Set(["Semua",...selected.map(x=>x.filter)])).filter(Boolean),[selected]);
  const [limit,setLimit]=useState(30);
  const filtered=useMemo(()=>results?results.filter(x=>x.kind==="VAS"||(stockByProduct.get(x.item.sku)??0)>0):selected.filter(x=>(filter==="Semua"||x.filter===filter)&&(!query||[x.label,x.subtitle,...x.fields].join(" ").toLowerCase().includes(query.toLowerCase()))),[results,selected,filter,query,stockByProduct]);
- const visible=filtered.filter(available).slice(0,limit);
- const recommendations=recommended?.groups.flatMap(g=>g.options.slice(0,1)).flatMap(option=>{const x=physical.find(y=>y.kind==="Accessory"&&normalizeSkuKey(y.item.sku)===normalizeSkuKey(option.sku));return x&&available(x)&&!p.items.some(i=>i.sku===x.item.sku)?[{...x,bestSeller:option.isBestSeller}]:[]}).slice(0,2)||[];
+ const visible=useMemo(()=>filtered.filter(x=>x.kind==="VAS"?(x.item.category!=="Qoala"||(!purchasedQoala&&singleDevice)):(stockByProduct.get(x.item.sku)??0)>0).slice(0,limit),[filtered,limit,purchasedQoala,singleDevice,stockByProduct]);
+ const recommendations=recommended?.groups.flatMap(g=>g.options.slice(0,1)).flatMap(option=>{const x=productBySku.get("Accessory:"+normalizeSkuKey(option.sku));return x&&available(x)&&!p.items.some(i=>i.sku===x.item.sku)?[{...x,bestSeller:option.isBestSeller}]:[]}).slice(0,2)||[];
  const qoalaRec=services.find(x=>x.item.category==="Qoala"&&x.item.sku===recommended?.qoala24?.sku&&available(x));
  const rowCount=(b:CartBatch)=>b.items.reduce((n,i)=>n+i.qty,0);
  const batchTotal=(b:CartBatch)=>b.items.reduce((n,i)=>n+i.price*i.qty,0);

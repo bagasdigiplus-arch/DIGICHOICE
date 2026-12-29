@@ -22,7 +22,7 @@ import {
   ShoppingBag,
   Sun,
   Tag,
-  Upload,
+  Database,
   X,
 } from "lucide-react";
 import { staffRoleLabel, type StaffSessionUser } from "@/lib/staffAuth";
@@ -70,11 +70,10 @@ interface NewSidebarShellProps {
   lastSyncAt: string;
   lastSyncMode: SheetSyncMode | null;
   sheetSyncStatuses: SheetTabSyncStatus[];
-  onQuickSyncSheets: () => void;
-  onOpenUploadModal: () => void;
+  onOpenDataHub: () => void;
   banners?: React.ReactNode;
   layoutToggle?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }
 
 const ACCESSORIES_SUB_ITEMS: { id: AccessoriesSubTab; label: string; testId: string }[] = [
@@ -137,8 +136,7 @@ export default function NewSidebarShell({
   lastSyncAt,
   lastSyncMode,
   sheetSyncStatuses,
-  onQuickSyncSheets,
-  onOpenUploadModal,
+  onOpenDataHub,
   banners,
   layoutToggle,
   children,
@@ -328,7 +326,7 @@ export default function NewSidebarShell({
       {/* Scrollable Navigation Groups */}
       <nav
         aria-label="Menu Utama DigiChoice"
-        className="flex-1 overflow-y-auto px-3 py-4 space-y-5"
+        className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-3"
       >
         <div className="space-y-1">
           <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
@@ -732,130 +730,30 @@ export default function NewSidebarShell({
         </div>
       </nav>
 
-      {/* Bottom Utility Section */}
-      <div className="shrink-0 border-t border-slate-200/80 dark:border-slate-800/80 px-3 py-3 space-y-1">
-        <button
-          type="button"
-          data-testid="sidebar-customer-mode-toggle"
-          aria-pressed={customerMode}
-          onClick={() => {
-            onToggleCustomerMode();
-            onSetMobileDrawerOpen(false);
-          }}
-          className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
-            customerMode
-              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 font-semibold"
-              : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
-          }`}
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            {customerMode ? (
-              <EyeOff className="w-[17px] h-[17px] shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <Eye className="w-[17px] h-[17px] shrink-0 text-slate-500 dark:text-slate-400" />
-            )}
-            <span className="truncate">
-              {customerMode ? "Mode Customer: Aktif" : "Mode Customer"}
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="sidebar-theme-toggle"
-          onClick={onToggleDarkMode}
-          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            {darkMode ? (
-              <Sun className="w-[17px] h-[17px] shrink-0 text-amber-400" />
-            ) : (
-              <Moon className="w-[17px] h-[17px] shrink-0 text-slate-500" />
-            )}
-            <span className="truncate">{darkMode ? "Light Mode" : "Dark Mode"}</span>
-          </span>
-        </button>
-
+      {/* Compact utilities: one data entry and three equal-sized controls. */}
+      <div className="shrink-0 border-t border-slate-200/80 dark:border-slate-800/80 px-3 py-2 space-y-1">
         {!customerMode && (
-          <>
-            <button
-              type="button"
-              data-testid="sidebar-sync-btn"
-              disabled={isSyncingSheets}
-              onClick={onQuickSyncSheets}
-              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 disabled:opacity-60 transition-colors whitespace-nowrap"
-              title={
-                lastSyncAt
-                  ? `Sync terakhir ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Cepat" : "Penuh"})`
-                  : "Klik untuk sinkronisasi ulang Google Sheets"
-              }
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <RefreshCw
-                  className={`w-[17px] h-[17px] shrink-0 ${
-                    isSyncingSheets
-                      ? "animate-spin text-blue-600 dark:text-blue-400"
-                      : hasSyncFailure
-                      ? "text-rose-500"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                />
-                <span className="truncate">
-                  {isSyncingSheets
-                    ? "Menyinkronkan..."
-                    : hasSyncFailure
-                    ? "Sync Gagal (Ulangi)"
-                    : "Sync Google Sheets"}
-                </span>
-              </span>
-              {lastSyncAt && !isSyncingSheets && (
-                <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
-                  {lastSyncAt.replace(/\s*WIB/i, "")}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="sidebar-upload-btn"
-              onClick={() => {
-                onOpenUploadModal();
-                onSetMobileDrawerOpen(false);
-              }}
-              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 transition-colors whitespace-nowrap"
-              title="Buka pusat upload Excel / CSV (SOH, Promo, Master Pricelist, VAS, Trade-In, BNPL)"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Upload className="w-[17px] h-[17px] shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span className="truncate">Upload Data</span>
-              </span>
-            </button>
-          </>
+          <button type="button" data-testid="sidebar-data-hub" onClick={() => {onSetMobileDrawerOpen(false); onOpenDataHub();}}
+            title={lastSyncAt ? `Sync terakhir ${lastSyncAt} WIB (${lastSyncMode === "quick" ? "Cepat" : "Penuh"})` : "Upload dan Sync Google Sheet"}
+            className="w-full min-h-11 rounded-xl px-3 flex items-center gap-2 text-sm font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/60">
+            {isSyncingSheets ? <RefreshCw size={17} className="animate-spin"/> : <Database size={17}/>}
+            <span className="flex-1 text-left">Upload &amp; Sync</span>
+            {hasSyncFailure && <span className="w-2 h-2 rounded-full bg-rose-500" aria-label="Ada tab gagal"/>}
+            <ChevronDown size={15}/>
+          </button>
         )}
-
-        <button
-          type="button"
-          data-testid="sidebar-nav-settings"
-          aria-current={activeTab === "SETTINGS" ? "page" : undefined}
-          onClick={() => handleSelectLeafTab("SETTINGS")}
-          className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
-            activeTab === "SETTINGS"
-              ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold"
-              : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
-          }`}
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            <Settings
-              className={`w-[17px] h-[17px] shrink-0 ${
-                activeTab === "SETTINGS"
-                  ? "text-blue-600 dark:text-blue-400"
-                  : "text-slate-500 dark:text-slate-400"
-              }`}
-            />
-            <span className="truncate">Pengaturan</span>
-          </span>
-        </button>
-
+        <div className="grid grid-cols-3 gap-1">
+          <button type="button" data-testid="sidebar-customer-mode-toggle" aria-pressed={customerMode} aria-label={customerMode ? "Nonaktifkan Mode Customer" : "Aktifkan Mode Customer"} title={customerMode ? "Mode Customer aktif" : "Mode Customer"} onClick={() => {onToggleCustomerMode(); onSetMobileDrawerOpen(false);}}
+            className={`min-h-11 rounded-lg flex items-center justify-center flex-col gap-0.5 text-[10px] ${customerMode ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 font-bold" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}>
+            {customerMode ? <EyeOff size={17}/> : <Eye size={17}/>}<span>Customer</span>
+          </button>
+          <button type="button" data-testid="sidebar-theme-toggle" aria-pressed={darkMode} aria-label={darkMode ? "Aktifkan Light Mode" : "Aktifkan Dark Mode"} title={darkMode ? "Light Mode" : "Dark Mode"} onClick={onToggleDarkMode} className="min-h-11 rounded-lg flex items-center justify-center flex-col gap-0.5 text-[10px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+            {darkMode ? <Sun size={17}/> : <Moon size={17}/>}<span>Tema</span>
+          </button>
+          <button type="button" data-testid="sidebar-nav-settings" aria-current={activeTab === "SETTINGS" ? "page" : undefined} onClick={() => handleSelectLeafTab("SETTINGS")} title="Pengaturan" className={`min-h-11 rounded-lg flex items-center justify-center flex-col gap-0.5 text-[10px] ${activeTab === "SETTINGS" ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}>
+            <Settings size={17}/><span>Pengaturan</span>
+          </button>
+        </div>
         {!customerMode && (
           <div className="mt-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 px-2">
             <div className="min-w-0">
@@ -908,7 +806,7 @@ export default function NewSidebarShell({
           aria-label="Menu navigasi DigiChoice"
         >
           <div
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-950/55"
             onClick={() => onSetMobileDrawerOpen(false)}
           />
           <aside className="relative z-10 w-[280px] max-w-[85vw] h-full shadow-2xl border-r border-slate-200 dark:border-slate-800">
@@ -920,7 +818,7 @@ export default function NewSidebarShell({
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Slim Sticky Header (52px on mobile, 56px on desktop) */}
-        <header className="sticky top-0 z-40 h-[52px] md:h-14 shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
+        <header className="sticky top-0 z-40 h-[52px] md:h-14 shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80">
           <div className="flex items-center gap-2 min-w-0">
             {/* Mobile drawer toggle */}
             <button
