@@ -1327,7 +1327,7 @@ export default function DataUploadModal({
     backendLinks.geminiConverterUrl || DEFAULT_GEMINI_CONVERTER_URL;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2.5 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 sm:p-4">
       <div
         className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full overflow-hidden flex flex-col max-h-[90dvh] transition-all ${
           hasWidePreview ? "max-w-4xl" : "max-w-3xl"

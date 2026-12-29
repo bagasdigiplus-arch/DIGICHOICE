@@ -49,3 +49,18 @@ export function blockedSaleItem(q:CatalogQuarantine|undefined,sku:unknown,data:{
  if(!q)return false;if(blockedCartSku(q,sku,data.qoalaTiers))return true;const candidate=quarantineKey(sku);if(!candidate)return false;const match=(values:unknown[])=>values.some(v=>quarantineKey(v)===candidate)&&Boolean(blockedCatalogSku(q,...values));
  return Boolean(data.devices?.some(x=>match([x.SAP_Article,x.Barcode_EAN,x.UPC]))||data.accessories?.some(x=>match([x.SAP_Article,x.Barcode_EAN,x.Serial_Number]))||data.masterVas?.some(x=>match([x.sku,x.articleMapemall]))||data.sohItems?.some(x=>match([x.sku,x.barcode,x.upc])));
 }
+
+// Pre-index the same exact blocked aliases for read-only bulk catalog filtering.
+// Mutations still use the authoritative blockedSaleItem check.
+export function buildBlockedSaleSkuLookup(q:CatalogQuarantine|undefined,data:Parameters<typeof blockedSaleItem>[2]):(sku:unknown)=>boolean {
+ if(!q)return ()=>false;
+ const blocked=new Set(activeQuarantine(q).map(x=>quarantineKey(x.sku)));
+ const add=(values:unknown[])=>{for(const v of values){const key=quarantineKey(v);if(key)blocked.add(key);}};
+ const index=(values:unknown[])=>{if(blockedCatalogSku(q,...values))add(values);};
+ for(const x of data.devices||[])index([x.SAP_Article,x.Barcode_EAN,x.UPC]);
+ for(const x of data.accessories||[])index([x.SAP_Article,x.Barcode_EAN,x.Serial_Number]);
+ for(const x of data.masterVas||[])index([x.sku,x.articleMapemall]);
+ for(const x of data.sohItems||[])index([x.sku,x.barcode,x.upc]);
+ for(const t of data.qoalaTiers||[])if(blockedQoalaTier(q,t))for(const d of [12,18,24] as const)add([t[`SKU_${d}_Bln`],`${t.Kode_Tier} (${d}-${t.Max_Harga/1_000_000})`,`${t.Kode_Tier}-${d}M`]);
+ return sku=>blocked.has(quarantineKey(sku));
+}

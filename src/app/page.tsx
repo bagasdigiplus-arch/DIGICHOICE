@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Calculator,
   FileSpreadsheet,
-  Upload,
   ScanBarcode,
   Sun,
   Moon,
@@ -17,9 +16,6 @@ import {
   RefreshCw,
   History,
   LogOut,
-  ChevronDown,
-  Zap,
-  CheckCircle2,
   AlertTriangle,
   X,
   Eye,
@@ -28,7 +24,7 @@ import {
   MoreVertical,
   Settings,
 } from "lucide-react";
-import {blockedCatalogSku,blockedSaleItem,sellableAccessories,sellableDevices,sellableVas,sellableQoala,type CatalogQuarantine} from "@/lib/catalogQuarantine";
+import {blockedCatalogSku,blockedSaleItem,buildBlockedSaleSkuLookup,sellableAccessories,sellableDevices,sellableVas,sellableQoala,type CatalogQuarantine} from "@/lib/catalogQuarantine";
 import type { UploadDatasetType } from "@/components/DataUploadModal";
 import {UPLOAD_MODES,type SharedUploadMode} from "@/lib/sharedUploadModes";
 import {uploadFailure,type UploadApplyResult} from "@/lib/uploadFeedback";
@@ -38,7 +34,6 @@ import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
 import MobilePosPreview from "@/components/MobilePosPreview";
-import NewSidebarShell from "@/components/NewSidebarShell";
 import StaffLoginGate from "@/components/StaffLoginGate";
 import {
   type AccessoriesSubTab,
@@ -65,6 +60,8 @@ const TabViewFallback = () => (
   </div>
 );
 
+const NewSidebarShell = dynamic(() => import("@/components/NewSidebarShell"), {ssr:false,loading:TabViewFallback});
+const DataOperationsModal = dynamic(() => import("@/components/DataOperationsModal"), {ssr:false});
 const ComparisonMatrixView = dynamic(() => import("@/components/ComparisonMatrixView"), {
   ssr: false,
   loading: TabViewFallback,
@@ -713,7 +710,7 @@ export default function DigiChoiceHomePage() {
   const [sheetSyncStatuses, setSheetSyncStatuses] = useState<SheetTabSyncStatus[]>([]);
   const [lastSyncMode, setLastSyncMode] = useState<SheetSyncMode | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<string>("");
-  const [isSyncMenuOpen, setIsSyncMenuOpen] = useState<boolean>(false);
+  const [isDataHubOpen, setIsDataHubOpen] = useState(false);
   const [focusedDeviceContext, setFocusedDeviceContext] =
     useState<FocusedDeviceContext | null>(null);
   const [comparisonState, setComparisonState] = useState<PersistedComparisonState>(
@@ -775,7 +772,7 @@ export default function DigiChoiceHomePage() {
 
   const handleToggleCustomerMode = useCallback(() => {
     setIsMoreMenuOpen(false);
-    setIsSyncMenuOpen(false);
+    setIsDataHubOpen(false);
     setIsMobileDrawerOpen(false);
     setCustomerMode((prev) => {
       const next = !prev;
@@ -1792,7 +1789,6 @@ export default function DigiChoiceHomePage() {
         setNotice({type:"ok",text:"Data preview lokal dimuat. Database production tidak disentuh."});return;
       }
       setIsSyncingSheets(true);
-      setIsSyncMenuOpen(false);
       setIsMoreMenuOpen(false);
       try {
         if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
@@ -2264,7 +2260,8 @@ export default function DigiChoiceHomePage() {
 
   const safeVas=useMemo(()=>catalogReady?sellableVas(masterVas,catalogQuarantine):[],[masterVas,catalogQuarantine,catalogReady]);
   const sellableSohItems=useMemo(()=>catalogReady?sohItems.filter(x=>!blockedCatalogSku(catalogQuarantine,x.sku,x.barcode,x.upc)):[],[sohItems,catalogQuarantine,catalogReady]);
-  const sellablePromos=useMemo(()=>catalogReady?activePromos.flatMap(p=>{const targetSkus=(p.targetSkus||[]).filter(s=>!blockedSaleItem(catalogQuarantine,s,{devices,accessories,masterVas,qoalaTiers,sohItems}));if((p.targetSkus||[]).length&&!targetSkus.length||p.requiredDeviceSkus?.some(s=>blockedCatalogSku(catalogQuarantine,s)))return [];return [{...p,targetSkus}];}):[],[activePromos,catalogQuarantine,catalogReady,devices,accessories,masterVas,qoalaTiers,sohItems]);
+  const isBlockedPromoSku=useMemo(()=>buildBlockedSaleSkuLookup(catalogQuarantine,{devices,accessories,masterVas,qoalaTiers,sohItems}),[catalogQuarantine,devices,accessories,masterVas,qoalaTiers,sohItems]);
+  const sellablePromos=useMemo(()=>catalogReady?activePromos.flatMap(p=>{const targetSkus=(p.targetSkus||[]).filter(s=>!isBlockedPromoSku(s));if((p.targetSkus||[]).length&&!targetSkus.length||p.requiredDeviceSkus?.some(s=>blockedCatalogSku(catalogQuarantine,s)))return [];return [{...p,targetSkus}];}):[],[activePromos,catalogQuarantine,catalogReady,isBlockedPromoSku]);
   const sohAvailableDevices = useMemo(
     () => sellableDevices(augmentDevicesFromSoh(safeDevices, sellableSohItems, batchState.batches),catalogQuarantine),
     [safeDevices, sellableSohItems, batchState.batches,catalogQuarantine]
@@ -2283,9 +2280,10 @@ export default function DigiChoiceHomePage() {
     });
     return merged;
   }, [safeDevices, sohAvailableDevices]);
+  const labelledAccessories=useMemo(()=>new Set<AccessoryItem>(safeAccessories),[safeAccessories]);
   const sohAvailableAccessories = useMemo(
-    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine).map(a=>applyProdukFokusToAccessory(a,effectiveBestSeller)),
-    [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine,effectiveBestSeller]
+    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine).map(a=>labelledAccessories.has(a)?a:applyProdukFokusToAccessory(a,effectiveBestSeller)),
+    [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine,effectiveBestSeller,labelledAccessories]
   );
 
   // Index aliases once per catalog change, then stock once per SOH/draft change.
@@ -3166,7 +3164,8 @@ export default function DigiChoiceHomePage() {
   const knownStaffNames = collectKnownStaffNames(batchState.batches);
   const todayWib = getOperationalDateParts(new Date(wibMinuteTick));
 
-  const mappedPricelistDevices = useMemo(()=>safeDevices.map((d: any) => ({
+  const needsPricelistView = !posMode && (activeTab === "PRICELIST" || activeTab === "PROMO");
+  const mappedPricelistDevices = useMemo(()=>needsPricelistView ? safeDevices.map((d: any) => ({
     SKU: asText(d.SAP_Article),
     UPC: asText(d.UPC || d.Barcode_EAN),
     LOB: detectLob(d.Model_Varian, d.Kategori),
@@ -3178,9 +3177,9 @@ export default function DigiChoiceHomePage() {
     Promo: asNumber(d.Harga_SRP_Promo),
     Nominal_Diskon: asNumber(d.Nominal_Diskon),
     Badge: asText(d.Label_Best_Seller),
-  })),[safeDevices]);
+  })) : [],[safeDevices,needsPricelistView]);
 
-  const mappedPricelistAccessories = useMemo(()=>safeAccessories.map((a: any) => ({
+  const mappedPricelistAccessories = useMemo(()=>needsPricelistView ? safeAccessories.map((a: any) => ({
     SKU: asText(a.SAP_Article),
     SN: asText(a.Serial_Number),
     Tier: asText(
@@ -3193,7 +3192,7 @@ export default function DigiChoiceHomePage() {
     Promo: asNumber(a.Harga_Promo),
     Nominal_Diskon: asNumber(a.Nominal_Diskon),
     Badge: asText(a.Label_Best_Seller),
-  })),[safeAccessories]);
+  })) : [],[safeAccessories,needsPricelistView]);
 
   if (!authChecked) {
     return (
@@ -3346,7 +3345,7 @@ export default function DigiChoiceHomePage() {
           >
             <span>
               {uiMode === "new"
-                ? 'Belum ada data stok toko tersimpan. Gunakan menu "Upload Data" di sidebar untuk mengunggah file stok terbaru.'
+                ? 'Belum ada data stok toko tersimpan. Gunakan menu "Upload & Sync" di sidebar untuk mengunggah file stok terbaru.'
                 : "Belum ada data stok toko tersimpan. Silakan unggah file stok terbaru untuk menampilkan stok aktif."}
             </span>
             {uiMode !== "new" && (
@@ -3508,7 +3507,7 @@ export default function DigiChoiceHomePage() {
           selectedScope={uiMode === "new" ? promoScope : undefined}
           onSelectedScopeChange={setPromoScope}
           hideInternalTabs={uiMode === "new"}
-          hideUploadButtons={uiMode === "new"}
+          hideUploadButtons={true}
           onTogglePromo={(id) => {
             if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
             void storeOpsApi.togglePromo(id).then((res) => {
@@ -3519,7 +3518,6 @@ export default function DigiChoiceHomePage() {
             setUploadInitialDataset(preset);
             setIsUploadOpen(true);
           }}
-          onClearPromos={handleClearPromos}
         />
       )}
 
@@ -3680,7 +3678,6 @@ export default function DigiChoiceHomePage() {
               if (res.ok && res.state) applyServerStoreOpsState(res.state);
             });
           }}
-          onClearPromos={handleClearPromos}
           onAddToCart={(item) =>
             enqueueCartItem({
               id: `${item.sku}-${item.category || "Master"}`,
@@ -3694,7 +3691,6 @@ export default function DigiChoiceHomePage() {
             setUploadInitialDataset(preset);
             setIsUploadOpen(true);
           }}
-          onSyncSheets={(mode = "full") => syncFromGoogleSheets(true, mode)}
           isSyncing={isSyncingSheets}
           sheetSyncStatuses={sheetSyncStatuses}
           lastSyncMode={lastSyncMode}
@@ -3710,7 +3706,7 @@ export default function DigiChoiceHomePage() {
           promoScope={uiMode === "new" ? promoScope : undefined}
           onPromoScopeChange={setPromoScope}
           hideInternalTabs={uiMode === "new"}
-          hideUploadButtons={uiMode === "new"}
+          hideUploadButtons={true}
         />
       )}
 
@@ -3738,15 +3734,10 @@ export default function DigiChoiceHomePage() {
           onToggleCustomerMode={handleToggleCustomerMode}
           authUser={authUser}
           onLogout={handleLogout}
-          isSyncingSheets={isSyncingSheets}
           lastSyncAt={lastSyncAt}
           lastSyncMode={lastSyncMode}
           sheetSyncStatuses={sheetSyncStatuses}
-          onSyncSheets={(mode) => syncFromGoogleSheets(true, mode)}
-          onOpenUpload={() => {
-            setUploadInitialDataset("ALL_SHEETS");
-            setIsUploadOpen(true);
-          }}
+          onOpenDataHub={() => setIsDataHubOpen(true)}
           onOpenHistory={() => setActiveTab("HISTORY")}
           isCartLocked={isCartLocked}
         />
@@ -3757,7 +3748,7 @@ export default function DigiChoiceHomePage() {
   const batchDrawerModal =
     uiMode === "new" && isBatchDrawerOpen && !customerMode ? (
       <div
-        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-14 overflow-y-auto"
+        className="fixed inset-0 z-50 bg-slate-950/60 flex items-start justify-center p-3 sm:p-6 pt-14 overflow-y-auto"
         role="dialog"
         aria-modal="true"
         aria-label="Manajemen Batch Aktif"
@@ -3875,11 +3866,7 @@ export default function DigiChoiceHomePage() {
           lastSyncAt={lastSyncAt}
           lastSyncMode={lastSyncMode}
           sheetSyncStatuses={sheetSyncStatuses}
-          onQuickSyncSheets={() => syncFromGoogleSheets(true, "quick")}
-          onOpenUploadModal={() => {
-            setUploadInitialDataset("ALL_SHEETS");
-            setIsUploadOpen(true);
-          }}
+          onOpenDataHub={() => setIsDataHubOpen(true)}
           banners={sharedBanners}
         >
           {sharedMainViews}
@@ -3899,7 +3886,7 @@ export default function DigiChoiceHomePage() {
       ) : (
         <>
       {/* Top Sticky Glass Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-slate-800/80">
+      <header className="sticky top-0 z-40 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Brand Identity */}
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
@@ -4022,114 +4009,7 @@ export default function DigiChoiceHomePage() {
                       </button>
                     </div>
 
-                    {/* Sinkronisasi Google Sheets */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Sinkronisasi Google Sheets
-                        </span>
-                        <button
-                          type="button"
-                          data-testid="sync-status-menu-btn"
-                          onClick={() => setIsSyncMenuOpen((prev) => !prev)}
-                          aria-expanded={isSyncMenuOpen}
-                          className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5"
-                        >
-                          <span>Status Tab</span>
-                          <ChevronDown className="w-3 h-3" />
-                        </button>
-                      </div>
-                      {lastSyncAt && (
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          Terakhir: {lastSyncAt} WIB (
-                          {lastSyncMode === "quick" ? "Sync Cepat" : "Sync Penuh"})
-                        </div>
-                      )}
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          data-testid="sync-quick-btn"
-                          disabled={isSyncingSheets}
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            syncFromGoogleSheets(true, "quick");
-                          }}
-                          className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-left transition disabled:opacity-50"
-                        >
-                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 dark:text-amber-300">
-                            <Zap className="w-3.5 h-3.5" />
-                            Sync Cepat
-                          </span>
-                          <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
-                            Promo, BNPL, Trade-In
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="sync-full-btn"
-                          disabled={isSyncingSheets}
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            syncFromGoogleSheets(true, "full");
-                          }}
-                          className="flex flex-col items-start gap-0.5 p-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-left transition disabled:opacity-50"
-                        >
-                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
-                            <RefreshCw
-                              className={`w-3.5 h-3.5 ${isSyncingSheets ? "animate-spin" : ""}`}
-                            />
-                            {isSyncingSheets ? "Syncing..." : "Sync Penuh"}
-                          </span>
-                          <span className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
-                            Master Katalog &amp; Qoala
-                          </span>
-                        </button>
-                      </div>
-
-                      {isSyncMenuOpen && sheetSyncStatuses.length > 0 && (
-                        <div
-                          data-testid="sync-status-popover"
-                          className="max-h-44 overflow-y-auto space-y-1 pt-2 border-t border-slate-200 dark:border-slate-800 pr-1"
-                        >
-                          {sheetSyncStatuses.map((tab) => (
-                            <div
-                              key={tab.key}
-                              className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/70"
-                            >
-                              <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                                {tab.tabName}
-                              </span>
-                              {tab.status === "ok" && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  {tab.rowCount} brs
-                                </span>
-                              )}
-                              {tab.status === "fallback_gid" && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                                  <AlertTriangle className="w-3 h-3" />
-                                  GID ({tab.rowCount})
-                                </span>
-                              )}
-                              {tab.status === "skipped" && (
-                                <span className="text-[10px] font-semibold text-slate-400 shrink-0">
-                                  Dilewati
-                                </span>
-                              )}
-                              {(tab.status === "failed" || tab.status === "empty") && (
-                                <span
-                                  className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0"
-                                  title={tab.error || "Gagal dimuat"}
-                                >
-                                  {tab.status === "empty" ? "Kosong" : "Gagal"}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
+                    <button type="button" data-testid="legacy-data-hub" onClick={() => {setIsMoreMenuOpen(false);setIsDataHubOpen(true);}} className="w-full min-h-11 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-200 flex items-center gap-2 px-3 font-semibold text-sm"><FileSpreadsheet size={17}/>Upload &amp; Sync Data</button>
                     {/* Aksi Sekunder Lainnya */}
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 gap-1.5">
                       <button
@@ -4156,22 +4036,6 @@ export default function DigiChoiceHomePage() {
                         <span className="inline-flex items-center gap-2">
                           <Settings className="w-4 h-4" />
                           <span>Pengaturan Tampilan &amp; Aplikasi</span>
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="more-upload-excel-btn"
-                        onClick={() => {
-                          setIsMoreMenuOpen(false);
-                          setUploadInitialDataset("ALL_SHEETS");
-                          setIsUploadOpen(true);
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/25 transition"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Upload className="w-4 h-4" />
-                          <span>Upload Excel / SOH / Pricelist</span>
                         </span>
                       </button>
 
@@ -4476,6 +4340,13 @@ export default function DigiChoiceHomePage() {
       )}
 
       {batchDrawerModal}
+      {isDataHubOpen && !customerMode && <DataOperationsModal
+        isSyncing={isSyncingSheets} lastSyncAt={lastSyncAt} lastSyncMode={lastSyncMode}
+        statuses={sheetSyncStatuses} canUpload={canUploadMaster(authUser.role)}
+        onClose={() => setIsDataHubOpen(false)}
+        onUpload={() => {setIsDataHubOpen(false);setUploadInitialDataset("ALL_SHEETS");setIsUploadOpen(true);}}
+        onSync={(mode) => {setIsDataHubOpen(false);void syncFromGoogleSheets(true,mode);}}
+      />}
 
       {/* Excel / CSV Upload Modal */}
       {isUploadOpen && (canUploadMaster(authUser.role)&&UPLOAD_MODES.includes(uploadInitialDataset as SharedUploadMode)

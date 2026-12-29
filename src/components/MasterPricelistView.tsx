@@ -99,7 +99,6 @@ export interface MasterPricelistViewProps {
   onOpenUpload?: (
     presetDataset?: "ALL_SHEETS" | "SOH" | "PROMO" | "PROMO_VAS" | "BNPL" | "MASTER_VAS"
   ) => void;
-  onSyncSheets?: (mode?: SheetSyncMode) => void;
   isSyncing?: boolean;
   sheetSyncStatuses?: SheetTabSyncStatus[];
   lastSyncMode?: SheetSyncMode | null;
@@ -111,7 +110,6 @@ export interface MasterPricelistViewProps {
   activePromos?: ActivePromoRule[];
   onSeedDefaultSoh?: () => void;
   onTogglePromo?: (id: string) => void;
-  onClearPromos?: () => void;
   onNavigateToComparison?: (ctx: FocusedDeviceContext) => void;
   onNavigateToCompatibleAccessories?: (ctx: FocusedDeviceContext) => void;
   subMenu?: SubMenu;
@@ -201,7 +199,7 @@ const isJunkRow = (sku: string, name: string, srp: number, promo: number): boole
   return false;
 };
 
-const PAGE = 200;
+const PAGE = 80;
 
 class PricelistErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -254,7 +252,6 @@ function MasterPricelistContent({
   ccBnplTable,
   onAddToCart,
   onOpenUpload,
-  onSyncSheets,
   isSyncing = false,
   sheetSyncStatuses = [],
   lastSyncMode = null,
@@ -266,7 +263,6 @@ function MasterPricelistContent({
   activePromos = [],
   onSeedDefaultSoh,
   onTogglePromo,
-  onClearPromos,
   onNavigateToComparison,
   onNavigateToCompatibleAccessories,
   subMenu: controlledSubMenu,
@@ -862,7 +858,6 @@ function MasterPricelistContent({
           accessories={customAccessories}
           onTogglePromo={(id) => onTogglePromo?.(id)}
           onOpenUploadPromo={(preset = "PROMO") => onOpenUpload?.(preset)}
-          onClearPromos={() => onClearPromos?.()}
           selectedScope={promoScope}
           onSelectedScopeChange={onPromoScopeChange}
           hideInternalTabs={hideInternalTabs}
@@ -882,28 +877,6 @@ function MasterPricelistContent({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {onSyncSheets && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onSyncSheets("quick")}
-                    disabled={isSyncing}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-1.5 sm:py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 shadow-sm transition hover:bg-amber-500/25 disabled:opacity-50"
-                    title="Sync Cepat Promo, CC/BNPL, Produk Best Seller, Trade-In, & Staff"
-                  >
-                    {isSyncing ? "Syncing..." : "Sync Cepat"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSyncSheets("full")}
-                    disabled={isSyncing}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-                    title="Sync Penuh Seluruh Tab Master Database"
-                  >
-                    {isSyncing ? "Syncing..." : "Sync Penuh"}
-                  </button>
-                </>
-              )}
               {!hideUploadButtons && onOpenUpload && (
                 <button
                   type="button"
@@ -1374,11 +1347,11 @@ function MasterPricelistContent({
             <div className="rounded-xl border border-dashed border-slate-300 p-6 sm:p-8 text-center text-xs sm:text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
               {hideUploadButtons
                 ? isMasterVas
-                  ? 'Belum ada data Master VAS. Gunakan "Sync Google Sheets" atau menu "Upload Data" di sidebar.'
-                  : 'Belum ada data. Gunakan "Sync Google Sheets" atau menu "Upload Data" di sidebar.'
+                  ? 'Belum ada data Master VAS. Buka Upload & Sync di sidebar.'
+                  : 'Belum ada data. Buka Upload & Sync di sidebar.'
                 : isMasterVas
-                ? 'Belum ada data Master VAS. Klik "Sync Sheets" atau "Upload Excel & CSV".'
-                : 'Belum ada data. Klik "Sync Sheets" atau "Upload Excel".'}
+                ? 'Belum ada data Master VAS. Buka Upload & Sync di menu Lainnya.'
+                : 'Belum ada data. Buka Upload & Sync di menu Lainnya.'}
             </div>
           ) : (
             <>
@@ -1931,13 +1904,7 @@ function MasterPricelistContent({
                 Tampilkan {Math.min(PAGE, filtered.length - shown.length)} lagi (
                 {filtered.length - shown.length} tersisa)
               </button>
-              <button
-                type="button"
-                onClick={() => setLimit(filtered.length)}
-                className="rounded-xl border border-blue-600/40 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
-              >
-                Tampilkan Semua ({filtered.length.toLocaleString("id-ID")})
-              </button>
+
             </div>
           )}
         </>

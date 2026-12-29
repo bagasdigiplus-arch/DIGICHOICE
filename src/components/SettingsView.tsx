@@ -10,10 +10,8 @@ import {
   LayoutTemplate,
   LogOut,
   Moon,
-  RefreshCw,
   Sun,
-  Upload,
-  Zap,
+  Database,
 } from "lucide-react";
 import { staffRoleLabel, type StaffSessionUser } from "@/lib/staffAuth";
 import type { UiMode } from "@/lib/uiShell";
@@ -28,12 +26,10 @@ interface SettingsViewProps {
   onToggleCustomerMode: () => void;
   authUser: StaffSessionUser;
   onLogout: () => void;
-  isSyncingSheets: boolean;
   lastSyncAt: string;
   lastSyncMode: SheetSyncMode | null;
   sheetSyncStatuses: SheetTabSyncStatus[];
-  onSyncSheets: (mode: SheetSyncMode) => void;
-  onOpenUpload: () => void;
+  onOpenDataHub: () => void;
   onOpenHistory: () => void;
   isCartLocked: boolean;
 }
@@ -47,12 +43,10 @@ export default function SettingsView({
   onToggleCustomerMode,
   authUser,
   onLogout,
-  isSyncingSheets,
   lastSyncAt,
   lastSyncMode,
   sheetSyncStatuses,
-  onSyncSheets,
-  onOpenUpload,
+  onOpenDataHub,
   onOpenHistory,
   isCartLocked,
 }: SettingsViewProps) {
@@ -184,12 +178,12 @@ export default function SettingsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
-              data-testid="settings-upload-btn"
-              onClick={onOpenUpload}
+              data-testid="settings-data-hub"
+              onClick={onOpenDataHub}
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
-              <Upload className="w-4 h-4" />
-              Upload Excel / SOH / Pricelist
+              <Database className="w-4 h-4" />
+              Upload &amp; Sync Data
             </button>
 
             <button
@@ -201,25 +195,6 @@ export default function SettingsView({
               Kelola BOD / EOD &amp; Riwayat
             </button>
 
-            <button
-              type="button"
-              disabled={isSyncingSheets}
-              onClick={() => onSyncSheets("quick")}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
-            >
-              <Zap className="w-4 h-4" />
-              Sync Cepat (Promo &amp; BNPL)
-            </button>
-
-            <button
-              type="button"
-              disabled={isSyncingSheets}
-              onClick={() => onSyncSheets("full")}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-blue-300 dark:border-blue-700/60 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/10 dark:hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? "animate-spin" : ""}`} />
-              {isSyncingSheets ? "Menyinkronkan..." : "Sync Penuh (Master Data)"}
-            </button>
           </div>
 
           {sheetSyncStatuses.length > 0 && (
