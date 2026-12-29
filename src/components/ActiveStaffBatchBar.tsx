@@ -24,6 +24,7 @@ interface ActiveStaffBatchBarProps {
   staffPresets?: string[];
   isCartLocked?: boolean;
   isExecutingBod?: boolean;
+  bodNeedsVerification?: boolean;
   onExecuteBod?: (staffName?: string) => void;
   onSelectBatch: (batchId: string) => void;
   onStartQuickBatch: (staffName: string, memberMapPhone: string) => void;
@@ -42,6 +43,7 @@ export default function ActiveStaffBatchBar({
   staffPresets,
   isCartLocked = false,
   isExecutingBod = false,
+  bodNeedsVerification = false,
   onExecuteBod,
   onSelectBatch,
   onStartQuickBatch,
@@ -224,7 +226,7 @@ export default function ActiveStaffBatchBar({
                 onClick={() => onExecuteBod(bodStaffName.trim() || undefined)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition shrink-0 whitespace-nowrap"
               >
-                {isExecutingBod ? "Memproses BOD..." : "Mulai Hari (BOD)"}
+                {isExecutingBod ? (bodNeedsVerification?"Mengecek BOD...":"Memproses BOD...") : bodNeedsVerification?"Cek status BOD":"Mulai Hari (BOD)"}
               </button>
             </div>
           )}

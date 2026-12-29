@@ -1,3 +1,4 @@
+import {isConfirmedSessionRejection} from "./sessionVerification";
 import {normalizeSkuKey} from "./storeOperations";
 import {getOperationalDateParts} from "./wibTime";
 import {encodeMasterWire,decodeMasterWire} from "./masterWire";
@@ -21,6 +22,8 @@ import type {
 
 export type SyncActionResponse = {
   ok: boolean;
+  code?: string;
+  bodConfirmationPending?: boolean;
   statusCode?: number;
   storageBackend?: StorageBackend;
   serverNowIso?: string;
@@ -134,10 +137,10 @@ export async function fetchStoreOpsSnapshotDetailed(
     if (!contentType.includes("application/json")) {
       return {
         ok: false,
-        statusCode: res.status,
+        statusCode: res.status === 401 ? 503 : res.status,
         storageBackend: "sync_error",
         error: formatFriendlySyncError({
-          statusCode: res.status,
+          statusCode: res.status === 401 ? 503 : res.status,
           context: "store_ops",
         }),
       };
@@ -145,13 +148,13 @@ export async function fetchStoreOpsSnapshotDetailed(
     const data = (await res.json()) as SyncActionResponse;
     const syncErr = data?.syncError || data?.lastSyncError;
     if (!res.ok || !data?.ok || Boolean(syncErr)) {
-      if (res.status === 401) {
+      if (isConfirmedSessionRejection(res.status,data)) {
         notifyUnauthorized();
       }
       const errMsg = syncErr || data?.error || `HTTP ${res.status}`;
       return {
         ok: false,
-        statusCode: res.status,
+        statusCode: res.status === 401 && !isConfirmedSessionRejection(res.status,data) ? 503 : res.status,
         storageBackend: data?.storageBackend || "sync_error",
         serverNowIso: data?.serverNowIso,
         state: data?.state,
@@ -253,7 +256,7 @@ export async function postStoreOpsAction(
       }
       const syncErr = data.syncError || data.lastSyncError;
       if (!res.ok || data.ok === false || Boolean(syncErr)) {
-        if (res.status === 401) {
+        if (isConfirmedSessionRejection(res.status,data)) {
           notifyUnauthorized();
         }
         const errMsg = syncErr || data.error || `HTTP ${res.status}`;
@@ -307,7 +310,8 @@ export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Rec
       }
     );
     if (res.status === 401) {
-      notifyUnauthorized();
+      const errorBody=await res.json().catch(()=>null);
+      if(isConfirmedSessionRejection(res.status,errorBody)) notifyUnauthorized();
       return null;
     }
     if (!res.ok) return null;
@@ -359,7 +363,7 @@ export async function publishSyncedMasterBundle(
       if (data?.state?.version) {
         setClientLastKnownVersion(data.state.version);
       }
-      if (res.status === 401) {
+      if (isConfirmedSessionRejection(res.status,data)) {
         notifyUnauthorized();
       }
       return {
@@ -689,11 +693,11 @@ export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<S
  return runTrackedMutation(async()=>{
    const result=await postStoreOpsAction({action:"BOD_START",staffName});
    if(result.ok&&!result.syncError&&result.state?.dailyOps?.bodCompletedDate===today)return result;
-   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok){
+   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok||(result.statusCode===200&&Boolean(result.syncError||result.lastSyncError))){
       const verified=await fetchStoreOpsSnapshotDetailed();
       if(verified.ok&&verified.storageBackend==="apps_script"&&verified.state?.dailyOps?.bodCompletedDate===today)return {...verified,ok:true};
       const message="Status BOD belum terkonfirmasi di server. Tekan Coba Lagi untuk menyinkronkan data; jangan melakukan BOD berulang.";
-      return {...result,ok:false,error:message,syncError:message,lastSyncError:message};
+      return {...result,ok:false,bodConfirmationPending:true,error:message,syncError:message,lastSyncError:message};
    }
    return result;
  });

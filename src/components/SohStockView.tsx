@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Search,
   Sparkles,
-  Trash2,
   Upload,
 } from "lucide-react";
 import type { CartBatch, SohDeductionLog, SohItem } from "@/types/ascg";
@@ -38,7 +37,6 @@ interface SohStockViewProps {
   batches: CartBatch[];
   sohDeductionLogs: SohDeductionLog[];
   onOpenUploadSoh: () => void;
-  onClearSoh: () => void;
   onSeedDefaultSoh?: () => void;
   onAddToCart?: (item: {
     sku: string;
@@ -63,7 +61,6 @@ export default function SohStockView({
   batches,
   sohDeductionLogs,
   onOpenUploadSoh,
-  onClearSoh,
   onSeedDefaultSoh,
   onAddToCart,
   masterPriceBySku,
@@ -91,7 +88,6 @@ export default function SohStockView({
   const [accBrand, setAccBrand] = useState("");
   const [accSku, setAccSku] = useState("");
   const [limit, setLimit] = useState(PAGE_LIMIT);
-  const [confirmClear, setConfirmClear] = useState(false);
 
   const effectiveList = useMemo(
     () => computeEffectiveSohList(sohItems, batches),
@@ -248,38 +244,7 @@ export default function SohStockView({
             </button>
           )}
 
-          {!confirmClear ? (
-            <button
-              type="button"
-              disabled={sohItems.length === 0}
-              onClick={() => setConfirmClear(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 px-3 py-1.5 sm:py-2 text-xs font-bold text-rose-700 transition"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Clear Data SOH
-            </button>
-          ) : (
-            <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-300 rounded-xl px-2.5 py-1">
-              <span className="text-[11px] font-bold text-rose-700">Kosongkan SOH?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearSoh();
-                  setConfirmClear(false);
-                }}
-                className="rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
-              >
-                Ya, Hapus
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClear(false)}
-                className="rounded-lg bg-white border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
+
         </div>
       </div>
 

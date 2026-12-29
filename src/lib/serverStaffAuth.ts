@@ -491,7 +491,8 @@ export async function loadServerStaffDirectory(
       error: "URL tab Master Staff belum dikonfigurasi",
       fetchedAt: new Date().toISOString(),
     };
-    return process.env.NODE_ENV === "production" ? [] : [...DEFAULT_STAFF_DIRECTORY];
+    if (process.env.NODE_ENV === "production") throw createCodedAuthError("AUTH_DIRECTORY_UNAVAILABLE", "Master Staff sementara tidak tersedia.");
+    return [...DEFAULT_STAFF_DIRECTORY];
   }
 
   const controller = new AbortController();
@@ -514,7 +515,8 @@ export async function loadServerStaffDirectory(
         fetchedAt: new Date().toISOString(),
       };
       console.warn(`[staff-auth] Master Staff fetch HTTP ${res.status}`);
-      return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
+      if (process.env.NODE_ENV === "production") throw createCodedAuthError("AUTH_DIRECTORY_UNAVAILABLE", "Master Staff sementara tidak tersedia.");
+      return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
     }
     let rows: string[][];
     if (privateDirectory) {
@@ -527,6 +529,7 @@ export async function loadServerStaffDirectory(
       rows = Array.isArray(parsed?.data) ? parsed.data : [];
     }
     const liveEntries = parseStaffDirectoryRows(rows);
+    if (process.env.NODE_ENV === "production" && liveEntries.length === 0) throw new Error("Master Staff returned no usable rows.");
     const merged = process.env.NODE_ENV === "production" ? mergeStaffDirectory(liveEntries, []) : mergeStaffDirectory(liveEntries, DEFAULT_STAFF_DIRECTORY);
     globalForAuth.__digiChoiceStaffCache = {
       fetchedAt: nowMs,
@@ -548,7 +551,8 @@ export async function loadServerStaffDirectory(
       fetchedAt: new Date().toISOString(),
     };
     console.warn("[staff-auth] Master Staff fetch failed");
-    return process.env.NODE_ENV === "production" ? [] : cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
+    if (process.env.NODE_ENV === "production") throw createCodedAuthError("AUTH_DIRECTORY_UNAVAILABLE", "Master Staff sementara tidak tersedia.");
+    return cached?.directory || [...DEFAULT_STAFF_DIRECTORY];
   } finally {
     clearTimeout(timeoutId);
   }
@@ -556,7 +560,7 @@ export async function loadServerStaffDirectory(
 
 export type StaffAuthCheckResult =
   | { ok: true; user: StaffSessionUser }
-  | { ok: false; statusCode: 401 | 403 | 500; code: string; error: string };
+  | { ok: false; statusCode: 401 | 403 | 500 | 503; code: string; error: string };
 
 export function isSameOriginHeaders(headers: {
   origin?: string | null;
@@ -603,9 +607,9 @@ export function verifyStaffSessionFromCookieHeader(params: {
   } catch {
     return {
       ok: false,
-      statusCode: 401,
-      code: "UNAUTHORIZED",
-      error: "Sesi staf tidak valid. Silakan login ulang.",
+      statusCode: 503,
+      code: "AUTH_VERIFICATION_UNAVAILABLE",
+      error: "Verifikasi sesi sementara tidak tersedia. Coba lagi.",
     };
   }
 
@@ -686,7 +690,14 @@ export async function requireCurrentStaffSessionForRequest(
 ): Promise<StaffAuthCheckResult> {
   const auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined, requireUploadAccess: false });
   if (!auth.ok) return auth;
-  const directory = await loadServerStaffDirectory(false);
+  let directory: StaffDirectoryEntry[];
+  try {
+    directory = await loadServerStaffDirectory(false);
+  } catch {
+    // Fail closed for all protected actions, but don't treat a directory
+    // outage as a revoked session or tell the client to clear its cookie.
+    return {ok:false,statusCode:503,code:"AUTH_DIRECTORY_UNAVAILABLE",error:"Master Staff sedang tidak tersedia. Sesi tetap aktif; coba lagi setelah koneksi pulih."};
+  }
   const current = directory.find((entry) => normalizeNik(entry.nik) === auth.user.nik);
   if (!current || current.status !== "Active") return {
     ok: false, statusCode: 401, code: "UNAUTHORIZED", error: "Sesi tidak aktif. Silakan login ulang."

@@ -12,6 +12,10 @@ import {deduplicateActivePromos} from "./promoEngine";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
 
 const KEY = "digichoice-qa-preview-state-v1";
+// Optional private preview scenario: separate synthetic operations storage;
+// no effect on regular preview sessions or production.
+const isBodQa=()=>isQaDemo()&&new URLSearchParams(window.location.search||"").get("qa-bod")==="1";
+const qaOpsKey=()=>isBodQa()?KEY+"-bod":KEY;
 const MASTER_KEY = "digichoice-qa-preview-master-v1";
 export const QA_MT_NAME="Bagas (Preview MT)";
 export const QA_STAFF = [QA_MT_NAME,"QA SALES","QA KASIR"];
@@ -82,15 +86,15 @@ export function qaMaster():Record<string,unknown> {
 }
 export function qaState():SharedStoreOpsPayload {
   if(!isQaDemo()) throw new Error("QA route only");
-  try { const saved=localStorage.getItem(KEY); if(saved) {const state=JSON.parse(saved) as SharedStoreOpsPayload;const existing=state.sohItems||[];
+  try { const saved=localStorage.getItem(qaOpsKey()); if(saved) {const state=JSON.parse(saved) as SharedStoreOpsPayload;const existing=state.sohItems||[];
     const defaultSkus=new Set([...QA_DEVICES.map(x=>x.SAP_Article),...QA_ACCESSORIES.map(x=>x.SAP_Article)]);
     const legacy=existing.length===defaultSkus.size&&existing.every(x=>defaultSkus.has(x.sku));
     return {...state,sohItems:legacy?[...existing,...QA_BENEFIT_SAMPLES.map(qaAccessoryStock)]:existing,staffPresets:[...new Set([QA_MT_NAME,...(state.staffPresets||[])])]};} } catch {}
   const initial = createBatch({batches:[],nextBatchNumber:1,activeBatchId:null},{staffName:QA_STAFF[0]});
   const state:SharedStoreOpsPayload={version:1,revisionEpoch:"qa-preview",batches:initial.state.batches,nextBatchNumber:2,
-    dailyOps:executeBod(INITIAL_DAILY_OPS,QA_STAFF[0]),activityHistory:[],sohDeductionLogs:[],activePromos:[],staffPresets:QA_STAFF,masterRevision:0,updatedAt:new Date().toISOString(),
+    dailyOps:isBodQa()?{...INITIAL_DAILY_OPS}:executeBod(INITIAL_DAILY_OPS,QA_STAFF[0]),activityHistory:[],sohDeductionLogs:[],activePromos:[],staffPresets:QA_STAFF,masterRevision:0,updatedAt:new Date().toISOString(),
     sohItems:[...QA_DEVICES.map((d,i)=>({sku:d.SAP_Article,productName:d.Model_Varian,category:d.Kategori,itemType:"Device" as const,brand:"Apple",lob:d.Kategori,onHandQty:i===2?0:3,unitPrice:d.Harga_SRP_Promo,barcode:d.Barcode_EAN})),...qaAccessoryFixtures.map(qaAccessoryStock)]};
-  try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
+  try{localStorage.setItem(qaOpsKey(),JSON.stringify(state))}catch{}
   return state;
 }
 export function qaApply(payload:Record<string,unknown>) {
@@ -142,13 +146,17 @@ export function qaApply(payload:Record<string,unknown>) {
     if(!Array.isArray(payload.activePromos)||!payload.activePromos.length)return fail("Promo simulasi kosong. Data lama tetap.");
     s={...s,activePromos:deduplicateActivePromos(payload.activePromos as ActivePromoRule[]),promoExplicitlyCleared:false,masterRevision:(s.masterRevision||0)+1};
   }else if(a==="DELETE_BATCH"){ if(target?.status==="etp_completed")return fail("Transaksi demo selesai tidak dapat dihapus.");cart=deleteBatch(cart,id); }
-  else if(a==="BOD_START")s={...s,dailyOps:executeBod(s.dailyOps,QA_STAFF[0])};
+  else if(a==="BOD_START"){
+    const next=executeBod(s.dailyOps,QA_STAFF[0]);
+    if(s.dailyOps.bodCompletedDate===next.bodCompletedDate)return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
+    s={...s,dailyOps:next};
+  }
   else if(a==="NOTIFY_MASTER_UPDATE")s={...s,masterRevision:(s.masterRevision||0)+1};
   else if(a==="SYNC_CLIENT_SNAPSHOT"||a==="UPDATE_STAFF_PRESETS")return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
   else return fail("Aksi operasional toko tidak tersedia pada demo.");
   const reconciled=reconcileSohWithBatchTransitions({prevBatches:previous,nextBatches:cart.batches,sohItems:s.sohItems,sohDeductionLogs:s.sohDeductionLogs});
   s={...s,...reconciled,batches:cart.batches,nextBatchNumber:cart.nextBatchNumber,version:s.version+1,updatedAt:now};
-  try{const serialized=JSON.stringify(s);localStorage.setItem(KEY,serialized);if(localStorage.getItem(KEY)!==serialized)throw Error("readback failed");}catch{return {ok:false,statusCode:409,error:"Penyimpanan lokal preview penuh atau tidak tersedia.",state:original,storageBackend:"memory" as const,serverNowIso:now};}
+  try{const serialized=JSON.stringify(s);localStorage.setItem(qaOpsKey(),serialized);if(localStorage.getItem(qaOpsKey())!==serialized)throw Error("readback failed");}catch{return {ok:false,statusCode:409,error:"Penyimpanan lokal preview penuh atau tidak tersedia.",state:original,storageBackend:"memory" as const,serverNowIso:now};}
   return {ok:true,statusCode:200,state:s,storageBackend:"memory" as const,serverNowIso:now};
 }
 export function qaPublishMaster(bundle:Record<string,unknown>){
@@ -168,6 +176,6 @@ export function qaPublishMaster(bundle:Record<string,unknown>){
 }
 export function subscribeQa(params:{onState:(state:SharedStoreOpsPayload,meta:{connected:boolean,storageBackend:"memory",lastSyncError:null,lastSyncedAt:string})=>void}) {
   const send=()=>params.onState(qaState(),{connected:true,storageBackend:"memory",lastSyncError:null,lastSyncedAt:new Date().toISOString()});
-  const listener=(e:StorageEvent)=>{if(e.key===KEY)send()};
+  const listener=(e:StorageEvent)=>{if(e.key===qaOpsKey())send()};
   window.addEventListener("storage",listener);send();return()=>window.removeEventListener("storage",listener);
 }

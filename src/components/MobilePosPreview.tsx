@@ -1,6 +1,7 @@
 "use client";
 import {InstallDigiChoice} from "./PwaInstall";
 import BestSellerBadge from "./BestSellerBadge";
+import {PosBodControl,type BodFeedback} from "./PosBodControl";
 import {formatPosBatchNumber} from "@/lib/sharedPosDraft";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -25,7 +26,7 @@ type Props = {
  busy: boolean; pending: boolean; locked: boolean; error: string; receipt: string;
  onAdd: (items: AddableCartItem[]) => void; onQty: (sku:string,delta:number)=>void;
  onStaff:(staff:string)=>void; onMember:(phone:string)=>void; onSend:()=>void; simulation:ReactNode;
- onCamera:()=>void; onStartBod:()=>void;
+ onCamera:()=>void; onStartBod:()=>void; bodBusy:boolean;bodFeedback:BodFeedback|null;
  tab:"CHECK_PRICE"|"READY_ETP"|"COMPLETED_ETP"; ready:CartBatch[]; completed:CartBatch[];
  onTab:(tab:"CHECK_PRICE"|"READY_ETP"|"COMPLETED_ETP")=>void;onClassic:()=>void;
  onCheck:(batchId:string,itemKey:string)=>Promise<boolean>;onComplete:(batchId:string)=>Promise<boolean>;etpBusy:boolean;etpCompleting:boolean;etpError:string;
@@ -94,7 +95,7 @@ export default function MobilePosPreview(p:Props){
  {p.demo&&<div className="demo">DIGICHOICE · MODE PREVIEW · DATA SIMULASI</div>}
  <main className="content">
  {isSale?<><div className="card"><div className="orderhead"><div><div className="eyebrow">Sesi penjualan</div><h1 data-testid="pos-batch-number" title={p.batchNumberProvisional?"Nomor sementara, dikonfirmasi ketika transaksi dikirim ke kasir":undefined}>{formatPosBatchNumber(p.batchNumber)}</h1></div><span className="pill">{p.locked?"BOD belum aktif":"• Siap jualan"}</span></div><div className="customer"><button disabled={disabled} onClick={()=>setPanel("staff")}><span className="ico"><UserRound/></span><span><span className="small">Sales code</span><b>{p.staff}</b></span><ChevronRight/></button><button disabled={disabled} onClick={()=>setPanel("member")}><span className="ico"><CreditCard/></span><span><span className="small">Member MAP</span><b>{p.member?"•••"+p.member.slice(-4):"Tambah member"}</b></span><ChevronRight/></button></div></div>
- {p.locked&&<button className="mutedbtn" onClick={p.onStartBod}>Mulai hari (BOD)</button>}
+ <PosBodControl locked={p.locked} busy={p.bodBusy} feedback={p.bodFeedback} onStart={p.onStartBod}/>
  <button className="scan" disabled={disabled} onClick={()=>{setBarcode("");setScanError("");setPanel("scan")}}><span className="scanico"><ScanBarcode/></span><span><b>Scan barcode</b><small>Scan barang atau masukkan artikel</small></span><span className="arrow"><ChevronRight/></span></button>
  <div className="sectiontitle"><h2>Tambah produk</h2><span className="sub">Pilih kategori</span></div>
  <div className="tiles">{([{key:"Device",label:"Device",desc:"Unit Apple",Icon:Smartphone},{key:"Accessory",label:"Aksesoris",desc:"Cari & pilih",Icon:Headphones},{key:"VAS",label:"VAS & Qoala",desc:"Proteksi / provider",Icon:ShieldCheck}] as const).map(({key,label,desc,Icon})=><button className="tile" key={key} disabled={disabled} onClick={()=>open(key)}><div className="ticon"><Icon/></div><b>{label}</b><small>{desc}</small></button>)}</div>

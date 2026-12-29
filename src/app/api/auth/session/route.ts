@@ -72,8 +72,8 @@ export async function GET(req: Request) {
   } catch (err) {
     console.error("[api/auth/session] Error:", err);
     return NextResponse.json(
-      { ok: true, authenticated: false, expired: false },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { ok: false, code: "AUTH_VERIFICATION_UNAVAILABLE", error: "Verifikasi sesi sementara tidak tersedia." },
+      { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "5" } }
     );
   }
 }
