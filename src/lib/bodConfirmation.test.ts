@@ -12,7 +12,7 @@ test("lost BOD response is recovered by a single authoritative read, never anoth
 test("unavailable or local readback cannot falsely confirm a timed-out BOD",async()=>{
  const original=globalThis.fetch,methods:string[]=[];
  globalThis.fetch=(async(_url,init)=>{methods.push(init?.method||"GET");if(init?.method==="POST")return response({ok:false,syncError:"timeout"},503);return response({ok:true,storageBackend:"memory",state:{version:276,dailyOps:{bodCompletedDate:today}}});}) as typeof fetch;
- try{const r=await confirmBodAfterPossibleTimeout("QA SALES");assert(!r.ok);assert.match(r.error||"",/belum terkonfirmasi/);assert.deepEqual(methods,["POST","GET"]);}finally{globalThis.fetch=original;}
+ try{const r=await confirmBodAfterPossibleTimeout("QA SALES");assert(!r.ok);assert.equal(r.bodConfirmationPending,true);assert.match(r.error||"",/belum terkonfirmasi/);assert.deepEqual(methods,["POST","GET"]);}finally{globalThis.fetch=original;}
 });
 test("rejected credentials or permission do not retry mutation or probe state",async()=>{
  const original=globalThis.fetch,methods:string[]=[];

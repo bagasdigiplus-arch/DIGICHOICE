@@ -109,7 +109,6 @@ export interface MasterPricelistViewProps {
   batches?: CartBatch[];
   sohDeductionLogs?: SohDeductionLog[];
   activePromos?: ActivePromoRule[];
-  onClearSoh?: () => void;
   onSeedDefaultSoh?: () => void;
   onTogglePromo?: (id: string) => void;
   onClearPromos?: () => void;
@@ -265,7 +264,6 @@ function MasterPricelistContent({
   batches = [],
   sohDeductionLogs = [],
   activePromos = [],
-  onClearSoh,
   onSeedDefaultSoh,
   onTogglePromo,
   onClearPromos,
@@ -835,7 +833,6 @@ function MasterPricelistContent({
           batches={batches}
           sohDeductionLogs={sohDeductionLogs}
           onOpenUploadSoh={() => onOpenUpload?.("SOH")}
-          onClearSoh={() => onClearSoh?.()}
           onSeedDefaultSoh={onSeedDefaultSoh}
           masterPriceBySku={masterPriceBySku}
           isCartLocked={isCartLocked}

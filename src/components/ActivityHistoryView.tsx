@@ -29,6 +29,7 @@ interface ActivityHistoryViewProps {
   staffPresets?: string[];
   isCartLocked: boolean;
   isExecutingBod?: boolean;
+  bodNeedsVerification?: boolean;
   onExecuteBod: (staffName?: string) => void;
   onRunManualEod?: () => void;
 }
@@ -40,6 +41,7 @@ export default function ActivityHistoryView({
   staffPresets,
   isCartLocked,
   isExecutingBod = false,
+  bodNeedsVerification = false,
   onExecuteBod,
   onRunManualEod,
 }: ActivityHistoryViewProps) {
@@ -106,7 +108,7 @@ export default function ActivityHistoryView({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
                 >
                   <Unlock className="w-4 h-4" />
-                  {isExecutingBod ? "Memproses BOD..." : "Jalankan Begin of Day (BOD)"}
+                  {isExecutingBod ? (bodNeedsVerification?"Mengecek BOD...":"Memproses BOD...") : bodNeedsVerification?"Cek status BOD":"Jalankan Begin of Day (BOD)"}
                 </button>
               </div>
             ) : (

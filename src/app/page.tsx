@@ -223,6 +223,7 @@ import {
 } from "@/lib/realtimeSyncClient";
 import { shouldIgnoreLocalCacheDailyOps } from "@/lib/fetchWithRetry";
 import { classifySessionVerification } from "@/lib/sessionVerification";
+import type { BodFeedback } from "@/components/PosBodControl";
 import {
   INITIAL_DAILY_OPS,
   augmentAccessoriesFromSoh,
@@ -1088,6 +1089,9 @@ export default function DigiChoiceHomePage() {
   const [wibMinuteTick, setWibMinuteTick] = useState<number>(() => Date.now());
 
   const [isExecutingBod, setIsExecutingBod] = useState<boolean>(false);
+  const [bodFeedback,setBodFeedback]=useState<BodFeedback|null>(null);
+  const bodInFlightRef=useRef(false);
+  const bodNeedsVerificationRef=useRef(false);
 
   const dailyOpsRef = useRef<DailyOpsState>(INITIAL_DAILY_OPS);
 
@@ -2215,6 +2219,13 @@ export default function DigiChoiceHomePage() {
     [dailyOps, wibMinuteTick]
   );
 
+  useEffect(()=>{
+    if(!isCartLocked&&storeOpsHydrated&&bodFeedback?.kind==="uncertain"&&(syncStatus.storageBackend==="apps_script"||demoMode)){
+      bodNeedsVerificationRef.current=false;
+      setBodFeedback({kind:"success",text:demoMode?"BOD simulasi aktif. Keranjang siap digunakan.":"BOD terkonfirmasi melalui sinkronisasi server. Keranjang siap digunakan."});
+    }
+  },[isCartLocked,storeOpsHydrated,bodFeedback?.kind,syncStatus.storageBackend,demoMode]);
+
   const effectiveSohList = useMemo(
     () => computeEffectiveSohList(sohItems, batchState.batches),
     [sohItems, batchState.batches]
@@ -2319,78 +2330,54 @@ export default function DigiChoiceHomePage() {
   // Operational Handlers (BOD, EOD, Clear SOH / Promo) — strict server confirmation, zero silent local fallback
   const handleExecuteBod = useCallback(
     async (selectedStaffName?: string) => {
-      if (isExecutingBod) return;
+      if (bodInFlightRef.current) return;
+      bodInFlightRef.current=true;
       setIsExecutingBod(true);
+      const verifying=bodNeedsVerificationRef.current;
+      if(!verifying)setBodFeedback(null);
       const starter = String(selectedStaffName ?? "").trim();
-      const bySuffix = starter ? ` (${starter})` : "";
       const todayKey = getOperationalDateParts().dateKey;
+      const publishFeedback=(feedback:BodFeedback)=>{
+        setBodFeedback(feedback);
+        setNotice({type:feedback.kind==="success"?"ok":feedback.kind==="error"?"error":"warn",text:feedback.text});
+      };
       try {
-        const res = await storeOpsApi.startBod(starter);
-        const backendValid =
-          !res.storageBackend ||
-          res.storageBackend === "apps_script" ||
-          res.storageBackend === "disk" ||
-          res.storageBackend === "memory";
-        const bodConfirmed =
-          res.ok === true &&
-          !res.syncError &&
-          res.state?.dailyOps?.bodCompletedDate === todayKey &&
-          backendValid;
-
-        if (bodConfirmed && res.state) {
+        // A request whose response was lost might have committed. The retry
+        // control performs only a GET until the shared state is verified.
+        const res = verifying ? await fetchStoreOpsSnapshotDetailed() : await storeOpsApi.startBod(starter);
+        const durable=res.storageBackend==="apps_script";
+        const localPreview=demoMode&&res.storageBackend==="memory";
+        const backendValid=durable||localPreview||(!verifying&&process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT!=="production"&&(res.storageBackend==="disk"||res.storageBackend==="memory"));
+        if(res.ok&&!res.syncError&&res.state&&backendValid){
           applyServerStoreOpsState(res.state);
-          const isTempLocal =
-            res.storageBackend === "memory" || res.storageBackend === "disk";
-          setSyncStatus((prev) => ({
-            ...prev,
-            connected: true,
-            storageBackend: res.storageBackend ?? prev.storageBackend,
-            lastSyncError: null,
-            lastSyncedAt: res.serverNowIso || new Date().toISOString(),
-          }));
-          setNotice({
-            type: isTempLocal ? "warn" : "ok",
-            text: isTempLocal
-              ? `Begin of Day (BOD) aktif sementara di ${res.storageBackend}${bySuffix}. Peringatan: set GOOGLE_APPS_SCRIPT_URL agar data BOD, SOH, dan Keranjang tidak reset saat reload/cold start.`
-              : `Begin of Day (BOD) berhasil disimpan di server${bySuffix} (${
-                  res.storageBackend === "apps_script"
-                    ? "Google Sheets tersinkronisasi"
-                    : res.storageBackend || "server"
-                }). Fitur Keranjang siap digunakan.`,
-          });
-          return;
+          setWibMinuteTick(Date.now());
+          const confirmed=res.state.dailyOps?.bodCompletedDate===todayKey&&dailyOpsRef.current.bodCompletedDate===todayKey;
+          if(confirmed){
+            bodNeedsVerificationRef.current=false;
+            setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
+            publishFeedback({kind:durable||localPreview?"success":"warning",text:durable?"BOD berhasil tersimpan. Keranjang siap digunakan.":localPreview?"BOD simulasi aktif. Keranjang siap digunakan.":"BOD aktif di penyimpanan sementara; hubungi SPV untuk sinkronisasi pusat."});
+            return;
+          }
+          if(verifying && res.state.dailyOps?.bodCompletedDate!==todayKey && dailyOpsRef.current.bodCompletedDate!==todayKey){
+            bodNeedsVerificationRef.current=false;
+            publishFeedback({kind:"warning",text:"Status server: BOD hari ini belum aktif. Tekan Mulai Hari (BOD) untuk mencoba lagi."});
+            return;
+          }
         }
-
-        const errText =
-          res.syncError ||
-          res.error ||
-          "Server belum mengonfirmasi status BOD hari ini. Silakan coba lagi.";
-        setSyncStatus((prev) => ({
-          ...prev,
-          connected: false,
-          storageBackend: res.storageBackend ?? "sync_error",
-          lastSyncError: errText,
-        }));
-        setNotice({
-          type: "error",
-          text: `BOD belum terkonfirmasi di server${bySuffix}: ${errText}`,
-        });
-      } catch (err) {
-        const errText = err instanceof Error ? err.message : "Koneksi server gagal";
-        setSyncStatus((prev) => ({
-          ...prev,
-          connected: false,
-          lastSyncError: errText,
-        }));
-        setNotice({
-          type: "error",
-          text: `BOD belum terkonfirmasi di server${bySuffix}: ${errText}`,
-        });
+        const details=res.syncError||res.error||"Server belum mengonfirmasi status BOD.";
+        const uncertain=verifying||Boolean("bodConfirmationPending" in res&&res.bodConfirmationPending)||!res.statusCode||res.statusCode>=500||res.ok;
+        bodNeedsVerificationRef.current=uncertain;
+        setSyncStatus(prev=>({...prev,connected:false,storageBackend:res.storageBackend??"sync_error",lastSyncError:details}));
+        publishFeedback({kind:uncertain?"uncertain":"error",text:uncertain?"BOD belum terkonfirmasi. Tekan Cek status BOD untuk memeriksa server tanpa mengulang proses.":`BOD ditolak: ${details}`});
+      } catch {
+        bodNeedsVerificationRef.current=true;
+        publishFeedback({kind:"uncertain",text:"Koneksi server belum pulih. Tekan Cek status BOD untuk memeriksa hasil tanpa mengulang proses."});
       } finally {
+        bodInFlightRef.current=false;
         setIsExecutingBod(false);
       }
     },
-    [applyServerStoreOpsState, isExecutingBod]
+    [applyServerStoreOpsState,demoMode]
   );
 
   const handleRunManualEod = useCallback(() => {
@@ -3703,7 +3690,6 @@ export default function DigiChoiceHomePage() {
           batches={batchState.batches}
           sohDeductionLogs={sohDeductionLogs}
           activePromos={sellablePromos}
-          onClearSoh={handleClearSoh}
           onSeedDefaultSoh={handleSeedDefaultSoh}
           onTogglePromo={(id) => {
             if (authUser.role !== "SPV") { setNotice({type:"warn",text:"Perubahan status promo hanya tersedia untuk SPV."}); return; }
@@ -3753,6 +3739,7 @@ export default function DigiChoiceHomePage() {
           staffPresets={staffPresets}
           isCartLocked={isCartLocked}
           isExecutingBod={isExecutingBod}
+          bodNeedsVerification={bodFeedback?.kind==="uncertain"}
           onExecuteBod={handleExecuteBod}
           onRunManualEod={handleRunManualEod}
         />
@@ -3819,6 +3806,7 @@ export default function DigiChoiceHomePage() {
             staffPresets={staffPresets}
             isCartLocked={isCartLocked}
             isExecutingBod={isExecutingBod}
+            bodNeedsVerification={bodFeedback?.kind==="uncertain"}
             onExecuteBod={handleExecuteBod}
             onSelectBatch={handleSelectBatch}
             onStartQuickBatch={handleStartQuickBatch}
@@ -3857,7 +3845,7 @@ export default function DigiChoiceHomePage() {
           onMember={phone=>savedPosHold?(!savedHoldPending&&handleUpdateBatchMeta(savedPosHold.id,{memberMapPhone:phone})):setQuickMember(phone)}
           onSend={()=>{if(savedPosHold)void sendSavedPosHold();else void commitQuickDraft(true);}}
           simulation={unifiedDraftSimulator(true)}
-          onCamera={()=>setPosCamera(true)} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
+          onCamera={()=>setPosCamera(true)} bodBusy={isExecutingBod} bodFeedback={bodFeedback} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
         {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addUnifiedPosItems(items);setPosCamera(false)}}/>}
       </> : uiMode === "new" ? (
         <NewSidebarShell
@@ -4351,6 +4339,7 @@ export default function DigiChoiceHomePage() {
           staffPresets={staffPresets}
           isCartLocked={isCartLocked}
           isExecutingBod={isExecutingBod}
+          bodNeedsVerification={bodFeedback?.kind==="uncertain"}
           onExecuteBod={handleExecuteBod}
           onSelectBatch={handleSelectBatch}
           onStartQuickBatch={handleStartQuickBatch}

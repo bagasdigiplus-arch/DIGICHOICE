@@ -46,3 +46,24 @@ test("QA mode never requires real identity and supports local isolated cart flow
     Object.defineProperty(globalThis,"localStorage",{value:origStorage,configurable:true});
   }
 });
+
+test("BOD QA scenario starts locked in a separate preview-only storage and preserves stock",()=>{
+ const oldWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
+ const oldStorage=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+ const values=new Map<string,string>();
+ const location={pathname:"/qa-demo",search:""};
+ Object.defineProperty(globalThis,"window",{value:{location},configurable:true});
+ Object.defineProperty(globalThis,"localStorage",{value:{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)},configurable:true});
+ try{
+  const normal=qaState();assert.ok(normal.dailyOps.bodCompletedDate);
+  location.search="?qa-bod=1";
+  const locked=qaState();assert.ok(!locked.dailyOps.bodCompletedDate);
+  const confirmed=qaApply({action:"BOD_START",staffName:"QA SALES"});
+  assert.equal(confirmed.ok,true);assert.ok(confirmed.state.dailyOps.bodCompletedDate);
+  assert.deepEqual(confirmed.state.sohItems,locked.sohItems);
+  const duplicate=qaApply({action:"BOD_START",staffName:"QA KASIR"});
+  assert.equal(duplicate.state.dailyOps.bodStartedAt,confirmed.state.dailyOps.bodStartedAt);
+  location.search="";
+  assert.equal(qaState().dailyOps.bodStartedAt,normal.dailyOps.bodStartedAt);
+ }finally{if(oldWindow)Object.defineProperty(globalThis,"window",oldWindow);else Reflect.deleteProperty(globalThis,"window");if(oldStorage)Object.defineProperty(globalThis,"localStorage",oldStorage);else Reflect.deleteProperty(globalThis,"localStorage");}
+});

@@ -23,6 +23,7 @@ import type {
 export type SyncActionResponse = {
   ok: boolean;
   code?: string;
+  bodConfirmationPending?: boolean;
   statusCode?: number;
   storageBackend?: StorageBackend;
   serverNowIso?: string;
@@ -692,11 +693,11 @@ export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<S
  return runTrackedMutation(async()=>{
    const result=await postStoreOpsAction({action:"BOD_START",staffName});
    if(result.ok&&!result.syncError&&result.state?.dailyOps?.bodCompletedDate===today)return result;
-   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok){
+   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok||(result.statusCode===200&&Boolean(result.syncError||result.lastSyncError))){
       const verified=await fetchStoreOpsSnapshotDetailed();
       if(verified.ok&&verified.storageBackend==="apps_script"&&verified.state?.dailyOps?.bodCompletedDate===today)return {...verified,ok:true};
       const message="Status BOD belum terkonfirmasi di server. Tekan Coba Lagi untuk menyinkronkan data; jangan melakukan BOD berulang.";
-      return {...result,ok:false,error:message,syncError:message,lastSyncError:message};
+      return {...result,ok:false,bodConfirmationPending:true,error:message,syncError:message,lastSyncError:message};
    }
    return result;
  });
