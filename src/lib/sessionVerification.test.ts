@@ -4,7 +4,7 @@ import { classifySessionVerification } from "./sessionVerification";
 import { computeWibEndOfDayExpiry } from "./staffAuth";
 const now=new Date("2026-12-29T13:12:00+07:00");
 const {operationalDate,expiresAtIso}=computeWibEndOfDayExpiry(now);
-const user={nik:"99992001",name:"QA USER",role:"MT",operationalDate,issuedAt:now.toISOString(),expiresAt:expiresAtIso};
+const user={nik:"99992001",name:"QA USER",role:"MT" as const,operationalDate,issuedAt:now.toISOString(),expiresAt:expiresAtIso};
 test("only a confirmed session result changes login state",()=>{
  for(const [status,payload] of [[503,{ok:false}],[500,{ok:true,authenticated:false}],[200,{}],[200,{ok:false,authenticated:false}],[200,{authenticated:false}],[200,{ok:true,authenticated:true,user:null}],[200,"gateway error"]] as const){
   assert.deepEqual(classifySessionVerification(status,payload,now),{kind:"unavailable"});
