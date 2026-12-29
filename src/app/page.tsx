@@ -122,7 +122,6 @@ import {
   StaffDirectoryEntry,
   StaffSessionUser,
   isSessionInvalidatedByEod,
-  isStaffRole,
   staffRoleLabel,
   canUploadMaster,
   isSessionValidForDate,
@@ -223,6 +222,7 @@ import {
   subscribeStoreOpsRealtime,
 } from "@/lib/realtimeSyncClient";
 import { shouldIgnoreLocalCacheDailyOps } from "@/lib/fetchWithRetry";
+import { classifySessionVerification } from "@/lib/sessionVerification";
 import {
   INITIAL_DAILY_OPS,
   augmentAccessoriesFromSoh,
@@ -257,32 +257,6 @@ const ACTIVE_BATCH_SESSION_KEY = "digi_choice_active_batch_tab_v1";
 const STORE_OPS_LOCAL_KEY = "digi_choice_store_ops_v1";
 const STAFF_SESSION_STORAGE_KEY = "digi_choice_staff_session_v1";
 const THEME_STORAGE_KEY = "digi_choice_theme_mode_v1";
-
-function readCachedStaffSession(): StaffSessionUser | null {
-  try {
-    const raw = window.localStorage.getItem(STAFF_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StaffSessionUser>;
-    if (
-      !parsed ||
-      !parsed.nik ||
-      !parsed.name ||
-      !isStaffRole(parsed.role) ||
-      !parsed.operationalDate ||
-      !parsed.expiresAt
-    ) {
-      return null;
-    }
-    const candidate = parsed as StaffSessionUser;
-    if (!isSessionValidForDate(candidate)) {
-      window.localStorage.removeItem(STAFF_SESSION_STORAGE_KEY);
-      return null;
-    }
-    return candidate;
-  } catch {
-    return null;
-  }
-}
 
 function saveCachedStaffSession(user: StaffSessionUser | null): void {
   try {
@@ -850,6 +824,7 @@ export default function DigiChoiceHomePage() {
   const [hasStaleSheetsData, setHasStaleSheetsData] = useState<boolean>(false);
   const [isRetryingSync, setIsRetryingSync] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authRetrying, setAuthRetrying] = useState(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
   // The first view of each authenticated session is POS on desktop and mobile.
   // Mode switches within that same session do not affect the cart.
@@ -917,53 +892,43 @@ export default function DigiChoiceHomePage() {
   useEffect(() => {
     if (demoMode) {setAuthChecked(true);return;}
     let active = true;
-    const cachedSession = readCachedStaffSession();
-    if (cachedSession) {
-      setAuthUser(cachedSession);
-      setAuthExpiredNotice(false);
-    }
-
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((res) => res.json())
-      .then(
-        (data: {
-          authenticated?: boolean;
-          expired?: boolean;
-          user?: StaffSessionUser;
-        }) => {
-          if (!active) return;
-          if (data?.authenticated && data.user && isSessionValidForDate(data.user)) {
-            setAuthUser(data.user);
-            saveCachedStaffSession(data.user);
-            setAuthExpiredNotice(false);
-          } else if (data?.expired) {
-            saveCachedStaffSession(null);
-            setAuthUser(null);
-            setAuthExpiredNotice(true);
-          } else {
-            // Explicit authenticated: false from server -> clear cache and require login
-            saveCachedStaffSession(null);
-            setAuthUser(null);
-            setAuthExpiredNotice(false);
-          }
-        }
-      )
-      .catch(() => {
-        if (!active) return;
-        const fallbackCached = readCachedStaffSession();
-        if (fallbackCached && isSessionValidForDate(fallbackCached)) {
-          setAuthUser(fallbackCached);
-          setAuthExpiredNotice(false);
-        } else {
-          saveCachedStaffSession(null);
-          setAuthUser(null);
-        }
-      })
-      .finally(() => {
-        if (active) setAuthChecked(true);
-      });
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+    let attempt = 0;
+    const verifySession = async () => {
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 15_000);
+      let result: ReturnType<typeof classifySessionVerification> = {kind:"unavailable"};
+      try {
+        const response = await fetch("/api/auth/session", {cache:"no-store",signal:controller.signal});
+        result = classifySessionVerification(response.status,await response.json());
+      } catch { /* Connection failure isn't a logout. */ }
+      finally { clearTimeout(timeout); }
+      if (!active) return;
+      if (result.kind === "unavailable") {
+        setAuthRetrying(true);
+        // Keep the signed cookie and browser cache; do not start protected
+        // work from an unverified cached identity after a fresh page load.
+        retryTimer = setTimeout(verifySession, Math.min(30_000, 2_000 * 2 ** Math.min(attempt++,4)));
+        return;
+      }
+      setAuthRetrying(false);
+      if (result.kind === "authenticated") {
+        setAuthUser(result.user);
+        saveCachedStaffSession(result.user);
+        setAuthExpiredNotice(false);
+      } else {
+        saveCachedStaffSession(null);
+        setAuthUser(null);
+        setAuthExpiredNotice(result.expired);
+      }
+      setAuthChecked(true);
+    };
+    void verifySession();
     return () => {
       active = false;
+      controller?.abort();
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [demoMode]);
 
@@ -3279,7 +3244,7 @@ export default function DigiChoiceHomePage() {
               />
             </div>
           </div>
-          <span>Memverifikasi sesi harian toko...</span>
+          <span role="status">{authRetrying ? "Koneksi server sedang terganggu. Memverifikasi sesi kembali otomatis, tidak perlu login ulang." : "Memverifikasi sesi harian toko..."}</span>
         </div>
       </div>
     );

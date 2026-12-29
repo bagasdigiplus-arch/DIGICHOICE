@@ -28,7 +28,7 @@ function mapStageToErrorCode(stage: LoginStage, err: unknown): string {
     err && typeof err === "object" && "code" in err
       ? String((err as { code?: unknown }).code || "")
       : "";
-  if (errCode === "AUTH_CRYPTO_ERROR" || errCode === "AUTH_CONFIG_MISSING") {
+  if (errCode === "AUTH_CRYPTO_ERROR" || errCode === "AUTH_CONFIG_MISSING" || errCode === "AUTH_DIRECTORY_UNAVAILABLE") {
     return errCode;
   }
 
@@ -145,7 +145,7 @@ export async function POST(req: Request) {
             : "Terjadi kendala saat memproses login.",
         code,
       },
-      500
+      code === "AUTH_DIRECTORY_UNAVAILABLE" ? 503 : 500
     );
   }
 }

@@ -523,3 +523,47 @@ test("server authorization re-resolves all staff positions from a full roster wi
   }
  }finally{globalThis.fetch=original;for(const k of ["NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET","NEXT_PUBLIC_DIGICHOICE_QA_ISOLATED"]){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
 });
+
+test("temporary Master Staff failure does not revoke a signed session; protected operations fail closed and recover",async()=>{
+ const original=globalThis.fetch;const env={...process.env};
+ const keys=["NODE_ENV","AUTH_SESSION_SECRET","STORE_STAFF_PASSCODE","NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET"];
+ Object.assign(process.env,{NODE_ENV:"production",AUTH_SESSION_SECRET:"qa-only-session-secret-32-characters",STORE_STAFF_PASSCODE:"qa-only-pass",NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT:"production",GOOGLE_APPS_SCRIPT_URL:"https://script.google.com/macros/s/qa/exec",GOOGLE_APPS_SCRIPT_SECRET:"qa-only"});
+ const {GET:sessionGet}=await import("../app/api/auth/session/route");
+ const {GET:storeGet,POST:storePost}=await import("../app/api/store-ops/route");
+ const rows=[["No","Salesperson No.","Salesperson Name","Role","Status"],["1","99992001","QA USER","MT","Active"]];
+ const request=(pathname:string,method="GET",cookie:string)=>new Request("https://qa.example"+pathname,{method,headers:{cookie,...(method==="POST"?{"Content-Type":"application/json"}:{})},...(method==="POST"?{body:JSON.stringify({action:"UPLOAD_SOH"})}:{})});
+ try {
+  // Login on one worker, then simulate a cold worker with unavailable Master Staff.
+  resetServerAuthStateForTest();
+  globalThis.fetch=async()=>Response.json({ok:true,rows});
+  const login=await loginPostHandler(new Request("https://qa.example/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nik:"99992001",password:"qa-only-pass"})}));
+  assert.equal(login.status,200);
+  const cookie=login.headers.get("set-cookie")!.split(";")[0];
+  for(const failure of [
+   async()=>new Response("gateway unavailable",{status:503}),
+   async()=>{throw new Error("simulated connection timeout")},
+   async()=>Response.json({ok:false,error:"upstream auth failed"}),
+   async()=>Response.json({ok:true,rows:[]}),
+  ]){
+   resetServerAuthStateForTest();globalThis.fetch=failure as typeof fetch;
+   const verify=await sessionGet(request("/api/auth/session","GET",cookie));
+   assert.equal(verify.status,503);
+   assert.equal(verify.headers.get("set-cookie"),null);
+   assert.equal((await verify.json()).authenticated,undefined);
+   const denied=await requireCurrentStaffSessionForRequest(request("/api/store-ops","GET",cookie));
+   assert.equal(denied.ok,false);if(!denied.ok)assert.equal(denied.statusCode,503);
+   assert.equal((await storeGet(request("/api/store-ops","GET",cookie))).status,503);
+   assert.equal((await storePost(request("/api/store-ops","POST",cookie))).status,503);
+  }
+  resetServerAuthStateForTest();globalThis.fetch=async()=>Response.json({ok:true,rows});
+  const recovered=await sessionGet(request("/api/auth/session","GET",cookie));
+  assert.equal(recovered.status,200);assert.equal((await recovered.json()).authenticated,true);
+  assert.equal((await requireCurrentStaffSessionForRequest(request("/api/store-ops","GET",cookie))).ok,true);
+  // Actual inactive account remains revoked; protected actions remain denied.
+  resetServerAuthStateForTest();globalThis.fetch=async()=>Response.json({ok:true,rows:[rows[0],[...rows[1].slice(0,4),"Inactive"]]});
+  const revoked=await sessionGet(request("/api/auth/session","GET",cookie));
+  assert.equal(revoked.status,200);assert.equal((await revoked.json()).authenticated,false);
+  assert.match(revoked.headers.get("set-cookie")!,/Max-Age=0/);
+  assert.equal((await storePost(request("/api/store-ops","POST",cookie))).status,401);
+ } finally {globalThis.fetch=original;for(const k of keys){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
+});
