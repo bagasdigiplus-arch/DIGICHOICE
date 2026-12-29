@@ -73,7 +73,7 @@ interface NewSidebarShellProps {
   onOpenDataHub: () => void;
   banners?: React.ReactNode;
   layoutToggle?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }
 
 const ACCESSORIES_SUB_ITEMS: { id: AccessoriesSubTab; label: string; testId: string }[] = [
