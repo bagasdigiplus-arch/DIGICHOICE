@@ -126,7 +126,6 @@ import {
   canUploadMaster,
   isSessionValidForDate,
   mergeStaffDirectory,
-  msUntilWibExpiry,
 } from "@/lib/staffAuth";
 import {
   MasterDevice,
@@ -222,7 +221,7 @@ import {
   subscribeStoreOpsRealtime,
 } from "@/lib/realtimeSyncClient";
 import { shouldIgnoreLocalCacheDailyOps } from "@/lib/fetchWithRetry";
-import { classifySessionVerification } from "@/lib/sessionVerification";
+import { classifySessionVerification, confirmSessionVerification, type SessionVerificationResult } from "@/lib/sessionVerification";
 import type { BodFeedback } from "@/components/PosBodControl";
 import {
   INITIAL_DAILY_OPS,
@@ -236,7 +235,6 @@ import {
   getSkuLookupCandidates,
   isCartLockedByBod,
   normalizeSkuKey,
-  shouldTriggerAutoEod,
 } from "@/lib/storeOperations";
 import {
   BatchSyncGuardState,
@@ -827,6 +825,8 @@ export default function DigiChoiceHomePage() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authRetrying, setAuthRetrying] = useState(false);
   const [authUser, setAuthUser] = useState<StaffSessionUser | null>(null);
+  const requestSessionVerificationRef = useRef<(confirmEod?:boolean)=>void>(()=>{});
+  const stopSessionVerificationRef = useRef<()=>void>(()=>{});
   // The first view of each authenticated session is POS on desktop and mobile.
   // Mode switches within that same session do not affect the cart.
   useEffect(()=>{
@@ -892,47 +892,83 @@ export default function DigiChoiceHomePage() {
 
   useEffect(() => {
     if (demoMode) {setAuthChecked(true);return;}
-    let active = true;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
-    let attempt = 0;
-    const verifySession = async () => {
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), 15_000);
-      let result: ReturnType<typeof classifySessionVerification> = {kind:"unavailable"};
-      try {
-        const response = await fetch("/api/auth/session", {cache:"no-store",signal:controller.signal});
-        result = classifySessionVerification(response.status,await response.json());
-      } catch { /* Connection failure isn't a logout. */ }
-      finally { clearTimeout(timeout); }
-      if (!active) return;
-      if (result.kind === "unavailable") {
+    let active = true, checking = false, checkingEod = false, confirmNextEod = false;
+    let currentUser:StaffSessionUser|null=null;
+    let retryTimer:ReturnType<typeof setTimeout>|undefined;
+    let controller:AbortController|undefined;
+    let attempt=0, lastCheckedAt=0;
+    // This hint only determines whether to double-check a missing cookie;
+    // it never grants authentication or displays protected content.
+    let hadSessionHint=false;
+    try{hadSessionHint=Boolean(localStorage.getItem(STAFF_SESSION_STORAGE_KEY));}catch{}
+    const verifySession=async(confirmEod=false)=>{
+      if(!active)return;
+      if(checking){if(confirmEod&&!checkingEod)confirmNextEod=true;return;}
+      confirmNextEod ||= confirmEod;
+      if(retryTimer)clearTimeout(retryTimer);
+      checking=true;
+      const checkEod=confirmNextEod; confirmNextEod=false;checkingEod=checkEod;
+      const read=async(confirmation=false):Promise<SessionVerificationResult>=>{
+        if(!active)return {kind:"unavailable"};
+        const request=new AbortController();controller=request;
+        const timeout=setTimeout(()=>request.abort(),checkEod?45_000:15_000);
+        try {
+          const params=new URLSearchParams();
+          if(checkEod)params.set("confirmEod","1");
+          if(confirmation)params.set("confirmRejection","1");
+          const response=await fetch("/api/auth/session"+(params.toString()?"?"+params.toString():""),{cache:"no-store",credentials:"same-origin",signal:request.signal});
+          return classifySessionVerification(response.status,await response.json());
+        }catch{return {kind:"unavailable"};}
+        finally{clearTimeout(timeout);}
+      };
+      const result=await confirmSessionVerification(read,!!currentUser||hadSessionHint);
+      checking=false;checkingEod=false;
+      if(!active)return;
+      lastCheckedAt=Date.now();
+      if(result.kind==="unavailable"){
         setAuthRetrying(true);
-        // Keep the signed cookie and browser cache; do not start protected
-        // work from an unverified cached identity after a fresh page load.
-        retryTimer = setTimeout(verifySession, Math.min(30_000, 2_000 * 2 ** Math.min(attempt++,4)));
+        // Preserve already verified UI/cart. The server still rejects protected
+        // writes if it cannot authenticate; never trust cached identity on a fresh page.
+        retryTimer=setTimeout(()=>void verifySession(checkEod),Math.min(30_000,2_000*2**Math.min(attempt++,4)));
         return;
       }
-      setAuthRetrying(false);
-      if (result.kind === "authenticated") {
-        setAuthUser(result.user);
-        saveCachedStaffSession(result.user);
-        setAuthExpiredNotice(false);
-      } else {
-        saveCachedStaffSession(null);
-        setAuthUser(null);
-        setAuthExpiredNotice(result.expired);
+      attempt=0;setAuthRetrying(false);
+      if(result.kind==="authenticated"){
+        if(currentUser&&currentUser.nik!==result.user.nik){
+          // A different account in this browser profile must not inherit a cart.
+          // Never erase a newer cookie from another tab.
+          active=false;currentUser=null;saveCachedStaffSession(null);setAuthUser(null);setAuthExpiredNotice(true);return;
+        }
+        if(!currentUser||JSON.stringify(currentUser)!==JSON.stringify(result.user)){
+          currentUser=result.user;setAuthUser(result.user);saveCachedStaffSession(result.user);
+        }
+        hadSessionHint=true;setAuthExpiredNotice(false);
+      }else{
+        active=false;currentUser=null;saveCachedStaffSession(null);setAuthUser(null);setAuthExpiredNotice(result.expired);
       }
       setAuthChecked(true);
+      if(active&&confirmNextEod)void verifySession(true);
     };
+    requestSessionVerificationRef.current=(confirmEod=false)=>void verifySession(confirmEod);
+    const stop=()=>{active=false;controller?.abort();if(retryTimer)clearTimeout(retryTimer);};
+    stopSessionVerificationRef.current=stop;
+    const onVisible=()=>{
+      if(active&&currentUser&&document.visibilityState!=="hidden"&&Date.now()-lastCheckedAt>=15_000)void verifySession();
+    };
+    const timer=setInterval(()=>{if(active&&currentUser&&document.visibilityState!=="hidden")void verifySession();},300_000);
+    window.addEventListener("focus",onVisible);
+    window.addEventListener("online",onVisible);
+    document.addEventListener("visibilitychange",onVisible);
     void verifySession();
-    return () => {
-      active = false;
-      controller?.abort();
-      if (retryTimer) clearTimeout(retryTimer);
+    return ()=>{
+      stop();clearInterval(timer);
+      window.removeEventListener("focus",onVisible);
+      window.removeEventListener("online",onVisible);
+      document.removeEventListener("visibilitychange",onVisible);
+      requestSessionVerificationRef.current=()=>{};
+      stopSessionVerificationRef.current=()=>{};
     };
-  }, [demoMode]);
-
+  },[demoMode]);
 
   useEffect(() => {
     if (!pendingRevertFinishBatch) return;
@@ -947,12 +983,15 @@ export default function DigiChoiceHomePage() {
 
   const handleLogout = useCallback(async () => {
     if(quickIdRef.current||quickItemsRef.current.length||savedHoldPendingId){setQuickError("Keranjang masih aktif. Selesaikan atau kosongkan keranjang sebelum keluar.");return;}
-    saveCachedStaffSession(null);
     try {
-      if (!demoMode) await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      if (!demoMode) {
+        const response=await fetch("/api/auth/logout",{method:"POST",cache:"no-store",credentials:"same-origin"});
+        if(!response.ok || (await response.json()).authenticated!==false)throw new Error("Logout unavailable");
+      }
     } catch {
-      // ignore network error during client signout
+      setNotice({type:"warn",text:"Belum berhasil keluar dari akun. Coba lagi setelah koneksi pulih."});return;
     }
+    stopSessionVerificationRef.current();saveCachedStaffSession(null);
     try{sessionStorage.removeItem("digichoice-layout-session-v2");sessionStorage.removeItem("digichoice-layout-session-v2-layout")}catch{}
     layoutSessionRef.current="";setWorkspaceHoldId(null);setQuickSimulation(false);setQuickStaff("");setQuickMember("");resetQuickPayment();setMobilePos(true);
     setAuthUser(null);
@@ -1095,55 +1134,19 @@ export default function DigiChoiceHomePage() {
 
   const dailyOpsRef = useRef<DailyOpsState>(INITIAL_DAILY_OPS);
 
-  useEffect(() => {
-    if (!authUser) return;
-
-    const isStillValid = () => {
-      const now = new Date();
-      return (
-        isSessionValidForDate(authUser, now) &&
-        !isSessionInvalidatedByEod(authUser, dailyOpsRef.current, now)
-      );
-    };
-
-    const handleSessionExpired = () => {
-      saveCachedStaffSession(null);
-      setAuthUser(null);
-      setAuthExpiredNotice(true);
-      void fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => {});
-    };
-
-    if (!isStillValid()) {
-      handleSessionExpired();
-      return;
-    }
-
-    const delayMs = msUntilWibExpiry(authUser.expiresAt, new Date());
-    const exactTimer = setTimeout(handleSessionExpired, delayMs);
-
-    const checkInterval = setInterval(() => {
-      if (!isStillValid()) {
-        handleSessionExpired();
-      }
-    }, 15_000);
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "hidden") return;
-      if (!isStillValid()) {
-        handleSessionExpired();
+  useEffect(()=>{
+    if(!authUser||demoMode)return;
+    // Local clock or cached EOD is a signal, never authority to clear a cookie.
+    // Keep checkout state until a fresh server read confirms revocation.
+    const check=()=>{
+      if(!isSessionValidForDate(authUser,new Date())||isSessionInvalidatedByEod(authUser,dailyOpsRef.current,new Date())){
+        requestSessionVerificationRef.current(true);
       }
     };
-
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-
-    return () => {
-      clearTimeout(exactTimer);
-      clearInterval(checkInterval);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [authUser, dailyOps.lastEodDate, dailyOps.lastEodAt]);
+    check();
+    const timer=setInterval(check,30_000);
+    return ()=>clearInterval(timer);
+  },[authUser,dailyOps.lastEodDate,dailyOps.lastEodAt,demoMode]);
   const sohStateRef = useRef<{
     items: SohItem[];
     explicitlyCleared: boolean;
@@ -1670,12 +1673,9 @@ export default function DigiChoiceHomePage() {
     window.addEventListener("online", updateOnlineState);
     window.addEventListener("offline", updateOnlineState);
 
-    const handleUnauthorized = () => {
-      saveCachedStaffSession(null);
-      setAuthUser(null);
-      setAuthExpiredNotice(true);
-      void fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => {});
-    };
+    // A 401 from any sync request, especially a delayed response from an old
+    // request, is not authority to clear the current browser session.
+    const handleUnauthorized = () => requestSessionVerificationRef.current(true);
 
     setRealtimeUnauthorizedHandler(handleUnauthorized);
 
@@ -1754,26 +1754,9 @@ export default function DigiChoiceHomePage() {
     window.addEventListener('focus',refreshCatalogWhenVisible);
     document.addEventListener('visibilitychange',refreshCatalogWhenVisible);
 
-    const timer = setInterval(() => {
-      setWibMinuteTick(Date.now());
-      if (
-        authUser.role === "SPV" &&
-        shouldTriggerAutoEod(dailyOpsRef.current, batchStateRef.current.batches)
-      ) {
-        void storeOpsApi.runEod(false).then((res) => {
-          if (res.ok && res.state) {
-            applyServerStoreOpsState(res.state);
-          } else {
-            setNotice({
-              type: "error",
-              text: `EOD otomatis gagal disimpan di server: ${
-                res.error || "Koneksi server bermasalah"
-              }.`,
-            });
-          }
-        });
-      }
-    }, 30_000);
+    // Server GET polling already runs authoritative auto-EOD. Sending a
+    // second EOD POST from a stale SPV device can close a new operational day.
+    const timer = setInterval(() => setWibMinuteTick(Date.now()),30_000);
 
     return () => {
       window.removeEventListener("online", updateOnlineState);
@@ -3832,6 +3815,7 @@ export default function DigiChoiceHomePage() {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+      {authRetrying&&!customerMode&&<div role="status" data-testid="auth-rechecking-banner" className="relative z-50 bg-amber-50 text-amber-900 px-3 py-2 text-center text-xs font-semibold">Sesi sedang diverifikasi ulang. Keranjang tetap tersedia.</div>}
       {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">PREVIEW MT BAGAS · DATA LOKAL BROWSER · BUKAN PRODUCTION</div>}
       {posMode ? <>
         <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}

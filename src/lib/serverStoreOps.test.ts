@@ -1762,3 +1762,23 @@ test("batched ETP checklist atomically updates two items once and never deducts 
   assert.equal(executeStoreOpsAction({action:"COMPLETE_ETP",batchId:batch.id}).mutated,false);
  }finally{delete process.env.DIGICHOICE_DATA_DIR;resetServerStoreOpsForTest();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("stale automatic EOD requests across multiple devices do not close today's BOD or mutate queue",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"digichoice-multidevice-eod-"));
+ process.env.DIGICHOICE_DATA_DIR=dir;clearAppsScriptEnv();resetServerStoreOpsForTest();
+ try{
+  const first=executeStoreOpsAction({action:"BOD_START",staffName:"QA"});
+  const fresh=first.state;
+  // Tests could run during the genuine closing minute.
+  if(getOperationalDateParts().hour===23&&getOperationalDateParts().minute===59)return;
+  for(let i=0;i<4;i++){
+   const duplicate=executeStoreOpsAction({action:"EOD_RUN",forced:false});
+   assert.equal(duplicate.ok,true);
+   assert.equal(duplicate.mutated,false);
+   assert.equal(duplicate.state.version,fresh.version);
+   assert.deepEqual(duplicate.state.dailyOps,fresh.dailyOps);
+   assert.deepEqual(duplicate.state.activityHistory,fresh.activityHistory);
+  }
+  assert.equal(executeStoreOpsAction({action:"EOD_RUN",forced:true}).mutated,true);
+ }finally{delete process.env.DIGICHOICE_DATA_DIR;resetServerStoreOpsForTest();fs.rmSync(dir,{recursive:true,force:true});}
+});

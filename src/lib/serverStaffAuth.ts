@@ -56,6 +56,7 @@ export function isSpvOnlyStoreOpsAction(action: unknown): boolean {
 }
 
 const globalForAuth = globalThis as typeof globalThis & {
+  __digiChoiceStaffDirectoryInFlight?: Promise<StaffDirectoryEntry[]>;
   __digiChoiceStaffCache?: {
     fetchedAt: number;
     directory: StaffDirectoryEntry[];
@@ -463,7 +464,15 @@ export function buildClearSessionCookieHeader(req: Request): string {
   return parts.join("; ");
 }
 
-export async function loadServerStaffDirectory(
+export async function loadServerStaffDirectory(forceRefresh=false):Promise<StaffDirectoryEntry[]> {
+  if(globalForAuth.__digiChoiceStaffDirectoryInFlight)return globalForAuth.__digiChoiceStaffDirectoryInFlight;
+  const pending=fetchServerStaffDirectory(forceRefresh);
+  globalForAuth.__digiChoiceStaffDirectoryInFlight=pending;
+  try{return await pending;}finally{
+    if(globalForAuth.__digiChoiceStaffDirectoryInFlight===pending)delete globalForAuth.__digiChoiceStaffDirectoryInFlight;
+  }
+}
+async function fetchServerStaffDirectory(
   forceRefresh = false
 ): Promise<StaffDirectoryEntry[]> {
   // The isolated preview never reads or authenticates against real employee data.
@@ -683,12 +692,21 @@ export function requireStaffSessionForRequest(
 
 export function resetServerAuthStateForTest(): void {
   delete globalForAuth.__digiChoiceStaffCache;
+  delete globalForAuth.__digiChoiceStaffDirectoryInFlight;
 }
 
 export async function requireCurrentStaffSessionForRequest(
   req: Request, options?: Parameters<typeof requireStaffSessionForRequest>[1]
 ): Promise<StaffAuthCheckResult> {
-  const auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined, requireUploadAccess: false });
+  let auth = requireStaffSessionForRequest(req, { ...options, requiredRole: undefined, requireUploadAccess: false });
+  if (!auth.ok && auth.code==="SESSION_INVALIDATED_EOD") {
+    // The local serverless worker may retain a previous speculative EOD.
+    // Require a fresh shared read before denying an otherwise valid cookie.
+    try{
+      const {readAuthoritativeSessionDailyOps}=await import("./serverStoreOps");
+      auth=requireStaffSessionForRequest(req,{...options,dailyOps:await readAuthoritativeSessionDailyOps(),requiredRole:undefined,requireUploadAccess:false});
+    }catch{return {ok:false,statusCode:503,code:"AUTH_VERIFICATION_UNAVAILABLE",error:"Status sesi EOD sedang diverifikasi. Coba lagi."};}
+  }
   if (!auth.ok) return auth;
   let directory: StaffDirectoryEntry[];
   try {

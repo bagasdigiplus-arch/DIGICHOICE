@@ -487,3 +487,20 @@ test("POS picker index hides missing, zero, reserved and pending stock, with bar
   assert.equal(buildPickerStockLookup([],[])("APPABC1PA/A"),0);
   assert.equal(buildPickerStockLookup(computeEffectiveSohList(sohItems,hold.batches),[{sku:"ABC1PA/A",qty:1}])("APPABC1PA/A"),0);
 });
+
+test("orphan previous-day batch closes previous day, does not invalidate today's session or archive current-day transactions",()=>{
+ const yesterday = new Date("2026-12-28T17:00:00+07:00");
+ const today = new Date("2026-12-29T13:00:00+07:00");
+ const old=createBatch(EMPTY_BATCH_CART_STATE,{staffName:"QA",nowIso:yesterday.toISOString()});
+ const recent=createBatch(old.state,{staffName:"QA",nowIso:today.toISOString()});
+ // Deliberately reverse chronological. The server must not trust array ordering.
+ const batches=[recent.batch,old.batch];
+ assert.equal(shouldTriggerAutoEod(INITIAL_DAILY_OPS,batches,today),true);
+ const closed=executeEodArchiveAndReset({dailyOps:INITIAL_DAILY_OPS,batches,activityHistory:[],now:today,forced:false});
+ assert.equal(closed.dailyOps.lastEodDate,"2026-12-28");
+ assert.equal(closed.archivedEntry.dateKey,"2026-12-28");
+ assert.equal(closed.archivedEntry.totalBatches,1);
+ assert.deepEqual(closed.batches,[recent.batch]);
+ assert.equal(closed.nextBatchNumber,recent.batch.batchNumber+1);
+ assert.equal(shouldTriggerAutoEod(closed.dailyOps,closed.batches,today),false);
+});
