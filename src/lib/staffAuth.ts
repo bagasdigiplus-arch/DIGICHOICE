@@ -275,7 +275,7 @@ export function isSessionInvalidatedByEod(
   }
 
   const eodMs = Date.parse(dailyOps.lastEodAt);
-  if (!Number.isFinite(eodMs)) return false;
+  if (!Number.isFinite(eodMs) || eodMs > now.getTime()) return false;
 
   const issuedMs = Date.parse(session.issuedAt);
   if (!Number.isFinite(issuedMs)) return true;

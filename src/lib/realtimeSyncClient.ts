@@ -83,16 +83,18 @@ export function setClientLastKnownVersion(version: number): void {
 
 let unauthorizedHandler: (() => void) | null = null;
 let unauthorizedNotified = false;
+let authHandlerGeneration = 0;
 
 export function setRealtimeUnauthorizedHandler(handler: (() => void) | null): void {
+  authHandlerGeneration += 1;
   unauthorizedHandler = handler;
   if (handler) {
     unauthorizedNotified = false;
   }
 }
 
-function notifyUnauthorized(): void {
-  if (unauthorizedNotified) return;
+function notifyUnauthorized(generation:number): void {
+  if (generation!==authHandlerGeneration || unauthorizedNotified) return;
   unauthorizedNotified = true;
   unauthorizedHandler?.();
 }
@@ -111,6 +113,7 @@ export async function fetchStoreOpsSnapshotDetailed(
   knownVersion?: number
 ): Promise<StoreOpsSnapshotResult> {
   if(isQaDemo())return {ok:true,statusCode:200,state:qaState(),storageBackend:"memory",serverNowIso:new Date().toISOString()};
+  const generation=authHandlerGeneration;
   try {
     const queryVersion =
       typeof knownVersion === "number" && Number.isInteger(knownVersion) && knownVersion > 0
@@ -149,7 +152,7 @@ export async function fetchStoreOpsSnapshotDetailed(
     const syncErr = data?.syncError || data?.lastSyncError;
     if (!res.ok || !data?.ok || Boolean(syncErr)) {
       if (isConfirmedSessionRejection(res.status,data)) {
-        notifyUnauthorized();
+        notifyUnauthorized(generation);
       }
       const errMsg = syncErr || data?.error || `HTTP ${res.status}`;
       return {
@@ -220,6 +223,7 @@ export async function postStoreOpsAction(
   payload: Record<string, unknown>
 ): Promise<SyncActionResponse> {
   if(isQaDemo())return qaApply(payload);
+  const generation=authHandlerGeneration;
   return runTrackedMutation(async () => {
     try {
       const body = JSON.stringify(payload);
@@ -257,7 +261,7 @@ export async function postStoreOpsAction(
       const syncErr = data.syncError || data.lastSyncError;
       if (!res.ok || data.ok === false || Boolean(syncErr)) {
         if (isConfirmedSessionRejection(res.status,data)) {
-          notifyUnauthorized();
+          notifyUnauthorized(generation);
         }
         const errMsg = syncErr || data.error || `HTTP ${res.status}`;
         return {
@@ -297,6 +301,7 @@ let masterBundleVersion:number|undefined;
 export function knownSharedMasterBundleVersion(){return masterBundleVersion;}
 export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Record<string, unknown> | null> {
   if(isQaDemo())return qaMaster();
+  const generation=authHandlerGeneration;
   try {
     const res = await fetchWithTimeoutRetry(
       "/api/master-bundle?wire=1"+(Number.isSafeInteger(knownVersion)&&Number(knownVersion)>0?"&knownVersion="+knownVersion:""),
@@ -311,7 +316,7 @@ export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Rec
     );
     if (res.status === 401) {
       const errorBody=await res.json().catch(()=>null);
-      if(isConfirmedSessionRejection(res.status,errorBody)) notifyUnauthorized();
+      if(isConfirmedSessionRejection(res.status,errorBody)) notifyUnauthorized(generation);
       return null;
     }
     if (!res.ok) return null;
@@ -331,6 +336,7 @@ export async function publishSyncedMasterBundle(
   bundle: Record<string, unknown>
 ): Promise<SyncActionResponse> {
   if(isQaDemo())return qaPublishMaster(bundle);
+  const generation=authHandlerGeneration;
   return runTrackedMutation(async () => {
     try {
       const res = await fetchWithTimeoutRetry(
@@ -364,7 +370,7 @@ export async function publishSyncedMasterBundle(
         setClientLastKnownVersion(data.state.version);
       }
       if (isConfirmedSessionRejection(res.status,data)) {
-        notifyUnauthorized();
+        notifyUnauthorized(generation);
       }
       return {
         ok: res.ok && data?.ok !== false,
@@ -487,13 +493,8 @@ export function subscribeStoreOpsRealtime(params: {
         emitStatus(nextStatus);
         params.onState(result.state, nextStatus);
       } else if (result.statusCode === 401) {
-        closed = true;
-        clearTimers();
-        try {
-          ws?.close();
-        } catch {
-          // ignore
-        }
+        // Keep HTTP polling alive while the independent session check runs.
+        // An old request may have used a different cookie than the current tab.
         emitStatus({
           connected: false,
           storageBackend: result.storageBackend ?? currentStatus.storageBackend,
@@ -586,14 +587,15 @@ export function subscribeStoreOpsRealtime(params: {
 
     ws.onclose = (evt) => {
       if (evt?.code === 4401) {
-        closed = true;
-        clearTimers();
-        emitStatus({
-          connected: false,
-          lastSyncError: "Sesi telah berakhir. Silakan login ulang.",
-        });
-        notifyUnauthorized();
+        if(closed)return;
+        // The socket's handshake cookie can be obsolete even though the current
+        // HTTP session is healthy. Fall back to authenticated HTTP polling.
+        if(pingTimer){clearInterval(pingTimer);pingTimer=null;}
+        consecutiveWsFailures=2;
+        wsEverConnected=false;
+        emitStatus({connected:false,lastSyncError:"Memverifikasi sesi kembali."});
         params.onUnauthorized?.();
+        performHttpSync();
         return;
       }
       if (!openedThisSocket) {

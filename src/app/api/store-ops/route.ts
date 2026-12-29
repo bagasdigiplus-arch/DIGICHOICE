@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isSessionInvalidatedByEod, isSessionValidForDate } from "@/lib/staffAuth";
 import {
   canExecuteStoreOpsAction,
   MASTER_UPLOAD_STORE_OPS_ACTIONS,
@@ -42,6 +43,9 @@ export async function GET(req: Request) {
     }
 
     const result = await checkAndRunAutoEodServerAsync();
+    if(result.ok && (!isSessionValidForDate(auth.user,new Date()) || isSessionInvalidatedByEod(auth.user,result.state.dailyOps,new Date()))){
+      return NextResponse.json({ok:false,code:"SESSION_INVALIDATED_EOD",error:"Sesi staf telah berakhir. Silakan login ulang."},{status:401,headers:{"Cache-Control":"no-store"}});
+    }
     if (
       result.ok &&
       !result.syncError &&
@@ -115,7 +119,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const result = await executeStoreOpsActionAsync(body);
+    const result = await executeStoreOpsActionAsync(body,auth.user);
+    if(result.code && (result.statusCode===401||result.statusCode===503))return NextResponse.json({ok:false,code:result.code,error:result.error},{status:result.statusCode,headers:{"Cache-Control":"no-store"}});
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {

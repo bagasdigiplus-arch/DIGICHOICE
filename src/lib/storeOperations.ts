@@ -98,6 +98,17 @@ export function executeBod(
   };
 }
 
+function batchOperationalDate(batch: CartBatch): string | null {
+  const ms = Date.parse(batch.createdAt);
+  return Number.isFinite(ms) ? getOperationalDateParts(new Date(ms)).dateKey : null;
+}
+
+function oldestUnclosedBatchDate(dailyOps: DailyOpsState, batches: CartBatch[], today: string): string | undefined {
+  return batches.map(batchOperationalDate)
+    .filter((date): date is string => !!date && date < today && (!dailyOps.lastEodDate || date > dailyOps.lastEodDate))
+    .sort()[0];
+}
+
 export function shouldTriggerAutoEod(
   dailyOps: DailyOpsState,
   batches: CartBatch[],
@@ -107,7 +118,7 @@ export function shouldTriggerAutoEod(
   const activeDay = dailyOps.bodCompletedDate;
 
   // Case 1: Hari sebelumnya sudah BOD dan tanggal sudah berganti melewati 23:59
-  if (activeDay && activeDay < parts.dateKey && dailyOps.lastEodDate !== activeDay) {
+  if (activeDay && activeDay < parts.dateKey && (!dailyOps.lastEodDate || dailyOps.lastEodDate < activeDay)) {
     return true;
   }
 
@@ -118,15 +129,8 @@ export function shouldTriggerAutoEod(
     }
   }
 
-  // Case 3: Ada sisa batch lama dari hari sebelumnya walau bodCompletedDate null
-  if (!activeDay && batches.length > 0) {
-    const oldestBatchDate = getOperationalDateParts(
-      new Date(batches[0].createdAt || now.toISOString())
-    ).dateKey;
-    if (oldestBatchDate < parts.dateKey && dailyOps.lastEodDate !== oldestBatchDate) {
-      return true;
-    }
-  }
+  // An orphaned previous-day batch must close its own day, not today's session.
+  if (!activeDay && oldestUnclosedBatchDate(dailyOps, batches, parts.dateKey)) return true;
 
   return false;
 }
@@ -150,10 +154,19 @@ export function executeEodArchiveAndReset(params: {
     params.dailyOps.bodCompletedDate &&
     params.dailyOps.bodCompletedDate < parts.dateKey
       ? params.dailyOps.bodCompletedDate
-      : parts.dateKey;
+      : !params.forced && !params.dailyOps.bodCompletedDate
+        ? oldestUnclosedBatchDate(params.dailyOps, params.batches, parts.dateKey) || parts.dateKey
+        : parts.dateKey;
   const formattedTarget = formatDateKeyParts(targetDateKey);
 
-  const batches = Array.isArray(params.batches) ? params.batches : [];
+  const originalBatches = Array.isArray(params.batches) ? params.batches : [];
+  // A delayed close may not archive transactions from a newer operational day.
+  const isHistorical = targetDateKey < parts.dateKey;
+  const batches = isHistorical ? originalBatches.filter(batch => {
+    const date = batchOperationalDate(batch);
+    return date !== null && date <= targetDateKey;
+  }) : originalBatches;
+  const remainingBatches = isHistorical ? originalBatches.filter(batch => !batches.includes(batch)) : [];
   const holdCount = batches.filter((b) => b.status === "Hold").length;
   const finishCount = batches.filter(
     (b) => b.status === "Finish" || b.status === "finished_etp" || b.status === "etp_completed"
@@ -216,8 +229,8 @@ export function executeEodArchiveAndReset(params: {
       lastEodDate: targetDateKey,
       lastEodAt: now.toISOString(),
     },
-    batches: [],
-    nextBatchNumber: 1,
+    batches: remainingBatches,
+    nextBatchNumber: remainingBatches.length ? Math.max(1,...remainingBatches.map(batch => batch.batchNumber + 1)) : 1,
     activityHistory: nextHistory,
     archivedEntry,
   };

@@ -23,6 +23,7 @@ import {
   normalizeStoredBatchState,
   setBatchStatus,
 } from "./batchCart";
+import { isSessionInvalidatedByEod, isSessionValidForDate, type StaffSessionUser } from "./staffAuth";
 import { normalizeMasterBundle } from "./dataNormalizer";
 import { buildQuickPosBatch } from "./quickPos";
 import { MASTER_CACHE_SCHEMA_VERSION } from "./masterStorage";
@@ -1326,6 +1327,24 @@ async function fetchRemoteMetaCached(
   return meta;
 }
 
+/** Read current shared EOD directly, not a speculative worker/browser snapshot.
+ * Used on a session-rejection signal; does not trigger EOD or write store data. */
+export async function readAuthoritativeSessionDailyOps(): Promise<SharedStoreOpsPayload["dailyOps"]> {
+  const cfg = getEffectiveAppsScriptSyncConfig();
+  if (!cfg) {
+    if (process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
+      throw new Error("Store session verification temporarily unavailable.");
+    }
+    return loadStoreOpsState().dailyOps;
+  }
+  const res = await postAppsScriptAction(cfg,{action:"getOpsState",knownVersion:0},APPS_SCRIPT_READ_TIMEOUT_MS);
+  if (res.ok === false || res.unchanged) throw new Error("Shared EOD verification unavailable.");
+  if (res.empty) return {...INITIAL_DAILY_OPS};
+  const remote = parseRemoteStatePayload(res);
+  if (!remote) throw new Error("Shared EOD verification unavailable.");
+  return remote.dailyOps;
+}
+
 export interface StoreOpsHydrationResult {
   ok: boolean;
   state: SharedStoreOpsPayload;
@@ -1717,6 +1736,7 @@ export type StoreOpsActionResult = {
   lastSyncError?: string;
   syncError?: string;
   archivedEntry?: ActivityHistoryEntry;
+  code?:string;
   mutated: boolean;
 };
 
@@ -1818,7 +1838,8 @@ export async function checkAndRunAutoEodServerAsync(): Promise<{
 }
 
 export async function executeStoreOpsActionAsync(
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  session?: StaffSessionUser
 ): Promise<StoreOpsActionResult> {
   const action = String(body?.action || "");
   const blocked = getHostedStorageBlocker();
@@ -1885,6 +1906,17 @@ export async function executeStoreOpsActionAsync(
         ? globalHolder.__digiChoiceRemoteVersion
         : 0;
     const preAttemptState = loadStoreOpsState();
+    if(session){
+      const now=new Date();
+      let code:string|undefined;
+      if(!isSessionValidForDate(session,now))code="UNAUTHORIZED";
+      else if(isSessionInvalidatedByEod(session,preAttemptState.dailyOps,now)){
+        try{
+          if(isSessionInvalidatedByEod(session,await readAuthoritativeSessionDailyOps(),new Date()))code="SESSION_INVALIDATED_EOD";
+        }catch{return {ok:false,statusCode:503,code:"AUTH_VERIFICATION_UNAVAILABLE",state:preAttemptState,storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error:"Status sesi EOD sedang diverifikasi.",mutated:false};}
+      }
+      if(code)return {ok:false,statusCode:401,code,state:preAttemptState,storageBackend:getActiveStorageBackend(),serverNowIso:new Date().toISOString(),error:"Sesi staf telah berakhir. Silakan login ulang.",mutated:false};
+    }
     if(action==="UPLOAD_PROMO"&&body.expectedPromoFingerprint!==undefined&&body.expectedPromoFingerprint!==promoUploadFingerprint(preAttemptState.activePromos||[])){
       return {ok:false,statusCode:409,state:preAttemptState,storageBackend:getActiveStorageBackend(),serverNowIso:new Date().toISOString(),error:"Promo telah berubah. Cek ulang file sebelum simpan.",mutated:false};
     }
@@ -2031,7 +2063,7 @@ function checkAndRunAutoEodServerInternal(options?: {
       ...current,
       dailyOps: eod.dailyOps,
       batches: eod.batches,
-      nextBatchNumber: eod.nextBatchNumber,
+      nextBatchNumber: eod.batches.length ? Math.max(current.nextBatchNumber, eod.nextBatchNumber) : eod.nextBatchNumber,
       activityHistory: eod.activityHistory,
     },
     options
@@ -2050,7 +2082,7 @@ function executeStoreOpsActionInternal(
   body: Record<string, unknown>,
   options?: { skipRemoteEnqueue?: boolean; verifiedMaster?:Record<string,unknown>|null }
 ): StoreOpsActionResult {
-  const { state: currentAfterAutoEod } = checkAndRunAutoEodServerInternal(options);
+  const { state: currentAfterAutoEod, triggered: autoEodTriggered } = checkAndRunAutoEodServerInternal(options);
   const action = String(body?.action || "");
   const storageBackend = getActiveStorageBackend();
   const serverNowIso = new Date().toISOString();
@@ -2080,7 +2112,10 @@ function executeStoreOpsActionInternal(
   }
 
   if (action === "EOD_RUN") {
-    const forced = Boolean(body?.forced);
+    const forced = body?.forced === true;
+    // A delayed/duplicated automatic request must not close the current day.
+    // The server already evaluated the authoritative date and state above.
+    if (!forced) return {ok:true,statusCode:200,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:autoEodTriggered};
     const now = new Date();
     const lastEodMs = currentAfterAutoEod.dailyOps.lastEodAt
       ? Date.parse(currentAfterAutoEod.dailyOps.lastEodAt)
@@ -2113,7 +2148,7 @@ function executeStoreOpsActionInternal(
         ...currentAfterAutoEod,
         dailyOps: eod.dailyOps,
         batches: eod.batches,
-        nextBatchNumber: eod.nextBatchNumber,
+        nextBatchNumber: eod.batches.length ? Math.max(currentAfterAutoEod.nextBatchNumber, eod.nextBatchNumber) : eod.nextBatchNumber,
         activityHistory: eod.activityHistory,
       },
       options

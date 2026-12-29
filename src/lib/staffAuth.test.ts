@@ -563,7 +563,69 @@ test("temporary Master Staff failure does not revoke a signed session; protected
   resetServerAuthStateForTest();globalThis.fetch=async()=>Response.json({ok:true,rows:[rows[0],[...rows[1].slice(0,4),"Inactive"]]});
   const revoked=await sessionGet(request("/api/auth/session","GET",cookie));
   assert.equal(revoked.status,200);assert.equal((await revoked.json()).authenticated,false);
-  assert.match(revoked.headers.get("set-cookie")!,/Max-Age=0/);
+  assert.equal(revoked.headers.get("set-cookie"),null); // a delayed read must not clear a newer login cookie
   assert.equal((await storePost(request("/api/store-ops","POST",cookie))).status,401);
  } finally {globalThis.fetch=original;for(const k of keys){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
+});
+
+test("multiple same-NIK browser cookies remain independently valid; late session reads never clear newer cookies",async()=>{
+ const original=globalThis.fetch;const env={...process.env};
+ const keys=["NODE_ENV","AUTH_SESSION_SECRET","STORE_STAFF_PASSCODE","NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET"];
+ Object.assign(process.env,{NODE_ENV:"production",AUTH_SESSION_SECRET:"qa-only-session-secret-32-characters",STORE_STAFF_PASSCODE:"qa-only-pass",NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT:"production",GOOGLE_APPS_SCRIPT_URL:"https://script.google.com/macros/s/qa/exec",GOOGLE_APPS_SCRIPT_SECRET:"qa-only"});
+ const {GET:sessionGet}=await import("../app/api/auth/session/route");
+ const {POST:logoutPost}=await import("../app/api/auth/logout/route");
+ let reads=0,now=new Date();
+ const rows=[["No","Salesperson No.","Salesperson Name","Role","Status"],["1","99992001","QA USER","MT","Active"]];
+ const request=(path:string,cookie?:string,method="GET")=>new Request("https://qa.example"+path,{method,headers:{...(cookie?{cookie}:{}),...(method==="POST"?{"Content-Type":"application/json"}:{})},...(path==="/api/auth/login"?{body:JSON.stringify({nik:"99992001",password:"qa-only-pass"})}:{})});
+ try{
+  resetServerAuthStateForTest();
+  globalThis.fetch=async()=>{reads++;return Response.json({ok:true,rows});};
+  const results=await Promise.all(Array.from({length:5},()=>loginPostHandler(request("/api/auth/login",undefined,"POST"))));
+  assert.equal(reads,1,"concurrent logins share one roster read per worker");
+  const cookies=results.map(r=>{assert.equal(r.status,200);return r.headers.get("set-cookie")!.split(";")[0]});
+  for(const cookie of cookies){
+   const session=await sessionGet(request("/api/auth/session",cookie));
+   assert.equal((await session.json()).authenticated,true);
+   assert.equal(session.headers.get("set-cookie"),null);
+  }
+  const delayed=await sessionGet(request("/api/auth/session","dc_staff_session=old.invalid"));
+  assert.equal((await delayed.json()).authenticated,false);
+  assert.equal(delayed.headers.get("set-cookie"),null);
+  const logout=await logoutPost(request("/api/auth/logout",cookies[0],"POST"));
+  assert.match(logout.headers.get("set-cookie")!,/Max-Age=0/);
+  for(const cookie of cookies.slice(1))assert.equal((await (await sessionGet(request("/api/auth/session",cookie))).json()).authenticated,true);
+  const invalidOrigin=await logoutPost(new Request("https://qa.example/api/auth/logout",{method:"POST",headers:{origin:"https://other.example",host:"qa.example"}}));
+  assert.equal(invalidOrigin.status,403);assert.equal(invalidOrigin.headers.get("set-cookie"),null);
+ }finally{globalThis.fetch=original;for(const k of keys){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
+});
+
+test("session EOD confirmation reads authoritative shared state, not previous worker/browser data", async()=>{
+ const orig=globalThis.fetch,env={...process.env};
+ const keys=["NODE_ENV","AUTH_SESSION_SECRET","STORE_STAFF_PASSCODE","NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT","GOOGLE_APPS_SCRIPT_URL","GOOGLE_APPS_SCRIPT_SECRET"];
+ Object.assign(process.env,{NODE_ENV:"production",AUTH_SESSION_SECRET:"qa-only-session-secret-32-characters",STORE_STAFF_PASSCODE:"qa-only-pass",NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT:"production",GOOGLE_APPS_SCRIPT_URL:"https://script.google.com/macros/s/qa/exec",GOOGLE_APPS_SCRIPT_SECRET:"qa-only"});
+ const {GET}=await import("../app/api/auth/session/route");
+ const {INITIAL_DAILY_OPS}=await import("./storeOperations");
+ const now=new Date(),issued=new Date(now.getTime()-3000),closed=new Date(now.getTime()-1000);
+ if(getOperationalDateParts(issued).dateKey!==getOperationalDateParts(now).dateKey){for(const k of keys){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}return;}
+ const cookie=AUTH_COOKIE_NAME+"="+createSignedSessionToken({nik:"99992001",name:"QA USER",role:"MT"},issued).token;
+ const request=()=>new Request("https://qa.example/api/auth/session?confirmEod=1",{headers:{cookie}});
+ const rows=[["No","Salesperson No.","Salesperson Name","Role","Status"],["1","99992001","QA USER","MT","Active"]];
+ try{
+  for(const scenario of ["historic","failure","today"]){
+   resetServerAuthStateForTest();
+   globalThis.fetch=async(_input,init)=>{
+    const body=JSON.parse(String(init?.body));
+    if(body.action==="getStaffDirectory")return Response.json({ok:true,rows});
+    assert.equal(body.action,"getOpsState");assert.equal(body.knownVersion,0);
+    if(scenario==="failure")return new Response("unavailable",{status:503});
+    return Response.json({ok:true,state:{version:12,batches:[],dailyOps:{...INITIAL_DAILY_OPS,lastEodAt:closed.toISOString(),lastEodDate:scenario==="today"?getOperationalDateParts(now).dateKey:getOperationalDateParts(new Date(now.getTime()-86400000)).dateKey}}});
+   };
+   const out=await GET(request());
+   assert.equal(out.headers.get("set-cookie"),null);
+   if(scenario==="failure"){assert.equal(out.status,503);continue;}
+   const payload=await out.json();
+   assert.equal(payload.authenticated,scenario==="historic");
+   if(scenario==="today")assert.equal(payload.reason,"EOD");
+  }
+ }finally{globalThis.fetch=orig;for(const k of keys){if(env[k]===undefined)delete process.env[k];else process.env[k]=env[k];}resetServerAuthStateForTest();}
 });
