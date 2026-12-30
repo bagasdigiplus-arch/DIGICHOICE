@@ -76,19 +76,19 @@ test("ACC multi-sheet upload sends one canonical RAW matrix and publishes only a
  const h=["Brand","SAP Article","Article Mapemall","SAP Description","Category","Reference SRP","Current SRP Cash","Repricing Cash","BR","Remarks"];
  const wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([h,["Apple","ADD","ADD","Additional Adapter","Charger",1000,900,800]]),"Additional PL");
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["PT QA"],[],[],["Update"],h,["Apple","MAIN","MAIN","Main Adapter","Charger",2000,1900,1800]]),"Pricelist");
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["PT QA"],[],[],["Update"],h,["Apple","MAIN","MAIN","Main Adapter","Charger",2000,1900,1800]]),"PL Nasional");
  const file=new File([XLSX.write(wb,{type:"array",bookType:"xlsx"})],"acc.xlsx");
  let version=1,bundle:Record<string,unknown>=base,writes=0,notifies=0;
  const derivedRows=[["MASTER"],["SKU / Article Code","S/N","Brand / Merek","Kategori Aksesoris","Nama Produk Lengkap","Kompatibilitas Device","Varian / Spesifikasi Singkat","Harga Normal (SRP)","Harga Jual Aktif"],["ADD","","Apple","Charger","Derived Additional","Universal","",1000,800],["MAIN","","Apple","Charger","Derived Main","Universal","",2000,1800]];
  const deps:Deps={now:()=>0,loadMaster:async()=>({ok:true,statusCode:200,bundle,masterBundleVersion:version,storageBackend:"apps_script",serverNowIso:new Date().toISOString()}),notify:async()=>{notifies++;return {ok:true} as Awaited<ReturnType<Deps["notify"]>>},request:async(p):Promise<RawBackendReply>=>{
   if(p.action==="rawCatalogStatus")return {ok:true,rawCatalogProtocol:2,rawSha:"a".repeat(64),masterBundleVersion:version};
-  if(p.action==="rawCatalogBegin"){writes++;const v=p.values as unknown[][];assert.equal(v.length,7);assert.equal(v[4][1],"SAP Article");assert.deepEqual(v.slice(5).map(r=>r[1]),["ADD","MAIN"]);return {ok:true,derivedRows,derivedSha:"b".repeat(64),derivedStableReadCount:1};}
+  if(p.action==="rawCatalogBegin"){writes++;const v=p.values as unknown[][];assert.equal(v.length,7);assert.equal(v[4][1],"SAP Article");assert.equal(v[0][0],"PT QA");assert.deepEqual(v.slice(5).map(r=>[r[1],r[7]]),[["MAIN",1800],["ADD",800]]);return {ok:true,derivedRows,derivedSha:"b".repeat(64),derivedStableReadCount:1};}
   if(p.action==="rawCatalogFinalize"){const raw=String(p.masterBundleJson);bundle=JSON.parse(raw);version=2;return {ok:true,masterBundleVersion:2,masterBundleSha:crypto.createHash("sha256").update(raw).digest("hex")};}
   throw Error("Unexpected action");
  }};
  const input={mode:"ACCESSORIES" as const,file,action:"preview" as const,token:"",ackHeld:true,releaseQuarantine:false};
  const r=await handleRawCatalogUpload(input,deps);assert.equal(r.status,200);const preview=r.body.preview as any;
- assert.deepEqual(preview.sourceSheets,["Additional PL","Pricelist"]);assert.equal(preview.changed,2);assert.equal(writes,0);
+ assert.deepEqual(preview.sourceSheets,["PL Nasional","Additional PL"]);assert.equal(preview.changed,2);assert.equal(writes,0);
  const saved=await handleRawCatalogUpload({...input,action:"commit",token:preview.token},deps);assert.equal(saved.status,200);assert.equal(writes,1);assert.equal(notifies,1);assert.equal(version,2);
- assert.deepEqual((bundle.accessories as any[]).map(x=>[x.SAP_Article,x.Harga_Promo]),[["ADD",800],["MAIN",1800]]);
+ assert.deepEqual((bundle.accessories as any[]).map(x=>[x.SAP_Article,x.Harga_Promo]),[["MAIN",1800],["ADD",800]]);
 });

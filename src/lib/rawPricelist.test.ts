@@ -45,10 +45,28 @@ test("actual-format CRO header and compact 12-column VAS preserve imported value
 
 function multiFile(sheets:[string,unknown[][]][]){const wb=XLSX.utils.book_new();for(const [name,rows] of sheets)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);return XLSX.write(wb,{type:"array",bookType:"xlsx"}) as ArrayBuffer;}
 const accRow=(sku:string,price=900)=>["Brand",sku,sku,sku+" Adapter","Charger",1000,price,price,"",""];
-test("ACC uses Additional PL first, main second and future third with header alignment and deduplicates only identical rows",()=>{
- const b=multiFile([["Additional PL",[[ "Additional Price List" ],aHeader,accRow("ADD"),accRow("DUP")]],["Sheet2",first(aHeader,[accRow("MAIN"),accRow("DUP")])],["New ACC",first(aHeader,[accRow("THIRD")])],["Notes",[["Info saja"]]]]);
+test("ACC prioritizes PL Nasional even when Additional PL is first; keeps RAW A:J and merges future valid sheets",()=>{
+ const nationalHeader=[...aHeader];nationalHeader[4]="CRO";nationalHeader[8]="BR/ Zoutn";
+ const national=[["PT. MAP ZONA ADIPERKASA"],["Digimap/ Digiplus Price"],[],["Update 30 Desember"],nationalHeader,accRow("MAIN"),accRow("DUP")];
+ const b=multiFile([["Additional PL",[["Additional Price List"],aHeader,accRow("ADD"),accRow("DUP")]],["New ACC",first(aHeader,[accRow("THIRD")])],["PL Nasional",national],["Notes",[["Info saja"]]]]);
  const p=inspectRawPricelist("acc.xlsx",b,"ACCESSORIES");
- assert.deepEqual(p.sourceSheets,["Additional PL","Sheet2","New ACC"]);assert.deepEqual(p.ignoredSheets,["Notes"]);assert.equal(p.duplicateRows,1);assert.deepEqual(p.eligible.map(x=>x.sku),["ADD","DUP","MAIN","THIRD"]);assert.deepEqual(p.eligible.map(x=>x.sourceSheet),["Additional PL","Additional PL","Sheet2","New ACC"]);assert.equal(p.values[4][1],"SAP Article");assert.equal(p.values.length,9);assert.equal(p.eligible[2].sourceRow,6);
+ assert.deepEqual(p.sourceSheets,["PL Nasional","New ACC","Additional PL"]);assert.deepEqual(p.ignoredSheets,["Notes"]);assert.equal(p.duplicateRows,1);
+ assert.deepEqual(p.values.slice(0,5).map(r=>r.slice(0,10)),national.slice(0,5).map(r=>Array.from({length:10},(_,i)=>r[i]??"")));
+ assert.deepEqual(p.eligible.map(x=>x.sku),["MAIN","DUP","THIRD","ADD"]);assert.deepEqual(p.eligible.map(x=>x.sourceSheet),["PL Nasional","PL Nasional","New ACC","Additional PL"]);
+ assert.equal(p.values[4][1],"SAP Article");assert.equal(p.values[4][5],"Reference SRP");assert.equal(p.values[4][7],"Repricing Cash");assert.equal(p.values.length,9);assert.equal(p.eligible[0].sourceRow,6);
+ // Both external REF_ACC!B:H and Master Accessories use these positions.
+ for(const item of p.eligible){const raw=p.values[item.row-1];assert.equal(raw[1],item.sku);assert.equal(raw[7],item.active);assert.equal(raw[5],item.normal);}
+});
+test("ACC generic main sheet wins over Additional and National-only single sheet keeps national metadata",()=>{
+ const main=first(aHeader,[accRow("MAIN")]);const p=inspectRawPricelist("acc.xlsx",multiFile([["Additional PL",first(aHeader,[accRow("ADD")])],["Sheet2",main]]),"ACCESSORIES");
+ assert.deepEqual(p.sourceSheets,["Sheet2","Additional PL"]);assert.deepEqual(p.eligible.map(x=>x.sku),["MAIN","ADD"]);
+ const single=inspectRawPricelist("acc.xlsx",multiFile([["PL Nasional",main]]),"ACCESSORIES");assert.equal(single.rowCount,6);assert.deepEqual(single.values[4],aHeader);assert.equal(single.eligible[0].active,900);
+});
+test("named PL Nasional cannot be skipped in favor of Additional if malformed, empty or wrong category",()=>{
+ const add=first(aHeader,[accRow("ADD")]);
+ for(const broken of [[],[["Wrong format"]],first(aHeader,[]),first(aHeader,[["INDOSAT","VAS","VAS","Paket", "Provider",1000,900,900]])]){
+  assert.throws(()=>inspectRawPricelist("acc.xlsx",multiFile([["Additional PL",add],["PL Nasional",broken]]),"ACCESSORIES"),/PL Nasional/);
+ }
 });
 test("ACC discovers second valid sheet after empty/notes, preserves fixed RAW columns even when additional columns move",()=>{
  const h=[aHeader[1],aHeader[3],aHeader[0],aHeader[5],aHeader[6],aHeader[7],aHeader[4],aHeader[2],aHeader[9]];
