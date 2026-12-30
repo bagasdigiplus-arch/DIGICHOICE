@@ -63,3 +63,60 @@ test("wrong workbook and stale digest blocked, failed batch leaves old source, r
  f.setFail(false);assert.equal(f.call("rawCatalogBegin",input).ok,true);
  assert.equal(f.call("rawCatalogRollback",{...common,token}).ok,true);const restored=f.get("ACCESSORIES");assert.equal(restored[5][8].formulaValue,"=1+1");assert.equal(restored[6][1].stringValue,"OLDTAIL");assert.equal(f.call("getMasterBundle").masterBundleVersion,1);assert.equal(f.props.has("DC_RAW_CATALOG_PENDING_V1"),false);
 });
+
+test("confirmed receipt is read-only and same-file begin/finalize replay does not rewrite RAW or publish a new version",()=>{
+ const f=fixture(),common={mode:"ACCESSORIES",expectedCatalogId:"source",fileSha:"c".repeat(64)},token="a".repeat(64);
+ const status=f.call("rawCatalogStatus",common);assert.equal(status.rawCatalogProtocol,2);
+ const input={...common,token,expectedRawSha:status.rawSha,expectedMasterBundleVersion:1,values:rows("ACCESSORIES","NEW")};
+ const stage=f.call("rawCatalogBegin",input);assert.equal(stage.derivedStableReadCount,1);
+ assert.equal(f.call("rawCatalogStatus",{...common,fileSha:"d".repeat(64)}).code,"RAW_TRANSACTION_PENDING");
+ const bundle=JSON.stringify({devices:[{SAP_Article:"OLD"}],accessories:[{SAP_Article:"NEW"}]});
+ const finalInput={...common,token,derivedSha:stage.derivedSha,masterBundleJson:bundle};
+ const final=f.call("rawCatalogFinalize",finalInput);assert.equal(final.ok,true);assert.equal(final.masterBundleVersion,2);
+ const writes=f.writes(),files=f.files.size,props=JSON.stringify([...f.props]);
+ const read=f.call("rawCatalogStatus",common);
+ assert.equal(read.alreadyCommitted,true);assert.equal(read.masterBundleVersion,2);assert.equal(read.masterBundleSha,sha(bundle));assert.equal(read.phase,"confirmed");
+ assert.equal(JSON.stringify([...f.props]),props);
+ assert.equal(f.call("rawCatalogBegin",input).alreadyCommitted,true);
+ assert.equal(f.call("rawCatalogFinalize",finalInput).alreadyCommitted,true);
+ assert.equal(f.writes(),writes);assert.equal(f.files.size,files);
+ assert.equal(f.call("getMasterBundle").masterBundleVersion,2);
+ // A different file remains a normal preview; never show the old receipt.
+ assert.equal(f.call("rawCatalogStatus",{...common,fileSha:"e".repeat(64)}).alreadyCommitted,undefined);
+ // An external raw edit invalidates the receipt, not just its advertised version.
+ f.get("ACCESSORIES")[5][1]={stringValue:"EXTERNAL"};
+ assert.equal(f.call("rawCatalogStatus",common).alreadyCommitted,undefined);
+ assert.equal(f.call("rawCatalogBegin",input).ok,false);assert.equal(f.writes(),writes);
+});
+
+test("exact pending journal tracks separated derived observations; foreign RAW cannot be overwritten",()=>{
+ const f=fixture(),common={mode:"DEVICES",expectedCatalogId:"source",fileSha:"b".repeat(64)},token="a".repeat(64);
+ const s=f.call("rawCatalogStatus",common);
+ const input={...common,token,expectedRawSha:s.rawSha,expectedMasterBundleVersion:1,values:rows("DEVICES","NEW")};
+ const first=f.call("rawCatalogBegin",input);assert.equal(first.ok,true);assert.equal(first.derivedStableReadCount,1);
+ assert.equal(f.call("rawCatalogStatus",common).phase,"raw_written");
+ assert.equal(f.call("rawCatalogBegin",input).derivedStableReadCount,2);assert.equal(f.writes(),1);
+ f.get("DEVICES")[5][1]={stringValue:"EXTERNAL"};
+ assert.equal(f.call("rawCatalogStatus",common).code,"RAW_EXTERNAL_CHANGE");
+ assert.equal(f.call("rawCatalogBegin",input).ok,false);assert.equal(f.writes(),1);
+ assert.equal(f.call("rawCatalogRollback",{...common,token}).ok,false);
+ assert.equal(f.call("getMasterBundle").masterBundleVersion,1);
+});
+test("lost finalize after pointer publication but before receipt recovers exact journal without writing again",()=>{
+ const f=fixture(),common={mode:"MASTER_VAS",expectedCatalogId:"source",fileSha:"c".repeat(64)},token="a".repeat(64);
+ const status=f.call("rawCatalogStatus",common);
+ const input={...common,token,expectedRawSha:status.rawSha,expectedMasterBundleVersion:1,values:rows("MASTER_VAS","NEW")};
+ const stage=f.call("rawCatalogBegin",input);assert.equal(stage.ok,true);
+ const priorJournal=JSON.parse(f.props.get("DC_RAW_CATALOG_PENDING_V1")!);
+ const bundle=JSON.stringify({devices:[{SAP_Article:"OLD"}],accessories:[{SAP_Article:"OLDACC"}],masterVas:[{sku:"NEW"}]});
+ const finalize=f.call("rawCatalogFinalize",{...common,token,derivedSha:stage.derivedSha,masterBundleJson:bundle});assert.equal(finalize.ok,true);
+ // Simulate process dying precisely after durable pointer write and before
+ // recording receipt. The master is new but old journal remains.
+ f.props.delete("DC_RAW_CATALOG_RECEIPT_V1");
+ f.props.set("DC_RAW_CATALOG_PENDING_V1",JSON.stringify({...priorJournal,bundleSha:sha(bundle),derivedSha:stage.derivedSha}));
+ const writes=f.writes(),files=f.files.size;
+ const read=f.call("rawCatalogStatus",common);assert.equal(read.pending,true);assert.equal(read.masterBundleVersion,1);
+ const recovered=f.call("rawCatalogBegin",input);assert.equal(recovered.alreadyCommitted,true);assert.equal(recovered.masterBundleVersion,2);
+ assert.equal(f.writes(),writes);assert.equal(f.files.size,files);assert.equal(f.props.has("DC_RAW_CATALOG_PENDING_V1"),false);
+ assert.equal(f.call("rawCatalogStatus",common).alreadyCommitted,true);
+});

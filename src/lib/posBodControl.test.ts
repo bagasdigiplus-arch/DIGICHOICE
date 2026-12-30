@@ -19,6 +19,8 @@ test("uncertain BOD response offers a status check and renders failure and succe
  assert.doesNotMatch(success,/pos-start-bod/);assert.match(success,/BOD berhasil tersimpan/);
  assert.match(render(true,false,{kind:"error",text:"BOD ditolak"}),/BOD ditolak/);
  assert.equal(render(false,false,null),"");
+ assert.equal(render(false,true,null),"");
+ assert.equal(render(false,true,unknown),"");
 });
 test("SOH stock screen no longer includes any clear/hapus action, upload remains accessible",()=>{
  const markup=renderToStaticMarkup(React.createElement(SohStockView,{sohItems:[{sku:"QA-1",productName:"QA Device",itemType:"Device",category:"Device",onHandQty:1}],batches:[],sohDeductionLogs:[],onOpenUploadSoh:()=>{}}));

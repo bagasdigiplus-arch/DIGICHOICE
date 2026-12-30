@@ -1,4 +1,6 @@
 "use client";
+import {sohQuantityBasis} from "@/lib/sohUploadVerification";
+import {knownSharedMasterBundleVersion} from "@/lib/realtimeSyncClient";
 
 import React, { useState, useRef, useCallback } from "react";
 import {canUploadMaster,type StaffRole} from "@/lib/staffAuth";
@@ -115,7 +117,7 @@ interface DataUploadModalProps {
   masterVas?: MasterVasItem[];
   onApplyBundle?: (
     bundle: ParsedWorkbookBundle,
-    options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
+    options?: { fromMasterDbReplace?: boolean; targetSheetName?: string; expectedSohBasis?: string; expectedMasterVersion?:number }
   ) => Promise<UploadApplyResult | void | boolean> | UploadApplyResult | void | boolean;
   onApplyDevices: (updated: MasterDevice[]) => void;
   onApplyAccessories: (updated: AccessoryItem[]) => void;
@@ -269,6 +271,8 @@ export default function DataUploadModal({
   const [syncErrorMsg, setSyncErrorMsg] = useState<string>("");
   const [applyFeedback,setApplyFeedback]=useState<UploadFeedback|null>(null);
   const applyInFlight=useRef(false);
+  const previewSohBasis=useRef<string|undefined>(undefined);
+  const previewMasterVersion=useRef<number|undefined>(undefined);
   const [syncVerification, setSyncVerification] =
     useState<PriceListSyncVerification | null>(null);
   const [showAppsScriptGuide, setShowAppsScriptGuide] = useState<boolean>(false);
@@ -497,6 +501,8 @@ export default function DataUploadModal({
   ) => {
     cancelActiveParse(false);
     const seq = parseSeqRef.current;
+    previewSohBasis.current=sohQuantityBasis(sohItems);
+    previewMasterVersion.current=knownSharedMasterBundleVersion();
     setIsParsingFile(true);
     setParseProgress({
       stage: "NORMALIZING_SKU",
@@ -563,6 +569,8 @@ export default function DataUploadModal({
     setApplyFeedback(null);
     cancelActiveParse(false);
     const seq = parseSeqRef.current;
+    previewSohBasis.current=sohQuantityBasis(sohItems);
+    previewMasterVersion.current=knownSharedMasterBundleVersion();
 
     setErrorMsg("");
     setSyncErrorMsg("");
@@ -896,7 +904,7 @@ export default function DataUploadModal({
     setApplyFeedback({status:"saving",message:"Tunggu verifikasi penyimpanan. Jangan tutup atau upload ulang."});
     setSyncErrorMsg("");
     try {
-      const result=normalizeUploadResult(await onApplyBundle?.(pendingBundle));
+      const result=normalizeUploadResult(await onApplyBundle?.(pendingBundle,{expectedSohBasis:previewSohBasis.current,expectedMasterVersion:previewMasterVersion.current}));
       setApplyFeedback(result);
       // Require a fresh preview after a rejection or uncertain result.
       setPendingBundle(null);
@@ -2559,7 +2567,7 @@ export default function DataUploadModal({
                     ? canUpload
                       ? "Perbarui Daftar Pusat"
                       : "Khusus SPV"
-                    : "Terapkan"}
+                    : selectedType==="SOH"?"Simpan & Upload SOH":"Terapkan"}
                 </span>
               </button>
             )}

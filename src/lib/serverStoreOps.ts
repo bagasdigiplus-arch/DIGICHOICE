@@ -2,7 +2,8 @@ import {catalogMembership} from "./catalogMembership";
 import {applyEtpCheckChanges} from "./etpCheckChanges";
 import {encodeMasterWire,MASTER_WIRE_LIMIT} from "./masterWire";
 import {normalizeCatalogQuarantine,assertQuarantineTransition,blockedSaleItem,activeQuarantine} from "./catalogQuarantine";
-import {promoUploadFingerprint} from "./sharedUploadHash";
+import {hashUpload,promoUploadFingerprint} from "./sharedUploadHash";
+import {sohStockSignature,sohQuantityBasis,findSohReceipt} from "./sohUploadVerification";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -535,6 +536,7 @@ function buildCoreMetaRows(state: SharedStoreOpsPayload): SheetCellValue[][] {
     ["promoExplicitlyCleared", Boolean(state.promoExplicitlyCleared) ? "true" : "false", updatedAt],
     ["dailyOps", JSON.stringify(state.dailyOps || INITIAL_DAILY_OPS), updatedAt],
     ["staffPresets", JSON.stringify(state.staffPresets || STAFF_PRESETS), updatedAt],
+    ["sohUploadReceipts", JSON.stringify(state.sohUploadReceipts || []), updatedAt],
   ];
 }
 
@@ -680,7 +682,10 @@ export function parseSplitStoreOpsTables(
     }
   }
 
+  let sohUploadReceipts:SharedStoreOpsPayload["sohUploadReceipts"]=[];
+  try{sohUploadReceipts=JSON.parse(metaMap.get("sohUploadReceipts")||"[]");}catch{}
   return hydrateStateFromParsed({
+    sohUploadReceipts,
     version,
     revisionEpoch: metaMap.get("revisionEpoch") || newRevisionEpoch(),
     nextBatchNumber: Number(metaMap.get("nextBatchNumber") || 1),
@@ -990,7 +995,7 @@ export async function requestRawCatalogBackend(payload:Record<string,unknown>,ti
 }
 
 function sharedMasterEnabled():boolean {return process.env.DIGICHOICE_SHARED_MASTER==="1";}
-async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundle:Record<string,unknown>|null;version:number;quarantineGuardVersion?:number}>{
+async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundle:Record<string,unknown>|null;version:number;quarantineGuardVersion?:number;sha?:string}>{
   if(!cfg.secret)throw new Error("SYNC_SECRET wajib untuk Master Database.");
   const res=await postAppsScriptAction(cfg,{action:"getMasterBundle"},APPS_SCRIPT_READ_TIMEOUT_MS);
   const version=Number(res.masterBundleVersion);
@@ -1001,7 +1006,7 @@ async function readSharedMasterSnapshot(cfg:AppsScriptSyncConfig):Promise<{bundl
   const value=JSON.parse(raw);
   if(!value||!Array.isArray(value.devices)||!value.devices.length||!Array.isArray(value.accessories)||!value.accessories.length)throw new Error("Master bersama tidak lengkap.");
   normalizeCatalogQuarantine(value.catalogQuarantine);
-  return {bundle:{...value,sharedMasterVersion:version},version,quarantineGuardVersion:res.quarantineGuardVersion};
+  return {bundle:{...value,sharedMasterVersion:version},version,quarantineGuardVersion:res.quarantineGuardVersion,sha};
 }
 
 function updateOpsMetaCache(state: {
@@ -1064,6 +1069,7 @@ function hydrateStateFromParsed(
       ? parsed.activityHistory
       : [],
     sohItems: Array.isArray(parsed.sohItems) ? parsed.sohItems : [],
+    sohUploadReceipts: Array.isArray(parsed.sohUploadReceipts)?parsed.sohUploadReceipts.slice(0,20):[],
     sohDeductionLogs: Array.isArray(parsed.sohDeductionLogs)
       ? parsed.sohDeductionLogs
       : [],
@@ -1377,15 +1383,15 @@ async function hydrateStoreOpsRemote(options?: {forceRemote?:boolean}):Promise<S
     };
   }
 
-  const localState = loadStoreOpsState();
-  const knownVersion =
-    typeof globalHolder.__digiChoiceRemoteVersion === "number"
-      ? globalHolder.__digiChoiceRemoteVersion
-      : 0;
-  const hadPriorError = Boolean(globalHolder.__digiChoiceLastSyncError);
-
+  let localState=loadStoreOpsState();
+  let knownVersion=0;
+  let hadPriorError=Boolean(globalHolder.__digiChoiceLastSyncError);
   try {
     await flushSyncQueue();
+    localState=loadStoreOpsState();
+    hadPriorError=Boolean(globalHolder.__digiChoiceLastSyncError);
+    const remoteVersion=globalHolder.__digiChoiceRemoteVersion;
+    knownVersion=!hadPriorError&&typeof remoteVersion==="number"&&remoteVersion===localState.version?remoteVersion:0;
 
     // Warm 2,500ms meta cache prevents polling bursts from hitting Apps Script repeatedly
     // Bypass cache if a prior sync error occurred so recovery/failure is always truthful.
@@ -1466,6 +1472,17 @@ async function hydrateStoreOpsRemote(options?: {forceRemote?:boolean}):Promise<S
 
     const remoteState = parseRemoteStatePayload(res);
     if (remoteState) {
+      if(res.storageFormat==="split_v1"){
+        // Split tables were read under the Apps Script lock. A higher cache
+        // cursor may reflect an abandoned local write; never serve or publish it.
+        if(!remoteState.sohItems.length&&localState.sohItems.length&&!remoteState.sohExplicitlyCleared){
+          const syncError="SOH pusat tiba-tiba kosong tanpa Clear SOH. Data lokal dipertahankan hanya untuk tampilan; operasi dibatalkan.";
+          globalHolder.__digiChoiceLastSyncError=syncError;
+          return {ok:false,state:localState,remoteVersion:remoteState.version,source:"remote_error",syncError};
+        }
+        installVerifiedUploadState(remoteState);
+        return {ok:true,state:remoteState,remoteVersion:remoteState.version,source:"remote"};
+      }
       globalHolder.__digiChoiceRemoteVersion = remoteState.version;
       updateOpsMetaCache(remoteState);
       return {
@@ -1575,6 +1592,31 @@ interface PushResult {
   error?: string;
 }
 
+async function readAuthoritativeUploadState(cfg:AppsScriptSyncConfig):Promise<SharedStoreOpsPayload>{
+  const response=await postAppsScriptAction(cfg,{action:"getOpsState",knownVersion:0},APPS_SCRIPT_READ_TIMEOUT_MS);
+  if(response.ok!==true||response.storageFormat!=="split_v1"||response.empty||response.unchanged||!response.tables)throw new Error("Tab operasional privat belum terverifikasi; upload dibatalkan.");
+  const state=parseSplitStoreOpsTables(response.tables);
+  if(!state||state.version!==Number(response.version)||!Array.isArray(response.tables.sohItems)||!Array.isArray(response.tables.activePromos)||!Array.isArray(response.tables.activeBatches))throw new Error("Readback Google Sheet tidak lengkap.");
+  const keys=new Set<string>();
+  if(state.sohItems.some(item=>{const key=normalizeSkuKey(item.sku);if(!key||keys.has(key)||!Number.isSafeInteger(item.onHandQty)||item.onHandQty<0)return true;keys.add(key);return false;}))throw new Error("SOH pusat berisi SKU atau Qty yang tidak valid; jangan timpa sebelum rekonsiliasi.");
+  return state;
+}
+
+export async function verifyStoreOpsUploadState():Promise<SharedStoreOpsPayload>{
+  const cfg=getEffectiveAppsScriptSyncConfig();
+  if(!cfg?.secret)throw new Error("Penyimpanan pusat belum terhubung.");
+  return readAuthoritativeUploadState(cfg);
+}
+
+function installVerifiedUploadState(state:SharedStoreOpsPayload){
+  globalHolder.__digiChoiceStoreState=state;
+  globalHolder.__digiChoiceRemoteVersion=state.version;
+  globalHolder.__digiChoiceRemoteStorageFormat="split_v1";
+  globalHolder.__digiChoiceRemoteHydrated=true;
+  globalHolder.__digiChoiceLastSyncError=null;
+  updateOpsMetaCache(state);
+  saveStoreOpsStateToDisk(state);
+}
 async function pushStateToAppsScript(
   cfg: AppsScriptSyncConfig,
   nextState: SharedStoreOpsPayload,
@@ -1584,6 +1626,7 @@ async function pushStateToAppsScript(
   expectedMasterBundleVersion?:number
 ): Promise<PushResult> {
   try {
+    const upload=actionReason==="UPLOAD_SOH"||actionReason==="UPLOAD_PROMO";
     const preferSplitPatch =
       globalHolder.__digiChoiceRemoteStorageFormat !== "legacy_blob";
 
@@ -1603,7 +1646,7 @@ async function pushStateToAppsScript(
 
       // Seamless fallback to legacy setOpsState when remote Web App is still Revisi 14
       if (isUnsupportedOpsActionError(res.code, res.error)) {
-        if(actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Backend master Revisi 16 diperlukan."};
+        if(upload||actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Backend privat split diperlukan; tidak ada fallback upload."};
         globalHolder.__digiChoiceRemoteStorageFormat = "legacy_blob";
         if (!globalHolder.__digiChoiceSplitWriteFallbackWarned) {
           globalHolder.__digiChoiceSplitWriteFallbackWarned = true;
@@ -1626,7 +1669,7 @@ async function pushStateToAppsScript(
         globalHolder.__digiChoiceRemoteStorageFormat = "split_v1";
       }
     } else {
-      if(actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Storage split Revisi 16 diperlukan."};
+      if(upload||actionReason==="SUBMIT_POS_CART"||expectedMasterBundleVersion!==undefined)return {synced:false,conflict:false,code:"MASTER_BACKEND_UNREADY",error:"Storage split privat diperlukan; tidak ada fallback upload."};
       const legacyPayload: Record<string, unknown> = {
         action: "setOpsState",
         expectedVersion,
@@ -1685,14 +1728,20 @@ async function pushStateToAppsScript(
       return { synced: false, conflict: false, code: res.code, error: msg };
     }
 
-    const confirmedVersion = Math.max(
-      nextState.version,
-      Number(res.version || nextState.version)
-    );
-    const confirmedState: SharedStoreOpsPayload =
-      confirmedVersion !== nextState.version
-        ? { ...nextState, version: confirmedVersion }
-        : nextState;
+    if(upload){
+      const readback=await readAuthoritativeUploadState(cfg);
+      const expectedReceipt=nextState.sohUploadReceipts?.[0];
+      const receipt=expectedReceipt&&findSohReceipt(readback.sohUploadReceipts,expectedReceipt.id);
+      const verified=readback.version>=expectedVersion+1&&(actionReason==="UPLOAD_SOH"
+        ? (expectedReceipt ? receipt?.fingerprint===expectedReceipt.fingerprint && (readback.version>expectedVersion+1 || hashUpload(sohStockSignature(readback.sohItems))===expectedReceipt.fingerprint) : sohStockSignature(readback.sohItems)===sohStockSignature(nextState.sohItems))
+        : promoUploadFingerprint(readback.activePromos)===promoUploadFingerprint(nextState.activePromos));
+      installVerifiedUploadState(readback);
+      if(!verified)return {synced:false,conflict:false,remoteState:readback,error:"Data tersimpan belum cocok dengan hasil upload. Periksa data pusat; jangan ulangi penulisan."};
+      return {synced:true,conflict:false,remoteState:readback};
+    }
+    const confirmedVersion = Number(res.version);
+    if(!Number.isSafeInteger(confirmedVersion)||confirmedVersion!==expectedVersion+1)return {synced:false,conflict:false,error:"Versi hasil simpan tidak terkonfirmasi oleh server."};
+    const confirmedState:SharedStoreOpsPayload={...nextState,version:confirmedVersion,updatedAt:res.updatedAt||nextState.updatedAt};
 
     globalHolder.__digiChoiceStoreState = confirmedState;
     globalHolder.__digiChoiceRemoteVersion = confirmedVersion;
@@ -1853,7 +1902,19 @@ export async function executeStoreOpsActionAsync(
   const initialMasterRead=action==="SUBMIT_POS_CART"&&sharedMasterEnabled()&&cfg?.secret
     ?readSharedMasterSnapshot(cfg).then(value=>({value}),error=>({error}))
     :null;
-  const hydration = await ensureStoreOpsHydratedDetailedAsync({
+  const isUpload=action==="UPLOAD_SOH"||action==="UPLOAD_PROMO";
+  let hydration:StoreOpsHydrationResult;
+  if(cfg&&isUpload){
+    try{
+      await flushSyncQueue();
+      const state=await readAuthoritativeUploadState(cfg);
+      installVerifiedUploadState(state);
+      hydration={ok:true,state,remoteVersion:state.version,source:"remote"};
+    }catch(err){
+      const error=err instanceof Error?err.message:"Penyimpanan pusat belum terverifikasi.";
+      return {ok:false,statusCode:503,state:loadStoreOpsState(),storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};
+    }
+  }else hydration=await ensureStoreOpsHydratedDetailedAsync({
     forceRemote: Boolean(cfg) && action !== "SYNC_CLIENT_SNAPSHOT",
   });
 
@@ -1901,6 +1962,10 @@ export async function executeStoreOpsActionAsync(
   let lastResult: StoreOpsActionResult | null = null;
 
   while (attempt <= MAX_CONFLICT_RETRIES) {
+    if(cfg&&isUpload&&attempt>0){
+      try{installVerifiedUploadState(await readAuthoritativeUploadState(cfg));}
+      catch(err){const error=err instanceof Error?err.message:"Penyimpanan pusat belum terverifikasi.";return {ok:false,statusCode:503,state:loadStoreOpsState(),storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false};}
+    }
     const expectedVersion =
       typeof globalHolder.__digiChoiceRemoteVersion === "number"
         ? globalHolder.__digiChoiceRemoteVersion
@@ -1970,7 +2035,7 @@ export async function executeStoreOpsActionAsync(
       };
     }
 
-    if (pushRes.conflict && attempt < MAX_CONFLICT_RETRIES) {
+    if (pushRes.conflict && attempt < (isUpload?1:MAX_CONFLICT_RETRIES) && (!isUpload || (action==="UPLOAD_SOH"?typeof body.expectedSohBasis==="string":typeof body.expectedPromoFingerprint==="string"))) {
       // globalHolder.__digiChoiceStoreState & __digiChoiceRemoteVersion already updated from conflict payload
       attempt += 1;
       continue;
@@ -1986,7 +2051,7 @@ export async function executeStoreOpsActionAsync(
       (pushRes.code === "PROTECTED_SOH_WIPE" || pushRes.code === "MASTER_VERSION_CONFLICT")
         ? 409
         : pushRes.conflict
-        ? 502
+        ? (isUpload?409:502)
         : 503;
     const errMsg =
       pushRes.error ||
@@ -2842,10 +2907,22 @@ function executeStoreOpsActionInternal(
       if (!item || typeof item.sku !== "string" || !item.sku.trim() || !["Device","Accessory"].includes(item.itemType) || typeof item.productName !== "string" || !item.productName.trim() || !Number.isSafeInteger(item.onHandQty) || item.onHandQty < 0) return true;
       const key=normalizeSkuKey(item.sku);if(!key||keys.has(key))return true;keys.add(key);return false;
     })) return {ok:false,statusCode:400,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false,error:"SOH kosong, duplikat SKU, atau jumlah tidak valid. Data sebelumnya tetap aman."};
+    const id=typeof body.requestId==="string"&&/^[a-zA-Z0-9_-]{8,100}$/.test(body.requestId)?body.requestId:crypto.randomUUID();
+    const fingerprint=hashUpload(sohStockSignature(incomingSoh));
+    const previous=findSohReceipt(currentAfterAutoEod.sohUploadReceipts,id);
+    if(previous){
+      if(previous.fingerprint!==fingerprint)return {ok:false,statusCode:409,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false,error:"ID upload sebelumnya dipakai untuk file berbeda."};
+      return {ok:true,statusCode:200,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false};
+    }
+    if(typeof body.expectedSohBasis==="string" && body.expectedSohBasis!==sohQuantityBasis(currentAfterAutoEod.sohItems)){
+      return {ok:false,statusCode:409,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false,error:"Stok berubah setelah preview file. Muat ulang SOH dan cek file kembali sebelum menyimpan."};
+    }
+    const receipt={id,fingerprint,skuCount:incomingSoh.length,totalQty:incomingSoh.reduce((sum,item)=>sum+item.onHandQty,0),committedAt:serverNowIso};
     const updated = commitStoreOpsStateInternal(
       {
         ...currentAfterAutoEod,
         sohItems: incomingSoh,
+        sohUploadReceipts:[receipt,...(currentAfterAutoEod.sohUploadReceipts||[])].slice(0,20),
         sohExplicitlyCleared: false,
         masterRevision: (currentAfterAutoEod.masterRevision || 0) + 1,
       },
@@ -2886,6 +2963,7 @@ function executeStoreOpsActionInternal(
     const incomingPromos = Array.isArray(body?.activePromos)
       ? deduplicateActivePromos(body.activePromos as ActivePromoRule[])
       : [];
+    if(!incomingPromos.length)return {ok:false,statusCode:400,state:currentAfterAutoEod,storageBackend,serverNowIso,mutated:false,error:"Upload promo kosong. Data lama tetap; gunakan Clear Promo khusus SPV untuk menghapus."};
     const updated = commitStoreOpsStateInternal(
       {
         ...currentAfterAutoEod,
@@ -3201,7 +3279,7 @@ export async function saveMasterBundleServerAsync(
   bundle: Record<string, unknown> | null,
   expectedMasterBundleVersion?:number,
   options?:{allowQuarantineResolution?:boolean;uploadOnly?:boolean}
-): Promise<StoreOpsActionResult & {masterBundleVersion?:number}> {
+): Promise<StoreOpsActionResult & {masterBundleVersion?:number;syncPending?:boolean}> {
   if(sharedMasterEnabled()){
     const cfg=getEffectiveAppsScriptSyncConfig();
     const reject=(error:string,statusCode=503):StoreOpsActionResult=>({ok:false,statusCode,state:loadStoreOpsState(),storageBackend:"sync_error",serverNowIso:new Date().toISOString(),error,syncError:error,mutated:false});
@@ -3213,13 +3291,18 @@ export async function saveMasterBundleServerAsync(
     const raw=JSON.stringify({schemaVersion:MASTER_CACHE_SCHEMA_VERSION,...normalized});
     if(raw.length>6_000_000||Buffer.byteLength(JSON.stringify(encodeMasterWire(normalized)),"utf8")>MASTER_WIRE_LIMIT-100_000)return reject("Master melebihi kapasitas sinkronisasi; versi lama dipertahankan.",409);
     const sha=crypto.createHash("sha256").update(raw,"utf8").digest("hex");
+    let written:AppsScriptOpsResponse|undefined;
     try{
-      const written=await postAppsScriptAction(cfg,{action:"publishMasterBundle",expectedMasterBundleVersion,masterBundleJson:raw,...(options?.allowQuarantineResolution===true?{allowQuarantineResolution:true}:{})},APPS_SCRIPT_WRITE_TIMEOUT_MS);
-      if(written.ok!==true||!Number.isSafeInteger(written.masterBundleVersion)||written.masterBundleSha!==sha)return reject(written.error||"Penyimpanan Master belum terkonfirmasi.",written.code==="MASTER_VERSION_CONFLICT"?409:503);
+      written=await postAppsScriptAction(cfg,{action:"publishMasterBundle",expectedMasterBundleVersion,masterBundleJson:raw,...(options?.allowQuarantineResolution===true?{allowQuarantineResolution:true}:{})},APPS_SCRIPT_WRITE_TIMEOUT_MS);
+      if(written.ok===false&&written.code==="MASTER_VERSION_CONFLICT")return reject(written.error||"Master berubah; cek ulang upload.",409);
+    }catch{/* A lost acknowledgement is not permission to replay the write. */}
+    try{
       const confirmed=await readSharedMasterSnapshot(cfg);
-      if(confirmed.version!==written.masterBundleVersion||!confirmed.bundle)return reject("Versi Master berubah sebelum verifikasi selesai.",409);
-      // Existing masterRevision notifications cause other browsers to reload shared snapshot.
+      if(confirmed.sha!==sha||!confirmed.bundle||confirmed.version<Number(expectedMasterBundleVersion)||confirmed.version>Number(expectedMasterBundleVersion)+1)return reject(written?.error||"Master belum terkonfirmasi. Periksa versi pusat sebelum mengulangi.",503);
+      // Publication succeeded even if its response or version notification was
+      // lost. The pointer and verified SHA, not the notification, are authority.
       const result=await executeStoreOpsActionAsync({action:"NOTIFY_MASTER_UPDATE"});
+      if(!result.ok||result.syncError)return {ok:true,statusCode:200,state:result.state,storageBackend:"apps_script",serverNowIso:new Date().toISOString(),mutated:true,masterBundleVersion:confirmed.version,syncPending:true};
       return {...result,masterBundleVersion:confirmed.version};
     }catch(err){return reject(err instanceof Error?err.message:"Master bersama belum terkonfirmasi.");}
   }

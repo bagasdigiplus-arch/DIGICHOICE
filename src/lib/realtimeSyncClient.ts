@@ -1,6 +1,8 @@
 import {isConfirmedSessionRejection} from "./sessionVerification";
-import {normalizeSkuKey} from "./storeOperations";
-import {getOperationalDateParts} from "./wibTime";
+import {sohStockMatches,pendingSohRequest,clearPendingSohRequest,findSohReceipt} from "./sohUploadVerification";
+import {mergeOperationalMasterUpload} from "./operationalMasterUpload";
+export {sohStockMatches} from "./sohUploadVerification";
+import {bodResponseConfirmsDate} from "./bodUiState";
 import {encodeMasterWire,decodeMasterWire} from "./masterWire";
 import {isQaDemo,qaState,qaApply,qaMaster,qaPublishMaster,subscribeQa} from "./qaDemo";
 import {
@@ -24,6 +26,8 @@ export type SyncActionResponse = {
   ok: boolean;
   code?: string;
   bodConfirmationPending?: boolean;
+  uploadConfirmedCount?: number;
+  syncPending?:boolean;
   statusCode?: number;
   storageBackend?: StorageBackend;
   serverNowIso?: string;
@@ -110,7 +114,7 @@ async function runTrackedMutation<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function fetchStoreOpsSnapshotDetailed(
-  knownVersion?: number
+  knownVersion?: number, verifyUpload=false
 ): Promise<StoreOpsSnapshotResult> {
   if(isQaDemo())return {ok:true,statusCode:200,state:qaState(),storageBackend:"memory",serverNowIso:new Date().toISOString()};
   const generation=authHandlerGeneration;
@@ -119,7 +123,7 @@ export async function fetchStoreOpsSnapshotDetailed(
       typeof knownVersion === "number" && Number.isInteger(knownVersion) && knownVersion > 0
         ? knownVersion
         : 0;
-    const url =
+    const url = verifyUpload ? "/api/store-ops?verifyUpload=1" :
       queryVersion > 0
         ? `/api/store-ops?knownVersion=${encodeURIComponent(String(queryVersion))}`
         : "/api/store-ops";
@@ -220,7 +224,8 @@ export async function fetchStoreOpsSnapshot(): Promise<SharedStoreOpsPayload | n
 }
 
 export async function postStoreOpsAction(
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  options?: {signal?:AbortSignal}
 ): Promise<SyncActionResponse> {
   if(isQaDemo())return qaApply(payload);
   const generation=authHandlerGeneration;
@@ -236,10 +241,11 @@ export async function postStoreOpsAction(
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
           body,
+          signal:options?.signal,
         },
         {
           timeoutMs: upload ? 175_000 : STORE_OPS_MUTATION_TIMEOUT_MS,
-          maxRetries: STORE_OPS_MAX_RETRIES,
+          maxRetries: upload ? 0 : STORE_OPS_MAX_RETRIES,
         }
       );
       const contentType = res.headers.get("content-type") || "";
@@ -333,9 +339,10 @@ export async function fetchSyncedMasterBundle(knownVersion?:number): Promise<Rec
 }
 
 export async function publishSyncedMasterBundle(
-  bundle: Record<string, unknown>
+  bundle: Record<string, unknown>,
+  options?:{operationalPatch?:boolean;expectedVersion?:number}
 ): Promise<SyncActionResponse> {
-  if(isQaDemo())return qaPublishMaster(bundle);
+  if(isQaDemo())return qaPublishMaster(options?.operationalPatch?mergeOperationalMasterUpload(qaMaster(),bundle):bundle);
   const generation=authHandlerGeneration;
   return runTrackedMutation(async () => {
     try {
@@ -345,7 +352,7 @@ export async function publishSyncedMasterBundle(
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-          body: JSON.stringify({ bundleWire:encodeMasterWire(bundle),expectedMasterBundleVersion:masterBundleVersion }),
+          body: JSON.stringify(options?.operationalPatch?{operationalPatch:bundle,expectedMasterBundleVersion:options.expectedVersion}:{bundleWire:encodeMasterWire(bundle),expectedMasterBundleVersion:masterBundleVersion}),
         },
         {
           timeoutMs: 285_000,
@@ -378,6 +385,9 @@ export async function publishSyncedMasterBundle(
         storageBackend: data?.storageBackend,
         serverNowIso: data?.serverNowIso,
         state: data?.state,
+        syncPending:data?.syncPending,
+        syncError:data?.syncError,
+        lastSyncError:data?.lastSyncError,
         error:
           data?.error ||
           (!res.ok
@@ -410,6 +420,7 @@ export function subscribeStoreOpsRealtime(params: {
   onStatusChange?: (connected: boolean) => void;
   onSyncStatus?: (status: SyncStatusInfo) => void;
   onUnauthorized?: () => void;
+  shouldPollFast?:()=>boolean;
 }): () => void {
   if (typeof window === "undefined") return () => {};
   if (isQaDemo()) return subscribeQa(params);
@@ -426,6 +437,7 @@ export function subscribeStoreOpsRealtime(params: {
   let pollSeq = 0;
   let httpSyncInFlight = false;
   let lastKnownVersion = 0;
+  let lastHttpStartedAt=-Infinity;
 
   let currentStatus: SyncStatusInfo = {
     connected: false,
@@ -459,6 +471,7 @@ export function subscribeStoreOpsRealtime(params: {
     if (closed) return;
     if (activeMutationCount > 0 || httpSyncInFlight) return;
     httpSyncInFlight = true;
+    lastHttpStartedAt=performance.now();
 
     const mySeq = ++pollSeq;
     const mutationSnapshot = mutationEpoch;
@@ -633,18 +646,20 @@ export function subscribeStoreOpsRealtime(params: {
   triggerImmediateSync();
   connect();
 
-  // HTTP polling fallback every 20s — paused while document is hidden, resumed immediately when visible
+  // Awaiting BOD: 10s read-only polling so another device's confirmation
+  // becomes visible quickly. Normal operation retains the 20s cadence.
   const startPollingTimer = () => {
     if (closed || pollFallbackTimer || document.visibilityState === "hidden") return;
     pollFallbackTimer = setInterval(() => {
       if (
         !closed &&
         document.visibilityState === "visible" &&
-        (!ws || ws.readyState !== WebSocket.OPEN)
+        (!ws || ws.readyState !== WebSocket.OPEN) &&
+        (params.shouldPollFast?.() || performance.now()-lastHttpStartedAt>=19_500)
       ) {
         performHttpSync();
       }
-    }, 20_000);
+    }, 10_000);
   };
 
   const stopPollingTimer = () => {
@@ -689,16 +704,50 @@ export function subscribeStoreOpsRealtime(params: {
   };
 }
 
-// A lost HTTP response is not proof that the write failed. Verify the authoritative date.
-export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<SyncActionResponse>{
- const today=getOperationalDateParts().dateKey;
+// A lost or delayed HTTP response is not proof that the write failed.
+// One early readback can confirm another device's (or our) completed BOD while
+// this single idempotent POST is still awaiting its response. Never resend it.
+export async function confirmBodAfterPossibleTimeout(
+ staffName:string,expectedDate?:string,options?:{probeDelayMs?:number}
+):Promise<SyncActionResponse>{
+ const confirms=(result:SyncActionResponse)=>result.ok&&!result.syncError&&!result.lastSyncError&&bodResponseConfirmsDate(result,expectedDate);
+ const sharedConfirmation=(result:SyncActionResponse)=>confirms(result)&&result.storageBackend==="apps_script";
  return runTrackedMutation(async()=>{
-   const result=await postStoreOpsAction({action:"BOD_START",staffName});
-   if(result.ok&&!result.syncError&&result.state?.dailyOps?.bodCompletedDate===today)return result;
-   if(result.statusCode===0||Number(result.statusCode)>=500||result.ok||(result.statusCode===200&&Boolean(result.syncError||result.lastSyncError))){
-      const verified=await fetchStoreOpsSnapshotDetailed();
-      if(verified.ok&&verified.storageBackend==="apps_script"&&verified.state?.dailyOps?.bodCompletedDate===today)return {...verified,ok:true};
-      const message="Status BOD belum terkonfirmasi di server. Tekan Coba Lagi untuk menyinkronkan data; jangan melakukan BOD berulang.";
+   if(isQaDemo())return qaApply({action:"BOD_START",staffName});
+   const controller=new AbortController();
+   const posted=postStoreOpsAction({action:"BOD_START",staffName},{signal:controller.signal});
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   let probeStarted:Promise<StoreOpsSnapshotResult>|undefined;
+   const probe=()=>probeStarted??(probeStarted=fetchStoreOpsSnapshotDetailed(undefined,true));
+   const delayedProbe=new Promise<{kind:"probe";result:StoreOpsSnapshotResult}>(resolve=>{
+     timer=setTimeout(()=>void probe().then(result=>resolve({kind:"probe",result})),options?.probeDelayMs??7_000);
+   });
+   let result:SyncActionResponse;
+   let usedEarlyProbe=false;
+   try {
+     const first=await Promise.race([posted.then(result=>({kind:"post" as const,result})),delayedProbe]);
+     if(first.kind==="probe"){
+       if(sharedConfirmation(first.result)){
+         // Server status is now conclusive; do not keep the POS waiting on a
+         // lost response. The already-submitted server action is idempotent.
+         controller.abort();
+         return {...first.result,ok:true};
+       }
+       result=await posted;
+     }else result=first.result;
+   }finally{if(timer)clearTimeout(timer);}
+   usedEarlyProbe=Boolean(probeStarted);
+   if(confirms(result))return result;
+   if(!result.statusCode||Number(result.statusCode)>=500||result.ok||(result.statusCode===200&&Boolean(result.syncError||result.lastSyncError))){
+      const verified=await probe();
+      if(sharedConfirmation(verified))return {...verified,ok:true};
+      // If the early read preceded the actual failure it may represent the
+      // pre-BOD state. Do a final fresh read, never another POST.
+      if(usedEarlyProbe){
+        const finalRead=await fetchStoreOpsSnapshotDetailed(undefined,true);
+        if(sharedConfirmation(finalRead))return {...finalRead,ok:true};
+      }
+      const message="Status BOD belum terkonfirmasi di server. Tekan Cek status BOD untuk menyinkronkan data; jangan melakukan BOD berulang.";
       return {...result,ok:false,bodConfirmationPending:true,error:message,syncError:message,lastSyncError:message};
    }
    return result;
@@ -707,32 +756,30 @@ export async function confirmBodAfterPossibleTimeout(staffName:string):Promise<S
 
 // A timeout can mean the upload already committed. Never send another write;
 // only recover if the authoritative server returns the exact stock fingerprint.
-export function sohStockMatches(expected:SohItem[],actual:SohItem[]|undefined):boolean {
-  if(!expected.length||!actual||expected.length!==actual.length)return false;
-  const signature=(items:SohItem[])=>items.map(i=>[
-    normalizeSkuKey(i.sku),i.productName,i.itemType,i.category,i.onHandQty,
-    i.brand||"",i.lob||"",i.unitPrice||0,i.barcode||"",i.upc||"",i.serialNumber||"",
-    [...(i.locations||[])].sort()
-  ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
-  return JSON.stringify(signature(expected))===JSON.stringify(signature(actual));
-}
-export async function uploadSohWithConfirmation(sohItems:SohItem[]):Promise<SyncActionResponse>{
+export async function uploadSohWithConfirmation(sohItems:SohItem[],expectedSohBasis?:string):Promise<SyncActionResponse>{
   return runTrackedMutation(async()=>{
-    const r=await postStoreOpsAction({action:"UPLOAD_SOH",sohItems});
-    if(r.ok&&!r.syncError&&sohStockMatches(sohItems,r.state?.sohItems))return r;
+    const requestId=await pendingSohRequest(sohItems);
+    const r=await postStoreOpsAction({action:"UPLOAD_SOH",sohItems,requestId,expectedSohBasis});
+    const totalQty=sohItems.reduce((sum,item)=>sum+item.onHandQty,0);
+    const verifiedReceipt=(result:SyncActionResponse)=>{
+      const receipt=findSohReceipt(result.state?.sohUploadReceipts,requestId);
+      return receipt?.skuCount===sohItems.length&&receipt.totalQty===totalQty;
+    };
+    if(r.ok&&!r.syncError&&(verifiedReceipt(r)||sohStockMatches(sohItems,r.state?.sohItems))){clearPendingSohRequest(requestId);return {...r,uploadConfirmedCount:sohItems.length};}
     if(r.statusCode===0||Number(r.statusCode)>=500||r.ok){
-      const verified=await fetchStoreOpsSnapshotDetailed();
-      if(verified.ok&&verified.storageBackend==="apps_script"&&sohStockMatches(sohItems,verified.state?.sohItems))return {...verified,ok:true};
-      const error="Status upload SOH belum terkonfirmasi. Muat ulang data pusat dan cek stok sebelum mengulangi.";
+      const verified=await fetchStoreOpsSnapshotDetailed(undefined,true);
+      if(verified.ok&&verified.storageBackend==="apps_script"&&verifiedReceipt(verified)){clearPendingSohRequest(requestId);return {...verified,ok:true,uploadConfirmedCount:sohItems.length};}
+      const error="Status upload SOH belum terkonfirmasi. Cek data pusat; pilih file yang sama untuk memeriksa receipt tanpa penulisan ganda.";
       return {...r,ok:false,error,syncError:error,lastSyncError:error};
     }
+    if(r.statusCode===400||r.statusCode===409||r.statusCode===413)clearPendingSohRequest(requestId);
     return r;
   });
 }
 
 export const storeOpsApi = {
   submitPosCart: (payload:Record<string,unknown>)=>postStoreOpsAction({...payload,action:"SUBMIT_POS_CART"}),
-  startBod: (staffName: string) => confirmBodAfterPossibleTimeout(staffName),
+  startBod: (staffName: string,expectedDate?:string) => confirmBodAfterPossibleTimeout(staffName,expectedDate),
   runEod: (forced = true) =>
     postStoreOpsAction({ action: "EOD_RUN", forced }),
   upsertBatch: (batch: CartBatch, nextBatchNumber?: number) =>
@@ -803,7 +850,7 @@ export async function applySohAndPromoUploadsSequentially(params: {
     const uploadedSoh = params.sohItems;
     sohResult = await params.uploadSoh(uploadedSoh);
     const sohSyncErr = sohResult.syncError || sohResult.lastSyncError;
-    const confirmedCount = sohResult.state?.sohItems?.length;
+    const confirmedCount = sohResult.uploadConfirmedCount ?? sohResult.state?.sohItems?.length;
 
     if (
       !sohResult.ok ||

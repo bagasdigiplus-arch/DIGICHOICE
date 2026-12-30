@@ -770,7 +770,7 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-19-raw-catalog"
+    version: "revisi-20-verified-uploads"
   });
 }
 
@@ -1557,19 +1557,56 @@ function rawDerived_(scope){
   var values=Sheets.Spreadsheets.Values.get(scope.id,a1,{valueRenderOption:"UNFORMATTED_VALUE"}).values||[];
   return {rows:values,sha:masterHash_(JSON.stringify(values))};
 }
+function rawReceipt_(){
+  var v=rawProps_().getProperty(RAW_CATALOG_RECEIPT);
+  return v?JSON.parse(v):null;
+}
+// A receipt is authoritative only while the exact current workbook, RAW, formula
+// snapshot and private master pointer still match. Never treat merely a file name
+// or an old version number as success, and never rewrite from a receipt check.
+function rawVerifiedReceipt_(scope,body,p,current){
+  var r=rawReceipt_();
+  if(!r||r.catalogId!==scope.id||r.mode!==scope.mode||r.fileSha!==String(body.fileSha||"")||
+      !p||p.version!==r.version||p.sha!==r.sha||current.sha!==r.rawSha||
+      !r.derivedSha||rawDerived_(scope).sha!==r.derivedSha)return null;
+  readPrivateMaster_(p);
+  return r;
+}
+function rawRecordReceipt_(scope,pending,p,derivedSha){
+  readPrivateMaster_(p);
+  var receipt={token:pending.token,fileSha:pending.fileSha,catalogId:scope.id,mode:scope.mode,
+    version:p.version,sha:p.sha,rawSha:pending.newSha,derivedSha:derivedSha,confirmedAt:new Date().toISOString()};
+  rawProps_().setProperty(RAW_CATALOG_RECEIPT,JSON.stringify(receipt));
+  rawProps_().deleteProperty(RAW_CATALOG_PENDING);
+  return receipt;
+}
 function rawStatus_(body){
-  var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_(),current=rawEntered_(scope);
+  var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_();
   if(!p)throw Error("Master website belum diinisialisasi.");
-  if(pending&&(pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==String(body.fileSha||"")))return {ok:false,code:"RAW_TRANSACTION_PENDING",error:"Unggahan RAW sebelumnya belum dikonfirmasi. Pilih file dan kategori yang sama untuk melanjutkan."};
-  return {ok:true,rawCatalogProtocol:1,rawSha:pending?pending.oldSha:current.sha,masterBundleVersion:pending?pending.masterVersion:p.version,targetSheet:scope.spec.raw,derivedSheet:scope.spec.derived,oldRows:current.rows,pending:!!pending,token:pending?pending.token:null};
+  if(pending&&(pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==String(body.fileSha||"")))return {ok:false,rawCatalogProtocol:2,code:"RAW_TRANSACTION_PENDING",error:"Unggahan RAW sebelumnya belum dikonfirmasi. Pilih file dan kategori yang sama untuk melanjutkan."};
+  var current=rawEntered_(scope,pending&&pending.newRows,pending&&pending.newCols);
+  if(pending&&current.sha!==pending.oldSha&&current.sha!==pending.newSha)return {ok:false,rawCatalogProtocol:2,code:"RAW_EXTERNAL_CHANGE",error:"RAW berubah di luar transaksi. Periksa sebelum melanjutkan; data tidak ditimpa."};
+  var receipt=!pending?rawVerifiedReceipt_(scope,body,p,current):null;
+  return {ok:true,rawCatalogProtocol:2,rawSha:pending?pending.oldSha:current.sha,masterBundleVersion:pending?pending.masterVersion:p.version,targetSheet:scope.spec.raw,derivedSheet:scope.spec.derived,oldRows:current.rows,pending:!!pending,token:pending?pending.token:receipt?receipt.token:null,
+    ...(receipt?{alreadyCommitted:true,masterBundleSha:receipt.sha,derivedSha:receipt.derivedSha}:{}),
+    phase:receipt?"confirmed":pending?(current.sha===pending.newSha?"raw_written":"raw_prepared"):"ready"};
 }
 function rawBegin_(body){
   var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_(),next=rawNew_(body.values,scope.mode),token=String(body.token||""),fileSha=String(body.fileSha||"");
   if(!/^[a-f0-9]{64}$/i.test(token)||!/^[a-f0-9]{64}$/i.test(fileSha))throw Error("Identitas file RAW tidak valid.");
-  var current=rawEntered_(scope);
+  var current=rawEntered_(scope,pending&&pending.newRows,pending&&pending.newCols);
+  if(!pending){
+    var prior=rawVerifiedReceipt_(scope,body,p,current);
+    if(prior&&prior.token===token&&prior.rawSha===next.sha)return {ok:true,alreadyCommitted:true,masterBundleVersion:prior.version,masterBundleSha:prior.sha};
+  }
   if(pending){
     if(pending.token!==token||pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==fileSha||pending.newSha!==next.sha)throw Error("RAW tertunda berbeda. Tidak ada data yang ditimpa.");
-    if(pending.bundleSha&&p&&p.sha===pending.bundleSha&&p.version>=pending.masterVersion&&current.sha===pending.newSha){rawProps_().setProperty(RAW_CATALOG_RECEIPT,JSON.stringify({token:token,fileSha:fileSha,version:p.version,sha:p.sha}));rawProps_().deleteProperty(RAW_CATALOG_PENDING);return {ok:true,alreadyCommitted:true,masterBundleVersion:p.version};}
+    if(pending.bundleSha&&p&&p.sha===pending.bundleSha&&p.version>=pending.masterVersion&&current.sha===pending.newSha){
+      var recoveredDerived=rawDerived_(scope);
+      if(pending.derivedSha&&recoveredDerived.sha!==pending.derivedSha)throw Error("Master formula berubah setelah publikasi; status perlu diperiksa.");
+      rawRecordReceipt_(scope,pending,p,recoveredDerived.sha);
+      return {ok:true,alreadyCommitted:true,masterBundleVersion:p.version,masterBundleSha:p.sha};
+    }
     if(!p||p.version!==pending.masterVersion)throw Error("Master website berubah; periksa transaksi RAW tertunda.");
   }else{
     if(!p||p.version!==Number(body.expectedMasterBundleVersion)||current.sha!==body.expectedRawSha)throw Error("Master/RAW berubah sejak preview. Cek ulang.");
@@ -1584,28 +1621,39 @@ function rawBegin_(body){
   SpreadsheetApp.flush();
   // The next phase validates calculated values from this exact master tab.
   var derived=rawDerived_(scope);
-  return {ok:true,token:token,rawSha:next.sha,derivedSha:derived.sha,derivedRows:derived.rows,masterBundleVersion:pending.masterVersion};
+  // Record observations durably, not an in-request blind retry. Two separate
+  // identical calculations are required before automatically rolling back an
+  // invalid derived result; a slow formula remains pending for another read.
+  pending.observedDerivedCount=pending.observedDerivedSha===derived.sha?Number(pending.observedDerivedCount||0)+1:1;
+  pending.observedDerivedSha=derived.sha;
+  rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));
+  return {ok:true,token:token,rawSha:next.sha,derivedSha:derived.sha,derivedRows:derived.rows,masterBundleVersion:pending.masterVersion,derivedStableReadCount:pending.observedDerivedCount};
 }
 function rawFinalize_(body){
   var scope=rawScope_(body),pending=rawPending_(),p=masterPointer_(),token=String(body.token||"");
-  if(!pending||pending.token!==token||pending.mode!==scope.mode||pending.catalogId!==scope.id)throw Error("Transaksi RAW tidak cocok.");
+  if(!pending){
+    var prior=rawVerifiedReceipt_(scope,body,p,rawEntered_(scope));
+    if(prior&&prior.token===token&&prior.sha===masterHash_(String(body.masterBundleJson||""))&&prior.derivedSha===body.derivedSha)
+      return {ok:true,alreadyCommitted:true,masterBundleVersion:prior.version,masterBundleSha:prior.sha};
+    throw Error("Transaksi RAW tidak cocok.");
+  }
+  if(pending.token!==token||pending.mode!==scope.mode||pending.catalogId!==scope.id||pending.fileSha!==String(body.fileSha||""))throw Error("Transaksi RAW tidak cocok.");
   if(rawEntered_(scope,pending.newRows,pending.newCols).sha!==pending.newSha||rawDerived_(scope).sha!==body.derivedSha)throw Error("RAW atau formula Master berubah sejak pembacaan. Ulangi verifikasi file yang sama.");
   var sha=masterHash_(String(body.masterBundleJson||""));
   if(pending.bundleSha&&pending.bundleSha!==sha)throw Error("Snapshot Master berbeda dari transaksi sebelumnya.");
-  pending.bundleSha=sha;rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));
+  pending.bundleSha=sha;pending.derivedSha=body.derivedSha;rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));
   if(!p||p.version!==pending.masterVersion){
     if(!p||p.sha!==sha)throw Error("Versi Master website berubah. Jangan timpa data.");
   }
   var result=p&&p.sha===sha?{ok:true,masterBundleVersion:p.version,masterBundleSha:p.sha,unchanged:true}:publishPrivateMaster_({masterBundleJson:body.masterBundleJson,expectedMasterBundleVersion:pending.masterVersion},true);
   if(!result.ok||result.masterBundleSha!==sha)return result;
   var confirmed=masterPointer_();if(!confirmed||confirmed.sha!==sha)throw Error("Snapshot Master belum terkonfirmasi.");
-  rawProps_().setProperty(RAW_CATALOG_RECEIPT,JSON.stringify({token:token,fileSha:pending.fileSha,version:confirmed.version,sha:sha}));
-  rawProps_().deleteProperty(RAW_CATALOG_PENDING);
+  rawRecordReceipt_(scope,pending,confirmed,body.derivedSha);
   return result;
 }
 function rawRollback_(body){
   var scope=rawScope_(body),pending=rawPending_(),p=masterPointer_();
-  if(!pending||pending.token!==body.token||pending.catalogId!==scope.id||pending.mode!==scope.mode||!p||p.version!==pending.masterVersion)throw Error("Rollback otomatis tidak aman.");
+  if(!pending||pending.token!==body.token||pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==String(body.fileSha||"")||!p||p.version!==pending.masterVersion||pending.bundleSha&&p.sha===pending.bundleSha)throw Error("Rollback otomatis tidak aman.");
   var current=rawEntered_(scope,pending.newRows,pending.newCols);
   if(current.sha!==pending.oldSha&&current.sha!==pending.newSha)throw Error("RAW diedit di luar transaksi; tidak ditimpa.");
   var file=DriveApp.getFileById(pending.backupId);if(!isPrivateMasterFile_(file))throw Error("Backup tidak privat.");

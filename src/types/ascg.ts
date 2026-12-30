@@ -408,6 +408,14 @@ export type StorageBackend =
   | "memory"
   | "sync_error";
 
+export interface SohUploadReceipt {
+  id: string;
+  fingerprint: string;
+  skuCount: number;
+  totalQty: number;
+  committedAt: string;
+}
+
 export interface SharedStoreOpsPayload {
   version: number;
   revisionEpoch?: string;
@@ -417,6 +425,7 @@ export interface SharedStoreOpsPayload {
   activityHistory: ActivityHistoryEntry[];
   sohItems: SohItem[];
   sohDeductionLogs: SohDeductionLog[];
+  sohUploadReceipts?: SohUploadReceipt[];
   activePromos: ActivePromoRule[];
   staffPresets: string[];
   sohExplicitlyCleared?: boolean;

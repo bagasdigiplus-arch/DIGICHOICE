@@ -495,7 +495,7 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
     onHandQty: 3,
   };
   let remoteVersion = 7;
-  let remoteState: Record<string, unknown> = {
+  let remoteState: SharedStoreOpsPayload = {
     version: 7,
     batches: [existingBatch],
     nextBatchNumber: 2,
@@ -520,7 +520,8 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
   globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const reqBody = JSON.parse(String(init?.body || "{}")) as {
       action: string;
-      stateJson?: string;
+      expectedVersion?:number;
+      promoRows?: (string|number|boolean)[][];
     };
     if (reqBody.action === "getOpsMeta") {
       return new Response(
@@ -530,22 +531,22 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
     }
     if (reqBody.action === "getOpsState") {
       return new Response(
-        JSON.stringify({ ok: true, version: remoteVersion, stateJson: JSON.stringify(remoteState) }),
+        JSON.stringify({ok:true,storageFormat:"split_v1",version:remoteVersion,tables:buildSplitStoreOpsTables(remoteState)}),
         { status: 200 }
       );
     }
-    if (reqBody.action === "setOpsState") {
+    if (reqBody.action === "patchOpsState") {
       if (failNextWrite) {
         return new Response(
           JSON.stringify({ ok: false, code: "LOCK_TIMEOUT", error: "Lock timeout di Sheets." }),
           { status: 200 }
         );
       }
-      const incoming = JSON.parse(String(reqBody.stateJson || "{}")) as Record<string, unknown>;
+      assert.equal(reqBody.expectedVersion,remoteVersion);
       remoteVersion += 1;
-      remoteState = { ...incoming, version: remoteVersion };
+      remoteState = {...remoteState,version:remoteVersion,activePromos:(reqBody.promoRows||[]).map(r=>JSON.parse(String(r[11])))};
       return new Response(
-        JSON.stringify({ ok: true, version: remoteVersion, updatedAt: new Date().toISOString() }),
+        JSON.stringify({ ok:true,storageFormat:"split_v1",version:remoteVersion,updatedAt:new Date().toISOString() }),
         { status: 200 }
       );
     }
@@ -593,7 +594,7 @@ test("Cold-start UPLOAD_PROMO preserves existing SOH/batches and write failure r
     failNextWrite = true;
     const failRes = await executeStoreOpsActionAsync({
       action: "UPLOAD_PROMO",
-      activePromos: [],
+      activePromos: [{...promoRule,discountValue:100_000}],
     });
     assert.equal(failRes.ok, false);
     assert.equal(failRes.statusCode, 503);
@@ -1628,7 +1629,7 @@ test("T-05 serverStoreOps logs warning on legacy dual-read fallback and uses pat
       lastEodAt: null,
     },
     activityHistory: [],
-    sohItems: [],
+    sohItems: [{sku:"KEEP-1",productName:"Keep Item",itemType:"Device",category:"iPhone",onHandQty:7}],
     sohDeductionLogs: [],
     activePromos: [],
     staffPresets: ["NADIVA"],
