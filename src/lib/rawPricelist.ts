@@ -45,21 +45,33 @@ function workbookGrid(wb:XLSX.WorkBook,name:string){
  return extractAndSanitizeFirstSheetMatrix({ ...wb,SheetNames:[name] });
 }
 type AccSource={name:string;row:number};
+// A workbook may put Additional PL before PL Nasional. The official national
+// layout/preamble must own RAW A1:J5, regardless of the Excel tab order.
+// Other recognized accessory sheets still contribute rows after the main sheet.
+function accessorySheetPriority(name:string):number{
+ const normalized=name.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+ if(/\b(nasional|national)\b/.test(normalized)&&!/\b(additional|tambahan|supplement|extra)\b/.test(normalized))return 0;
+ if(/\b(additional|tambahan|supplement|extra)\b/.test(normalized))return 2;
+ return 1;
+}
 function mergeAccessories(wb:XLSX.WorkBook){
  const accepted:string[]=[],ignored:string[]=[],sources:AccSource[]=[];
  const output:SanitizedSheetCell[][]=[];
  const extraHeaders:SanitizedSheetCell[]=[];
  const extraIndexes=new Map<string,number>();
  const seen=new Map<string,{signature:string;source:AccSource}>();
- let duplicateRows=0;let categoryHeader:SanitizedSheetCell="Category";
- for(const name of wb.SheetNames){
+ let duplicateRows=0;let primaryHeader:SanitizedSheetCell[]=accCanonical.slice();
+ const sortedNames=[...wb.SheetNames].sort((a,b)=>accessorySheetPriority(a)-accessorySheetPriority(b));
+ for(const name of sortedNames){
+  const isNational=accessorySheetPriority(name)===0;
   const tab=workbookGrid(wb,name);
-  if(!tab||tab.nonEmptyRowCount===0){ignored.push(name);continue;}
+  if(!tab||tab.nonEmptyRowCount===0){if(isNational)throw Error('Sheet PL Nasional "'+name+'" kosong. RAW lama dipertahankan.');ignored.push(name);continue;}
   const v=tab.values;
   const candidates=v.slice(0,30).map((r,i)=>({i,map:accessoryHeader(r)})).filter(x=>x.map!==null);
   // Other official pricelists are not accessories. A price-looking sheet with
   // a damaged/unknown header is not silently dropped before a full replace.
   if(!candidates.length){
+   if(isNational)throw Error('Header PL Nasional "'+name+'" belum dikenali. RAW lama dipertahankan.');
    const wrongCategory=v.slice(0,30).some(r=>{const h=r.map(head);return h.includes("infinitearticle")&&h.includes("saparticle")||h.includes("brand")&&h.includes("saparticle")&&h.includes("referencesrp")&&h.includes("sapdescription")&&!h.includes("articlemapemall")&&h.indexOf("sapdescription")===2;});
    const promoOnly=v.slice(0,30).some(r=>{const h=r.map(head);return h.includes("srppromo")&&h.includes("periode")&&(h.includes("artikel")||h.includes("sku"));});
    if(!wrongCategory&&!promoOnly&&v.slice(0,30).some(isPriceLike))throw Error('Format pricelist sheet "'+name+'" belum dikenali. Cek header sebelum mengganti RAW.');
@@ -69,8 +81,8 @@ function mergeAccessories(wb:XLSX.WorkBook){
   const {i:headerIndex,map:found}=candidates[0],map=found!;
   if(candidates.some(c=>JSON.stringify(c.map)!==JSON.stringify(map)))throw Error('Satu sheet memiliki beberapa susunan header harga berbeda: "'+name+'". Pisahkan tabel sebelum upload.');
   const skuRows=v.slice(headerIndex+1).map((r,i)=>({r,row:headerIndex+i+2})).filter(x=>{const sku=text(x.r[map[1]]);return sku&&sku!=="-"&&head(sku)!=="saparticle";});
-  if(!skuRows.length){ignored.push(name);continue;}
-  if(skuRows.filter(x=>vasBrand(x.r[map[0]])).length>skuRows.length/2){ignored.push(name);continue;}
+  if(!skuRows.length){if(isNational)throw Error('PL Nasional "'+name+'" tidak berisi SKU. RAW lama dipertahankan.');ignored.push(name);continue;}
+  if(skuRows.filter(x=>vasBrand(x.r[map[0]])).length>skuRows.length/2){if(isNational)throw Error('PL Nasional "'+name+'" tampak berupa VAS, bukan aksesori. RAW lama dipertahankan.');ignored.push(name);continue;}
   // Preserve nonstandard columns without shifting canonical A:J. Columns
   // with the same heading/occurrence map to the same extra destination.
   const remap:number[]=[],occurrences=new Map<string,number>();
@@ -85,8 +97,8 @@ function mergeAccessories(wb:XLSX.WorkBook){
   }
   if(!accepted.length){
    for(let i=0;i<4;i++)output.push((headerIndex>=4?v[headerIndex-4+i]:v[i<headerIndex?i:-1])?.slice(0,10)||[]);
-   categoryHeader=map[4]>=0?header[map[4]]??"Category":"Category";
-   output.push(accCanonical.slice());
+   primaryHeader=map.map((col,i)=>col>=0?header[col]??accCanonical[i]:accCanonical[i]);
+   output.push(primaryHeader.slice());
   }
   accepted.push(name);
   for(const x of skuRows){
@@ -104,7 +116,7 @@ function mergeAccessories(wb:XLSX.WorkBook){
   }
  }
  if(!accepted.length)throw Error("Tidak ada sheet pricelist accessories dengan header resmi yang valid. RAW lama dipertahankan.");
- output[4]=[...accCanonical,...extraHeaders];output[4][4]=categoryHeader;
+ output[4]=[...primaryHeader,...extraHeaders];
  const width=Math.max(...output.map(r=>r.length));
  if(output.length>10000||width>50||output.length*width>250000)throw Error("Gabungan sheet accessories melebihi kapasitas RAW yang aman.");
  return {sourceSheetName:accepted.join(", "),sourceSheets:accepted,ignoredSheetNames:ignored,duplicateRows,values:output.map(r=>Array.from({length:width},(_,i)=>r[i]??"")),sources};
