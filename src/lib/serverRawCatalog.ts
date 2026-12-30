@@ -42,16 +42,20 @@ export async function handleRawCatalogUpload(input:Input,deps:RawDeps=defaults):
  const bytes=await file.arrayBuffer();const plan=inspectRawPricelist(file.name,bytes,mode);
  const fileSha=crypto.createHash("sha256").update(Buffer.from(bytes)).digest("hex");
  const common={mode,expectedCatalogId,fileSha};
- const status=await request({...common,action:"rawCatalogStatus"},40_000);
+ // A large real RAW workbook took 44 seconds in Google despite a 40s cap.
+ // Read-only checks can safely use the extra time without holding the write lock.
+ const [status,master]=await Promise.all([
+    request({...common,action:"rawCatalogStatus"},75_000),
+    deps.loadMaster(),
+ ]);
  if(!status.ok){
   if(status.code==="RAW_TRANSACTION_PENDING"||status.code==="RAW_EXTERNAL_CHANGE")return bad(status.error||"Unggahan RAW lain masih tertunda.",409,status.code);
   return action==="commit"?pending("Status RAW belum terkonfirmasi. Pilih file yang sama dan cek hasil sebelum menyimpan ulang."):
-    bad(status.error||"Master Database RAW belum terverifikasi.",503,status.code);
+    bad(status.code==="RAW_STATUS_CHANGED"?"Master sedang diperbarui. Cek perubahan lagi; data belum diubah.":status.code==="RAW_BACKEND_TIMEOUT"?"Google Sheets belum selesai membaca RAW. Belum ada penulisan; cek perubahan lagi.":status.error||"Master Database RAW belum terverifikasi.",503,status.code);
  }
  if(status.rawCatalogProtocol!==2)return bad("Backend RAW belum mendukung verifikasi hasil terbaru. Data lama dipertahankan; hubungi pengelola.",503,"RAW_BACKEND_PROTOCOL");
  if(!Number.isSafeInteger(status.masterBundleVersion)||Number(status.masterBundleVersion)<1||!status.rawSha)return bad("Versi Master RAW belum terverifikasi.",503);
  const version=Number(status.masterBundleVersion);
- const master=await deps.loadMaster();
  if(!master.ok||master.storageBackend!=="apps_script"||!master.bundle||!master.masterBundleVersion)
   return action==="commit"?pending("Master bersama belum terkonfirmasi. Pilih file yang sama dan cek hasilnya."):bad("Snapshot website belum terverifikasi. RAW tidak diubah.",503);
  if(status.alreadyCommitted&&(!status.token||!status.masterBundleSha||version!==master.masterBundleVersion))

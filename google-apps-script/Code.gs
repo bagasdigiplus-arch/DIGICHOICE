@@ -770,7 +770,7 @@ function doGet() {
   return jsonResponse_({
     ok: true,
     service: "DigiChoice Master Database Sync",
-    version: "revisi-20-verified-uploads"
+    version: "revisi-20-upload-hotfix-1"
   });
 }
 
@@ -906,14 +906,18 @@ function doPost(e) {
     var action = String(body.action || "").trim();
 
     if (String(body.actionReason||"")==="SUBMIT_POS_CART"&&!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
-    if (["rawCatalogStatus","rawCatalogBegin","rawCatalogFinalize","rawCatalogRollback"].indexOf(action)!==-1) {
+    // Read-only preview must never hold the shared operational write lock.
+    // The exact RAW hash and immutable master version are rechecked at Begin.
+    if (action==="rawCatalogStatus") return jsonResponse_(rawStatus_(body));
+    if (["rawCatalogBegin","rawCatalogFinalize","rawCatalogRollback"].indexOf(action)!==-1) {
       lock.waitLock(30000);lockAcquired=true;
-      return jsonResponse_(action==="rawCatalogStatus"?rawStatus_(body):action==="rawCatalogBegin"?rawBegin_(body):action==="rawCatalogFinalize"?rawFinalize_(body):rawRollback_(body));
+      return jsonResponse_(action==="rawCatalogBegin"?rawBegin_(body):action==="rawCatalogFinalize"?rawFinalize_(body):rawRollback_(body));
     }
-    if (action === "getMasterBundle" || action === "publishMasterBundle") {
-      if (!expectedSecret) return jsonResponse_({ok:false,code:"UNAUTHORIZED",error:"SYNC_SECRET wajib diatur."});
+    // Snapshots are immutable private files; publication alone needs the lock.
+    if (action === "getMasterBundle") return jsonResponse_(getPrivateMasterResponse_());
+    if (action === "publishMasterBundle") {
       lock.waitLock(20000); lockAcquired = true;
-      return jsonResponse_(action === "getMasterBundle" ? getPrivateMasterResponse_() : publishPrivateMaster_(body));
+      return jsonResponse_(publishPrivateMaster_(body));
     }
 
 
@@ -921,7 +925,7 @@ function doPost(e) {
     if (action === "getAccessoryAdvantages") return jsonResponse_(getAccessoryAdvantages_());
 
     if (action === "getStaffDirectory") {
-      lock.waitLock(20000); lockAcquired = true;
+      // Single read of the independent roster; no operational record is changed.
       var roster = configuredOpsSpreadsheet_().getSheetByName(STAFF_DIRECTORY_TAB);
       if (!roster || roster.getLastRow() < 2) return jsonResponse_({ok:false,code:"STAFF_DIRECTORY_MISSING"});
       return jsonResponse_({ok:true, rows:roster.getDataRange().getDisplayValues()});
@@ -1519,6 +1523,32 @@ function rawEntered_(scope,rowsHint,colsHint){
   var rowData=(data.sheets&&data.sheets[0]&&data.sheets[0].data&&data.sheets[0].data[0]&&data.sheets[0].data[0].rowData)||[];
   return rawCompact_(rowData.map(function(row){return (row.values||[]).map(function(cell){return cell&&cell.userEnteredValue||null;});}));
 }
+// The Sheets Values endpoint returns primitive cells, avoiding the very large
+// GridData object in Apps Script for ordinary RAW price lists. Formula-like
+// cells and unexpected values still require exact userEnteredValue readback.
+function rawEnteredFast_(scope,rowsHint,colsHint){
+  var rows=Math.max(1,scope.raw.getLastRow(),rowsHint||0),cols=Math.max(1,scope.raw.getLastColumn(),colsHint||0);
+  if(rows>10000||cols>50||rows*cols>250000)throw Error("Rentang RAW terlalu besar untuk transaksi aman.");
+  var a1="'"+scope.spec.raw.replace(/'/g,"''")+"'!A1:"+rawCol_(cols)+rows;
+  var values=Sheets.Spreadsheets.Values.get(scope.id,a1,{valueRenderOption:"FORMULA",dateTimeRenderOption:"SERIAL_NUMBER"}).values||[];
+  var ambiguous=false;
+  var matrix=values.map(function(row){return row.map(function(v){
+    if(v===""||v===null)return null;
+    if(typeof v==="number"&&isFinite(v))return {numberValue:v};
+    if(typeof v==="boolean")return {boolValue:v};
+    if(typeof v==="string"&&v.charAt(0)!=="=")return {stringValue:v};
+    // A literal "=..." and an actual formula must never share a digest.
+    ambiguous=true;return null;
+  });});
+  return ambiguous?rawEntered_(scope,rows,cols):rawCompact_(matrix);
+}
+// Exact snapshot remains required to back up the original RAW. For routine
+// readback of a previously verified hash try Values first, and fall back to
+// GridData for unusual entered values (including explicitly empty strings).
+function rawReadback_(scope,rowsHint,colsHint,expectedSha){
+  var fast=rawEnteredFast_(scope,rowsHint,colsHint);
+  return fast.sha===expectedSha?fast:rawEntered_(scope,rowsHint,colsHint);
+}
 function rawNew_(values,mode){
   if(!Array.isArray(values)||values.length<6||values.length>10000||!Array.isArray(values[0])||values[0].length<7||values[0].length>50||values.length*values[0].length>250000)throw Error("Matriks RAW tidak valid.");
   var width=values[0].length;function head(v){return String(v||"").toLowerCase().replace(/[^a-z0-9]/g,"");}
@@ -1548,14 +1578,32 @@ function rawWrite_(scope,before,after){
     if(needed>derivedRows)requests.push({appendDimension:{sheetId:scope.spec.derivedId,dimension:"ROWS",length:needed-derivedRows}});
   }
 
+  // M238-style direct Values update: dense primitive rows, explicit blank
+  // tail, RAW input (no formula inference). A single request replaces the
+  // whole occupied range. If grid growth or formula restoration is required,
+  // retain the original atomic updateCells path below.
+  var requiresExactGrid=after.cells.some(function(row){return row.some(function(v){return v&&(Object.prototype.hasOwnProperty.call(v,"formulaValue")||v.stringValue==="");});});
+  if(!requests.length&&!requiresExactGrid){
+    var matrix=Array.from({length:rows},function(_,i){return Array.from({length:cols},function(_,j){
+      var v=after.cells[i]&&after.cells[i][j];if(!v)return "";
+      if(Object.prototype.hasOwnProperty.call(v,"numberValue"))return v.numberValue;
+      if(Object.prototype.hasOwnProperty.call(v,"boolValue"))return v.boolValue;
+      return v.stringValue||"";
+    });});
+    if(rawReadback_(scope,before.rows,before.cols,before.sha).sha!==before.sha)throw Error("RAW berubah sebelum penulisan; tidak ditimpa.");
+    var range="'"+scope.spec.raw.replace(/'/g,"''")+"'!A1:"+rawCol_(cols)+rows;
+    Sheets.Spreadsheets.Values.update({values:matrix,majorDimension:"ROWS"},scope.id,range,{valueInputOption:"RAW"});
+    if(rawReadback_(scope,rows,cols,after.sha).sha!==after.sha)throw Error("Readback RAW belum cocok.");
+    return;
+  }
   // One atomic Sheets API update: omitted cells in range clear obsolete tail.
   // Only userEnteredValue changes, preserving tab identity, formatting, formulas
   // on other tabs, column widths, validations and freeze settings.
   requests.push({updateCells:{range:{sheetId:scope.spec.rawId,startRowIndex:0,endRowIndex:rows,startColumnIndex:0,endColumnIndex:cols},rows:after.cells.map(function(row){return {values:row.map(function(v){return v?{userEnteredValue:v}:{};})};}),fields:"userEnteredValue"}});
   if(JSON.stringify(requests).length>8000000)throw Error("Transaksi RAW melebihi batas aman.");
-  if(rawEntered_(scope,before.rows,before.cols).sha!==before.sha)throw Error("RAW berubah sebelum penulisan; tidak ditimpa.");
+  if(rawReadback_(scope,before.rows,before.cols,before.sha).sha!==before.sha)throw Error("RAW berubah sebelum penulisan; tidak ditimpa.");
   Sheets.Spreadsheets.batchUpdate({requests:requests},scope.id);
-  var observed=rawEntered_(scope,rows,cols);
+  var observed=rawReadback_(scope,rows,cols,after.sha);
   if(observed.sha!==after.sha)throw Error("Readback RAW belum cocok.");
 }
 function rawDerived_(scope){
@@ -1592,9 +1640,17 @@ function rawStatus_(body){
   var scope=rawScope_(body),p=masterPointer_(),pending=rawPending_();
   if(!p)throw Error("Master website belum diinisialisasi.");
   if(pending&&(pending.catalogId!==scope.id||pending.mode!==scope.mode||pending.fileSha!==String(body.fileSha||"")))return {ok:false,rawCatalogProtocol:2,code:"RAW_TRANSACTION_PENDING",error:"Unggahan RAW sebelumnya belum dikonfirmasi. Pilih file dan kategori yang sama untuk melanjutkan."};
-  var current=rawEntered_(scope,pending&&pending.newRows,pending&&pending.newCols);
+  // Normal preview reads the real tab via the low-overhead Values API.
+  // Pending/receipt checks retain exact transaction identities.
+  var existingReceipt=rawReceipt_();
+  var sameReceipt=existingReceipt&&existingReceipt.catalogId===scope.id&&existingReceipt.mode===scope.mode&&existingReceipt.fileSha===String(body.fileSha||"");
+  var current=pending||sameReceipt?rawEntered_(scope,pending&&pending.newRows,pending&&pending.newCols):rawEnteredFast_(scope);
   if(pending&&current.sha!==pending.oldSha&&current.sha!==pending.newSha)return {ok:false,rawCatalogProtocol:2,code:"RAW_EXTERNAL_CHANGE",error:"RAW berubah di luar transaksi. Periksa sebelum melanjutkan; data tidak ditimpa."};
   var receipt=!pending?rawVerifiedReceipt_(scope,body,p,current):null;
+  // Reject concurrent journal/pointer transitions instead of returning a mixed
+  // baseline. A commit also repeats the exact hash/version check under lock.
+  if(JSON.stringify(masterPointer_())!==JSON.stringify(p)||JSON.stringify(rawPending_())!==JSON.stringify(pending))
+    return {ok:false,rawCatalogProtocol:2,code:"RAW_STATUS_CHANGED",error:"RAW/Master sedang diperbarui. Cek perubahan kembali; data belum diubah."};
   return {ok:true,rawCatalogProtocol:2,rawSha:pending?pending.oldSha:current.sha,masterBundleVersion:pending?pending.masterVersion:p.version,targetSheet:scope.spec.raw,derivedSheet:scope.spec.derived,oldRows:current.rows,pending:!!pending,token:pending?pending.token:receipt?receipt.token:null,
     ...(receipt?{alreadyCommitted:true,masterBundleSha:receipt.sha,derivedSha:receipt.derivedSha}:{}),
     phase:receipt?"confirmed":pending?(current.sha===pending.newSha?"raw_written":"raw_prepared"):"ready"};
@@ -1646,7 +1702,7 @@ function rawFinalize_(body){
     throw Error("Transaksi RAW tidak cocok.");
   }
   if(pending.token!==token||pending.mode!==scope.mode||pending.catalogId!==scope.id||pending.fileSha!==String(body.fileSha||""))throw Error("Transaksi RAW tidak cocok.");
-  if(rawEntered_(scope,pending.newRows,pending.newCols).sha!==pending.newSha||rawDerived_(scope).sha!==body.derivedSha)throw Error("RAW atau formula Master berubah sejak pembacaan. Ulangi verifikasi file yang sama.");
+  if(rawReadback_(scope,pending.newRows,pending.newCols,pending.newSha).sha!==pending.newSha||rawDerived_(scope).sha!==body.derivedSha)throw Error("RAW atau formula Master berubah sejak pembacaan. Ulangi verifikasi file yang sama.");
   var sha=masterHash_(String(body.masterBundleJson||""));
   if(pending.bundleSha&&pending.bundleSha!==sha)throw Error("Snapshot Master berbeda dari transaksi sebelumnya.");
   pending.bundleSha=sha;pending.derivedSha=body.derivedSha;rawProps_().setProperty(RAW_CATALOG_PENDING,JSON.stringify(pending));

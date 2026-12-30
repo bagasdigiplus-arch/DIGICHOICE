@@ -12,7 +12,7 @@ const ent=(v:any)=>v===""?null:typeof v==="object"?v:typeof v==="number"?{number
 const sha=(s:string)=>crypto.createHash("sha256").update(s).digest("hex");
 function fixture(){
  const props=new Map([["SYNC_SECRET","qa-only"],["DC_RAW_CATALOG_SPREADSHEET_ID","source"],["DC_OPS_SPREADSHEET_ID","ops"],["DC_CATALOG_SPREADSHEET_ID","private-catalog"]]);
- const files=new Map<string,string>();let seq=0, writes=0, failWrite=false;
+ const files=new Map<string,string>();let seq=0, writes=0, failWrite=false, lockBusy=false; let onRead:()=>void=()=>{};
  const sheets=new Map<string,{id:number,cells:any[][],maxR:number,maxC:number,mode?:RawMode}>();
  for(const mode of Object.keys(RAW_MASTER_TABS) as RawMode[]){const spec=RAW_MASTER_TABS[mode];const old=rows(mode,"OLD",true).map(r=>r.map(ent));old[5][8]={formulaValue:"=1+1"};sheets.set(spec.raw,{id:spec.rawId,cells:old,maxR:20,maxC:15,mode});sheets.set(spec.master,{id:spec.masterId,cells:[[{formulaValue:"=ARRAYFORMULA(A2:A)"}]],maxR:30,maxC:spec.masterCols});}
  sheets.set("Unrelated",{id:123,cells:[[{stringValue:"DO NOT TOUCH"}]],maxR:10,maxC:10});
@@ -21,15 +21,15 @@ function fixture(){
  const spreadsheet={getId:()=>"source",getSheetByName:(n:string)=>sheets.has(n)?uiSheet(n):null};
  const ctx=vm.createContext({console,Date,Math,JSON,Set,Map,Number,String,Object,Array,Error,RegExp,Boolean,isFinite,
   PropertiesService:{getScriptProperties:()=>({getProperty:(k:string)=>props.get(k)||null,setProperty:(k:string,v:string)=>void props.set(k,v),deleteProperty:(k:string)=>void props.delete(k)})},
-  LockService:{getScriptLock:()=>({waitLock:()=>{},releaseLock:()=>{}})},
+  LockService:{getScriptLock:()=>({waitLock:()=>{if(lockBusy)throw Error("Lock timeout")},releaseLock:()=>{}})},
   ContentService:{MimeType:{JSON:"JSON"},createTextOutput:(v:string)=>({setMimeType:()=>({json:v})})},
   DriveApp:{Access:{PRIVATE:"PRIVATE"},createFile:(_name:string,v:string)=>{const id="file"+(++seq);files.set(id,v);return privateFile(id);},getFileById:privateFile},
   MimeType:{PLAIN_TEXT:"text/plain"},Utilities:{DigestAlgorithm:{SHA_256:"SHA"},Charset:{UTF_8:"UTF-8"},computeDigest:(_a:string,v:string)=>[...crypto.createHash("sha256").update(v).digest()],getUuid:()=>String(seq+1)},
   SpreadsheetApp:{openById:(id:string)=>{assert.equal(id,"source");return spreadsheet},flush:()=>{}},
   Sheets:{Spreadsheets:{
-    get:(id:string,options:any)=>{assert.equal(id,"source");const name=/^'([^']+)'!/.exec(options.ranges[0])![1];const cell=sheets.get(name)!;return {sheets:[{data:[{rowData:cell.cells.map(r=>({values:r.map(v=>v?{userEnteredValue:v}:{})}))}]}]};},
+    get:(id:string,options:any)=>{assert.equal(id,"source");const name=/^'([^']+)'!/.exec(options.ranges[0])![1];const cell=sheets.get(name)!;onRead();return {sheets:[{data:[{rowData:cell.cells.map(r=>({values:r.map(v=>v?{userEnteredValue:v}:{})}))}]}]};},
     batchUpdate:(body:any,id:string)=>{assert.equal(id,"source");if(failWrite)throw Error("batch rejected");for(const req of body.requests){if(req.appendDimension){const a=req.appendDimension,s=[...sheets.values()].find(x=>x.id===a.sheetId)!;if(a.dimension==="ROWS")s.maxR+=a.length;else s.maxC+=a.length;}else{const u=req.updateCells,s=[...sheets.values()].find(x=>x.id===u.range.sheetId)!;assert.ok(s.mode);assert.equal(u.fields,"userEnteredValue");s.cells=u.rows.map((r:any)=>r.values.map((v:any)=>v.userEnteredValue??null));writes++;}}return {};},
-    Values:{get:(id:string,a1:string)=>{assert.equal(id,"source");const name=/^'([^']+)'!/.exec(a1)![1];const mode=(Object.keys(RAW_MASTER_TABS) as RawMode[]).find(k=>RAW_MASTER_TABS[k].master===name)!;const s=sheets.get(RAW_MASTER_TABS[mode].raw)!,val=(v:any)=>v?.stringValue??v?.numberValue??"";return {values:[["Master"],["SKU / Article Code"],...s.cells.slice(5).filter(r=>val(r[1])).map(r=>[val(r[1]),val(r[5]),val(r[6])])]}}}
+    Values:{update:(body:any,id:string,a1:string,options:any)=>{assert.equal(id,"source");assert.equal(options.valueInputOption,"RAW");if(failWrite)throw Error("batch rejected");const name=/^'([^']+)'!/.exec(a1)![1],target=sheets.get(name)!;assert.ok(target.mode);target.cells=body.values.map((r:any[])=>r.map(ent));while(target.cells.length&&target.cells.at(-1)!.every(v=>v===null))target.cells.pop();writes++;return {};},get:(id:string,a1:string)=>{assert.equal(id,"source");const name=/^'([^']+)'!/.exec(a1)![1];const raw=sheets.get(name);if(raw?.mode){onRead();return {values:raw.cells.map(r=>r.map(v=>v?.formulaValue??v?.stringValue??v?.numberValue??v?.boolValue??""))};}const mode=(Object.keys(RAW_MASTER_TABS) as RawMode[]).find(k=>RAW_MASTER_TABS[k].master===name)!;const s=sheets.get(RAW_MASTER_TABS[mode].raw)!,val=(v:any)=>v?.stringValue??v?.numberValue??"";return {values:[["Master"],["SKU / Article Code"],...s.cells.slice(5).filter(r=>val(r[1])).map(r=>[val(r[1]),val(r[5]),val(r[6])])]}}}
   }}
  });
  vm.runInContext(source,ctx);
@@ -37,7 +37,7 @@ function fixture(){
  const raw=JSON.stringify({devices:[{SAP_Article:"OLD"}],accessories:[{SAP_Article:"OLDACC"}],masterVas:[]});
  assert.equal(call("publishMasterBundle",{expectedMasterBundleVersion:0,masterBundleJson:raw}).ok,true);
  const get=(mode:RawMode)=>sheets.get(RAW_MASTER_TABS[mode].raw)!.cells;
- return {call,files,props,sheets,get,writes:()=>writes,setFail:(v:boolean)=>{failWrite=v;}};
+ return {call,files,props,sheets,get,writes:()=>writes,setFail:(v:boolean)=>{failWrite=v;},setLockBusy:(v:boolean)=>{lockBusy=v;},onRead:(f:()=>void)=>{onRead=f;}};
 }
 test("raw status read-only, all three exact raw tabs replace old tail preserving sheet IDs and unrelated formulas, pointer changes only after derived confirmation",()=>{
  for(const mode of Object.keys(RAW_MASTER_TABS) as RawMode[]){
@@ -133,4 +133,24 @@ test("ACC merged RAW grows only derived row capacity in the same atomic write, p
  assert.equal(f.sheets.get(RAW_MASTER_TABS.DEVICES.master)!.maxR,30);
  assert.equal(f.call("rawCatalogRollback",{...common,token}).ok,true);assert.equal(f.sheets.get(RAW_MASTER_TABS[mode].master)!.maxR,47);
  assert.equal(f.get(mode)[5][1].stringValue,"OLD");
+});
+
+test("read-only RAW preview and immutable master can proceed while ops write lock is occupied; writes still lock",()=>{
+ const f=fixture(),common={mode:"ACCESSORIES",expectedCatalogId:"source",fileSha:"c".repeat(64)};
+ f.setLockBusy(true);const status=f.call("rawCatalogStatus",common);assert.equal(status.ok,true);
+ assert.equal(f.call("getMasterBundle").ok,true);
+ assert.equal(f.call("rawCatalogBegin",{...common,token:"a".repeat(64),expectedRawSha:status.rawSha,expectedMasterBundleVersion:1,values:rows("ACCESSORIES","NEW")}).ok,false);
+ assert.equal(f.writes(),0);
+});
+test("optimistic RAW preview never returns a mixed pointer after a concurrent publication",()=>{
+ const f=fixture(),common={mode:"ACCESSORIES",expectedCatalogId:"source",fileSha:"c".repeat(64)};
+ f.onRead(()=>{const p=JSON.parse(f.props.get("DC_PRIVATE_MASTER_POINTER_V1")!);f.props.set("DC_PRIVATE_MASTER_POINTER_V1",JSON.stringify({...p,version:p.version+1}));});
+ const status=f.call("rawCatalogStatus",common);assert.equal(status.code,"RAW_STATUS_CHANGED");assert.equal(status.ok,false);assert.equal(f.writes(),0);
+});
+
+test("ordinary RAW preview uses primitive Values and can commit the exact reviewed digest; formula-like cells fall back to GridData",()=>{
+ const f=fixture(),common={mode:"ACCESSORIES",expectedCatalogId:"source",fileSha:"c".repeat(64)};
+ const old=f.get("ACCESSORIES");old[5][8]={stringValue:"normal remark"};
+ const status=f.call("rawCatalogStatus",common);assert.equal(status.ok,true);
+ const stage=f.call("rawCatalogBegin",{...common,token:"a".repeat(64),expectedRawSha:status.rawSha,expectedMasterBundleVersion:1,values:rows("ACCESSORIES","NEW")});assert.equal(stage.ok,true,JSON.stringify(stage));assert.equal(f.writes(),1);
 });

@@ -991,7 +991,7 @@ export async function requestRawCatalogBackend(payload:Record<string,unknown>,ti
  if(!cfg?.secret||process.env.DIGICHOICE_SHARED_MASTER!=="1")return {ok:false,error:"Backend bersama RAW belum dikonfigurasi."};
  if(!["rawCatalogStatus","rawCatalogBegin","rawCatalogFinalize","rawCatalogRollback"].includes(String(payload.action)))return {ok:false,error:"Action RAW tidak diizinkan."};
  try{return await postAppsScriptAction(cfg,payload,timeoutMs);}
- catch(err){return {ok:false,error:err instanceof Error?err.message:"Backend RAW belum terkonfirmasi."};}
+ catch(err){const aborted=err instanceof Error&&err.name==="AbortError";return {ok:false,...(aborted?{code:"RAW_BACKEND_TIMEOUT"}:{}),error:aborted?"Google Sheets belum menyelesaikan permintaan.":err instanceof Error?err.message:"Backend RAW belum terkonfirmasi."};}
 }
 
 function sharedMasterEnabled():boolean {return process.env.DIGICHOICE_SHARED_MASTER==="1";}
