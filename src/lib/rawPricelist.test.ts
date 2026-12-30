@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import {inspectRawPricelist,buildRawDerivedBundle,RAW_MASTER_TABS,type RawMode} from "./rawPricelist";
+import {inspectRawPricelist,looksLikeRawFirstSheet,buildRawDerivedBundle,RAW_MASTER_TABS,type RawMode} from "./rawPricelist";
 import {QA_DEVICES,QA_ACCESSORIES,QA_QOALA,qaMaster} from "./qaDemo";
 const dHeader=["Infinite Article","SAP Article","SAPDescription","Category","","Normal Price","Promotion Price","Diskon","Remarks"];
 const aHeader=["Brand","SAP Article","Article Mapemall","SAP Description","Category","Reference SRP","Current SRP Cash","Repricing Cash","BR","Remarks"];
@@ -18,14 +18,14 @@ test("device multi-sheet ignores all data in second tab; preserves A1 coordinate
  assert.throws(()=>buildRawDerivedBundle("DEVICES",[...master.slice(0,2),[...master[2].slice(0,9),1]],p,base),/belum cocok/);
  assert.throws(()=>buildRawDerivedBundle("DEVICES",[...master,["STALE"]],p,base),/luar RAW/);
 });
-test("ACC and VAS each map fixed source/destination and hold duplicate SKU; wrong/shifted first sheet is fail closed even if second valid",()=>{
+test("ACC and VAS map fixed source/destination, hold duplicate SKU; VAS retains strict first-sheet semantics",()=>{
  const acc=first(aHeader,[["Apple","QA-ACC-USB","QA-ACC-USB","USB-C Adapter","Charger",499000,449000,449000],["Apple","DUP","DUP","A","Charger",100,100,100],["Apple","DUP","DUP","B","Charger",100,80,80]]);
  const vas=first(aHeader,[["INDOSAT","QA-PROVIDER-DEMO","QA-PROVIDER-DEMO","Paket Data Demo","Provider",150000,140000,140000]]);
  const p=inspectRawPricelist("acc.xlsx",file(acc,vas),"ACCESSORIES");assert.equal(p.eligible.length,1);assert.equal(p.held.length,2);assert.equal(p.targetSheet,"PRICE LIST ACCESSORIES");assert.equal(p.derivedSheet,"3. Master Accessories");
  const v=inspectRawPricelist("vas.xlsx",file(vas,acc),"MASTER_VAS");assert.equal(v.targetSheet,"PRICELIST VAS");assert.equal(v.derivedSheet,"12. Master VAS");
  assert.throws(()=>inspectRawPricelist("wrong.xlsx",file(acc,vas),"MASTER_VAS"),/VAS/);
  assert.throws(()=>inspectRawPricelist("bad.xlsx",file([["junk"]],vas),"MASTER_VAS"),/Header/);
- assert.throws(()=>inspectRawPricelist("shift.xlsx",file([[],...acc],acc),"ACCESSORIES"),/baris 5/);
+ const clean=acc.slice(0,6);const shifted=inspectRawPricelist("shift.xlsx",file([[],...clean],clean),"ACCESSORIES");assert.equal(shifted.eligible.length,1);assert.equal(shifted.sourceSheets.length,2);
  const rows=[["MASTER"],["SKU / Article Code","S/N","Brand / Merek","Kategori Aksesoris","Nama Produk Lengkap","Kompatibilitas Device","Varian / Spesifikasi Singkat","Harga Normal (SRP)","Harga Jual Aktif"],["QA-ACC-USB","","Apple","Charger","Derived Adapter","Universal","20W",499000,449000],["DUP","","Apple","Charger","Held","Universal","",100,100]];
  const res=buildRawDerivedBundle("ACCESSORIES",rows,p,base);assert.equal((res.bundle.accessories as typeof QA_ACCESSORIES).length,1);assert.equal((res.bundle.accessories as typeof QA_ACCESSORIES)[0].Nama_Produk,"Derived Adapter");
  const vrows=[["MASTER"],["SKU / Article Code","Article Mapemall","Provider / Brand","Kategori VAS","Nama Layanan VAS","Tipe Layanan & Kuota","Durasi / Tenor Kontrak","Kompatibilitas Device","Harga Normal (SRP)","Harga Jual Aktif"],["QA-PROVIDER-DEMO","QA-PROVIDER-DEMO","Indosat IM3","Postpaid Telco Plan","Derived Service","Data","1 Bulan","Universal",150000,140000]];
@@ -41,3 +41,27 @@ test("actual-format CRO header and compact 12-column VAS preserve imported value
  assert.equal(v.layoutAdjusted,true);assert.deepEqual(v.values[4].slice(0,10),["Brand","SAP Article","Article Mapemall","SAP Description","Category","Reference SRP","Current SRP Cash","Repricing Cash","BR","Remarks"]);
  assert.deepEqual(v.values[5].slice(0,10),["INDOSAT","VAS1","","Data Package","",1000,900,900,"BR1","note"]);assert.equal(v.eligible[0].active,900);
 });
+
+
+function multiFile(sheets:[string,unknown[][]][]){const wb=XLSX.utils.book_new();for(const [name,rows] of sheets)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);return XLSX.write(wb,{type:"array",bookType:"xlsx"}) as ArrayBuffer;}
+const accRow=(sku:string,price=900)=>["Brand",sku,sku,sku+" Adapter","Charger",1000,price,price,"",""];
+test("ACC uses Additional PL first, main second and future third with header alignment and deduplicates only identical rows",()=>{
+ const b=multiFile([["Additional PL",[[ "Additional Price List" ],aHeader,accRow("ADD"),accRow("DUP")]],["Sheet2",first(aHeader,[accRow("MAIN"),accRow("DUP")])],["New ACC",first(aHeader,[accRow("THIRD")])],["Notes",[["Info saja"]]]]);
+ const p=inspectRawPricelist("acc.xlsx",b,"ACCESSORIES");
+ assert.deepEqual(p.sourceSheets,["Additional PL","Sheet2","New ACC"]);assert.deepEqual(p.ignoredSheets,["Notes"]);assert.equal(p.duplicateRows,1);assert.deepEqual(p.eligible.map(x=>x.sku),["ADD","DUP","MAIN","THIRD"]);assert.deepEqual(p.eligible.map(x=>x.sourceSheet),["Additional PL","Additional PL","Sheet2","New ACC"]);assert.equal(p.values[4][1],"SAP Article");assert.equal(p.values.length,9);assert.equal(p.eligible[2].sourceRow,6);
+});
+test("ACC discovers second valid sheet after empty/notes, preserves fixed RAW columns even when additional columns move",()=>{
+ const h=[aHeader[1],aHeader[3],aHeader[0],aHeader[5],aHeader[6],aHeader[7],aHeader[4],aHeader[2],aHeader[9]];
+ const b=multiFile([["Information",[["Read only notes"]]],["Main PL",first(aHeader,[accRow("MAIN")])],["Additional PL",[h,["ADDITIONAL","35W Adapter","iBacks",1000,900,800,"Charger","ADDITIONAL","note"]]]]);
+ assert.equal(looksLikeRawFirstSheet(b),true);
+ const p=inspectRawPricelist("acc.xlsx",b,"ACCESSORIES");assert.deepEqual(p.sourceSheets,["Main PL","Additional PL"]);assert.deepEqual(p.ignoredSheets,["Information"]);assert.deepEqual(p.values[6].slice(0,10),["iBacks","ADDITIONAL","ADDITIONAL","35W Adapter","Charger",1000,900,800,"","note"]);assert.equal(p.eligible[1].active,800);
+});
+test("cross-tab conflicting SKU or unrecognized plausible price sheet prevents all RAW writes before preview",()=>{
+ assert.throws(()=>inspectRawPricelist("acc.xlsx",multiFile([["Additional PL",first(aHeader,[accRow("DUP",900)])],["Main",first(aHeader,[accRow("DUP",800)])]]),"ACCESSORIES"),/DUP.*berbeda/);
+ assert.throws(()=>inspectRawPricelist("acc.xlsx",multiFile([["Additional PL",[["SAP Article","Price"],["SKU",500]]],["Main",first(aHeader,[accRow("MAIN")])]]),"ACCESSORIES"),/Additional PL.*belum dikenali/);
+ const p=inspectRawPricelist("acc.xlsx",multiFile([["Single",first(aHeader,[accRow("ONE")])]]),"ACCESSORIES");assert.equal(p.eligible.length,1);assert.deepEqual(p.sourceSheets,["Single"]);
+});
+
+ test("ACC ignores explicitly promotional-only tab without confusing promo price for official SRP",()=>{
+ const p=inspectRawPricelist("acc.xlsx",multiFile([["Additional PL",[["Product Name","ARTIKEL","SRP Promo","Remarks","Periode"],["Promo Adapter","P",500,"Promo Pop Up","27 Desember"]]],["Main",first(aHeader,[accRow("MAIN")])]]),"ACCESSORIES");assert.deepEqual(p.ignoredSheets,["Additional PL"]);assert.deepEqual(p.eligible.map(e=>e.sku),["MAIN"]);
+ });

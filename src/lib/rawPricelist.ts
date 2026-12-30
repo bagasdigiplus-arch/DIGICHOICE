@@ -7,9 +7,9 @@ import type {QoalaTier} from "@/types/ascg";
 export const RAW_MASTER_TABS={DEVICES:{raw:"PRICE LIST APPLE DEVICE",rawId:895393787,master:"1. Master Devices",masterId:0,masterCols:21},ACCESSORIES:{raw:"PRICE LIST ACCESSORIES",rawId:1965063687,master:"3. Master Accessories",masterId:101,masterCols:16},MASTER_VAS:{raw:"PRICELIST VAS",rawId:1480781695,master:"12. Master VAS",masterId:1216494634,masterCols:16}} as const;
 export type RawMode=PriceListReplaceDataset;
 export const isRawMode=isPriceListReplaceDataset;
-type Eligible={sku:string;name:string;normal:number;active:number;row:number};
+type Eligible={sku:string;name:string;normal:number;active:number;row:number;sourceSheet?:string;sourceRow?:number};
 export type RawHeld={sku:string;row:number;sheet:string;reason:string};
-export type RawPlan={mode:RawMode;sourceSheet:string;ignoredSheets:string[];values:SanitizedSheetCell[][];rowCount:number;colCount:number;eligible:Eligible[];held:RawHeld[];targetSheet:string;derivedSheet:string;layoutAdjusted?:boolean};
+export type RawPlan={mode:RawMode;sourceSheet:string;sourceSheets:string[];duplicateRows?:number;ignoredSheets:string[];values:SanitizedSheetCell[][];rowCount:number;colCount:number;eligible:Eligible[];held:RawHeld[];targetSheet:string;derivedSheet:string;layoutAdjusted?:boolean};
 const text=(v:unknown)=>String(v??"").trim();
 const head=(v:unknown)=>text(v).toLowerCase().replace(/[^a-z0-9]/g,"");
 function money(v:unknown):number|null{
@@ -21,22 +21,114 @@ function money(v:unknown):number|null{
  if(!/^\d+$/.test(x))return null;
  const n=Number(x);return Number.isSafeInteger(n)?n:null;
 }
-/** Prevent an official RAW file from silently taking the old multi-tab snapshot path. */
+// ACC RAW has historically used CRO/Category and BR/Zoutn. Select columns by
+// their official headings, not workbook position, and keep Master A:J fixed.
+const accHeaderAliases=[
+ ["brand"],["saparticle"],["articlemapemall"],["sapdescription"],["category","cro"],
+ ["referencesrp"],["currentsrpcash"],["repricingcash"],["br","brzoutn"],["remarks"]
+];
+const accCanonical=["Brand","SAP Article","Article Mapemall","SAP Description","Category","Reference SRP","Current SRP Cash","Repricing Cash","BR/ Zoutn","Remarks"];
+function accessoryHeader(row:unknown[]){
+ const h=row.map(head),map=accHeaderAliases.map(a=>h.findIndex(v=>a.includes(v)));
+ // Missing optional metadata is blank, never reconstructed. Exact official
+ // normal/current/repricing headings are required so price semantics stay safe.
+ if([0,1,3,5,6,7].some(i=>map[i]<0)||accHeaderAliases.some(a=>h.filter(v=>a.includes(v)).length>1))return null;
+ return map;
+}
+const vasBrand=(v:unknown)=>/indosat|qoala|telkomsel|(?:^|\b)xl(?:\b|$)|xxl|axis|smartfren|tri|by.u|provider/i.test(text(v));
+function isPriceLike(row:unknown[]){const h=row.map(head);return h.includes("saparticle")||h.includes("sapdescription")&&h.some(v=>/price|srp|repricing/.test(v));}
+function workbookGrid(wb:XLSX.WorkBook,name:string){
+ const sheet=wb.Sheets[name];
+ if(!sheet?.["!ref"])return null;
+ const range=XLSX.utils.decode_range(sheet["!ref"]!);
+ if(range.e.r>=10000||range.e.c>=50||(range.e.r+1)*(range.e.c+1)>250000)throw Error('Ukuran sheet "'+name+'" melebihi batas aman.');
+ return extractAndSanitizeFirstSheetMatrix({ ...wb,SheetNames:[name] });
+}
+type AccSource={name:string;row:number};
+function mergeAccessories(wb:XLSX.WorkBook){
+ const accepted:string[]=[],ignored:string[]=[],sources:AccSource[]=[];
+ const output:SanitizedSheetCell[][]=[];
+ const extraHeaders:SanitizedSheetCell[]=[];
+ const extraIndexes=new Map<string,number>();
+ const seen=new Map<string,{signature:string;source:AccSource}>();
+ let duplicateRows=0;let categoryHeader:SanitizedSheetCell="Category";
+ for(const name of wb.SheetNames){
+  const tab=workbookGrid(wb,name);
+  if(!tab||tab.nonEmptyRowCount===0){ignored.push(name);continue;}
+  const v=tab.values;
+  const candidates=v.slice(0,30).map((r,i)=>({i,map:accessoryHeader(r)})).filter(x=>x.map!==null);
+  // Other official pricelists are not accessories. A price-looking sheet with
+  // a damaged/unknown header is not silently dropped before a full replace.
+  if(!candidates.length){
+   const wrongCategory=v.slice(0,30).some(r=>{const h=r.map(head);return h.includes("infinitearticle")&&h.includes("saparticle")||h.includes("brand")&&h.includes("saparticle")&&h.includes("referencesrp")&&h.includes("sapdescription")&&!h.includes("articlemapemall")&&h.indexOf("sapdescription")===2;});
+   const promoOnly=v.slice(0,30).some(r=>{const h=r.map(head);return h.includes("srppromo")&&h.includes("periode")&&(h.includes("artikel")||h.includes("sku"));});
+   if(!wrongCategory&&!promoOnly&&v.slice(0,30).some(isPriceLike))throw Error('Format pricelist sheet "'+name+'" belum dikenali. Cek header sebelum mengganti RAW.');
+   if(!wrongCategory&&!promoOnly&&/additional\s*(pl|price)|price\s*list|pricelist/i.test(name)&&v.length>1)throw Error('Sheet "'+name+'" berisi data tetapi header harga belum dikenali. RAW lama dipertahankan.');
+   ignored.push(name);continue;
+  }
+  const {i:headerIndex,map:found}=candidates[0],map=found!;
+  if(candidates.some(c=>JSON.stringify(c.map)!==JSON.stringify(map)))throw Error('Satu sheet memiliki beberapa susunan header harga berbeda: "'+name+'". Pisahkan tabel sebelum upload.');
+  const skuRows=v.slice(headerIndex+1).map((r,i)=>({r,row:headerIndex+i+2})).filter(x=>{const sku=text(x.r[map[1]]);return sku&&sku!=="-"&&head(sku)!=="saparticle";});
+  if(!skuRows.length){ignored.push(name);continue;}
+  if(skuRows.filter(x=>vasBrand(x.r[map[0]])).length>skuRows.length/2){ignored.push(name);continue;}
+  // Preserve nonstandard columns without shifting canonical A:J. Columns
+  // with the same heading/occurrence map to the same extra destination.
+  const remap:number[]=[],occurrences=new Map<string,number>();
+  const header=v[headerIndex];
+  for(let col=0;col<tab.colCount;col++){
+   if(map.includes(col))continue;
+   if(!skuRows.some(x=>x.r[col]!==""&&x.r[col]!==undefined)&&!text(header[col]))continue;
+   const key0=head(header[col])||"unnamed-"+col,occ=(occurrences.get(key0)||0)+1;
+   occurrences.set(key0,occ);const key=key0+"#"+occ;
+   if(!extraIndexes.has(key)){extraIndexes.set(key,10+extraHeaders.length);extraHeaders.push(header[col]??"");}
+   remap[col]=extraIndexes.get(key)!;
+  }
+  if(!accepted.length){
+   for(let i=0;i<4;i++)output.push((headerIndex>=4?v[headerIndex-4+i]:v[i<headerIndex?i:-1])?.slice(0,10)||[]);
+   categoryHeader=map[4]>=0?header[map[4]]??"Category":"Category";
+   output.push(accCanonical.slice());
+  }
+  accepted.push(name);
+  for(const x of skuRows){
+   const row=map.map(col=>col>=0?x.r[col]??"":"");
+   for(let col=0;col<remap.length;col++)if(remap[col]!==undefined)row[remap[col]]=x.r[col]??"";
+   const key=normalizeSkuKey(text(row[1])),clean=Array.from({length:row.length},(_,i)=>row[i]??"");while(clean.length&&clean[clean.length-1]==="")clean.pop();const signature=JSON.stringify(clean);
+   const prior=seen.get(key);
+   if(prior&&prior.source.name!==name){
+    if(prior.signature!==signature)throw Error('SKU '+text(row[1])+' memiliki data/harga berbeda pada "'+prior.source.name+'" baris '+prior.source.row+' dan "'+name+'" baris '+x.row+'. Perbaiki konflik sebelum upload.');
+    duplicateRows++;continue;
+   }
+   if(!prior)seen.set(key,{signature,source:{name,row:x.row}});
+   output.push(row);sources.push({name,row:x.row});
+   if(output.length>10000||10+extraHeaders.length>50)throw Error("Gabungan sheet accessories melebihi kapasitas RAW yang aman.");
+  }
+ }
+ if(!accepted.length)throw Error("Tidak ada sheet pricelist accessories dengan header resmi yang valid. RAW lama dipertahankan.");
+ output[4]=[...accCanonical,...extraHeaders];output[4][4]=categoryHeader;
+ const width=Math.max(...output.map(r=>r.length));
+ if(output.length>10000||width>50||output.length*width>250000)throw Error("Gabungan sheet accessories melebihi kapasitas RAW yang aman.");
+ return {sourceSheetName:accepted.join(", "),sourceSheets:accepted,ignoredSheetNames:ignored,duplicateRows,values:output.map(r=>Array.from({length:width},(_,i)=>r[i]??"")),sources};
+}
+/** Prevent official RAW from silently taking the older master snapshot path,
+ * including when the first tab is Additional/notes or empty. */
 export function looksLikeRawFirstSheet(buffer:ArrayBuffer):boolean{
- const wb=XLSX.read(buffer,{type:"array",sheets:0,sheetRows:5});
- const sheet=wb.Sheets[wb.SheetNames[0]];
- if(!sheet)return false;
- const cell=(c:number)=>head(sheet[XLSX.utils.encode_cell({r:4,c})]?.v);
- return cell(1)==="saparticle"&&(cell(0)==="infinitearticle"&&cell(2)==="sapdescription"||cell(0)==="brand"&&(cell(3)==="sapdescription"||cell(2)==="sapdescription"&&cell(3)==="referencesrp"));
+ const wb=XLSX.read(buffer,{type:"array",sheetRows:30});
+ return wb.SheetNames.some(name=>{
+   const sheet=wb.Sheets[name];if(!sheet)return false;
+   for(let r=0;r<30;r++){
+    const row=Array.from({length:Math.min(50,sheet["!ref"]?XLSX.utils.decode_range(sheet["!ref"]!).e.c+1:0)},(_,c)=>sheet[XLSX.utils.encode_cell({r,c})]?.v);
+    const h=row.map(head);
+    if(accessoryHeader(row)||h[1]==="saparticle"&&(h[0]==="infinitearticle"&&h[2]==="sapdescription"||h[0]==="brand"&&(h[3]==="sapdescription"||h[2]==="sapdescription"&&h[3]==="referencesrp")))return true;
+   }
+   return false;
+ });
 }
 export function inspectRawPricelist(fileName:string,buffer:ArrayBuffer,mode:RawMode):RawPlan{
  if(!isRawMode(mode)||!/[.](xlsx|xls|csv)$/i.test(fileName)||buffer.byteLength<1||buffer.byteLength>4_000_000)throw Error("Gunakan Excel/CSV asli hingga 4 MB.");
- const wb=XLSX.read(buffer,{type:"array",sheets:0,cellDates:false});
- const sheet=wb.Sheets[wb.SheetNames[0]];
- if(!sheet?.["!ref"])throw Error("Sheet pertama kosong.");
- const range=XLSX.utils.decode_range(sheet["!ref"]!);
- if(range.e.r>=10000||range.e.c>=50||(range.e.r+1)*(range.e.c+1)>250000)throw Error("Ukuran sheet pertama melebihi batas aman.");
- const first=extractAndSanitizeFirstSheetMatrix(wb);
+ const wb=XLSX.read(buffer,{type:"array",...(mode==="ACCESSORIES"?{}:{sheets:0}),cellDates:false});
+ const merged=mode==="ACCESSORIES"?mergeAccessories(wb):null;
+ const first=merged||workbookGrid(wb,wb.SheetNames[0]);
+ if(!first||!first.values.length)throw Error("Sheet pertama kosong.");
  let values=first.values;
  let layoutAdjusted=false;
  const originalHeader=(values[4]||[]).map(head);
@@ -55,23 +147,23 @@ export function inspectRawPricelist(fileName:string,buffer:ArrayBuffer,mode:RawM
  h[0]==="brand"&&h[1]==="saparticle"&&h[2]==="articlemapemall"&&h[3]==="sapdescription"&&(h[4]==="category"||mode==="ACCESSORIES"&&h[4]==="cro")&&h[5]==="referencesrp"&&h[6]==="currentsrpcash"&&h[7]==="repricingcash";
  if(!headersOk)throw Error("Header sheet pertama tidak sesuai posisi kolom RAW (baris 5). Tab master bergantung pada susunan ini; file belum diterapkan.");
  const rows=values.slice(5).map((r,i)=>({r,row:i+6,sku:text(r[1]),name:text(r[mode==="DEVICES"?2:3])})).filter(x=>x.sku&&x.sku!=="-"&&head(x.sku)!=="saparticle"&&(mode!=="DEVICES"||/Apple Device/i.test(text(x.r[3]))));
- const vasBrand=(v:unknown)=>/indosat|qoala|telkomsel|(?:^|\b)xl(?:\b|$)|xxl|axis|smartfren|tri|by.u|provider/i.test(text(v));
  if(mode==="MASTER_VAS"&&!rows.some(x=>vasBrand(x.r[0])))throw Error("Sheet pertama tidak dapat dikenali sebagai pricelist VAS.");
  if(mode==="ACCESSORIES"&&rows.some(x=>vasBrand(x.r[0]))&&rows.filter(x=>vasBrand(x.r[0])).length>rows.length/2)throw Error("Sheet pertama tampak berupa VAS, bukan pricelist aksesoris.");
  const counts=new Map<string,number>();for(const x of rows){const k=normalizeSkuKey(x.sku);counts.set(k,(counts.get(k)||0)+1)}
  const eligible:Eligible[]=[],held:RawHeld[]=[];
  for(const x of rows){
   const r=x.r,normal=money(r[5]),primary=money(r[6]),repricing=mode==="DEVICES"?0:money(r[7]),active=repricing||primary||normal;
-  const remarks=text(r[mode==="DEVICES"?8:9])+" "+text(r[13]);let reason="";
-  if((counts.get(normalizeSkuKey(x.sku))||0)>1)reason="Duplikat/alias SKU pada sheet pertama.";
+  const remarks=mode==="ACCESSORIES"?[r[9],...r.slice(10)].map(text).join(" "):text(r[mode==="DEVICES"?8:9])+" "+text(r[13]);let reason="";
+  if((counts.get(normalizeSkuKey(x.sku))||0)>1)reason="Duplikat/alias SKU pada data RAW.";
   else if(!x.name||normal===null||primary===null||repricing===null||!normal||!active)reason="Nama atau harga resmi tidak valid.";
   else if(active>normal&&!(/repricing/i.test(remarks)&&/selamanya|permanen/i.test(remarks)))reason="Harga aktif di atas SRP tanpa repricing permanen terverifikasi.";
   else if(/weekday|weekend|jusami|strictly.*bundle|khusus.*bundling/i.test(remarks))reason="Harga khusus/bersyarat tidak diterapkan otomatis.";
-  if(reason){held.push({sku:x.sku,row:x.row,sheet:first.sourceSheetName,reason});continue}
-  eligible.push({sku:x.sku,name:x.name,normal:normal!,active:active!,row:x.row});
+  const source=merged?.sources[x.row-6];
+  if(reason){held.push({sku:x.sku,row:source?.row??x.row,sheet:source?.name??first.sourceSheetName,reason});continue}
+  eligible.push({sku:x.sku,name:x.name,normal:normal!,active:active!,row:x.row,...(source?{sourceSheet:source.name,sourceRow:source.row}:{})});
  }
- if(!eligible.length)throw Error("Tidak ada SKU valid pada sheet pertama. Raw lama dipertahankan.");
- return {mode,sourceSheet:first.sourceSheetName,ignoredSheets:first.ignoredSheetNames,values,rowCount:values.length,colCount:values[0]?.length||0,eligible,held,targetSheet:PRICE_LIST_REPLACE_TARGETS[mode].sheetName,derivedSheet:RAW_MASTER_TABS[mode].master,layoutAdjusted};
+ if(!eligible.length)throw Error("Tidak ada SKU valid pada data RAW. RAW lama dipertahankan.");
+ return {mode,sourceSheet:first.sourceSheetName,sourceSheets:merged?.sourceSheets??[first.sourceSheetName],duplicateRows:merged?.duplicateRows,ignoredSheets:merged?.ignoredSheetNames??wb.SheetNames.slice(1),values,rowCount:values.length,colCount:values[0]?.length||0,eligible,held,targetSheet:PRICE_LIST_REPLACE_TARGETS[mode].sheetName,derivedSheet:RAW_MASTER_TABS[mode].master,layoutAdjusted};
 }
 export type DerivedCatalogResult={bundle:Record<string,unknown>;published:number;held:number};
 /** Source of website prices is only the recalculated master tab, never the uploaded raw parser. */

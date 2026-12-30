@@ -1540,6 +1540,14 @@ function rawWrite_(scope,before,after){
   var requests=[],raw=scope.raw;
   if(rows>raw.getMaxRows())requests.push({appendDimension:{sheetId:scope.spec.rawId,dimension:"ROWS",length:rows-raw.getMaxRows()}});
   if(cols>raw.getMaxColumns())requests.push({appendDimension:{sheetId:scope.spec.rawId,dimension:"COLUMNS",length:cols-raw.getMaxColumns()}});
+  // ACC multi-tab imports can outgrow the existing 5,000-row derived grid.
+  // Extend rows only, in the same atomic request; ARRAYFORMULA ranges are
+  // open-ended and no existing cells/formulas or other tabs are overwritten.
+  if(scope.mode==="ACCESSORIES"){
+    var needed=Math.max(3,after.rows-3),derivedRows=scope.derived.getMaxRows();
+    if(needed>derivedRows)requests.push({appendDimension:{sheetId:scope.spec.derivedId,dimension:"ROWS",length:needed-derivedRows}});
+  }
+
   // One atomic Sheets API update: omitted cells in range clear obsolete tail.
   // Only userEnteredValue changes, preserving tab identity, formatting, formulas
   // on other tabs, column widths, validations and freeze settings.

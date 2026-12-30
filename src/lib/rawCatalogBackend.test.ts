@@ -120,3 +120,17 @@ test("lost finalize after pointer publication but before receipt recovers exact 
  assert.equal(f.writes(),writes);assert.equal(f.files.size,files);assert.equal(f.props.has("DC_RAW_CATALOG_PENDING_V1"),false);
  assert.equal(f.call("rawCatalogStatus",common).alreadyCommitted,true);
 });
+
+test("ACC merged RAW grows only derived row capacity in the same atomic write, preserving Master formulas",()=>{
+ const f=fixture(),mode="ACCESSORIES" as const,common={mode,expectedCatalogId:"source",fileSha:"e".repeat(64)},token="a".repeat(64);
+ const status=f.call("rawCatalogStatus",common);
+ const values=rows(mode,"ACC-0");
+ for(let i=1;i<45;i++)values.push(["Apple","ACC-"+i,"ACC-"+i,"Test Adapter","Charger",1000,900,900,"",""]);
+ const stage=f.call("rawCatalogBegin",{...common,token,expectedRawSha:status.rawSha,expectedMasterBundleVersion:1,values});
+ assert.equal(stage.ok,true,JSON.stringify(stage));
+ assert.equal(f.writes(),1);assert.equal(f.sheets.get(RAW_MASTER_TABS[mode].master)!.maxR,47);
+ assert.equal(f.sheets.get(RAW_MASTER_TABS[mode].master)!.cells[0][0].formulaValue,"=ARRAYFORMULA(A2:A)");
+ assert.equal(f.sheets.get(RAW_MASTER_TABS.DEVICES.master)!.maxR,30);
+ assert.equal(f.call("rawCatalogRollback",{...common,token}).ok,true);assert.equal(f.sheets.get(RAW_MASTER_TABS[mode].master)!.maxR,47);
+ assert.equal(f.get(mode)[5][1].stringValue,"OLD");
+});
