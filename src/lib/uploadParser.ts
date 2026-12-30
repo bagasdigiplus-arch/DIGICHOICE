@@ -106,6 +106,17 @@ export function cleanUploadNum(val: unknown): number {
   return Number.isFinite(num) ? Math.round(num) : 0;
 }
 
+// Stock is an integer quantity, never a monetary parser. Blank, malformed,
+ // negative and fractional quantities must not be silently coerced to zero.
+export function parseStockQty(value:unknown):number|null {
+  if(typeof value==="number")return Number.isSafeInteger(value)&&value>=0?value:null;
+  if(typeof value!=="string")return null;
+  const raw=value.trim();
+  if(!raw||!/^\d+(?:[.,]0{1,2})?$/.test(raw))return null;
+  const qty=Number(raw.replace(",","."));
+  return Number.isSafeInteger(qty)&&qty>=0?qty:null;
+}
+
 const normalizeHeaderKey = (k: string): string =>
   k.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -379,7 +390,7 @@ function stockPositionMatrixToObjects(rawMatrix: unknown[][]): Record<string, un
     let subCategory = "";
     let barcode = "";
     let unitPrice = 0;
-    let onHandQty = 0;
+    let onHandQty:unknown = undefined;
     let location = "";
 
     if (slashIdx === 4 && rowArr.length >= 8) {
@@ -389,7 +400,7 @@ function stockPositionMatrixToObjects(rawMatrix: unknown[][]): Record<string, un
       subCategory = String(rowArr[3] ?? "").trim();
       barcode = String(rowArr[5] ?? "").trim();
       unitPrice = cleanUploadNum(rowArr[6]);
-      onHandQty = Math.max(0, cleanUploadNum(rowArr[7]));
+      onHandQty = rowArr[7];
       location = String(rowArr[9] ?? "").trim();
     } else {
       const leftCells = rowArr
@@ -420,13 +431,13 @@ function stockPositionMatrixToObjects(rawMatrix: unknown[][]): Record<string, un
         if (numericPool.length >= 4) {
           barcode = numericPool[0] || "";
           unitPrice = cleanUploadNum(numericPool[1]);
-          onHandQty = Math.max(0, cleanUploadNum(numericPool[2]));
+          onHandQty = numericPool[2];
         } else if (numericPool.length === 3) {
           unitPrice = cleanUploadNum(numericPool[0]);
-          onHandQty = Math.max(0, cleanUploadNum(numericPool[1]));
+          onHandQty = numericPool[1];
         } else if (numericPool.length >= 2) {
           unitPrice = cleanUploadNum(numericPool[0]);
-          onHandQty = Math.max(0, cleanUploadNum(numericPool[1]));
+          onHandQty = numericPool[1];
         }
       }
     }
@@ -2453,7 +2464,8 @@ export function parseSohObjects(
       "Qty",
       "Jumlah"
     );
-    const parsedQty = Math.max(0, cleanUploadNum(rawQty));
+    const parsedQty = parseStockQty(rawQty);
+    if(parsedQty===null)throw new Error(`Qty SOH tidak valid untuk SKU ${sku}. Isi jumlah bulat >= 0; data lama tidak diubah.`);
     const parsedPrice = Math.max(
       0,
       cleanUploadNum(pickCol(r, ni, "Unit Price", "Harga Jual", "Harga", "Price"))
@@ -2575,6 +2587,22 @@ export function parseSohObjects(
     totalQty,
     changes: changes.slice(0, 8),
   };
+}
+
+function parseSohSheetsOnce(sheets:{name:string;rows:Record<string,unknown>[]}[],existing:SohItem[],mode:UploadUpdateMode){
+  const seen=new Set<string>();
+  const allRows:Record<string,unknown>[]=[];
+  for(const sheet of sheets){
+    const parsed=parseSohObjects(sheet.rows,[],"replace");
+    for(const row of parsed.list){
+      const key=normalizeSkuKey(row.sku);
+      if(seen.has(key))throw new Error(`SKU ${row.sku} muncul di lebih dari satu tab SOH. Gunakan satu tab laporan resmi, bukan ringkasan duplikat.`);
+      seen.add(key);
+    }
+    allRows.push(...sheet.rows);
+  }
+  if(!seen.size)throw new Error("Tidak ada SKU SOH yang valid. Stok lama dipertahankan.");
+  return parseSohObjects(allRows,existing,mode);
 }
 
 function objectsToRawMatrix(rows: Record<string, unknown>[]): unknown[][] {
@@ -3040,15 +3068,11 @@ export function parseWorkbookSheetsBundle(
     });
 
     if (sohSheets.length > 0) {
-      let currSoh = updateMode === "replace" ? [] : [...(currentData.sohItems || [])];
-      sohSheets.forEach((sh) => {
-        totalRows += sh.rows.length;
-        const res = parseSohObjects(sh.rows, currSoh, updateMode);
-        currSoh = res.list;
-        totalMatched += res.matchedCount;
-        totalNew += res.newCount;
-        samples.push(...res.changes.slice(0, 3));
-      });
+      totalRows+=sohSheets.reduce((sum,sh)=>sum+sh.rows.length,0);
+      const res=parseSohSheetsOnce(sohSheets,currentData.sohItems||[],updateMode);
+      const currSoh=res.list;
+      totalMatched+=res.matchedCount;totalNew+=res.newCount;
+      samples.push(...res.changes.slice(0,3));
       if (currSoh.length > 0) {
         bundle.sohItems = currSoh;
         details.push(`Stock On Hand (SOH): ${currSoh.length.toLocaleString("id-ID")} SKU`);
@@ -3537,20 +3561,10 @@ export function parseWorkbookSheetsBundle(
         detectSheetDatasetType(s.name, s.rows) === "SOH"
     );
     const sheetsToUse = targetSheets.length > 0 ? targetSheets : [sheets[0]];
-    let currSoh = updateMode === "replace" ? [] : [...(currentData.sohItems || [])];
-    let matchedCount = 0;
-    let newCount = 0;
-    let totalRows = 0;
-    let sampleChanges: UploadChangeSample[] = [];
-
-    sheetsToUse.forEach((sh) => {
-      totalRows += sh.rows.length;
-      const res = parseSohObjects(sh.rows, currSoh, updateMode);
-      currSoh = res.list;
-      matchedCount += res.matchedCount;
-      newCount += res.newCount;
-      sampleChanges = [...res.changes, ...sampleChanges];
-    });
+    const totalRows=sheetsToUse.reduce((sum,sh)=>sum+sh.rows.length,0);
+    const res=parseSohSheetsOnce(sheetsToUse,currentData.sohItems||[],updateMode);
+    const currSoh=res.list;
+    const {matchedCount,newCount,changes:sampleChanges}=res;
 
     if (currSoh.length === 0) {
       return {

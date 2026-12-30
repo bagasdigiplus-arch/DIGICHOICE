@@ -1,3 +1,4 @@
+import {mergeOperationalMasterUpload} from "@/lib/operationalMasterUpload";
 import {encodeMasterWire,decodeMasterWire,MASTER_WIRE_LIMIT} from "@/lib/masterWire";
 import { NextResponse } from "next/server";
 import { requireCurrentStaffSessionForRequest } from "@/lib/serverStaffAuth";
@@ -72,15 +73,24 @@ export async function POST(req: Request) {
       bundle?: Record<string, unknown> | null;
       bundleWire?: unknown;
       expectedMasterBundleVersion?:number;
+      operationalPatch?:unknown;
     };
     let bundle=body?.bundle||null;
     if(body?.bundleWire!==undefined){try{if(Buffer.byteLength(JSON.stringify(body.bundleWire),"utf8")>MASTER_WIRE_LIMIT)throw Error("Master terlalu besar.");bundle=decodeMasterWire(body.bundleWire);}catch{return NextResponse.json({ok:false,error:"Format atau ukuran master tidak valid."},{status:400,headers:{"Cache-Control":"no-store"}});}}
-    const result = await saveMasterBundleServerAsync(bundle,body.expectedMasterBundleVersion,{uploadOnly:auth.user.role!=="SPV"});
+    if(body.operationalPatch!==undefined){
+      if(body.bundle||body.bundleWire!==undefined)return NextResponse.json({ok:false,error:"Pilih satu jenis upload."},{status:400});
+      const prior=await loadMasterBundleServerAsync();
+      if(!prior.ok||prior.storageBackend!=="apps_script"||!prior.bundle)return NextResponse.json({ok:false,error:"Master bersama belum terverifikasi."},{status:503});
+      if(prior.masterBundleVersion!==body.expectedMasterBundleVersion)return NextResponse.json({ok:false,error:"Master berubah sejak preview. Cek ulang file sebelum simpan."},{status:409});
+      try{bundle=mergeOperationalMasterUpload(prior.bundle,body.operationalPatch);}catch(err){return NextResponse.json({ok:false,error:err instanceof Error?err.message:"Format upload tidak valid."},{status:400});}
+    }
+    const result = await saveMasterBundleServerAsync(bundle,body.expectedMasterBundleVersion,{uploadOnly:body.operationalPatch!==undefined||auth.user.role!=="SPV"});
     const syncErr = result.syncError || result.lastSyncError;
     return NextResponse.json(
       {
         ok: result.ok,
         state: result.state,
+        syncPending: result.syncPending,
         masterBundleVersion: result.masterBundleVersion,
         storageBackend: result.storageBackend,
         serverNowIso: result.serverNowIso,

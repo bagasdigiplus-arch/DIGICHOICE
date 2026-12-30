@@ -1,3 +1,4 @@
+import {sohQuantityBasis} from "./sohUploadVerification";
 import {applyEtpCheckChanges} from "./etpCheckChanges";
 /**
  * Browser-only sample data for the preview route. Never calls a server,
@@ -141,6 +142,7 @@ export function qaApply(payload:Record<string,unknown>) {
       if(!item||typeof item.sku!=="string"||!item.sku.trim()||!["Device","Accessory"].includes(item.itemType)||typeof item.productName!=="string"||!item.productName.trim()||!Number.isSafeInteger(item.onHandQty)||item.onHandQty<0)return true;
       const key=normalizeSkuKey(item.sku);if(!key||keys.has(key))return true;keys.add(key);return false;
     }))return fail("SOH simulasi kosong, duplikat SKU, atau qty tidak valid. Data lama tetap.");
+    if(typeof payload.expectedSohBasis==="string"&&payload.expectedSohBasis!==sohQuantityBasis(s.sohItems))return fail("Stok berubah setelah preview file. Cek file kembali.");
     s={...s,sohItems:incoming,sohExplicitlyCleared:false,masterRevision:(s.masterRevision||0)+1};
   }else if(a==="UPLOAD_PROMO"){
     if(!Array.isArray(payload.activePromos)||!payload.activePromos.length)return fail("Promo simulasi kosong. Data lama tetap.");

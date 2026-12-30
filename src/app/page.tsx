@@ -1,4 +1,5 @@
 "use client";
+import {bodOperationalDate,bodResponseConfirmsDate,isSharedBodLocked} from "@/lib/bodUiState";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -230,7 +231,6 @@ import {
   getOperationalDateParts,
   getRemainingSohAvailabilityForCartAction,
   getSkuLookupCandidates,
-  isCartLockedByBod,
   normalizeSkuKey,
 } from "@/lib/storeOperations";
 import {
@@ -1309,7 +1309,10 @@ export default function DigiChoiceHomePage() {
         return;
       }
 
-      storeOpsCursorRef.current = incomingCursor;
+      // A browser cache is not evidence of the latest shared version. In
+      // particular a stale/high local version must never veto the first real
+      // response (including BOD confirmed on somebody else's device).
+      if (!options?.isLocalCache) storeOpsCursorRef.current = incomingCursor;
 
       if (!options?.fromRemoteSync) {
         lastMasterRevisionRef.current = Math.max(
@@ -1464,7 +1467,8 @@ export default function DigiChoiceHomePage() {
         tradeInDevices?: TradeInDevice[];
         lobDevices?: LobDevice[];
       },
-      publishToServer = true
+      publishToServer = true,
+      uploadOptions?:{operationalPatch:boolean;expectedVersion?:number}
     ) => {
       const merged = {
         ...latestMasterRef.current,
@@ -1472,13 +1476,13 @@ export default function DigiChoiceHomePage() {
         schemaVersion: MASTER_CACHE_SCHEMA_VERSION,
       };
       if (publishToServer) {
-        const res = await publishSyncedMasterBundle(merged);
+        const res = await publishSyncedMasterBundle(uploadOptions?.operationalPatch?next:merged,uploadOptions);
           if (res.ok && res.state && !res.syncError) {
             lastMasterRevisionRef.current = Math.max(
               lastMasterRevisionRef.current,
               Number(res.state.masterRevision || 0)
             );
-            applyServerStoreOpsState(res.state, { skipBatches: true });
+            if(!res.syncPending)applyServerStoreOpsState(res.state, { skipBatches: true });
             setSyncStatus((prev) => ({
               ...prev,
               connected: true,
@@ -1741,6 +1745,7 @@ export default function DigiChoiceHomePage() {
       }).catch(()=>{}).finally(()=>{masterPulling=false;});
     };
     const unsubscribe = subscribeStoreOpsRealtime({
+      shouldPollFast:()=>!hasHydratedStoreOpsRef.current||dailyOpsRef.current.bodCompletedDate!==bodOperationalDate(authUser.operationalDate),
       onUnauthorized:handleUnauthorized,
       onSyncStatus:(status)=>{syncStatusRef.current=status;setSyncStatus(status);},
       onMasterRevision:(revision)=>{if(revision>lastMasterRevisionRef.current)pullSharedMaster(revision);},
@@ -1792,7 +1797,21 @@ export default function DigiChoiceHomePage() {
       setIsMoreMenuOpen(false);
       try {
         if (process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT === "production") {
-          const remote = await fetchSyncedMasterBundle();
+          // Quick = authoritative operational tabs; full = operational tabs and
+          // current shared master in parallel. Neither action republishes local cache.
+          const [ops,remote]=await Promise.all([
+            fetchStoreOpsSnapshotDetailed(undefined,true),
+            mode==="full"?fetchSyncedMasterBundle():Promise.resolve(null),
+          ]);
+          const opsOk=ops.ok&&ops.storageBackend==="apps_script"&&!!ops.state;
+          if(opsOk&&ops.state){
+            applyServerStoreOpsState(ops.state,{fromRemoteSync:true});
+            setSyncStatus(prev=>({...prev,connected:true,storageBackend:"apps_script",lastSyncError:null,lastSyncedAt:ops.serverNowIso||new Date().toISOString()}));
+          }else setSyncStatus(prev=>({...prev,connected:false,lastSyncError:ops.error||"Sinkronisasi operasional belum terverifikasi."}));
+          const statuses:SheetTabSyncStatus[]=[
+            {key:"SOH_Items",tabName:"SOH toko",status:opsOk?"ok":"failed",rowCount:opsOk?ops.state!.sohItems.length:0},
+            {key:"Active_Promos",tabName:"Promo berjalan",status:opsOk?"ok":"failed",rowCount:opsOk?ops.state!.activePromos.length:0}
+          ];
           if (remote) {
             const parsed=normalizeMasterBundle(remote);
             applyCatalogQuarantine(parsed.catalogQuarantine);setCatalogVerified(true);
@@ -1802,11 +1821,14 @@ export default function DigiChoiceHomePage() {
             setLobDevices(parsed.lobDevices);setProdukFokus(parsed.produkFokus);
             if(parsed.ccBnplTable)setCcBnplTable(parsed.ccBnplTable);
             await persistMaster(parsed,false);
-            if(showFeedback)setNotice({type:"ok",text:"Master bersama terbaru berhasil dimuat."});
-            return;
-          }
-          if (knownSharedMasterBundleVersion() !== 0 || !showFeedback || authUser.role !== "SPV") {
-            if(showFeedback)setNotice({type:"warn",text:"Master bersama belum siap. Hubungi SPV; data lama tidak diganti."});
+            for(const [key,tabName,rows] of [["Master Devices","Master Device",parsed.devices],["Master Accessories","Master Accessories",parsed.accessories],["Master VAS","Master VAS",parsed.masterVas],["Qoala","Proteksi Qoala",parsed.qoalaTiers],["Bank","Promo Bank",parsed.bankPromos],["BNPL","BNPL",parsed.bnplProviders],["TradeIn","Trade-in",parsed.tradeInDevices]] as const)statuses.push({key,tabName,status:"ok",rowCount:rows.length});
+          }else if(mode==="full")statuses.push({key:"Master",tabName:"Master bersama",status:"failed",rowCount:0});
+          setSheetSyncStatuses(statuses);
+          setHasStaleSheetsData(statuses.some(row=>row.status==="failed"));
+          setLastSyncMode(mode);
+          setLastSyncAt(new Date().toLocaleTimeString("id-ID",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit"}));
+          if(mode==="quick"||remote||knownSharedMasterBundleVersion()!==0||!showFeedback||authUser.role!=="SPV"){
+            if(showFeedback)setNotice({type:statuses.some(row=>row.status==="failed")?"warn":"ok",text:statuses.some(row=>row.status==="failed")?"Sebagian data pusat belum terverifikasi. Data lama dipertahankan.":`Sync ${mode==="quick"?"Cepat":"Penuh"} selesai · ${ops.state?.sohItems.length??0} SKU SOH · ${ops.state?.activePromos.length??0} promo.`});
             return;
           }
           // Only a confirmed empty server may be seeded by an explicit SPV full sync.
@@ -2194,12 +2216,12 @@ export default function DigiChoiceHomePage() {
 
   // Derived BOD Lock & SOH Inventory Availability (Enforced simultaneously on all 5 store features)
   const isCartLocked = useMemo(
-    () => isCartLockedByBod(dailyOps, new Date(wibMinuteTick)),
-    [dailyOps, wibMinuteTick]
+    () => isSharedBodLocked(dailyOps, authUser?.operationalDate, storeOpsHydrated, new Date(wibMinuteTick)),
+    [dailyOps, authUser?.operationalDate, storeOpsHydrated, wibMinuteTick]
   );
 
   useEffect(()=>{
-    if(!isCartLocked&&storeOpsHydrated&&bodFeedback?.kind==="uncertain"&&(syncStatus.storageBackend==="apps_script"||demoMode)){
+    if(!isCartLocked&&storeOpsHydrated&&bodFeedback&&bodFeedback.kind!=="success"&&(syncStatus.storageBackend==="apps_script"||demoMode)){
       bodNeedsVerificationRef.current=false;
       setBodFeedback({kind:"success",text:demoMode?"BOD simulasi aktif. Keranjang siap digunakan.":"BOD terkonfirmasi melalui sinkronisasi server. Keranjang siap digunakan."});
     }
@@ -2317,7 +2339,7 @@ export default function DigiChoiceHomePage() {
       const verifying=bodNeedsVerificationRef.current;
       if(!verifying)setBodFeedback(null);
       const starter = String(selectedStaffName ?? "").trim();
-      const todayKey = getOperationalDateParts().dateKey;
+      const todayKey = bodOperationalDate(authUser?.operationalDate);
       const publishFeedback=(feedback:BodFeedback)=>{
         setBodFeedback(feedback);
         setNotice({type:feedback.kind==="success"?"ok":feedback.kind==="error"?"error":"warn",text:feedback.text});
@@ -2325,14 +2347,14 @@ export default function DigiChoiceHomePage() {
       try {
         // A request whose response was lost might have committed. The retry
         // control performs only a GET until the shared state is verified.
-        const res = verifying ? await fetchStoreOpsSnapshotDetailed() : await storeOpsApi.startBod(starter);
+        const res = verifying ? await fetchStoreOpsSnapshotDetailed(undefined,true) : await storeOpsApi.startBod(starter,todayKey);
         const durable=res.storageBackend==="apps_script";
         const localPreview=demoMode&&res.storageBackend==="memory";
         const backendValid=durable||localPreview||(!verifying&&process.env.NEXT_PUBLIC_DIGICHOICE_DEPLOYMENT_CONTEXT!=="production"&&(res.storageBackend==="disk"||res.storageBackend==="memory"));
         if(res.ok&&!res.syncError&&res.state&&backendValid){
           applyServerStoreOpsState(res.state);
           setWibMinuteTick(Date.now());
-          const confirmed=res.state.dailyOps?.bodCompletedDate===todayKey&&dailyOpsRef.current.bodCompletedDate===todayKey;
+          const confirmed=bodResponseConfirmsDate(res,todayKey)&&dailyOpsRef.current.bodCompletedDate===todayKey;
           if(confirmed){
             bodNeedsVerificationRef.current=false;
             setSyncStatus(prev=>({...prev,connected:true,storageBackend:res.storageBackend??prev.storageBackend,lastSyncError:null,lastSyncedAt:res.serverNowIso||new Date().toISOString()}));
@@ -2358,7 +2380,7 @@ export default function DigiChoiceHomePage() {
         setIsExecutingBod(false);
       }
     },
-    [applyServerStoreOpsState,demoMode]
+    [applyServerStoreOpsState,demoMode,authUser?.operationalDate]
   );
 
   const handleRunManualEod = useCallback(() => {
@@ -4375,7 +4397,7 @@ export default function DigiChoiceHomePage() {
         sheetSyncStatuses={sheetSyncStatuses}
         onApplyBundle={async (
           bundle: ParsedWorkbookBundle,
-          options?: { fromMasterDbReplace?: boolean; targetSheetName?: string }
+          options?: { fromMasterDbReplace?: boolean; targetSheetName?: string; expectedSohBasis?:string; expectedMasterVersion?:number }
         ) => {
           if (!canUploadMaster(authUser.role)) {
             const message="Upload hanya untuk SPV, MT, Store Trainer, dan Kasir.";
@@ -4468,7 +4490,7 @@ export default function DigiChoiceHomePage() {
             const seqRes = await applySohAndPromoUploadsSequentially({
               sohItems: bundle.sohItems,
               activePromos: bundle.activePromos,
-              uploadSoh: storeOpsApi.uploadSoh,
+              uploadSoh: items=>storeOpsApi.uploadSoh(items,options?.expectedSohBasis),
               uploadPromo: storeOpsApi.uploadPromo,
             });
 
@@ -4476,10 +4498,7 @@ export default function DigiChoiceHomePage() {
               applyServerStoreOpsState(seqRes.sohResult.state, { skipBatches: true });
             }
             if (seqRes.promoResult?.ok && seqRes.promoResult.state && !seqRes.promoResult.syncError) {
-              applyServerStoreOpsState(seqRes.promoResult.state, {
-                onlyActivePromos: true,
-                skipBatches: true,
-              });
+              applyServerStoreOpsState(seqRes.promoResult.state, {skipBatches:true});
             }
 
             if (!seqRes.ok) {
@@ -4494,6 +4513,10 @@ export default function DigiChoiceHomePage() {
                 storageBackend: failedRes?.storageBackend ?? "sync_error",
                 lastSyncError: errMsg,
               }));
+              if(failedRes?.statusCode===409){
+                const fresh=await fetchStoreOpsSnapshotDetailed(undefined,true);
+                if(fresh.ok&&fresh.state&&fresh.storageBackend==="apps_script")applyServerStoreOpsState(fresh.state,{fromRemoteSync:true});
+              }
               const confirmedPart=seqRes.sohCount!==undefined?`SOH ${seqRes.sohCount.toLocaleString("id-ID")} SKU sudah terkonfirmasi. `:"";
               const outcome=uploadFailure(failedRes?.statusCode,`${confirmedPart}${stepLabel}: ${errMsg}`);
               setNotice({type:outcome.status==="rejected"?"error":"warn",text:outcome.message});
@@ -4501,7 +4524,7 @@ export default function DigiChoiceHomePage() {
             }
 
             if (seqRes.sohCount !== undefined) {
-              summaryParts.push(`${seqRes.sohCount.toLocaleString("id-ID")} SKU SOH`);
+              summaryParts.push(`${seqRes.sohCount.toLocaleString("id-ID")} SKU SOH (${(bundle.sohItems||[]).reduce((sum,row)=>sum+row.onHandQty,0).toLocaleString("id-ID")} unit)`);
             }
             if (seqRes.promoCount !== undefined) {
               summaryParts.push(`${seqRes.promoCount} aturan Promo Berjalan`);
@@ -4520,7 +4543,8 @@ export default function DigiChoiceHomePage() {
           }
 
           if (Object.keys(nextPersist).length > 0) {
-            const saved = await persistMaster(nextPersist, true);
+            const operationalOnly=Object.keys(nextPersist).every(k=>["bankPromos","bnplProviders","tradeInDevices","ccBnplTable"].includes(k));
+            const saved = await persistMaster(nextPersist, true, operationalOnly?{operationalPatch:true,expectedVersion:options?.expectedMasterVersion}:undefined);
             if (!saved) return {status:"unconfirmed",message:"Status simpan Master Database belum terkonfirmasi. Periksa data pusat sebelum mengulangi."} as UploadApplyResult;
             if(nextPersist.devices)setDevices(nextPersist.devices);
             if(nextPersist.accessories)setAccessories(nextPersist.accessories);

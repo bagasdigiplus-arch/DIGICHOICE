@@ -9,6 +9,7 @@ import {
   checkAndRunAutoEodServerAsync,
   executeStoreOpsActionAsync,
   loadStoreOpsState,
+  verifyStoreOpsUploadState,
 } from "@/lib/serverStoreOps";
 
 export const runtime = "nodejs";
@@ -28,6 +29,13 @@ export async function GET(req: Request) {
       );
     }
 
+    if(new URL(req.url).searchParams.get("verifyUpload")==="1"){
+      try{
+        const state=await verifyStoreOpsUploadState();
+        if(!isSessionValidForDate(auth.user,new Date())||isSessionInvalidatedByEod(auth.user,state.dailyOps,new Date()))return NextResponse.json({ok:false,code:"SESSION_INVALIDATED_EOD",error:"Sesi staf telah berakhir."},{status:401,headers:{"Cache-Control":"no-store"}});
+        return NextResponse.json({ok:true,state,storageBackend:"apps_script",serverNowIso:new Date().toISOString()},{headers:{"Cache-Control":"no-store"}});
+      }catch{return NextResponse.json({ok:false,error:"Readback upload belum dapat diverifikasi.",storageBackend:"sync_error"},{status:503,headers:{"Cache-Control":"no-store"}});}
+    }
     let knownVersion = 0;
     try {
       const url = new URL(req.url);
