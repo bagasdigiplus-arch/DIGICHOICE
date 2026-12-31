@@ -60,8 +60,7 @@ import {
   normalizeAppleLob,
   type FocusedDeviceContext,
 } from "@/lib/deviceCatalogRules";
-import { compareDeviceModelsDescending } from "@/lib/deviceSorting";
-import { formatBaselineDeviceTypeLabel } from "@/lib/comparisonBaseline";
+import { compareMasterDeviceSelections, compareMasterAccessorySelections } from "@/lib/deviceSorting";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import {
   detectBestStandalonePromoDiscount,
@@ -704,19 +703,7 @@ export default function BarcodeModal({
           (d) => selectedCategory === "ALL" || detectDeviceCategory(d) === selectedCategory
         )
         .slice()
-        .sort((a: any, b: any) => {
-          const lobA = normalizeAppleLob(String(a.Kategori || a.LOB || ""), String(a.Model_Varian || ""));
-          const lobB = normalizeAppleLob(String(b.Kategori || b.LOB || ""), String(b.Model_Varian || ""));
-          const idxA = lobA === "Other" ? 99 : BARCODE_LOB_ORDER.indexOf(lobA);
-          const idxB = lobB === "Other" ? 99 : BARCODE_LOB_ORDER.indexOf(lobB);
-          if (idxA !== idxB) return idxA - idxB;
-          const resolvedLob: AppleLobCategory = lobA === "Other" ? "iPhone" : lobA;
-          const labelA = formatBaselineDeviceTypeLabel(String(a.Model_Varian || ""), resolvedLob);
-          const labelB = formatBaselineDeviceTypeLabel(String(b.Model_Varian || ""), resolvedLob);
-          const cmp = compareDeviceModelsDescending(labelA, labelB, resolvedLob);
-          if (cmp !== 0) return cmp;
-          return Number(a.Harga_SRP_Promo || 0) - Number(b.Harga_SRP_Promo || 0);
-        });
+        .sort(compareMasterDeviceSelections);
     }
     return accessories.filter((a) => {
       const catOk =
@@ -725,7 +712,7 @@ export default function BarcodeModal({
         selectedBrand === "ALL" ||
         String(a.Merek || "Apple").trim() === selectedBrand;
       return catOk && brandOk;
-    });
+    }).sort(compareMasterAccessorySelections);
   }, [productGroup, devices, accessories, selectedCategory, selectedBrand, vasCascade.filteredItems]);
 
   const dropdownOptionLabels = useMemo(() => {

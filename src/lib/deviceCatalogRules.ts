@@ -1,5 +1,5 @@
 import type { AppleLobCategory } from "@/types/ascg";
-import { compareDeviceModelsDescending, stripDeviceNoiseTokens } from "./deviceSorting";
+import { compareMasterDeviceSelections, stripDeviceNoiseTokens } from "./deviceSorting";
 
 export interface ClassifiableDevice {
   id?: string;
@@ -254,7 +254,8 @@ export function cleanUpgradeModelGroupName(rawModel: string, lob: AppleLobCatego
       return `iPad Air ${size} (${chipM ? chipM[1] : "M3"})`;
     }
     if (/\bIPAD\s*MINI\b/.test(upper)) {
-      return "iPad mini (Gen 7)";
+      const gen=upper.match(/\bMINI\s*(?:\(?\s*GEN\s*)?(\d+)\b/)?.[1]||upper.match(/\bGEN\s*(\d+)\b/)?.[1]||"7";
+      return `iPad mini (Gen ${gen})`;
     }
     if (/\b11-INCH\s+IPAD\b|\bGEN\s*11\b|\b11TH\b/i.test(upper)) {
       return 'iPad 11" (Gen 11 / A16)';
@@ -904,26 +905,17 @@ export function getCascadingDeviceTypes(
   selectedLob: string
 ): string[] {
   if (!selectedLob) return [];
-  const meta = new Map<string, { isActive: boolean }>();
+  const best = new Map<string, CascadingDeviceProduct>();
+  const selection = (item: CascadingDeviceProduct) => ({
+    ...item.raw, Kategori: item.lob, Model_Varian: item.deviceType,
+    Seri_Keluarga: [item.raw?.Model_Varian,item.raw?.Seri_Keluarga].filter(Boolean).join(" "),
+  });
   for (const item of items) {
     if (item.lob !== selectedLob) continue;
-    const prev = meta.get(item.deviceType);
-    if (!prev) {
-      meta.set(item.deviceType, { isActive: item.isUpgradeActive });
-    } else if (item.isUpgradeActive) {
-      prev.isActive = true;
-    }
+    const previous=best.get(item.deviceType);
+    if (!previous || compareMasterDeviceSelections(selection(item), selection(previous))<0) best.set(item.deviceType,item);
   }
-  const resolvedLob = normalizeAppleLob(selectedLob, selectedLob);
-  return Array.from(meta.entries())
-    .sort((a, b) => {
-      if (a[1].isActive !== b[1].isActive) return a[1].isActive ? -1 : 1;
-      if (resolvedLob !== "Other") {
-        return compareDeviceModelsDescending(a[0], b[0], resolvedLob);
-      }
-      return a[0].localeCompare(b[0], "id");
-    })
-    .map(([type]) => type);
+  return [...best.values()].sort((a,b)=>compareMasterDeviceSelections(selection(a),selection(b))).map(x=>x.deviceType);
 }
 
 export function getCascadingDeviceVariants(

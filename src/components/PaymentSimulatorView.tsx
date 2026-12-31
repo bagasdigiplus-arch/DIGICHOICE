@@ -957,7 +957,7 @@ export default function PaymentSimulatorView({
       </section>
       )}
 
-      <div className={posCompact?"grid grid-cols-1 gap-3":"grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start"}>
+      <div className={posCompact?"grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-3 lg:gap-5 items-start":"grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6 items-start"}>
         {/* ZONA 1: KERANJANG KONSULTASI */}
         {!posCompact&&<div className="xl:col-span-5 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -2414,7 +2414,7 @@ export default function PaymentSimulatorView({
         {/* ZONA 3: LAYAR KASIR MINI-ETP */}
         <div
           id="etp-cashier-panel"
-          className={`${posCompact?"":"xl:col-span-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto "}bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4`}
+          className={`${posCompact?"min-w-0 ":"xl:col-span-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto "}bg-slate-900 text-white border border-slate-800 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-3 sm:space-y-4`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2">

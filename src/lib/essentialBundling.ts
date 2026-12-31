@@ -1,3 +1,4 @@
+import { compareMasterAccessorySelections } from "./deviceSorting";
 import type { AppleLobCategory, SegmenTarget } from "@/types/ascg";
 import { extractFocusedSeriesQueries, normalizeAppleLob, type FocusedDeviceContext } from "./deviceCatalogRules";
 import { lookupSohQty, normalizeSkuKey } from "./storeOperations";
@@ -1529,10 +1530,7 @@ export function getCascadingProducts(
       if (selectedBrand && i.brand !== selectedBrand) return false;
       return true;
     })
-    .sort((a, b) => {
-      if (a.isBestSeller !== b.isBestSeller) return a.isBestSeller ? -1 : 1;
-      return a.name.localeCompare(b.name, "id");
-    });
+    .sort((a, b) => compareMasterAccessorySelections(a.raw,b.raw));
 }
 
 /**

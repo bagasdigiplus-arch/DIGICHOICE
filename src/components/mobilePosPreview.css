@@ -11,3 +11,45 @@
 .dc-pos .best-seller-meta{display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;row-gap:2px;min-width:0}.dc-pos .bundle-row .best-seller-meta small{margin-top:0}
 
 .dc-pos .bod-control{margin-top:8px}.dc-pos .bod-action{display:flex;justify-content:center;align-items:center;gap:8px;background:#fff;color:#2457d6;border-color:#b8caed}.dc-pos .bod-action:disabled{opacity:.75}.dc-pos .bod-spinner{animation:dc-bod-spin .8s linear infinite}@keyframes dc-bod-spin{to{transform:rotate(360deg)}}.dc-pos .bod-feedback{display:flex;align-items:center;gap:6px;padding:9px 12px;border:1px solid #c9d8f7;background:#eaf0ff;border-radius:12px;color:#234785;font-size:12px;font-weight:600;line-height:1.4;margin:7px 0 0}.dc-pos .bod-feedback.success{background:#e7f8ef;color:#087957;border-color:#b9e5cf}.dc-pos .bod-feedback.error,.dc-pos .bod-feedback.uncertain,.dc-pos .bod-feedback.warning{background:#fff7e7;color:#8a5109;border-color:#f2d4a1}.dc-pos .bod-feedback svg{flex-shrink:0;width:17px;height:17px}@media(prefers-reduced-motion:reduce){.dc-pos .bod-spinner{animation:none}}
+
+/* POS keeps its compact phone flow, but uses the available display on tablet and desktop. */
+.pos-simulation-panel{max-width:100%;min-width:0}
+.dc-pos .sale-actions,.dc-pos .sale-cart{min-width:0}
+.dc-pos .cartrow>div,.dc-pos .pickerrow .info{min-width:0;overflow-wrap:anywhere}
+@media(min-width:600px){
+  .dc-pos .shell{width:100%;max-width:none;min-height:100vh;min-height:100dvh;border:0;box-shadow:none}
+  .dc-pos .header{padding-left:clamp(20px,3vw,48px);padding-right:clamp(20px,3vw,48px)}
+  .dc-pos .content{width:100%;max-width:1440px;margin-inline:auto;padding:16px clamp(20px,3vw,48px) 172px}
+  .dc-pos .nav,.dc-pos .foot{max-width:none;left:0;transform:none;padding-inline:clamp(20px,3vw,48px)}
+  .dc-pos .nav{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dc-pos .nav button{flex-direction:row;gap:8px;font-size:13px}
+  .dc-pos .nav .nb{position:static;margin-left:0}
+  .dc-pos .foot{display:flex;justify-content:space-between;align-items:center;gap:24px;min-height:80px}
+  .dc-pos .foot .totalrow{flex:1;margin:0;max-width:820px}
+  .dc-pos .foot .primary{width:min(350px,45%);flex-shrink:0}
+  .dc-pos .demo{margin-inline:clamp(20px,3vw,48px)}
+  .dc-pos .customer b{max-width:none}
+  .dc-pos .tile{min-height:106px;padding:15px}
+  .dc-pos .tile b{font-size:14px}
+  .dc-pos .tile small{font-size:12px}
+  .dc-pos .rec{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));overflow:visible}
+  .dc-pos .recbtn{min-width:0;overflow-wrap:anywhere}
+  .dc-pos .backdrop{align-items:center;padding:24px}
+  .dc-pos .sheet{width:100%;max-width:960px;border-radius:24px;padding:20px 24px;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overscroll-behavior:contain}
+  .dc-pos .sheet .grab{display:none}
+  .dc-pos .sheetheader{position:sticky;top:-20px;background:#fff;z-index:1;padding:12px 0 8px;margin-top:-12px}
+  .dc-pos .chips{flex-wrap:wrap;overflow:visible}
+  .dc-pos .pickerrow{min-height:74px;padding:12px 8px}
+  .dc-pos .pickerrow b{font-size:14px}
+  .dc-pos .pickerrow small{font-size:12px}
+  .pos-simulation-panel{max-width:min(1320px,100%);height:calc(100vh - 32px);height:calc(100dvh - 32px);align-self:center;border-radius:24px;overflow:hidden}
+}
+@media(min-width:900px){
+  .dc-pos .sale-layout{display:grid;grid-template-columns:minmax(300px,0.95fr) minmax(0,1.35fr);align-items:start;gap:24px}
+  .dc-pos .sale-cart>.sectiontitle:first-child{margin-top:0}
+  .dc-pos .sale-actions .scan{margin-top:16px}
+  .dc-pos .sale-actions .sectiontitle{margin-top:22px}
+  .dc-pos .sectiontitle h2{font-size:19px}
+  .dc-pos .brand strong{font-size:21px}
+  .dc-pos .cartrow h3{font-size:14px}
+}

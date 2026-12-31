@@ -34,6 +34,7 @@ import {LOCAL_POS_DRAFT_ID,makeLocalPosDraft,nextPreviewBatchNumber,selectedPosH
 import type { StaffModalMode } from "@/components/StaffBatchModal";
 import ActiveStaffBatchBar from "@/components/ActiveStaffBatchBar";
 import QuickCartStrip from "@/components/QuickCartStrip";
+import { compareMasterDeviceSelections, compareMasterAccessorySelections } from "@/lib/deviceSorting";
 import MobilePosPreview from "@/components/MobilePosPreview";
 import StaffLoginGate from "@/components/StaffLoginGate";
 import {
@@ -2285,7 +2286,7 @@ export default function DigiChoiceHomePage() {
   const isBlockedPromoSku=useMemo(()=>buildBlockedSaleSkuLookup(catalogQuarantine,{devices,accessories,masterVas,qoalaTiers,sohItems}),[catalogQuarantine,devices,accessories,masterVas,qoalaTiers,sohItems]);
   const sellablePromos=useMemo(()=>catalogReady?activePromos.flatMap(p=>{const targetSkus=(p.targetSkus||[]).filter(s=>!isBlockedPromoSku(s));if((p.targetSkus||[]).length&&!targetSkus.length||p.requiredDeviceSkus?.some(s=>blockedCatalogSku(catalogQuarantine,s)))return [];return [{...p,targetSkus}];}):[],[activePromos,catalogQuarantine,catalogReady,isBlockedPromoSku]);
   const sohAvailableDevices = useMemo(
-    () => sellableDevices(augmentDevicesFromSoh(safeDevices, sellableSohItems, batchState.batches),catalogQuarantine),
+    () => sellableDevices(augmentDevicesFromSoh(safeDevices, sellableSohItems, batchState.batches),catalogQuarantine).sort(compareMasterDeviceSelections),
     [safeDevices, sellableSohItems, batchState.batches,catalogQuarantine]
   );
   const comparisonDevices = useMemo(() => {
@@ -2304,7 +2305,7 @@ export default function DigiChoiceHomePage() {
   }, [safeDevices, sohAvailableDevices]);
   const labelledAccessories=useMemo(()=>new Set<AccessoryItem>(safeAccessories),[safeAccessories]);
   const sohAvailableAccessories = useMemo(
-    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine).map(a=>labelledAccessories.has(a)?a:applyProdukFokusToAccessory(a,effectiveBestSeller)),
+    () => sellableAccessories(augmentAccessoriesFromSoh(safeAccessories, sellableSohItems, batchState.batches),catalogQuarantine).map(a=>labelledAccessories.has(a)?a:applyProdukFokusToAccessory(a,effectiveBestSeller)).sort(compareMasterAccessorySelections),
     [safeAccessories, sellableSohItems, batchState.batches,catalogQuarantine,effectiveBestSeller,labelledAccessories]
   );
 
