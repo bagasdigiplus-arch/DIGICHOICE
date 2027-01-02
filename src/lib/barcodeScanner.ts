@@ -107,6 +107,68 @@ export function doesBarcodeMatchRecord(
   return false;
 }
 
+
+/** Exact, category-wide matching. Never guess from part of an article or product name. */
+export interface BarcodeIdentity {
+  key: string;
+  barcodeValues: readonly unknown[];
+  articleValues: readonly unknown[];
+}
+
+export function exactBarcodeMatch(query: unknown, fields: readonly unknown[]): boolean {
+  const keys = new Set(buildBarcodeLookupVariants(query).compactKeys);
+  return keys.size > 0 && fields.some(field =>
+    buildBarcodeLookupVariants(field).compactKeys.some(key => keys.has(key))
+  );
+}
+
+export function createExactBarcodeResolver(identities: readonly BarcodeIdentity[]) {
+  const primary = new Map<string, Map<string, BarcodeIdentity>>();
+  const articles = new Map<string, Map<string, BarcodeIdentity>>();
+  function indexFields(index: Map<string, Map<string, BarcodeIdentity>>, row: BarcodeIdentity, fields: readonly unknown[]) {
+    for (const field of fields) for (const variant of buildBarcodeLookupVariants(field).compactKeys) {
+      if (!index.has(variant)) index.set(variant, new Map());
+      index.get(variant)!.set(row.key, row);
+    }
+  }
+  for (const row of identities) {
+    if (!row.key.split(":")[1]) continue;
+    indexFields(primary, row, row.barcodeValues);
+    indexFields(articles, row, row.articleValues);
+  }
+  return (query: unknown): BarcodeIdentity[] => {
+    const variants = buildBarcodeLookupVariants(query).compactKeys;
+    function find(index: Map<string, Map<string, BarcodeIdentity>>) {
+      const results = new Map<string, BarcodeIdentity>();
+      for (const variant of variants) for (const [key, row] of index.get(variant) ?? []) results.set(key, row);
+      return [...results.values()];
+    }
+    const exact = find(primary);
+    return exact.length ? exact : find(articles);
+  };
+}
+export function resolveExactBarcodeMatches(query: unknown, identities: readonly BarcodeIdentity[]): BarcodeIdentity[] {
+  return createExactBarcodeResolver(identities)(query);
+}
+
+export function deviceBarcodeIdentity(d: { SAP_Article?: unknown; Device_ID?: unknown; UPC?: unknown; Barcode_EAN?: unknown }): BarcodeIdentity {
+  return { key: "DEVICE:" + normalizeSkuKey(d.SAP_Article || d.Device_ID),
+    barcodeValues: [d.UPC, !exactBarcodeMatch(d.Barcode_EAN, [d.SAP_Article, d.Device_ID]) ? d.Barcode_EAN : undefined], articleValues: [d.SAP_Article, d.Device_ID] };
+}
+export function accessoryBarcodeIdentity(a: {SAP_Article?: unknown; Acc_ID?: unknown; Serial_Number?: unknown; Barcode_EAN?: unknown}): BarcodeIdentity {
+  return { key: "ACC:" + normalizeSkuKey(a.SAP_Article || a.Acc_ID),
+    barcodeValues: [a.Serial_Number, !exactBarcodeMatch(a.Barcode_EAN, [a.SAP_Article, a.Acc_ID]) ? a.Barcode_EAN : undefined], articleValues: [a.SAP_Article, a.Acc_ID] };
+}
+export function vasBarcodeIdentity(v: {sku?: unknown; articleMapemall?: unknown}): BarcodeIdentity {
+  return { key: "VAS:" + normalizeSkuKey(v.sku || v.articleMapemall),
+    barcodeValues: [], articleValues: [v.sku, v.articleMapemall] };
+}
+/** Full master first; SOH-only additions fill missing products, never replace master codes. */
+export function mergeScanIdentities(master: readonly BarcodeIdentity[], available: readonly BarcodeIdentity[]): BarcodeIdentity[] {
+  const known = new Set(master.map(x => x.key));
+  return [...master, ...available.filter(x => !known.has(x.key))];
+}
+
 export interface ScannerCropRect {
   sx: number;
   sy: number;
