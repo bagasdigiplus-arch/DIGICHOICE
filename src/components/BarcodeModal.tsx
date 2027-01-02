@@ -43,6 +43,11 @@ import {
   cleanScannedBarcodeValue,
   computeScannerCropRect,
   doesBarcodeMatchRecord,
+  deviceBarcodeIdentity,
+  accessoryBarcodeIdentity,
+  vasBarcodeIdentity,
+  mergeScanIdentities,
+  createExactBarcodeResolver,
 } from "@/lib/barcodeScanner";
 import {
   acquireBarcodeDetector,
@@ -84,6 +89,8 @@ interface BarcodeModalProps {
   directCart?: boolean;
   devices: MasterDevice[];
   accessories: AccessoryItem[];
+  allDevices?: MasterDevice[];
+  allAccessories?: AccessoryItem[];
   qoalaTiers?: any[];
   masterVas?: MasterVasItem[];
   activePromos?: ActivePromoRule[];
@@ -209,6 +216,8 @@ export default function BarcodeModal({
   directCart = false,
   devices = [],
   accessories = [],
+  allDevices = devices,
+  allAccessories = accessories,
   qoalaTiers = [],
   masterVas = [],
   activePromos = [],
@@ -222,6 +231,7 @@ export default function BarcodeModal({
   sohQtyBySku,
 }: BarcodeModalProps) {
   const [query, setQuery] = useState("");
+  const [queryIsScan, setQueryIsScan] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<
     "idle" | "preparing-wasm" | "active" | "detected"
@@ -384,6 +394,9 @@ export default function BarcodeModal({
               cooldownUntilRef.current = Date.now() + 1500;
               setScanSuccessCode(cleaned);
               setCameraStatus("detected");
+              setInspectedTarget(null);
+              setSelectedItemId("");
+              setQueryIsScan(true);
               setQuery(cleaned);
               triggerScanSuccessFeedback();
 
@@ -625,7 +638,10 @@ export default function BarcodeModal({
 
       cooldownUntilRef.current = Date.now() + 1500;
       setScanSuccessCode(cleaned);
-      setQuery(cleaned);
+      setInspectedTarget(null);
+              setSelectedItemId("");
+              setQueryIsScan(true);
+              setQuery(cleaned);
       triggerScanSuccessFeedback();
       if (cameraActiveRef.current) {
         stopCamera();
@@ -761,45 +777,40 @@ export default function BarcodeModal({
     );
   }, [selectedItemId, filteredDropdownItems, productGroup]);
 
-  // Hasil Pencarian Teks / Barcode EAN-13 / UPC-A (Device) / SN (Aksesoris) / SKU & Article Mapemall (VAS)
+  // Resolve against the full master before restricting to sellable, in-stock products.
+  const scanIdentities = useMemo(() => mergeScanIdentities(
+    [...allDevices.map(deviceBarcodeIdentity), ...allAccessories.map(accessoryBarcodeIdentity)],
+    [...devices.map(deviceBarcodeIdentity), ...accessories.map(accessoryBarcodeIdentity), ...providerVasList.map(vasBarcodeIdentity)]
+  ), [allDevices, allAccessories, devices, accessories, providerVasList]);
+
+  const resolveScan = useMemo(() => createExactBarcodeResolver(scanIdentities), [scanIdentities]);
   const matchedResults = useMemo(() => {
     const cleaned = cleanScannedBarcodeValue(query);
-    if (!cleaned) return { matchedDevices: [], matchedAcc: [], matchedVas: [] as MasterVasItem[] };
+    const empty = { matchedDevices: [] as MasterDevice[], matchedAcc: [] as AccessoryItem[], matchedVas: [] as MasterVasItem[], exactCount: 0, ambiguous: false };
+    if (!cleaned) return empty;
 
-    const matchedDevices = devices.filter((d: any) =>
-      doesBarcodeMatchRecord(cleaned, [
-        d.UPC,
-        d.Barcode_EAN,
-        d.UPC_EAN,
-        d.EAN,
-        d.SAP_Article,
-        d.Device_ID,
-        d.Model_Varian,
-      ])
-    );
-
-    const matchedAcc = accessories.filter((a: any) =>
-      doesBarcodeMatchRecord(cleaned, [
-        a.Serial_Number,
-        a.SN,
-        a.Barcode_EAN,
-        a.UPC_EAN,
-        a.EAN,
-        a.SAP_Article,
-        a.Acc_ID,
-        a.Nama_Produk,
-        a.Merek,
-      ])
-    );
-
-    const matchedVas = providerVasList.filter((v) => doesVasMatchQuery(v, cleaned));
-
+    const exact = resolveScan(cleaned);
+    // A duplicate code in the master must not select the only in-stock record.
+    if (exact.length > 1) return { ...empty, exactCount: exact.length, ambiguous: true };
+    if (exact.length === 1) {
+      const key = exact[0].key;
+      return {
+        matchedDevices: devices.filter(d => deviceBarcodeIdentity(d).key === key).slice(0, 8),
+        matchedAcc: accessories.filter(a => accessoryBarcodeIdentity(a).key === key).slice(0, 8),
+        matchedVas: providerVasList.filter(v => vasBarcodeIdentity(v).key === key).slice(0, 8),
+        exactCount: 1, ambiguous: false,
+      };
+    }
+    // Scanned codes and typed numeric codes must never fall back to substring matching.
+    if (queryIsScan || /^\d[\d\s-]*$/.test(cleaned)) return empty;
+    // Manual text searches still show suggestions, but never select them automatically.
     return {
-      matchedDevices: matchedDevices.slice(0, 8),
-      matchedAcc: matchedAcc.slice(0, 8),
-      matchedVas: matchedVas.slice(0, 8),
+      matchedDevices: devices.filter(d => doesBarcodeMatchRecord(cleaned, [d.Model_Varian])).slice(0, 8),
+      matchedAcc: accessories.filter(a => doesBarcodeMatchRecord(cleaned, [a.Nama_Produk, a.Merek])).slice(0, 8),
+      matchedVas: providerVasList.filter(v => doesVasMatchQuery(v, cleaned)).slice(0, 8),
+      exactCount: 0, ambiguous: false,
     };
-  }, [query, devices, accessories, providerVasList]);
+  }, [query, queryIsScan, resolveScan, devices, accessories, providerVasList]);
 
   const handleFeedback = (label: string) => {
     setAddedFeedback(label);
@@ -828,7 +839,7 @@ export default function BarcodeModal({
     const devLen = matchedResults.matchedDevices.length;
     const accLen = matchedResults.matchedAcc.length;
     const vasLen = matchedResults.matchedVas.length;
-    if (devLen + accLen + vasLen === 1) {
+    if (matchedResults.exactCount === 1 && devLen + accLen + vasLen === 1) {
       if (devLen === 1) {
         setInspectedTarget({ kind: "DEVICE", item: matchedResults.matchedDevices[0] });
       } else if (accLen === 1) {
@@ -1170,7 +1181,7 @@ export default function BarcodeModal({
               autoFocus={!isPageMode}
               data-testid="barcode-search-input"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setInspectedTarget(null); setSelectedItemId(""); setQueryIsScan(false); setQuery(e.target.value); }}
               placeholder="Scan / ketik UPC, SN, Barcode, atau SKU..."
               className="w-full min-h-[44px] pl-10 pr-3 py-2 rounded-xl text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border-2 border-blue-500/70 focus:border-blue-600 focus:outline-none text-slate-900 dark:text-white"
             />
@@ -1238,7 +1249,7 @@ export default function BarcodeModal({
             </div>
             {totalFound === 0 ? (
               <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                Kode <strong>{query}</strong> tidak ditemukan pada stok SOH &gt; 0.
+                {matchedResults.ambiguous ? <>Kode <strong>{query}</strong> terdaftar pada beberapa artikel. Jangan gunakan kode ini; pilih produk berdasarkan artikel yang benar.</> : <>Kode <strong>{query}</strong> tidak ditemukan pada stok SOH &gt; 0.</>}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

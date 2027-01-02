@@ -3435,6 +3435,8 @@ export default function DigiChoiceHomePage() {
           onClose={() => {}}
           devices={sohAvailableDevices}
           accessories={sohAvailableAccessories}
+          allDevices={safeDevices}
+          allAccessories={safeAccessories}
           qoalaTiers={safeQoala}
           masterVas={safeVas}
           activePromos={sellablePromos}
@@ -3832,7 +3834,7 @@ export default function DigiChoiceHomePage() {
       {authRetrying&&!customerMode&&<div role="status" data-testid="auth-rechecking-banner" className="relative z-50 bg-amber-50 text-amber-900 px-3 py-2 text-center text-xs font-semibold">Sesi sedang diverifikasi ulang. Keranjang tetap tersedia.</div>}
       {demoMode && !posMode && <div role="status" className="relative z-50 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">PREVIEW MT BAGAS · DATA LOKAL BROWSER · BUKAN PRODUCTION</div>}
       {posMode ? <>
-        <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
+        <MobilePosPreview demo={demoMode} devices={sohAvailableDevices} accessories={sohAvailableAccessories} allDevices={safeDevices} allAccessories={safeAccessories} vas={safeVas} qoala={safeQoala} sohQtyBySku={sohQtyBySku}
           tab={activeTab==="READY_ETP"||activeTab==="COMPLETED_ETP"?activeTab:"CHECK_PRICE"} ready={getReadyEtpBatches(visibleEtpBatches)} completed={getCompletedEtpBatches(batchState.batches)}
           onTab={setActiveTab} onClassic={()=>switchMobileLayout(false)} onCheck={handleToggleEtpItemCheck} onComplete={handleCompleteEtpBatch} etpBusy={etpBusy} etpCompleting={etpCompleting} etpError={etpError}
           stock={pickerStock}
@@ -3844,7 +3846,7 @@ export default function DigiChoiceHomePage() {
           onSend={()=>{if(savedPosHold)void sendSavedPosHold();else void commitQuickDraft(true);}}
           simulation={unifiedDraftSimulator(true)}
           onCamera={()=>setPosCamera(true)} bodBusy={isExecutingBod} bodFeedback={bodFeedback} onStartBod={()=>void handleExecuteBod(authUser.name)}/>
-        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addUnifiedPosItems(items);setPosCamera(false)}}/>}
+        {posCamera&&<BarcodeModal mode="modal" directCart isOpen onClose={()=>setPosCamera(false)} devices={sohAvailableDevices} accessories={sohAvailableAccessories} allDevices={safeDevices} allAccessories={safeAccessories} qoalaTiers={safeQoala} masterVas={safeVas} activePromos={sellablePromos} isCartLocked={isCartLocked} sohQtyBySku={sohQtyBySku} onAddDeviceToCart={(d)=>{handleAddDeviceToCart(d);setPosCamera(false)}} onAddAccToCart={(a)=>{handleAddAccToCart(a);setPosCamera(false)}} onAddVasToCart={(v)=>{handleAddVasToCart(v);setPosCamera(false)}} onAddBundleToCart={(items)=>{addUnifiedPosItems(items);setPosCamera(false)}}/>}
       </> : uiMode === "new" ? (
         <NewSidebarShell
           layoutToggle={posAvailable&&!customerMode?<button type="button" data-testid="layout-pos" title="Tampilan POS" aria-label="Ganti ke Tampilan POS" onClick={()=>switchMobileLayout(true)} className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200"><LayoutPanelLeft size={18}/><span className="text-[10px] font-bold">POS</span></button>:null}

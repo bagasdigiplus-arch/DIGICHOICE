@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Camera, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, Headphones, LayoutGrid, ScanBarcode, Search, ShieldCheck, ShoppingCart, Smartphone, UserRound, X } from "lucide-react";
 import type { AddableCartItem } from "@/lib/batchCart";
 import type { MasterDevice, AccessoryItem, MasterVasItem, QoalaTier, CartBatch } from "@/types/ascg";
-import { buildBarcodeLookupVariants } from "@/lib/barcodeScanner";
+import { deviceBarcodeIdentity, accessoryBarcodeIdentity, vasBarcodeIdentity, mergeScanIdentities, createExactBarcodeResolver } from "@/lib/barcodeScanner";
 import { buildEssentialBundlingPlan } from "@/lib/essentialBundling";
 import { getVasEffectivePricing,filterProviderVasByDeviceContext,getAvailableVasDurations,getDefaultVasDurationKey,normalizeVasDuration } from "@/lib/vasProvider";
 import { normalizeSkuKey } from "@/lib/storeOperations";
@@ -20,7 +20,7 @@ type Product = { item: AddableCartItem; label: string; subtitle: string; fields:
 type Props = {
  demo:boolean;
  batchNumber:number|null; batchNumberProvisional?:boolean;
- devices: MasterDevice[]; accessories: AccessoryItem[]; vas: MasterVasItem[]; qoala: QoalaTier[];
+ devices: MasterDevice[]; accessories: AccessoryItem[]; allDevices?: MasterDevice[]; allAccessories?: AccessoryItem[]; vas: MasterVasItem[]; qoala: QoalaTier[];
  stock: (item: AddableCartItem) => number | null; sohQtyBySku: Map<string,number>;
  items: AddableCartItem[]; staff: string; staffOptions: string[]; member: string;
  busy: boolean; pending: boolean; locked: boolean; error: string; receipt: string;
@@ -34,10 +34,6 @@ type Props = {
 };
 const rp=(n:number)=>"Rp"+Number(n).toLocaleString("id-ID");
 
-const exactCode=(query:string,fields:string[])=>{
- const keys=buildBarcodeLookupVariants(query).compactKeys;
- return keys.length>0&&fields.some(f=>buildBarcodeLookupVariants(f).compactKeys.some(k=>keys.includes(k)));
-};
 
 export default function MobilePosPreview(p:Props){
  const [picker,setPicker]=useState<Category|null>(null),[query,setQuery]=useState(""),[filter,setFilter]=useState("Semua"),[barcode,setBarcode]=useState(""),[scanError,setScanError]=useState(""),[review,setReview]=useState(false),[results,setResults]=useState<Product[]|null>(null);
@@ -58,6 +54,12 @@ export default function MobilePosPreview(p:Props){
   ...p.qoala.filter(q=>singleDevice&&focused&&focused.price>=q.Min_Harga&&focused.price<=q.Max_Harga).flatMap(q=>([12,18,24] as const).map(d=>({kind:"VAS" as const,filter:"Qoala",label:`Proteksi Qoala · ${d} bulan`,subtitle:q.Kode_Tier,fields:[q[`SKU_${d}_Bln`]],item:{id:q.Tier_ID+"-"+d,sku:q[`SKU_${d}_Bln`],name:`Qoala ${q.Kode_Tier} ${d} bulan`,category:"Qoala" as const,brand:"Qoala",price:q[`Premi_${d}_Bln`],qty:1}})))
  ].filter(a=>a.item.sku&&Number.isFinite(a.item.price)&&a.item.price>0),[p.vas,p.qoala,focused,singleDevice]);
  const catalog=useMemo(()=>[...physical,...services],[physical,services]);
+ const scanIdentities=useMemo(()=>mergeScanIdentities(
+   [...(p.allDevices??p.devices).map(deviceBarcodeIdentity),...(p.allAccessories??p.accessories).map(accessoryBarcodeIdentity)],
+   [...p.devices.map(deviceBarcodeIdentity),...p.accessories.map(accessoryBarcodeIdentity),...p.vas.map(vasBarcodeIdentity),...services.filter(x=>x.item.category==="Qoala").map(x=>vasBarcodeIdentity({sku:x.item.sku}))]
+ ),[p.allDevices,p.allAccessories,p.devices,p.accessories,p.vas,services]);
+ const resolveScan=useMemo(()=>createExactBarcodeResolver(scanIdentities),[scanIdentities]);
+ const scanProductKey=(x:Product)=> (x.kind==="Device"?"DEVICE":x.kind==="Accessory"?"ACC":"VAS")+":"+normalizeSkuKey(x.item.sku);
  const stock=p.stock;
  const stockByProduct=useMemo(()=>new Map(physical.map(x=>[x.item.sku,stock(x.item)??0])),[physical,stock]);
  const available=(x:Product)=>x.kind==="VAS"?(x.item.category!=="Qoala"||(!purchasedQoala&&singleDevice)):(stockByProduct.get(x.item.sku)??0)>0;
@@ -71,7 +73,7 @@ export default function MobilePosPreview(p:Props){
  const availableCatalog=useMemo(()=>catalog.filter(x=>x.kind==="VAS"?(x.item.category!=="Qoala"||(!purchasedQoala&&singleDevice)):(stockByProduct.get(x.item.sku)??0)>0),[catalog,stockByProduct,purchasedQoala,singleDevice]);
  function open(cat:Category){setPanel(null);setPicker(cat);setLimit(30);setQuery("");setFilter("Semua");setResults(null);}
  function add(x:Product){if(disabled||!available(x))return;p.onAdd([x.item]);setPicker(null);setResults(null);setPanel(null);setScanError("");}
- function scan(e:React.FormEvent){e.preventDefault();if(disabled||!barcode.trim())return; const matches=catalog.filter(x=>exactCode(barcode,x.fields)); if(matches.length===1){if(available(matches[0])){add(matches[0]);setBarcode("");}else setScanError("Produk ditemukan, tetapi stok tidak tersedia.");}else if(matches.length>1){setLimit(30);setResults(matches);setPicker(null);setPanel(null);setScanError("Pilih produk yang tepat.");}else {setScanError("Kode belum cocok. Coba pencarian produk atau scanner lanjutan.");}}
+ function scan(e:React.FormEvent){e.preventDefault();if(disabled||!barcode.trim())return; const exact=resolveScan(barcode); if(exact.length>1){setScanError("Kode terdaftar pada beberapa artikel. Pilih produk berdasarkan artikel yang benar.");return;} const matches=exact.length===1?catalog.filter(x=>scanProductKey(x)===exact[0].key):[]; if(matches.length===1){if(available(matches[0])){add(matches[0]);setBarcode("");}else setScanError("Produk ditemukan, tetapi stok tidak tersedia.");}else if(matches.length>1){setLimit(30);setResults(matches);setPicker(null);setPanel(null);setScanError("Pilih produk yang tepat.");}else {setScanError("Kode belum cocok. Coba pencarian produk atau scanner lanjutan.");}}
  const selected=useMemo(()=>picker?availableCatalog.filter(x=>x.kind===picker):[],[picker,availableCatalog]);
  const filters=useMemo(()=>Array.from(new Set(["Semua",...selected.map(x=>x.filter)])).filter(Boolean),[selected]);
  const [limit,setLimit]=useState(30);
